@@ -1,0 +1,452 @@
+package mysql
+
+import (
+	"database/sql"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/ikenchina/sql-GunYu/mysql/locale"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+)
+
+// https://dev.mysql.com/doc/refman/5.7/en/explain-output.html
+// https://dev.mysql.com/doc/workbench/en/wb-tutorial-visual-explain-dbt3.html
+
+var explainRowHeaders = []*i18n.Message{
+	{ID: "SqlExplainHeaderID", Other: "ID"},
+	{ID: "SqlExplainHeaderSelectType", Other: "Select Type"},
+	{ID: "SqlExplainHeaderTable", Other: "Table"},
+	{ID: "SqlExplainHeaderPartitions", Other: "Partitions"},
+	{ID: "SqlExplainHeaderAccessType", Other: "AccessType"},
+	{ID: "SqlExplainHeaderPossibleKeys", Other: "Possible Keys"},
+	{ID: "SqlExplainHeaderKey", Other: "Key"},
+	{ID: "SqlExplainHeaderKeyLen", Other: "Key Length"},
+	{ID: "SqlExplainHeaderRef", Other: "Ref"},
+	{ID: "SqlExplainHeaderRows", Other: "Rows"},
+	{ID: "SqlExplainHeaderFiltered", Other: "Filtered"},
+	{ID: "SqlExplainHeaderScalability", Other: "Scalability"},
+	{ID: "SqlExplainHeaderExtra", Other: "Extra"},
+}
+
+var explainRowHeadersMap sync.Map
+
+// ExplainRow single explain row
+type ExplainRow struct {
+	ID           int
+	SelectType   ExplainString
+	TableName    string
+	Partitions   string // explain partitions
+	AccessType   ExplainString
+	PossibleKeys []string
+	Key          string
+	KeyLen       string // index length, if index_merge occurs, KeyLen is N,N, so it cannot be defined as an integer
+	Ref          []string
+	Rows         ExplainInt64
+	Filtered     float64 // 5.6 JSON, 5.7+, 5.5 EXTENDED
+	Scalability  string  // O(1), O(n), O(log n), O(log n)+
+	Extra        ExplainString
+}
+
+type ExplainFloat64 struct {
+	RawValue float64
+	ToolTip  string
+	Results  []*ExplainRuleResult
+}
+
+type ExplainInt64 struct {
+	RawValue int64
+	ToolTip  string
+	Results  []*ExplainRuleResult
+}
+
+type ExplainString struct {
+	RawValue string
+	ToolTip  string
+	Results  []*ExplainRuleResult
+}
+
+func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSql string) (*ExplainResult, error) {
+
+	resRows, err := mg.instance.mysql.QueryContext(ctx.Context, "EXPLAIN "+rawSql)
+	if err != nil {
+		return nil, err
+	}
+	defer resRows.Close()
+
+	// explain
+	explainRows, err := parseExplainRows(ctx, resRows)
+	if err != nil {
+		return nil, err
+	}
+
+	queryCost, err := mg.lastQueryCost(ctx)
+	if err != nil {
+		slog.Error("get last query cost failed", "error", err)
+	}
+
+	header, ok := explainRowHeadersMap.Load(ctx.GetLanguage())
+	if !ok {
+		hs := []string{}
+		for _, h := range explainRowHeaders {
+			hs = append(hs, locale.Localize(ctx.GetLanguage(), h, nil))
+		}
+		header = hs
+		explainRowHeadersMap.Store(ctx.GetLanguage(), hs)
+	}
+
+	return &ExplainResult{
+		SQL:               rawSql,
+		ExplainRowHeaders: header.([]string),
+		ExplainRows:       explainRows,
+		QueryCost:         queryCost,
+	}, nil
+}
+
+func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) {
+
+	// Different MySQL version has different columns define
+	var selectType, table, partitions, accessType, possibleKeys, key, keyLen, ref, extra, rows, filtered []byte
+	expRow := ExplainRow{}
+	explainFields := make([]interface{}, 0)
+	fields := map[string]interface{}{
+		"id":            &expRow.ID,
+		"select_type":   &selectType,
+		"table":         &table,
+		"partitions":    &partitions,
+		"type":          &accessType,
+		"possible_keys": &possibleKeys,
+		"key":           &key,
+		"key_len":       &keyLen,
+		"ref":           &ref,
+		"rows":          &rows,
+		"filtered":      &filtered,
+		"Extra":         &extra,
+	}
+	cols, err := resRows.Columns()
+	if err != nil {
+		slog.Error("get explain columns failed", "error", err)
+		return nil, err
+	}
+
+	var colByPass []byte
+	for _, col := range cols {
+		if _, ok := fields[col]; ok {
+			explainFields = append(explainFields, fields[col])
+		} else {
+			explainFields = append(explainFields, &colByPass)
+		}
+	}
+
+	// parse the ExplainRows
+	var explainRows []ExplainRow
+	for resRows.Next() {
+		err := resRows.Scan(explainFields...)
+		if err != nil {
+			slog.Error("scan explain rows failed", "error", err)
+		}
+		expRow.SelectType.RawValue = nullString(selectType)
+		expRow.TableName = nullString(table)
+		expRow.Partitions = nullString(partitions)
+		expRow.AccessType.RawValue = nullString(accessType)
+		expRow.PossibleKeys = strings.Split(nullString(possibleKeys), ",")
+		expRow.Key = nullString(key)
+		expRow.KeyLen = nullString(keyLen)
+		expRow.Ref = strings.Split(nullString(ref), ",")
+		expRow.Rows.RawValue = nullInt(rows)
+		expRow.Filtered = nullFloat(filtered)
+		expRow.Extra.RawValue = nullString(extra)
+
+		// MySQL bug: https://bugs.mysql.com/bug.php?id=34124
+		if expRow.Filtered > 100.00 {
+			expRow.Filtered = 100.00
+		}
+
+		expRow.Scalability = ExplainScalability[expRow.AccessType.RawValue]
+		explainRows = append(explainRows, expRow)
+	}
+
+	// translate
+	// SelectType
+	for i := range explainRows {
+		row := &explainRows[i]
+		if ex, ok := ExplainSelectType[row.SelectType.RawValue]; ok {
+			row.SelectType.ToolTip = locale.Localize(ctx.GetLanguage(), ex, nil)
+		}
+
+		// access type
+		if ex, ok := ExplainAccessType[row.AccessType.RawValue]; ok {
+			row.AccessType.ToolTip = locale.Localize(ctx.GetLanguage(), ex, nil)
+		}
+		if ex, ok := ExplainAccessTypeRule[row.AccessType.RawValue]; ok {
+			row.AccessType.Results = append(row.AccessType.Results, &ExplainRuleResult{
+				Level: ex.Level,
+				Msg:   locale.Localize(ctx.GetLanguage(), ex.Msg, nil),
+			})
+		}
+
+		// extra
+		for k, v := range ExplainExtra {
+			if strings.Contains(row.Extra.RawValue, k) {
+				row.Extra.ToolTip = locale.Localize(ctx.GetLanguage(), v, nil)
+			}
+		}
+
+		for k, v := range ExplainExtraRule {
+			if strings.Contains(row.Extra.RawValue, k) {
+				row.Extra.Results = append(row.Extra.Results, &ExplainRuleResult{
+					Level: v.Level,
+					Msg:   locale.Localize(ctx.GetLanguage(), v.Msg, nil),
+				})
+			}
+		}
+
+		// rows
+		for _, rule := range explainRowsRule {
+			if row.Rows.RawValue > rule.Params["max_rows"].(int64) {
+				row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
+					Level: rule.Level,
+					Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
+				})
+			}
+		}
+		for _, rule := range explainQueryRowsRule {
+			qRows := int64(float64(row.Rows.RawValue) * (float64(row.Filtered) / 100.0))
+			if qRows > rule.Params["max_rows"].(int64) {
+				row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
+					Level: rule.Level,
+					Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
+				})
+			}
+		}
+
+		// @TODO key is NULL ?
+	}
+
+	return explainRows, nil
+}
+
+func (mg *MysqlGroup) lastQueryCost(ctx *sqlContext) (float64, error) {
+	row, err := mg.instance.mysql.QueryContext(ctx.Context, "SHOW SESSION STATUS LIKE 'last_query_cost'")
+	if err != nil {
+		return 0, err
+	}
+	defer row.Close()
+
+	var name string
+	var cost float64
+	if !row.Next() {
+		return 0, nil
+	}
+	err = row.Scan(&name, &cost)
+	if err != nil {
+		return 0, err
+	}
+	return cost, nil
+}
+
+// nullString null able string
+func nullString(buf []byte) string {
+	if buf == nil {
+		return "NULL"
+	}
+	return string(buf)
+}
+
+// nullInt null able int
+func nullInt(buf []byte) int64 {
+	if buf == nil {
+		return 0
+	}
+	i, _ := strconv.ParseInt(string(buf), 10, 64)
+	return i
+}
+
+// nullFloat null able float
+func nullFloat(buf []byte) float64 {
+	if buf == nil {
+		return 0
+	}
+	f, _ := strconv.ParseFloat(string(buf), 64)
+	return f
+}
+
+// ExplainScalability ACCESS TYPE对应的运算复杂度 [AccessType]scalability map
+var ExplainScalability = map[string]string{
+	"NULL":            "NULL",
+	"ALL":             "O(n)",
+	"index":           "O(n)",
+	"range":           "O(log n)+",
+	"index_subquery":  "O(log n)+",
+	"unique_subquery": "O(log n)+",
+	"index_merge":     "O(log n)+",
+	"ref_or_null":     "O(log n)+",
+	"fulltext":        "O(log n)+",
+	"ref":             "O(log n)",
+	"eq_ref":          "O(log n)",
+	"const":           "O(1)",
+	"system":          "O(1)",
+}
+
+// ExplainSelectType EXPLAIN中SELECT TYPE会出现的类型
+
+var ExplainSelectType = map[string]*i18n.Message{
+	"SIMPLE":               {ID: "SqlExplainSelectTypeSimple", Other: "简单SELECT(不使用UNION或子查询等)."},
+	"PRIMARY":              {ID: "SqlExplainSelectTypePrimary", Other: "最外层的select."},
+	"UNION":                {ID: "SqlExplainSelectTypeUnion", Other: "UNION中的第二个或后面的SELECT查询, 不依赖于外部查询的结果集."},
+	"DEPENDENT":            {ID: "SqlExplainSelectTypeDependent", Other: "UNION中的第二个或后面的SELECT查询, 依赖于外部查询的结果集."},
+	"UNION RESULT":         {ID: "SqlExplainSelectTypeUnionResult", Other: "UNION查询的结果集."},
+	"SUBQUERY":             {ID: "SqlExplainSelectTypeSubquery", Other: "子查询中的第一个SELECT查询, 不依赖于外部查询的结果集."},
+	"DEPENDENT SUBQUERY":   {ID: "SqlExplainSelectTypeDependentSubquery", Other: "子查询中的第一个SELECT查询, 依赖于外部查询的结果集."},
+	"DERIVED":              {ID: "SqlExplainSelectTypeDerived", Other: "用于from子句里有子查询的情况. MySQL会递归执行这些子查询, 把结果放在临时表里."},
+	"MATERIALIZED":         {ID: "SqlExplainSelectTypeMaterialized", Other: "Materialized subquery."},
+	"UNCACHEABLE SUBQUERY": {ID: "SqlExplainSelectTypeUncacheableSubquery", Other: "结果集不能被缓存的子查询, 必须重新为外层查询的每一行进行评估."},
+	"UNCACHEABLE UNION":    {ID: "SqlExplainSelectTypeUncacheableUnion", Other: "UNION中的第二个或后面的select查询, 属于不可缓存的子查询（类似于UNCACHEABLE SUBQUERY）."},
+}
+
+const (
+	explainAccessTypeAll   = "ALL"
+	explainAccessTypeIndex = "index" // scan entire index
+)
+
+// ExplainAccessType EXPLAIN中ACCESS TYPE会出现的类型
+var ExplainAccessType = map[string]*i18n.Message{
+	"system":               {ID: "SqlExplainAccessTypeSystem", Other: "这是const连接类型的一种特例, 该表仅有一行数据(=系统表)."},
+	"const":                {ID: "SqlExplainAccessTypeConst", Other: `const用于使用常数值比较PRIMARY KEY时, 当查询的表仅有一行时, 使用system. 例:SELECT * FROM tbl WHERE col = 1.`},
+	"eq_ref":               {ID: "SqlExplainAccessTypeEqRef", Other: `除const类型外最好的可能实现的连接类型. 它用在一个索引的所有部分被连接使用并且索引是UNIQUE或PRIMARY KEY, 对于每个索引键, 表中只有一条记录与之匹配. 例: 'SELECT * FROM RefTbl, tbl WHERE RefTbl.col=tbl.col;'.`},
+	"ref":                  {ID: "SqlExplainAccessTypeRef", Other: `连接不能基于关键字选择单个行, 可能查找到多个符合条件的行. 叫做ref是因为索引要跟某个参考值相比较. 这个参考值或者是一个数, 或者是来自一个表里的多表查询的结果值. 例:'SELECT * FROM tbl WHERE idx_col=expr;'.`},
+	"fulltext":             {ID: "SqlExplainAccessTypeFulltext", Other: "查询时使用 FULLTEXT 索引."},
+	"ref_or_null":          {ID: "SqlExplainAccessTypeRefOrNull", Other: "如同ref, 但是MySQL必须在初次查找的结果里找出null条目, 然后进行二次查找."},
+	"index_merge":          {ID: "SqlExplainAccessTypeIndexMerge", Other: `表示使用了索引合并优化方法. 在这种情况下. key列包含了使用的索引的清单, key_len包含了使用的索引的最长的关键元素. 详情请见 8.2.1.4, “Index Merge Optimization”.`},
+	"unique_subquery":      {ID: "SqlExplainAccessTypeUniqueSubquery", Other: `在某些IN查询中使用此种类型，而不是常规的ref:'value IN (SELECT PrimaryKey FROM SingleTable WHERE SomeExpr)'`},
+	"index_subquery":       {ID: "SqlExplainAccessTypeIndexSubquery", Other: "在某些IN查询中使用此种类型, 与 unique_subquery 类似, 但是查询的是非唯一索引性索引."},
+	"range":                {ID: "SqlExplainAccessTypeRange", Other: `只检索给定范围的行, 使用一个索引来选择行. key列显示使用了哪个索引. key_len包含所使用索引的最长关键元素.`},
+	explainAccessTypeIndex: {ID: "SqlExplainAccessTypeIndex", Other: "全表扫描, 只是扫描表的时候按照索引次序进行而不是行. 主要优点就是避免了排序, 但是开销仍然非常大."},
+	explainAccessTypeAll:   {ID: "SqlExplainAccessTypeAll", Other: `最坏的情况, 从头到尾全表扫描.`},
+}
+
+var ExplainAccessTypeRule = map[string]*ExplainRule{
+	explainAccessTypeAll: {
+		Level: ExplainRuleLevelError,
+		Msg:   &i18n.Message{ID: "SqlExplainAccessTypeWarningUsingIndex", Other: "全表扫描，将严重影响数据库性能，请添加索引过滤条件"},
+	},
+	explainAccessTypeIndex: {
+		Level: ExplainRuleLevelError,
+		Msg:   &i18n.Message{ID: "SqlExplainAccessTypeWarningUsingIndex", Other: "需要扫描整个索引，将严重影响数据库性能，请添加索引过滤条件"},
+	},
+}
+
+// ExplainExtra Extra信息解读
+// https://dev.mysql.com/doc/refman/8.0/en/explain-output.html
+// sql/opt_explain_traditional.cc:traditional_extra_tags
+var ExplainExtra = map[string]*i18n.Message{
+	"Using temporary":                   {ID: "SqlExplainExtraUsingTemporary", Other: "表示MySQL在对查询结果排序时使用临时表. 常见于排序order by和分组查询group by."},
+	"Using filesort":                    {ID: "SqlExplainExtraUsingFilesort", Other: "MySQL会对结果使用一个外部索引排序,而不是从表里按照索引次序读到相关内容. 可能在内存或者磁盘上进行排序. MySQL中无法利用索引完成的排序操作称为'文件排序'."},
+	"Using index condition":             {ID: "SqlExplainExtraUsingIndexCondition", Other: "在5.6版本后加入的新特性（Index Condition Pushdown）。Using index condition 会先条件过滤索引，过滤完索引后找到所有符合索引条件的数据行，随后用 WHERE 子句中的其他条件去过滤这些数据行。"},
+	"Range checked for each record":     {ID: "SqlExplainExtraRangeCheckedForEachRecord", Other: "MySQL没有发现好的可以使用的索引,但发现如果来自前面的表的列值已知,可能部分索引可以使用。"},
+	"Using where with pushed condition": {ID: "SqlExplainExtraUsingWhereWithPushedCondition", Other: "这是一个仅仅在NDBCluster存储引擎中才会出现的信息，打开condition pushdown优化功能才可能被使用。"},
+	"Using MRR":                         {ID: "SqlExplainExtraUsingMRR", Other: "使用了 MRR Optimization IO 层面进行了优化，减少 IO 方面的开销。"},
+	"Skip_open_table":                   {ID: "SqlExplainExtraSkipOpenTable", Other: "Tables are read using the Multi-Range Read optimization strategy."},
+	"Open_frm_only":                     {ID: "SqlExplainExtraOpenFrmOnly", Other: "Table files do not need to be opened. The information is already available from the data dictionary."},
+	"Open_full_table":                   {ID: "SqlExplainExtraOpenFullTable", Other: "Unoptimized information lookup. Table information must be read from the data dictionary and by reading table files."},
+	"Scanned":                           {ID: "SqlExplainExtraScanned", Other: "This indicates how many directory scans the server performs when processing a query for INFORMATION_SCHEMA tables."},
+	"Using index for group-by":          {ID: "SqlExplainExtraUsingIndexForGroupBy", Other: "Similar to the Using index table access method, Using index for group-by indicates that MySQL found an index that can be used to retrieve all columns of a GROUP BY or DISTINCT query without any extra disk access to the actual table. Additionally, the index is used in the most efficient way so that for each group, only a few index entries are read."},
+	"Start temporary":                   {ID: "SqlExplainExtraStartTemporary", Other: "This indicates temporary table use for the semi-join Duplicate Weedout strategy.Start"},
+	"End temporary":                     {ID: "SqlExplainExtraEndTemporary", Other: "This indicates temporary table use for the semi-join Duplicate Weedout strategy.End"},
+	"FirstMatch":                        {ID: "SqlExplainExtraFirstMatch", Other: "The semi-join FirstMatch join shortcutting strategy is used for tbl_name."},
+	"Materialize":                       {ID: "SqlExplainExtraMaterialize", Other: "Materialized subquery"},
+	"Start materialize":                 {ID: "SqlExplainExtraStartMaterialize", Other: "Materialized subquery Start"},
+	"End materialize":                   {ID: "SqlExplainExtraEndMaterialize", Other: "Materialized subquery End"},
+	"unique row not found":              {ID: "SqlExplainExtraUniqueRowNotFound", Other: "For a query such as SELECT ... FROM tbl_name, no rows satisfy the condition for a UNIQUE index or PRIMARY KEY on the table."},
+	// "Scan":                                                "",
+	// "Impossible ON condition":                             "",
+	// "Ft_hints:":                                           "",
+	// "Backward index scan":                                 "",
+	// "Recursive":                                           "",
+	// "Table function:":                                     "",
+	"Index dive skipped due to FORCE":                     {ID: "SqlExplainExtraIndexDiveSkippedDueToFORCE", Other: "This item applies to NDB tables only. It means that MySQL Cluster is using the Condition Pushdown optimization to improve the efficiency of a direct comparison between a nonindexed column and a constant. In such cases, the condition is “pushed down” to the cluster's data nodes and is evaluated on all data nodes simultaneously. This eliminates the need to send nonmatching rows over the network, and can speed up such queries by a factor of 5 to 10 times over cases where Condition Pushdown could be but is not used."},
+	"Impossible WHERE noticed after reading const tables": {ID: "SqlExplainExtraImpossibleWhereNoticedAfterReadingConstTables", Other: "查询了所有const(和system)表, 但发现WHERE查询条件不起作用."},
+	"Using where":                              {ID: "SqlExplainExtraUsingWhere", Other: "WHERE条件用于筛选出与下一个表匹配的数据然后返回给客户端. 除非故意做的全表扫描, 否则连接类型是ALL或者是index, 且在Extra列的值中没有Using Where, 则该查询可能是有问题的."},
+	"Using join buffer":                        {ID: "SqlExplainExtraUsingJoinBuffer", Other: "从已有连接中找被读入缓存的数据, 并且通过缓存来完成与当前表的连接."},
+	"Using index":                              {ID: "SqlExplainExtraUsingIndex", Other: "只需通过索引就可以从表中获取列的信息, 无需额外去读取真实的行数据. 如果查询使用的列值仅仅是一个简单索引的部分值, 则会使用这种策略来优化查询."},
+	"const row not found":                      {ID: "SqlExplainExtraConstRowNotFound", Other: "空表做类似 SELECT ... FROM tbl_name 的查询操作."},
+	"Distinct":                                 {ID: "SqlExplainExtraDistinct", Other: "MySQL is looking for distinct values, so it stops searching for more rows for the current row combination after it has found the first matching row."},
+	"Full scan on NULL key":                    {ID: "SqlExplainExtraFullScanOnNULLKey", Other: "子查询中的一种优化方式, 常见于无法通过索引访问null值."},
+	"Impossible HAVING":                        {ID: "SqlExplainExtraImpossibleHAVING", Other: "HAVING条件过滤没有效果, 返回已有查询的结果集."},
+	"Impossible WHERE":                         {ID: "SqlExplainExtraImpossibleWHERE", Other: "WHERE条件过滤没有效果, 最终是全表扫描."},
+	"LooseScan":                                {ID: "SqlExplainExtraLooseScan", Other: "使用半连接LooseScan策略."},
+	"No matching min/max row":                  {ID: "SqlExplainExtraNoMatchingMinMaxRow", Other: "没有行满足查询的条件, 如 SELECT MIN(...) FROM ... WHERE condition."},
+	"no matching row in const table":           {ID: "SqlExplainExtraNoMatchingRowInConstTable", Other: "对于连接查询, 列未满足唯一索引的条件或表为空."},
+	"No matching rows after partition pruning": {ID: "SqlExplainExtraNoMatchingRowsAfterPartitionPruning", Other: "对于DELETE 或 UPDATE, 优化器在分区之后, 未发现任何要删除或更新的内容. 类似查询 Impossible WHERE."},
+	"No tables used":                           {ID: "SqlExplainExtraNoTablesUsed", Other: "查询没有FROM子句, 或者有一个 FROM DUAL子句."},
+	"Not exists":                               {ID: "SqlExplainExtraNotExists", Other: "MySQL能够对LEFT JOIN查询进行优化, 并且在查找到符合LEFT JOIN条件的行后, 则不再查找更多的行."},
+	"Plan isn't ready yet":                     {ID: "SqlExplainExtraPlanIsntReadyYet", Other: "This value occurs with EXPLAIN FOR CONNECTION when the optimizer has not finished creating the execution plan for the statement executing in the named connection. If execution plan output comprises multiple lines, any or all of them could have this Extra value, depending on the progress of the optimizer in determining the full execution plan."},
+	"Select tables optimized away":             {ID: "SqlExplainExtraSelectTablesOptimizedAway", Other: "仅通过使用索引，优化器可能仅从聚合函数结果中返回一行。如：在没有 GROUP BY 子句的情况下，基于索引优化 MIN/MAX 操作，或者对于 MyISAM 存储引擎优化 COUNT(*) 操作，不必等到执行阶段再进行计算，查询执行计划生成的阶段即完成优化。"},
+	"Using intersect":                          {ID: "SqlExplainExtraUsingIntersect", Other: "开启了index merge，即：对多个索引分别进行条件扫描，然后将它们各自的结果进行合并，使用的算法为：index_merge_intersection"},
+	"Using union":                              {ID: "SqlExplainExtraUsingUnion", Other: "开启了index merge，即：对多个索引分别进行条件扫描，然后将它们各自的结果进行合并，使用的算法为：index_merge_union"},
+	"Using sort_union":                         {ID: "SqlExplainExtraUsingSortUnion", Other: "开启了index merge，即：对多个索引分别进行条件扫描，然后将它们各自的结果进行合并，使用的算法为：index_merge_sort_union"},
+}
+
+var ExplainExtraRule = map[string]*ExplainRule{
+	"Using temporary": {
+		Level: ExplainRuleLevelError,
+		Msg:   &i18n.Message{ID: "SqlExplainExtraWarningUsingTemporary", Other: "产生临时表，将严重影响数据库性能"},
+	},
+	"Using filesort": {
+		Level: ExplainRuleLevelError,
+		Msg:   &i18n.Message{ID: "SqlExplainExtraWarningUsingFilesort", Other: "产生外部排序，将严重影响数据库性能"},
+	},
+}
+
+var explainRowsRule = []*ExplainRule{
+	{
+		Level: ExplainRuleLevelWarn,
+		Params: map[string]interface{}{
+			"max_rows": int64(100000),
+		},
+		Msg: &i18n.Message{ID: "SqlExplainRowsTooManyRows", Other: "估算需要扫描的行数较多"},
+	},
+}
+
+var explainFilterRule = []*ExplainRule{
+	{
+		Level: ExplainRuleLevelWarn,
+		Params: map[string]interface{}{
+			"max_filtered": float64(70),
+		},
+		Msg: &i18n.Message{ID: "SqlExplainFilteredTooLow", Other: "过滤率过低，可能会导致查询性能下降，请添加过滤条件"},
+	},
+}
+
+var explainQueryRowsRule = []*ExplainRule{
+	{
+		Level: ExplainRuleLevelWarn,
+		Params: map[string]interface{}{
+			"max_rows": int64(10000),
+		},
+		Msg: &i18n.Message{ID: "SqlExplainQueryRowsTooManyRows", Other: "查询结果集过大，请进行分页查询"},
+	},
+}
+
+type ExplainRuleLevel int
+
+const (
+	ExplainRuleLevelNormal ExplainRuleLevel = 0
+	ExplainRuleLevelNotice ExplainRuleLevel = 1
+	ExplainRuleLevelWarn   ExplainRuleLevel = 2
+	ExplainRuleLevelError  ExplainRuleLevel = 3
+	ExplainRuleLevelPanic  ExplainRuleLevel = 4
+)
+
+type ExplainRule struct {
+	Msg    *i18n.Message
+	Level  ExplainRuleLevel
+	Params map[string]interface{}
+}
+
+type ExplainRuleResult struct {
+	Msg    string
+	Level  ExplainRuleLevel
+	Params map[string]interface{}
+}

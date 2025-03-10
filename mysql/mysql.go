@@ -1,0 +1,205 @@
+package mysql
+
+import (
+	"context"
+	"sync"
+
+	"github.com/pingcap/tidb/pkg/parser"
+	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
+)
+
+type SQLAudit struct {
+	SQL   string
+	Rules map[string]*AuditRuleItem
+}
+
+type SQLAuditResult struct {
+	Result []*SQLAuditRuleResult
+}
+
+type ExplainResult struct {
+	SQL               string
+	ExplainRowHeaders []string
+	ExplainRows       []ExplainRow
+	QueryCost         float64
+}
+
+type SQLIndexSuggestion struct {
+	Suggestion []*IndexSuggestion
+}
+
+type Context struct {
+	Context  context.Context
+	Language string
+	Schema   string // current schema, use db_name or speciy in DSN
+}
+
+func (mg *MysqlGroup) Audit(ctx *Context, req *SQLAudit) (*SQLAuditResult, error) {
+	sqlCtx := mg.newSQLContext(ctx)
+	return mg.auditSQL(sqlCtx, req)
+}
+
+func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestion, error) {
+	sqlCtx := mg.newSQLContext(ctx)
+	expRes, err := mg.queryExplain(sqlCtx, sql)
+	if err != nil {
+		return nil, err
+	}
+
+	node, err := sqlCtx.sqlParser.ParseOneStmt(sql, sqlCtx.GetCharset(), sqlCtx.GetCollation())
+	if err != nil {
+		return nil, err
+	}
+	sqlCtx.astNode = node
+
+	return mg.suggestIndexByExplain(sqlCtx, expRes)
+}
+
+func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*ExplainResult, error) {
+	return mg.queryExplain(mg.newSQLContext(ctx), sql)
+}
+
+// func (mg *MysqlGroup) AuditText(ctx *Context, req *SQLAudit) (*SQLAuditResult, error) {
+// 	for _, sql := range SQLs {
+// 		//@TODO pre cache ctx.schemaCtx
+// 		//update schemaCtx
+// 	}
+// }
+
+func (mg *MysqlGroup) auditSQL(ctx *sqlContext, req *SQLAudit) (*SQLAuditResult, error) {
+	handlerCtx := newRuleHandlerCtx(ctx, req.Rules, req.SQL)
+	handlerCtx.Execute()
+
+	return &handlerCtx.res, nil
+}
+
+func (mg *MysqlGroup) newSQLContext(ctx *Context) *sqlContext {
+	return &sqlContext{
+		Context:     ctx.Context,
+		Language:    ctx.Language,
+		Schema:      ctx.Schema,
+		charset:     mg.getMysqlCharset(),
+		collation:   mg.getMysqlCollation(),
+		mysql:       mg.getMysqlInstance(),
+		schemaCache: make(map[string]*schemaDefInfo), // @TODO move to mysqlfacade
+		sysVarCache: make(map[string]string),
+		sqlParser:   parser.New(),
+	}
+}
+
+func newRuleHandlerCtx(ctx *sqlContext, rules map[string]*AuditRuleItem, sql string) *RuleHandlerCtx {
+	handlerCtx := &RuleHandlerCtx{
+		ctx:  ctx,
+		node: ctx.astNode,
+		sql:  sql,
+		res: SQLAuditResult{
+			Result: []*SQLAuditRuleResult{},
+		},
+		rules: rules,
+	}
+	return handlerCtx
+}
+
+type MysqlInstanceConfig struct {
+	Name      string
+	Role      MysqlInstanceRole
+	Dsn       string
+	Charset   string
+	Collation string
+}
+
+type MysqlGroup struct {
+	instances map[string]*MysqlInstance
+	master    *MysqlInstance
+	instance  *MysqlInstance
+	replicas  []*MysqlInstance
+}
+
+func (mg *MysqlGroup) AddInstance(instance *MysqlInstance) *MysqlGroup {
+	if instance == nil {
+		return mg
+	}
+	mg.instances[instance.config.Name] = instance
+	if instance.config.Role == MysqlInstanceRoleMaster {
+		mg.master = instance
+	} else {
+		mg.replicas = append(mg.replicas, instance)
+	}
+	if mg.master != nil {
+		mg.instance = mg.master
+	} else {
+		mg.instance = mg.replicas[0]
+	}
+	return mg
+}
+
+type MysqlInstanceRole int
+
+const (
+	MysqlInstanceRoleMaster MysqlInstanceRole = iota
+	MysqlInstanceRoleSlave
+)
+
+type MysqlInstance struct {
+	config   MysqlInstanceConfig
+	mysql    *mysqlConnector
+	initOnce sync.Once
+}
+
+func NewMysqlInstance(ctx context.Context, config MysqlInstanceConfig) (*MysqlInstance, error) {
+	mi := &MysqlInstance{
+		config: config,
+	}
+	err := mi.init(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mi, nil
+}
+
+func (mi *MysqlInstance) init(ctx context.Context) (err error) {
+	mi.initOnce.Do(func() {
+		mi.mysql, err = newMysqlFacade(ctx, mi.config.Dsn)
+		if err != nil {
+			return
+		}
+	})
+	return
+}
+
+func (mi *MysqlInstance) Close() {
+	mi.mysql.Close()
+}
+
+func (mg *MysqlGroup) Close() {
+	for _, inst := range mg.instances {
+		inst.Close()
+	}
+}
+
+func NewMysqlGroup() *MysqlGroup {
+	return &MysqlGroup{
+		instances: map[string]*MysqlInstance{},
+	}
+}
+
+func (mg *MysqlGroup) getMysqlInstance() *mysqlConnector {
+	if mg.instance == nil {
+		return nil
+	}
+	return mg.instance.mysql
+}
+
+func (mg *MysqlGroup) getMysqlCharset() string {
+	if mg.instance == nil {
+		return ""
+	}
+	return mg.instance.config.Charset
+}
+
+func (mg *MysqlGroup) getMysqlCollation() string {
+	if mg.instance == nil {
+		return ""
+	}
+	return mg.instance.config.Collation
+}
