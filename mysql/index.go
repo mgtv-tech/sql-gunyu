@@ -27,13 +27,13 @@ func (mg *MysqlGroup) suggestIndexByTable(ctx *sqlContext, tables []string) (*SQ
 	for _, tableName := range tables {
 		tableSuggestion := newIndexSuggestion(tableName, ctx.GetLanguage())
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
-		table.suggestionTableIndex(tableName, ctx.GetLanguage(), tableSuggestion)
+		mg.suggestionTableIndex(table, tableName, ctx.GetLanguage(), tableSuggestion)
 	}
 
 	return suggestions, nil
 }
 
-func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *ExplainResult) (*SQLIndexSuggestion, error) {
+func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExplainResult) (*SQLIndexSuggestion, error) {
 	fullScanTableRows := []*ExplainRow{}
 	noUseIndexRows := []*ExplainRow{}
 	fullScanIndexRows := []*ExplainRow{}
@@ -69,13 +69,13 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *Explain
 	for _, row := range fullScanTableRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
-		table.suggestionTableIndex(row.TableName, ctx.GetLanguage(), tableSuggestion)
+		mg.suggestionTableIndex(table, row.TableName, ctx.GetLanguage(), tableSuggestion)
 	}
 
 	for _, row := range noUseIndexRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
-		table.suggestionTableIndex(row.TableName, ctx.GetLanguage(), tableSuggestion)
+		mg.suggestionTableIndex(table, row.TableName, ctx.GetLanguage(), tableSuggestion)
 	}
 
 	// scan entire index
@@ -600,10 +600,10 @@ func selectivityPrintText(selectivity float32) string {
 	return strconv.FormatFloat(float64(selectivity*100), 'f', 4, 64) + "%"
 }
 
-func (tc *sqlAbstractTable) suggestionTableIndex(table string, lang string, suggestion *IndexSuggestion) {
+func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, lang string, suggestion *IndexSuggestion) {
 
 	// @TODO explain has not database name
-	possibleIndexes, tableInfo := tc.getTablePossibleIndexes(table)
+	possibleIndexes, tableInfo := tc.getTablePossibleIndexes(table, mg.config.MinColumnSelectivityForIndex)
 	if possibleIndexes == nil || possibleIndexes.len() == 0 || tableInfo == nil {
 		return
 	}
@@ -650,7 +650,7 @@ func (tc *sqlAbstractTable) suggestionTableIndex(table string, lang string, sugg
 			colNames := []string{}
 			colSels := []string{}
 			for i, col := range possibleIndex.cols() {
-				if i > 3 { // @TODO the maximum number of columns
+				if i > mg.config.MaxCombineIndexCount {
 					break
 				}
 				colNames = append(colNames, col.Col)
@@ -813,7 +813,7 @@ func cnfSuggestIndexGreedy(matrix [][]int, matrixCols []*sqlAbstractIndexColumn)
 	return matrix, indexCols
 }
 
-func (tc *sqlAbstractTable) getTablePossibleIndexes(table string) (*sqlAbstractIndexSetExpr, *tableInfo) {
+func (tc *sqlAbstractTable) getTablePossibleIndexes(table string, minSelectivity float32) (*sqlAbstractIndexSetExpr, *tableInfo) {
 	matchTables := []*sqlAbstractTable{}
 	queue := []*sqlAbstractTable{tc}
 	for len(queue) > 0 {
@@ -874,7 +874,6 @@ func (tc *sqlAbstractTable) getTablePossibleIndexes(table string) (*sqlAbstractI
 		return nil, nil
 	}
 
-	minSelectivity := float32(0.1)
 	for _, col := range indexes.getCols() {
 		if sel, ok := selectivity[col.Col]; ok {
 			col.selectivity = sel

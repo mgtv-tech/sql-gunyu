@@ -36,7 +36,7 @@ func (r *testIndexTestCase) TestTableConditions() {
 
 	schemaName := "test1"
 	tableName := "users"
-	mg := NewMysqlGroup()
+	mg := NewMysqlGroup(DefaultMysqlGroupConfig())
 	ctx := mg.newSQLContext(&Context{
 		Context: context.TODO(),
 		Schema:  schemaName,

@@ -8,16 +8,11 @@ import (
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 )
 
-type SQLAudit struct {
-	SQL   string
-	Rules map[string]*AuditRuleItem
-}
-
 type SQLAuditResult struct {
 	Result []*SQLAuditRuleResult
 }
 
-type ExplainResult struct {
+type SQLExplainResult struct {
 	SQL               string
 	ExplainRowHeaders []string
 	ExplainRows       []ExplainRow
@@ -34,9 +29,9 @@ type Context struct {
 	Schema   string // current schema, use db_name or speciy in DSN
 }
 
-func (mg *MysqlGroup) Audit(ctx *Context, req *SQLAudit) (*SQLAuditResult, error) {
+func (mg *MysqlGroup) Audit(ctx *Context, sql string) (*SQLAuditResult, error) {
 	sqlCtx := mg.newSQLContext(ctx)
-	return mg.auditSQL(sqlCtx, req)
+	return mg.auditSQL(sqlCtx, sql)
 }
 
 func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestion, error) {
@@ -55,7 +50,7 @@ func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestio
 	return mg.suggestIndexByExplain(sqlCtx, expRes)
 }
 
-func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*ExplainResult, error) {
+func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*SQLExplainResult, error) {
 	return mg.queryExplain(mg.newSQLContext(ctx), sql)
 }
 
@@ -66,8 +61,8 @@ func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*ExplainResult, erro
 // 	}
 // }
 
-func (mg *MysqlGroup) auditSQL(ctx *sqlContext, req *SQLAudit) (*SQLAuditResult, error) {
-	handlerCtx := newRuleHandlerCtx(ctx, req.Rules, req.SQL)
+func (mg *MysqlGroup) auditSQL(ctx *sqlContext, sql string) (*SQLAuditResult, error) {
+	handlerCtx := newRuleHandlerCtx(ctx, mg.config.Rules, sql)
 	handlerCtx.Execute()
 
 	return &handlerCtx.res, nil
@@ -108,11 +103,25 @@ type MysqlInstanceConfig struct {
 	Collation string
 }
 
+type MysqlGroupConfig struct {
+	MaxCombineIndexCount         int
+	MinColumnSelectivityForIndex float32
+	Rules                        map[string]*AuditRuleItem
+}
+
+func DefaultMysqlGroupConfig() MysqlGroupConfig {
+	return MysqlGroupConfig{
+		MaxCombineIndexCount:         3,
+		MinColumnSelectivityForIndex: 0.1,
+	}
+}
+
 type MysqlGroup struct {
 	instances map[string]*MysqlInstance
 	master    *MysqlInstance
 	instance  *MysqlInstance
 	replicas  []*MysqlInstance
+	config    MysqlGroupConfig
 }
 
 func (mg *MysqlGroup) AddInstance(instance *MysqlInstance) *MysqlGroup {
@@ -177,9 +186,10 @@ func (mg *MysqlGroup) Close() {
 	}
 }
 
-func NewMysqlGroup() *MysqlGroup {
+func NewMysqlGroup(config MysqlGroupConfig) *MysqlGroup {
 	return &MysqlGroup{
 		instances: map[string]*MysqlInstance{},
+		config:    config,
 	}
 }
 

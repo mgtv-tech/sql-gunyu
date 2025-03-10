@@ -67,7 +67,7 @@ type ExplainString struct {
 	Results  []*ExplainRuleResult
 }
 
-func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSql string) (*ExplainResult, error) {
+func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSql string) (*SQLExplainResult, error) {
 
 	resRows, err := mg.instance.mysql.QueryContext(ctx.Context, "EXPLAIN "+rawSql)
 	if err != nil {
@@ -96,7 +96,7 @@ func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSql string) (*ExplainResu
 		explainRowHeadersMap.Store(ctx.GetLanguage(), hs)
 	}
 
-	return &ExplainResult{
+	return &SQLExplainResult{
 		SQL:               rawSql,
 		ExplainRowHeaders: header.([]string),
 		ExplainRows:       explainRows,

@@ -18,16 +18,14 @@ func main() {
 		slog.Error("init mysql instance failed", "error", err)
 	}
 
-	mg := mysql.NewMysqlGroup().AddInstance(instance)
+	mg := mysql.NewMysqlGroup(mysql.DefaultMysqlGroupConfig()).AddInstance(instance)
 
 	sql := "insert into users(id, name) values(1, 'test')"
 	sql = "select * from users where abs(id) > 100"
 	res, err := mg.Audit(&mysql.Context{
 		Context: context.Background(),
 		Schema:  "test",
-	}, &mysql.SQLAudit{
-		SQL: sql,
-	})
+	}, sql)
 	if err != nil {
 		panic(err)
 	}

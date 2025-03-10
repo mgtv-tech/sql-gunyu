@@ -773,3 +773,15 @@ func init() {
 func getAuditRuleById(id string) *AuditRuleItem {
 	return ruleMap[id]
 }
+
+func CloneAuditRuleById(id string) *AuditRuleItem {
+	rule := getAuditRuleById(id)
+	if rule == nil {
+		return nil
+	}
+	return rule.Clone()
+}
+
+func GetRules() map[string]*AuditRuleItem {
+	return ruleMap
+}
