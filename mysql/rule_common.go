@@ -86,6 +86,7 @@ func (r *AuditRuleItem) SetParam(name string, value interface{}) {
 func (r *AuditRuleItem) RunHandler(ctx *RuleHandlerCtx) {
 	rule := ctx.getAuditRuleById(r.ID)
 	if rule != nil && rule.Handler != nil {
+		ctx.setRule(rule)
 		rule.Handler(ctx)
 	}
 }

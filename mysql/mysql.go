@@ -113,6 +113,7 @@ func DefaultMysqlGroupConfig() MysqlGroupConfig {
 	return MysqlGroupConfig{
 		MaxCombineIndexCount:         3,
 		MinColumnSelectivityForIndex: 0.1,
+		Rules:                        ruleMap,
 	}
 }
 
