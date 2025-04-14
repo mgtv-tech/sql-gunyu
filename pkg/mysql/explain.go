@@ -34,20 +34,20 @@ var explainRowHeadersMap sync.Map
 
 // ExplainRow single explain row
 type ExplainRow struct {
-	ID           int
-	SelectType   ExplainString
-	TableName    string
-	Partitions   string // explain partitions
-	AccessType   ExplainString
-	PossibleKeys []string
-	Key          string
+	ID           int           `json:"id"`
+	SelectType   ExplainString `json:"selectType"`
+	TableName    string        `json:"tableName"`
+	Partitions   string        `json:"partitions"` // explain partitions
+	AccessType   ExplainString `json:"accessType"`
+	PossibleKeys []string      `json:"possibleKeys"`
+	Key          string        `json:"key"`
 	keys         []string
-	KeyLen       string // index length, if index_merge occurs, KeyLen is N,N, so it cannot be defined as an integer
-	Ref          []string
-	Rows         ExplainInt64
-	Filtered     float64 // 5.6 JSON, 5.7+, 5.5 EXTENDED 存储引擎返回的数据在server层过滤后剩余的比例
-	Scalability  string  // O(1), O(n), O(log n), O(log n)+
-	Extra        ExplainString
+	KeyLen       string        `json:"keyLen"` // index length, if index_merge occurs, KeyLen is N,N, so it cannot be defined as an integer
+	Ref          []string      `json:"ref"`
+	Rows         ExplainInt64  `json:"rows"`
+	Filtered     float64       `json:"filtered"`    // 5.6 JSON, 5.7+, 5.5 EXTENDED 存储引擎返回的数据在server层过滤后剩余的比例
+	Scalability  string        `json:"scalability"` // O(1), O(n), O(log n), O(log n)+
+	Extra        ExplainString `json:"extra"`
 }
 
 func (er *ExplainRow) accessTypeIsAll() bool {
@@ -87,9 +87,9 @@ type ExplainInt64 struct {
 }
 
 type ExplainString struct {
-	RawValue string
-	ToolTip  string
-	Results  []*ExplainRuleResult
+	RawValue string               `json:"rawValue"`
+	ToolTip  string               `json:"toolTip"`
+	Results  []*ExplainRuleResult `json:"results"`
 }
 
 func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSQL string) (*SQLExplainResult, error) {
@@ -537,7 +537,7 @@ type ExplainRule struct {
 }
 
 type ExplainRuleResult struct {
-	Msg    string
-	Level  ExplainRuleLevel
-	Params map[string]interface{}
+	Msg   string           `json:"msg"`
+	Level ExplainRuleLevel `json:"level"`
+	//Params map[string]interface{}
 }

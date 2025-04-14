@@ -11,19 +11,19 @@ import (
 )
 
 type SQLAuditResult struct {
-	Result []*SQLAuditRuleResult
+	Result []*SQLAuditRuleResult `json:"result"`
 }
 
 type SQLExplainResult struct {
-	SQL               string
-	ExplainRowHeaders []string
-	ExplainRows       []ExplainRow
-	QueryCost         float64
+	SQL               string       `json:"sql"`
+	ExplainRowHeaders []string     `json:"explainRowHeaders"`
+	ExplainRows       []ExplainRow `json:"explainRows"`
+	QueryCost         float64      `json:"queryCost"`
 }
 
 type SQLIndexSuggestion struct {
-	Suggestion []*IndexSuggestion
-	Explain    *SQLExplainResult
+	Suggestion []*IndexSuggestion `json:"suggestion"`
+	Explain    *SQLExplainResult  `json:"explain"`
 }
 
 type Context struct {

@@ -27,10 +27,10 @@ func (r *AuditRuleLevel) String() string {
 }
 
 type SQLAuditRuleResult struct {
-	Rule   *AuditRuleItem `json:"-"`
-	Pos    int
-	Msg    string
-	Level  AuditRuleLevel
+	Rule   *AuditRuleItem         `json:"-"`
+	Pos    int                    `json:"pos"`
+	Msg    string                 `json:"msg"`
+	Level  AuditRuleLevel         `json:"level"`
 	Params map[string]interface{} `json:"-"`
 }
 

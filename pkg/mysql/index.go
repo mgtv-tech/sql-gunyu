@@ -665,9 +665,9 @@ type sqlAbstractTable struct {
 }
 
 type IndexSuggestion struct {
-	Table    string
-	Optimize []*IndexSuggestionOptimizeIndex
-	Warning  []string
+	Table    string                          `json:"table"`
+	Optimize []*IndexSuggestionOptimizeIndex `json:"optimize"`
+	Warning  []string                        `json:"warning"`
 }
 
 func newIndexSuggestion(table string, lang string) *IndexSuggestion {
@@ -680,8 +680,8 @@ func newIndexSuggestion(table string, lang string) *IndexSuggestion {
 }
 
 type IndexSuggestionOptimizeIndex struct {
-	Text []string
-	SQL  []string
+	Text []string `json:"text"`
+	SQL  []string `json:"sql"`
 }
 
 func newIndexSuggestionOptimizeIndex() *IndexSuggestionOptimizeIndex {
