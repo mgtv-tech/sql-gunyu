@@ -75,15 +75,15 @@ func (er *ExplainRow) noPossibleIndex() bool {
 }
 
 type ExplainFloat64 struct {
-	RawValue float64
-	ToolTip  string
-	Results  []*ExplainRuleResult
+	RawValue float64              `json:"rawValue"`
+	ToolTip  string               `json:"toolTip"`
+	Results  []*ExplainRuleResult `json:"results"`
 }
 
 type ExplainInt64 struct {
-	RawValue int64
-	ToolTip  string
-	Results  []*ExplainRuleResult
+	RawValue int64                `json:"rawValue"`
+	ToolTip  string               `json:"toolTip"`
+	Results  []*ExplainRuleResult `json:"results"`
 }
 
 type ExplainString struct {
