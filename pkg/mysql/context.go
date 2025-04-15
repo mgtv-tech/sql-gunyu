@@ -374,8 +374,13 @@ func (ac *sqlContext) UpdateStats(schema string, table string) error {
 	if err != nil {
 		return err
 	}
-	return ac.updateTableIndexStats(td.SchemaName, td.TableNameO, td.Table)
 
+	for _, idx := range td.Table.Indexes {
+		if idx.GetStats() != nil {
+		}
+	}
+
+	return nil
 }
 
 // func (sc *sqlContext) GetColumnSelectivity(schema string, table string, columns []string) (map[string]float32, error) {
@@ -818,7 +823,7 @@ func (sc *sqlContext) getTableIndexStatsByInnonDB(schema, table string, tableInf
 
 				idx.SeqInIndex = append(idx.SeqInIndex, v.DistPrefix[i].prefixIdx)
 				idx.Cardinalities = append(idx.Cardinalities, cardinality)
-				if idx.Cardinality < cardinality {
+				if len(idxInfo.cons.Keys) == len(idx.SeqInIndex) {
 					idx.Cardinality = cardinality
 					idx.Selectivity = float32(cardinality) / float32(tableStats.TableRows)
 				}
@@ -1059,7 +1064,7 @@ func (sc *sqlContext) getMySQLVersion() *util.MySQLVersion {
 
 	version := util.ParseVersion(versionString)
 	if version.IsValid() {
-		sc.kvCache.Set(sqlCtxKVMySQLVersionKey, versionString)
+		sc.kvCache.Set(sqlCtxKVMySQLVersionKey, &version)
 	}
 	return &version
 }

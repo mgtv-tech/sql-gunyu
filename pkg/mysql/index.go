@@ -1092,7 +1092,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 	//               └── 跳过？ 实际可以考虑index merge的情况，不过过于复杂，暂时先跳过 @TODO
 
 	messages := []string{}
-	SQLs := []string{}
+	SQL := ""
 
 	// 是否有公共索引，和index merge没有关系
 	// 找出公共列，在公共列上建立新索引
@@ -1202,7 +1202,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 						"NewIndexSelectivity": selectivityPrintText(newIndex.selectivity),
 						"NewIndexColumn":      strings.Join(newIndexCols, ","),
 					}))
-				SQLs = append(SQLs, i.createIndexSQL(i.table.Table.Name.O, newIndex, false))
+				SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
 			} else {
 				newIndexColsSelectivity := util.EachForGet(newIndex.cols(), func(i int) string {
 					return selectivityPrintText(newIndex.get(i).getStat().GetSelectivity())
@@ -1222,7 +1222,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 				messages = append(messages,
 					locale.Localize(i.ctx.GetLanguage(), suggest, suggestParams))
 
-				SQLs = append(SQLs, i.createIndexSQL(i.table.Table.Name.O, newIndex, false))
+				SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
 			}
 		} else {
 			// 已存在索引更佳
@@ -1256,8 +1256,8 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 		if len(message) > 0 {
 			suggest.Text = append(suggest.Text, message)
 		}
-		if len(SQLs) > 0 {
-			suggest.SQL = append(suggest.SQL, SQLs...)
+		if len(SQL) > 0 {
+			suggest.SQL = append(suggest.SQL, SQL)
 		}
 	}
 
@@ -1450,10 +1450,12 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	}
 
 	hintIndexes.Sort(func(i, j int) bool {
-		return hintIndexes.Get(i).better(hintIndexes.Get(j))
+		return hintIndexes.Get(i).selectivity > hintIndexes.Get(j).selectivity
+		//return hintIndexes.Get(i).better(hintIndexes.Get(j))
 	})
 	commonColIndexes.Sort(func(i, j int) bool {
-		return commonColIndexes.Get(i).better(commonColIndexes.Get(j))
+		return commonColIndexes.Get(i).selectivity > commonColIndexes.Get(j).selectivity
+		// return commonColIndexes.Get(i).better(commonColIndexes.Get(j))
 	})
 
 	newIndexes = i.findQualifiedNewIndex(newIndexes)
@@ -1475,7 +1477,7 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	maxOther := commonColIndexes.Get(0)
 
 	messages := []string{}
-	SQLs := []string{}
+	SQL := ""
 	if i.isForceIndex {
 		if !i.hintCoverCommon() {
 			// force index 没有覆盖公共字段，所以建议取消 force index
@@ -1590,7 +1592,7 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 					"NewIndexColumn":      strings.Join(newIndexCols, ","),
 				}))
 		}
-		SQLs = append(SQLs, i.createIndexSQL(i.tableInfo.TableNameO, newIndex, false))
+		SQL = i.createIndexSQL(i.tableInfo.TableNameO, newIndex, false)
 	}
 
 	if len(messages) > 0 {
@@ -1602,8 +1604,8 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 		if len(message) > 0 {
 			suggest.Text = append(suggest.Text, message)
 		}
-		if len(SQLs) > 0 {
-			suggest.SQL = append(suggest.SQL, SQLs...)
+		if len(SQL) > 0 {
+			suggest.SQL = append(suggest.SQL, SQL)
 		}
 	}
 }
@@ -1746,14 +1748,10 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 			message := strings.Join(messages, joinOp)
 
 			suggest := &IndexSuggestionOptimizeIndex{
-				Text: []string{},
+				Text: []string{message},
 				SQL:  []string{},
 			}
 			i.suggestion.Optimize = append(i.suggestion.Optimize, suggest)
-
-			if len(message) > 0 {
-				suggest.Text = append(suggest.Text, message)
-			}
 		}
 
 		// order 字段没有索引

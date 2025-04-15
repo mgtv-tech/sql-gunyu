@@ -232,6 +232,7 @@ func (tis *tableIndexStats) Expired() bool {
 func (tii *tableIndexInfo) GetStats() *tableIndexStats {
 	if tii.Stats.Expired() {
 		tii.tableInfo.updateIndexStats()
+		tii.Stats.UpdatedTime = time.Now()
 	}
 	return &tii.Stats
 }
