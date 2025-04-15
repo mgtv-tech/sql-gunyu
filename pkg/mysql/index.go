@@ -1677,7 +1677,7 @@ func (i *indexSuggestionDecisionStrategy) findLowCostNewIndexes(newIndexes *coll
 		rows1 := lowcostIndex.selectivity * tableRows
 		rows2 := cur.selectivity * tableRows
 		diff2 := rows1 - rows2
-		if diff < 0.05 || diff2 < 10000 {
+		if diff < 0.05 && diff2 < 50000 {
 			// 因为暂时无分布数据，所以如果存在range，则可能导致大范围扫描，应该跳过这种情况
 			// @TODO 后续有列统计柱状图，则改进
 			if len(cur.getColsByTpMask(tableColOpTypeRange)) == 0 {
