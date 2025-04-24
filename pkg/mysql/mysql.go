@@ -10,10 +10,12 @@ import (
 	"github.com/ikenchina/sql-GunYu/pkg/collections"
 )
 
+// SQLAuditRuleResult represents the result of an SQL audit rule
 type SQLAuditResult struct {
 	Result []*SQLAuditRuleResult `json:"result"`
 }
 
+// SQLExplainResult represents the result of an SQL explain
 type SQLExplainResult struct {
 	SQL               string       `json:"sql"`
 	ExplainRowHeaders []string     `json:"explainRowHeaders"`
@@ -21,22 +23,26 @@ type SQLExplainResult struct {
 	QueryCost         float64      `json:"queryCost"`
 }
 
+// SQLIndexSuggestion represents the result of an SQL index suggestion
 type SQLIndexSuggestion struct {
 	Suggestion []*IndexSuggestion `json:"suggestion"`
 	Explain    *SQLExplainResult  `json:"explain"`
 }
 
+// Context represents the context for SQL operations
 type Context struct {
 	Context  context.Context
 	Language string
 	Schema   string // current schema, use db_name or speciy in DSN
 }
 
+// Audit SQL audits the given SQL statement and returns the audit result
 func (mg *MysqlGroup) Audit(ctx *Context, sql string) (*SQLAuditResult, error) {
 	sqlCtx := mg.newSQLContext(ctx)
 	return mg.auditSQL(sqlCtx, sql)
 }
 
+// SuggestIndex suggests indexes for the given SQL statement
 func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestion, error) {
 	sqlCtx := mg.newSQLContext(ctx)
 	expRes, err := mg.queryExplain(sqlCtx, sql)
@@ -58,6 +64,7 @@ func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestio
 	return suggestion, nil
 }
 
+// ExplainSQL explains the given SQL statement and returns the explain result
 func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*SQLExplainResult, error) {
 	return mg.queryExplain(mg.newSQLContext(ctx), sql)
 }
@@ -104,6 +111,7 @@ func newRuleHandlerCtx(ctx *sqlContext, rules map[string]*AuditRuleItem, sql str
 	return handlerCtx
 }
 
+// MysqlInstanceConfig represents the configuration for a MySQL instance
 type MysqlInstanceConfig struct {
 	Name      string
 	Role      MysqlInstanceRole
