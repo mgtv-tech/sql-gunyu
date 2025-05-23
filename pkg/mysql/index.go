@@ -278,7 +278,10 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 
 		// whereExpr
 		if stmt.Where != nil {
-			tc2.whereExpr = sqlAbstractTableColExprToDnf(tc2.parseWhereExpr(stmt.Where))
+			expr := sqlAbstractTableColExprToDnf(tc2.parseWhereExpr(stmt.Where))
+			if len(expr.exprs) > 0 {
+				tc2.whereExpr = expr
+			}
 		}
 
 		// having
@@ -3447,6 +3450,9 @@ func sqlAbstractTableColExprToDnf(expr sqlAbstractTableExpr) sqlAbstractTableCol
 }
 
 func sqlAbstractTableColExprToDnfSlice(expr sqlAbstractTableExpr) [][]*sqlAbstractTableColExpr {
+	if expr == nil {
+		return nil
+	}
 	switch e := expr.(type) {
 	case *sqlAbstractTableColExpr: // leaf node
 		return [][]*sqlAbstractTableColExpr{{e}}
@@ -3465,8 +3471,9 @@ func sqlAbstractTableColExprToDnfSlice(expr sqlAbstractTableExpr) [][]*sqlAbstra
 		}
 		return sqlAbstractTableExprCartesianProduct(results)
 	default:
-		panic(fmt.Sprintf("unknown table expr type: %T", expr))
+		slog.Error("unknown table expr type", "type", fmt.Sprintf("%T", expr))
 	}
+	return nil
 }
 
 func sqlAbstractTableExprCartesianProduct(lists [][][]*sqlAbstractTableColExpr) [][]*sqlAbstractTableColExpr {
