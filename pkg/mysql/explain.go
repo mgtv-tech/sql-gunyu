@@ -243,7 +243,8 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		// rows
 		// 有这么多数据满足索引条件
 		for _, rule := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyRows) {
-			if row.Rows.RawValue > rule.Params["max_rows"].(int64) {
+			maxRow, ok := rule.Params["max_rows"].(int64)
+			if ok && row.Rows.RawValue > maxRow {
 				row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
 					Level: rule.Level,
 					Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
@@ -254,7 +255,8 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		if row.Filtered > 0 {
 			qRows := int64(float64(row.Rows.RawValue) * (float64(row.Filtered) / 100.0))
 			for _, rule := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyFilter) {
-				if qRows > rule.Params["max_rows"].(int64) {
+				maxRow, ok := rule.Params["max_rows"].(int64)
+				if ok && qRows > maxRow {
 					row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
 						Level: rule.Level,
 						Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
