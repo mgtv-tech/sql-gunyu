@@ -3364,7 +3364,8 @@ func (s *sqlAbstractIndexColExpr) better(o *sqlAbstractIndexColExpr) bool {
 	equal := (diff > 0 && diff < 0.05) || (diff < 0 && diff > -0.05)
 	if equal {
 		// @TODO 继续看谁的排序分组列多?
-		return s.len() > o.len()
+		//return s.len() > o.len()
+		return false
 	}
 	return s.selectivity > o.selectivity
 }

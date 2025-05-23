@@ -549,7 +549,10 @@ func astCreateTableStmtToTableInfo(sc *sqlContext, schemaName string, createStmt
 	for _, cons := range createStmt.Constraints {
 		if cons.Tp == ast.ConstraintPrimaryKey ||
 			cons.Tp == ast.ConstraintIndex ||
-			cons.Tp == ast.ConstraintUniqIndex {
+			cons.Tp == ast.ConstraintKey ||
+			cons.Tp == ast.ConstraintUniqIndex ||
+			cons.Tp == ast.ConstraintUniq ||
+			cons.Tp == ast.ConstraintUniqKey {
 			if cons.Tp == ast.ConstraintPrimaryKey {
 				hasPrimary = true
 				if cons.Name == "" {
