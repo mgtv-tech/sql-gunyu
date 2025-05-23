@@ -91,7 +91,7 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 				noUseIndexRows = append(noUseIndexRows, &res)
 			}
 		}
-		if res.SelectType.RawValue == explainAccessTypeIndex {
+		if res.AccessType.RawValue == explainAccessTypeIndex {
 			fullScanIndexRows = append(fullScanIndexRows, &res)
 		}
 	}
@@ -115,27 +115,33 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 	// full table scan
 	for _, row := range fullScanTableRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
-		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
-
+		if len(tableSuggestion.Optimize) > 0 {
+			suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
+		}
 	}
 
 	for _, row := range noUseIndexRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
-		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
+		if len(tableSuggestion.Optimize) > 0 {
+			suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
+		}
 	}
 
-	// scan entire index
 	for _, row := range fullScanIndexRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
+		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
-		tableSuggestion.Warning = append(tableSuggestion.Warning,
-			locale.Localize(ctx.GetLanguage(), &i18n.Message{ID: "IndexSuggestionExplainAccessTypeIndexWarning",
-				Other: "扫描{{.Index}}索引，请确认where条件是否有效或者查询范围过大"},
-				map[string]interface{}{
-					"Index": row.Key,
-				}))
+		tableSuggestion.Optimize = append(tableSuggestion.Optimize, &IndexSuggestionOptimizeIndex{
+			Text: []string{
+				locale.Localize(ctx.GetLanguage(), &i18n.Message{ID: "IndexSuggestionExplainAccessTypeIndexCheckWhere",
+					Other: "由于数据库全量扫描整个{{.Index}}索引，请确认where条件是否有效或者查询范围过大"},
+					map[string]interface{}{
+						"Index": row.Key,
+					},
+				)},
+		})
 	}
 
 	return suggestions, nil
