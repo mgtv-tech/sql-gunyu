@@ -3460,14 +3460,20 @@ func sqlAbstractTableColExprToDnfSlice(expr sqlAbstractTableExpr) [][]*sqlAbstra
 		// or node : dnf recursively and combine results
 		result := [][]*sqlAbstractTableColExpr{}
 		for _, child := range e.expr {
-			result = append(result, sqlAbstractTableColExprToDnfSlice(child)...)
+			childExprs := sqlAbstractTableColExprToDnfSlice(child)
+			if len(childExprs) > 0 {
+				result = append(result, childExprs...)
+			}
 		}
 		return result
 	case *sqlAbstractTableAndExpr:
 		// and node : cartesian product of child results
 		results := [][][]*sqlAbstractTableColExpr{}
 		for _, child := range e.expr {
-			results = append(results, sqlAbstractTableColExprToDnfSlice(child))
+			childExprs := sqlAbstractTableColExprToDnfSlice(child)
+			if len(childExprs) > 0 {
+				results = append(results, childExprs)
+			}
 		}
 		return sqlAbstractTableExprCartesianProduct(results)
 	default:
