@@ -1,13 +1,17 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"html/template"
 	"sync"
 
 	"github.com/pingcap/tidb/pkg/parser"
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 
 	"github.com/ikenchina/sql-GunYu/pkg/collections"
+	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
 )
 
 // SQLAuditRuleResult represents the result of an SQL audit rule
@@ -25,8 +29,77 @@ type SQLExplainResult struct {
 
 // SQLIndexSuggestion represents the result of an SQL index suggestion
 type SQLIndexSuggestion struct {
-	Suggestion []*IndexSuggestion `json:"suggestion"`
-	Explain    *SQLExplainResult  `json:"explain"`
+	Suggestion     []*IndexSuggestion `json:"suggestion"`
+	SuggestionText string             `json:"suggestion_text"`
+	Explain        *SQLExplainResult  `json:"explain"`
+}
+
+const indexEvaluationTemplate = `# 索引评估
+
+> **优化建议只能作为参考，需要DBA来决定如何优化。**
+
+{{range .Suggestion}}
+## 库表 {{.Table}}
+
+
+**现状分析**
+
+{{range .Diagnosis}}- {{.}}
+{{end}}
+
+
+
+**优化建议**
+
+{{range .Optimize}}
+{{.Problem}}。
+{{range joinTextAndSQL .Text .SQL}}- {{.}}
+{{end}}
+{{end}}
+
+
+
+**表基本信息**   
+- 表的总行数：{{.TableInfo.Rows}}
+- 列信息：{{range .TableInfo.Columns}}
+  - {{.}}{{end}}
+- 索引信息：{{range .TableInfo.Indexes}}
+  - {{.}}{{end}}
+
+{{end}}
+
+
+
+# 依据
+
+- 列选择率： 公式（` + "`" + `100 * 列基数/总行数` + "`" + `），列选择率越高表示过滤性更好，更适合创建索引。
+- 创建新索引的逻辑： 提取出SQL中公共的等值列、范围列、排序和分组列，再对他们根据选择率进行排序，依次从高到低选择这些列来创建新索引。
+
+`
+
+func (is *SQLIndexSuggestion) formatMarkdownText(ctx *sqlContext) string {
+
+	msgOr := locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageOr, nil)
+	joinTextAndSQL := func(texts, sqls []string) []string {
+		var result []string
+		for i, text := range texts {
+			if i < len(sqls) {
+				prefix := ""
+				if i > 0 {
+					prefix = msgOr
+				}
+				result = append(result, fmt.Sprintf("%s%s, SQL: `%s`", prefix, text, sqls[i]))
+			}
+		}
+		return result
+	}
+
+	buffer := bytes.Buffer{}
+	tmpl := template.Must(template.New("suggestion").Funcs(template.FuncMap{
+		"joinTextAndSQL": joinTextAndSQL,
+	}).Parse(indexEvaluationTemplate))
+	tmpl.Execute(&buffer, is)
+	return buffer.String()
 }
 
 // Context represents the context for SQL operations
@@ -42,8 +115,27 @@ func (mg *MysqlGroup) Audit(ctx *Context, sql string) (*SQLAuditResult, error) {
 	return mg.auditSQL(sqlCtx, sql)
 }
 
+type SuggestIndexOption func(*indexSuggestOptions)
+
+type indexSuggestOptions struct {
+	textFormat string //
+}
+
+func WithTextFormat(format string) SuggestIndexOption {
+	return func(opts *indexSuggestOptions) {
+		opts.textFormat = format
+	}
+}
+
 // SuggestIndex suggests indexes for the given SQL statement
-func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestion, error) {
+func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string, options ...SuggestIndexOption) (*SQLIndexSuggestion, error) {
+
+	opts := &indexSuggestOptions{}
+
+	for _, option := range options {
+		option(opts)
+	}
+
 	sqlCtx := mg.newSQLContext(ctx)
 	expRes, err := mg.queryExplain(sqlCtx, sql)
 	if err != nil {
@@ -60,6 +152,11 @@ func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string) (*SQLIndexSuggestio
 	if err != nil {
 		return nil, err
 	}
+
+	if opts.textFormat == "markdown" {
+		suggestion.SuggestionText = suggestion.formatMarkdownText(sqlCtx)
+	}
+
 	suggestion.Explain = expRes
 	return suggestion, nil
 }

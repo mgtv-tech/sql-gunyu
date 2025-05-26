@@ -20,17 +20,22 @@ import (
 )
 
 var (
-	IndexSuggestionMessageJoin = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: "，"}
-	IndexSuggestionWarning     = &i18n.Message{ID: "IndexSuggestionWarning",
+	IndexSuggestionMessageJoin      = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: "，"}
+	IndexSuggestionMessageOr        = &i18n.Message{ID: "IndexSuggestionMessageOr", Other: "或者"}
+	IndexSuggestionColumnStatsIndex = &i18n.Message{ID: "IndexSuggestionColumnInfo",
+		Other: "列基数{{.Cardinality}}，选择率{{.Selectivity}}（来自MySQL统计表）"}
+	IndexSuggestionColumnStatsSample = &i18n.Message{ID: "IndexSuggestionColumnStatsSample",
+		Other: "列基数{{.Cardinality}}，选择率{{.Selectivity}}（来自采样，采样{{.SampleRows}}行数据，数据可能不准确）"}
+	IndexSuggestionWarning = &i18n.Message{ID: "IndexSuggestionWarning",
 		Other: "索引推荐只能作为参考，具体是否创建索引需要DBA来决定，数据来自采样，可能不准确"}
 	IndexSuggestionWarningColumnSelectivity = &i18n.Message{ID: "IndexSuggestionWarningColumnSelectivity",
 		Other: "列({{.Column}})的选择度({{.Selectivity}})太低，不适合创建索引"}
 	IndexSuggestionWarningColumnType = &i18n.Message{ID: "IndexSuggestionWarningColumnType", Other: "列({{.Column}})的类型不适合创建索引"}
 	causalMessageKey                 = "CausalMessage"
 	IndexSuggestionNewSingle         = &i18n.Message{ID: "IndexSuggestionNewSingle",
-		Other: "{{.CausalMessage}}在列({{.Column}})上创建单列索引，选择度({{.Selectivity}})"}
+		Other: "在列({{.Column}})上创建单列索引，选择度({{.Selectivity}})"}
 	IndexSuggestionNewCombine = &i18n.Message{ID: "IndexSuggestionNewCombine",
-		Other: "{{.CausalMessage}}在列({{.Column}})上创建联合索引，列的选择度分别是({{.ColumnSelectivity}})，估算出的索引选择度是({{.Selectivity}})"}
+		Other: "在列({{.Column}})上创建联合索引，列的选择度分别是({{.ColumnSelectivity}})，估算出的索引选择度是({{.Selectivity}})"}
 	IndexSuggestionNewIndexIsBetter = &i18n.Message{ID: "IndexSuggestionNewIndexIsBetter",
 		Other: "可以在列({{.NewIndexColumn}})上创建更优的索引，选择度是({{.NewIndexSelectivity}})"}
 
@@ -58,6 +63,11 @@ var (
 		Other: "force index 的索引({{.Index}})没有覆盖排序或分组列({{.Column}})，所以建议移除 force index"}
 	IndexSuggestionHintIgnoreNoEqualNoCoverOrderGroupCols = &i18n.Message{ID: "IndexSuggestionHintIgnoreNoEqualNoCoverOrderGroupCols",
 		Other: "使用了ignore index 的索引({{.Index}})，导致有覆盖排序或分组列({{.Column}})无法使用索引，所以建议移除 force index"}
+
+	IndexSuggestionTableInfoIndexInfo = &i18n.Message{
+		ID:    "IndexSuggestionTableInfoIndexInfo",
+		Other: "索引{{.Index}}：覆盖了列({{.Columns}})，选择度({{.Selectivity}})",
+	}
 )
 
 func (mg *MysqlGroup) suggestIndexByTable(ctx *sqlContext, tables []string) (*SQLIndexSuggestion, error) {
@@ -134,13 +144,12 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		tableSuggestion.Optimize = append(tableSuggestion.Optimize, &IndexSuggestionOptimizeIndex{
-			Text: []string{
-				locale.Localize(ctx.GetLanguage(), &i18n.Message{ID: "IndexSuggestionExplainAccessTypeIndexCheckWhere",
-					Other: "由于数据库全量扫描整个{{.Index}}索引，请确认where条件是否有效或者查询范围过大"},
-					map[string]interface{}{
-						"Index": row.Key,
-					},
-				)},
+			Text: []string{locale.Localize(ctx.GetLanguage(), &i18n.Message{ID: "IndexSuggestionExplainAccessTypeIndexCheckWhere",
+				Other: "由于数据库全量扫描整个{{.Index}}索引，请确认where条件是否有效或者查询范围过大"},
+				map[string]interface{}{
+					"Index": row.Key,
+				},
+			)},
 		})
 	}
 
@@ -674,23 +683,28 @@ type sqlAbstractTable struct {
 }
 
 type IndexSuggestion struct {
-	Table    string                          `json:"table"`
-	Optimize []*IndexSuggestionOptimizeIndex `json:"optimize"`
-	Warning  []string                        `json:"warning"`
+	Table     string                          `json:"table"`
+	Diagnosis []string                        `json:"diagnosis"`
+	Optimize  []*IndexSuggestionOptimizeIndex `json:"optimize"`
+	TableInfo IndexSuggestionTableInfo        `json:"table_info"`
+}
+
+type IndexSuggestionTableInfo struct {
+	Rows    int64    `json:"rows"`
+	Columns []string `json:"columns"`
+	Indexes []string `json:"indexes"`
 }
 
 func newIndexSuggestion(table string, lang string) *IndexSuggestion {
 	return &IndexSuggestion{
 		Table: table,
-		Warning: []string{
-			locale.Localize(lang, IndexSuggestionWarning, nil),
-		},
 	}
 }
 
 type IndexSuggestionOptimizeIndex struct {
-	Text []string `json:"text"`
-	SQL  []string `json:"sql"`
+	Problem string   `json:"problem"`
+	Text    []string `json:"text"` // The elements are in an OR relationship.
+	SQL     []string `json:"sql"`  // The elements are in an OR relationship.
 }
 
 func newIndexSuggestionOptimizeIndex() *IndexSuggestionOptimizeIndex {
@@ -701,7 +715,7 @@ func newIndexSuggestionOptimizeIndex() *IndexSuggestionOptimizeIndex {
 }
 
 func selectivityPrintText(selectivity float32) string {
-	return strconv.FormatFloat(float64(selectivity*100), 'f', 4, 64) + "%"
+	return strconv.FormatFloat(float64(selectivity*100), 'f', 5, 64) + "%"
 }
 
 func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, explainRow *ExplainRow, lang string, suggestion *IndexSuggestion) {
@@ -810,7 +824,7 @@ type cnfIndexes struct {
 	cnf    *sqlAbstractIndexColExpr
 }
 
-func (i *indexSuggestionDecisionStrategy) action() {
+func (isd *indexSuggestionDecisionStrategy) action() {
 
 	// @TODO
 	// 如果建立新索引，要评估以下情况，也要告诉用户：
@@ -835,17 +849,61 @@ func (i *indexSuggestionDecisionStrategy) action() {
 	// └── 否
 	//     └── miss index 逻辑
 	//
-	if !i.init() {
+	if !isd.init() {
 		return
 	}
 
-	if i.abstractTable.checkHint {
-		i.hintIndex()
-	} else if i.possibleIndexes.hasMissIndexCNF() {
-		i.missIndex()
+	if isd.abstractTable.checkHint {
+		isd.hintIndex()
+	} else if isd.possibleIndexes.hasMissIndexCNF() {
+		isd.missIndex()
 	} else {
-		i.optimizeIndex()
+		isd.optimizeIndex()
 	}
+
+	isd.suggestion.TableInfo.Rows = isd.tableInfo.Table.GetStats().GetTableRows()
+
+	util.EachDo(isd.tableInfo.Table.Indexes, func(idx *tableIndexInfo) {
+		idxText := locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionTableInfoIndexInfo, map[string]interface{}{
+			"Index": idx.cons.Name,
+			"Columns": strings.Join(util.EachForGet(idx.cons.Keys, func(i int) string {
+				return idx.cons.Keys[i].Column.OrigColName()
+			}), ","),
+			"Selectivity": selectivityPrintText(idx.GetSelectivity()),
+		})
+
+		isd.suggestion.TableInfo.Indexes = append(isd.suggestion.TableInfo.Indexes, idxText)
+	})
+
+	colsInfo := map[string]string{}
+	isd.possibleIndexes.cols.Each(func(key string, col *sqlAbstractTableColExpr) {
+		if _, ok := colsInfo[col.Col]; ok {
+			return
+		}
+		colInfo := isd.colStatsToText(col)
+		colsInfo[col.Col] = colInfo
+		text := col.Col + " : " + colInfo
+		isd.suggestion.TableInfo.Columns = append(isd.suggestion.TableInfo.Columns, text)
+	})
+}
+
+func (isd *indexSuggestionDecisionStrategy) colStatsToText(col *sqlAbstractTableColExpr) string {
+	st := col.getStat()
+	if st != nil {
+		if st.statsFromIndex {
+			return locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionColumnStatsIndex, map[string]interface{}{
+				"Cardinality": st.cardinality,
+				"Selectivity": selectivityPrintText(st.selectivity),
+			})
+		} else {
+			return locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionColumnStatsSample, map[string]interface{}{
+				"Cardinality": st.cardinality,
+				"Selectivity": selectivityPrintText(st.selectivity),
+				"SampleRows":  st.rows,
+			})
+		}
+	}
+	return ""
 }
 
 func (isd *indexSuggestionDecisionStrategy) missIndex() {
@@ -860,14 +918,14 @@ func (isd *indexSuggestionDecisionStrategy) missIndex() {
 	ignoreSelCols, ignoreSelSelectivity, ignoreTpCols, _ := missIndexes.getIgnoreCols()
 	if len(ignoreSelCols) > 0 || len(ignoreTpCols) > 0 {
 		if len(ignoreSelCols) > 0 {
-			isd.suggestion.Warning = append(isd.suggestion.Warning, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionWarningColumnSelectivity,
+			isd.suggestion.Diagnosis = append(isd.suggestion.Diagnosis, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionWarningColumnSelectivity,
 				map[string]interface{}{
 					"Column":      strings.Join(ignoreSelCols, ","),
 					"Selectivity": strings.Join(ignoreSelSelectivity, ","),
 				}))
 		}
 		if len(ignoreTpCols) > 0 {
-			isd.suggestion.Warning = append(isd.suggestion.Warning, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionWarningColumnType,
+			isd.suggestion.Diagnosis = append(isd.suggestion.Diagnosis, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionWarningColumnType,
 				map[string]interface{}{
 					"Column": strings.Join(ignoreTpCols, ","),
 				}))
@@ -941,14 +999,25 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 	msg := isd.ctx.GetContextValueString(causalMessageKey)
 	tableName := isd.tableInfo.TableNameO
 
+	if len(msg) != 0 {
+		newIndex.Problem = msg
+	} else {
+		newIndex.Problem = locale.Localize(isd.ctx.GetLanguage(), &i18n.Message{
+			ID:    "IndexSuggestionNewIndexProblem",
+			Other: "列({{.Columns}})缺乏索引",
+		}, map[string]interface{}{
+			"Columns": strings.Join(possibleIndex.colNames(), ","),
+		})
+		possibleIndex.colNames()
+	}
+
 	if enableSingleColIndex || possibleIndex.len() == 1 {
 		// 单列索引
 		indexCol := possibleIndex.get(0)
 		newIndex.Text = append(newIndex.Text, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionNewSingle,
 			map[string]interface{}{
-				"Column":         indexCol.Col,
-				"Selectivity":    selectivityPrintText(indexCol.getStat().GetSelectivity()),
-				causalMessageKey: msg,
+				"Column":      indexCol.Col,
+				"Selectivity": selectivityPrintText(indexCol.getStat().GetSelectivity()),
 			}))
 		newIndex.SQL = append(newIndex.SQL, isd.createIndexSQL(tableName, possibleIndex, true))
 	}
@@ -968,7 +1037,6 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 				"Column":            strings.Join(colNames, ","),
 				"ColumnSelectivity": strings.Join(colSels, ","),
 				"Selectivity":       selectivityPrintText(possibleIndex.selectivity),
-				causalMessageKey:    msg,
 			}))
 		newIndex.SQL = append(newIndex.SQL, isd.createIndexSQL(tableName, possibleIndex, false))
 	}
@@ -1101,6 +1169,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 	//               └── 跳过？ 实际可以考虑index merge的情况，不过过于复杂，暂时先跳过 @TODO
 
 	messages := []string{}
+	problems := []string{}
 	SQL := ""
 
 	// 是否有公共索引，和index merge没有关系
@@ -1191,17 +1260,17 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 
 			newIndex = i.findLowCostNewIndexes(adequateNewIndexes)
 
-			newIndexCols := util.EachForGet[*sqlAbstractTableColExpr, string](newIndex.cols(), func(i int) string {
+			newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
 				return newIndex.get(i).Col
 			})
 
 			if commonColIndexes.Len() > 0 {
 				maxCommonIndex := commonColIndexes.GetUncheck(0)
-				messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
 					map[string]interface{}{
 						"Index":       maxCommonIndex.id,
 						"Selectivity": selectivityPrintText(maxCommonIndex.selectivity),
-						"Column": strings.Join(util.EachForGet[*sqlAbstractTableColExpr, string](maxCommonIndex.cols(),
+						"Column": strings.Join(util.EachForGet(maxCommonIndex.cols(),
 							func(i int) string {
 								return maxCommonIndex.get(i).Col
 							}), ","),
@@ -1218,11 +1287,13 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 				})
 
 				causalMsg := i.ctx.GetContextValueString(causalMessageKey)
+				if len(causalMsg) > 0 {
+					problems = append(problems, causalMsg)
+				}
 				suggest := IndexSuggestionNewSingle
 				suggestParams := map[string]interface{}{
-					"Selectivity":    selectivityPrintText(newIndex.selectivity),
-					"Column":         strings.Join(newIndexCols, ","),
-					causalMessageKey: causalMsg,
+					"Selectivity": selectivityPrintText(newIndex.selectivity),
+					"Column":      strings.Join(newIndexCols, ","),
 				}
 				if newIndex.len() > 1 {
 					suggest = IndexSuggestionNewCombine
@@ -1262,6 +1333,9 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 		joinOp := locale.Localize(i.ctx.GetLanguage(), IndexSuggestionMessageJoin, nil)
 		message := strings.Join(messages, joinOp)
 
+		if len(problems) > 0 {
+			suggest.Problem = strings.Join(problems, joinOp)
+		}
 		if len(message) > 0 {
 			suggest.Text = append(suggest.Text, message)
 		}
@@ -1269,7 +1343,6 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			suggest.SQL = append(suggest.SQL, SQL)
 		}
 	}
-
 }
 
 func (i *indexSuggestionDecisionStrategy) init() bool {

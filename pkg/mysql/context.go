@@ -495,7 +495,7 @@ func (sc *sqlContext) GetColumnStats(schema string, table string, columns []stri
 			if index != nil && !index.CompositeIndex() {
 				car, row := index.GetCardinarlity()
 				if car > 0 {
-					stats.Set(plainCols[i], newColumnInfoStats(car, row))
+					stats.Set(plainCols[i], newColumnInfoStats(car, row, true))
 				} else {
 					indexCols = append(indexCols, plainCols[i])
 					indexNames = append(indexNames, index.cons.Name)
@@ -515,7 +515,7 @@ func (sc *sqlContext) GetColumnStats(schema string, table string, columns []stri
 		for i, col := range indexCols {
 			idx := td.GetIndexStats(indexNames[i])
 			if idx != nil && len(idx.Cols) == 1 && idx.Cardinality > 0 {
-				stats.Set(col, newColumnInfoStats(idx.Cardinality, idx.TableRows))
+				stats.Set(col, newColumnInfoStats(idx.Cardinality, idx.TableRows, true))
 			} else {
 				plainCols = append(plainCols, col)
 			}
@@ -530,7 +530,7 @@ func (sc *sqlContext) GetColumnStats(schema string, table string, columns []stri
 		}
 		if len(cards) == len(plainCols) {
 			for i := 0; i < len(cards); i++ {
-				stats.Set(plainCols[i], newColumnInfoStats(cards[i], rows))
+				stats.Set(plainCols[i], newColumnInfoStats(cards[i], rows, false))
 			}
 		}
 	}
@@ -859,7 +859,7 @@ func (sc *sqlContext) updateTableIndexStats(schema, table string, tableInfo *tab
 					car := idx.Cardinalities[0]
 					ci := tableInfo.GetColumnByName(col)
 					if ci != nil {
-						ci.SetStats(newColumnInfoStats(car, idx.TableRows))
+						ci.SetStats(newColumnInfoStats(car, idx.TableRows, true))
 					}
 				}
 			} else {
@@ -870,7 +870,7 @@ func (sc *sqlContext) updateTableIndexStats(schema, table string, tableInfo *tab
 							car := idx.Cardinalities[i]
 							ci := tableInfo.GetColumnByName(col)
 							if ci != nil {
-								ci.SetStats(newColumnInfoStats(car, idx.TableRows))
+								ci.SetStats(newColumnInfoStats(car, idx.TableRows, true))
 							}
 							break
 						}

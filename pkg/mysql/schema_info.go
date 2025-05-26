@@ -302,14 +302,16 @@ type columnInfoStats struct {
 	cardinality      int64
 	rows             int64
 	statsUpdatedTime time.Time
+	statsFromIndex   bool
 }
 
-func newColumnInfoStats(cardinality, rows int64) *columnInfoStats {
+func newColumnInfoStats(cardinality, rows int64, statsFromIndex bool) *columnInfoStats {
 	return &columnInfoStats{
 		cardinality:      cardinality,
 		rows:             rows,
 		selectivity:      float32(cardinality) / float32(rows),
 		statsUpdatedTime: time.Now(),
+		statsFromIndex:   statsFromIndex,
 	}
 }
 
