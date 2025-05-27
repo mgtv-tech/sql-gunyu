@@ -13,9 +13,9 @@ import (
 	"github.com/pingcap/tidb/pkg/parser"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 
-	"github.com/ikenchina/sql-GunYu/pkg/collections"
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
-	"github.com/ikenchina/sql-GunYu/pkg/util"
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 type RuleHandlerCtx struct {

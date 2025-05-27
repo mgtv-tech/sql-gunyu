@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
 func TestIndex(t *testing.T) {

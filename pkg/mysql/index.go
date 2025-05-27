@@ -13,10 +13,10 @@ import (
 	"github.com/pingcap/tidb/pkg/parser/opcode"
 	"github.com/pingcap/tidb/pkg/parser/test_driver"
 
-	"github.com/ikenchina/sql-GunYu/pkg/collections"
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/helper"
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
-	"github.com/ikenchina/sql-GunYu/pkg/util"
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 var (

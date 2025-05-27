@@ -1,4 +1,4 @@
-module github.com/ikenchina/sql-GunYu
+module git.imgo.tv/ft/sql-gunyu
 
 go 1.22.0
 

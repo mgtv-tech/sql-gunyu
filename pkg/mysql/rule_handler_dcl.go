@@ -1,7 +1,7 @@
 package mysql
 
 import (
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 )
 

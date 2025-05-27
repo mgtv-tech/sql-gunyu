@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 

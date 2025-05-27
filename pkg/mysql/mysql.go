@@ -10,8 +10,8 @@ import (
 	"github.com/pingcap/tidb/pkg/parser"
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 
-	"github.com/ikenchina/sql-GunYu/pkg/collections"
-	"github.com/ikenchina/sql-GunYu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
 // SQLAuditRuleResult represents the result of an SQL audit rule
@@ -70,7 +70,7 @@ const indexEvaluationTemplate = `# 索引评估
 
 
 
-# 依据
+## 说明
 
 - 列选择率： 公式（` + "`" + `100 * 列基数/总行数` + "`" + `），列选择率越高表示过滤性更好，更适合创建索引。
 - 创建新索引的逻辑： 提取出SQL中公共的等值列、范围列、排序和分组列，再对他们根据选择率进行排序，依次从高到低选择这些列来创建新索引。
