@@ -79,6 +79,10 @@ const indexEvaluationTemplate = `# 索引评估
 
 func (is *SQLIndexSuggestion) formatMarkdownText(ctx *sqlContext) string {
 
+	if len(is.Suggestion) == 0 {
+		return ""
+	}
+
 	msgOr := locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageOr, nil)
 	joinTextAndSQL := func(texts, sqls []string) []string {
 		var result []string
