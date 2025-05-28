@@ -66,9 +66,14 @@ func sqlJoinTableAliasHandler(ctx *RuleHandlerCtx) {
 		return
 	}
 
+	joinWhereColNoAliasRuleCheck := true
+	joinFieldNoAliasRuleCheck := true
+	joinFieldHasWildcardRuleCheck := true
+	joinNoJoinConditionRuleCheck := true
+
 	visitor := &helper.JoinVisitor{
 		CheckFunc: func(node *ast.SelectStmt) bool {
-			if joinWhereColNoAliasRule != nil && node.From.TableRefs.On != nil {
+			if joinWhereColNoAliasRuleCheck && joinWhereColNoAliasRule != nil && node.From.TableRefs.On != nil {
 				columnVisitor := &helper.ColumnVisitor{
 					CheckFunc: func(node *ast.ColumnName) bool {
 						if node.Table.String() == "" {
@@ -77,6 +82,7 @@ func sqlJoinTableAliasHandler(ctx *RuleHandlerCtx) {
 								Pos:  ctx.node.OriginTextPosition(),
 								Msg:  locale.Localize(ctx.GetLanguage(), joinWhereColNoAliasRule.Message, nil),
 							})
+							joinWhereColNoAliasRuleCheck = false
 							return true
 						}
 						return false
@@ -86,7 +92,7 @@ func sqlJoinTableAliasHandler(ctx *RuleHandlerCtx) {
 			}
 
 			if len(node.Fields.Fields) > 0 {
-				if joinFieldNoAliasRule != nil {
+				if joinFieldNoAliasRuleCheck && joinFieldNoAliasRule != nil {
 					for _, field := range node.Fields.Fields {
 						if field.Expr != nil {
 							col, ok := field.Expr.(*ast.ColumnNameExpr)
@@ -97,12 +103,14 @@ func sqlJoinTableAliasHandler(ctx *RuleHandlerCtx) {
 										Pos:  ctx.node.OriginTextPosition(),
 										Msg:  locale.Localize(ctx.GetLanguage(), joinFieldNoAliasRule.Message, nil),
 									})
+									joinFieldNoAliasRuleCheck = false
+									break
 								}
 							}
 						}
 					}
 				}
-				if joinFieldHasWildcardRule != nil {
+				if joinFieldHasWildcardRuleCheck && joinFieldHasWildcardRule != nil {
 					for _, field := range node.Fields.Fields {
 						if field.WildCard != nil {
 							ctx.AddResults(&SQLAuditRuleResult{
@@ -110,17 +118,19 @@ func sqlJoinTableAliasHandler(ctx *RuleHandlerCtx) {
 								Pos:  ctx.node.OriginTextPosition(),
 								Msg:  locale.Localize(ctx.GetLanguage(), joinFieldHasWildcardRule.Message, nil),
 							})
+							joinFieldHasWildcardRuleCheck = false
 						}
 					}
 				}
 			}
 
-			if joinNoJoinConditionRule != nil && node.From.TableRefs.On == nil {
+			if joinNoJoinConditionRuleCheck && joinNoJoinConditionRule != nil && node.From.TableRefs.On == nil {
 				ctx.AddResults(&SQLAuditRuleResult{
 					Rule: joinNoJoinConditionRule,
 					Pos:  ctx.node.OriginTextPosition(),
 					Msg:  locale.Localize(ctx.GetLanguage(), joinNoJoinConditionRule.Message, nil),
 				})
+				joinNoJoinConditionRuleCheck = false
 			}
 
 			return false

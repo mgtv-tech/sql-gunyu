@@ -55,6 +55,7 @@ func (r *ruleHandlerWhereTest) TestSQLNoWhereHandler() {
 		{sql: `SELECT * FROM users`, expected: []AuditRuleLevel{rule.Level}},
 		{sql: `SELECT * FROM users WHERE id in (select id from users) `, expected: []AuditRuleLevel{rule.Level}},
 		{sql: `SELECT * FROM users WHERE id in (select id from users WHERE age > 10) and age > 10`, expected: nil},
+		{sql: `SELECT * FROM (select id from users) `, expected: []AuditRuleLevel{rule.Level}},
 	}
 
 	r.RunTestCases([]string{SQLRuleNoWhereID}, testCases)

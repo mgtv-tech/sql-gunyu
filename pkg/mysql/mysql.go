@@ -44,18 +44,18 @@ const indexEvaluationTemplate = `# 索引评估
 ## 库表 {{.Table}}
 
 
-### **1.现状分析**
+### 1.现状分析
 
 {{range .Diagnosis}}- {{.}}
 {{end}}
 
 
 
-### **2.优化建议**
+### 2.优化建议
 
 {{if .Optimize}}
 {{range .Optimize}}
-{{.Problem}}。
+{{.Problem}}
 {{range joinTextAndSQL .Text .SQL}}- {{.}}
 {{end}}
 {{end}}
@@ -63,7 +63,7 @@ const indexEvaluationTemplate = `# 索引评估
 暂时无法给出建议。
 {{end}}
 
-### **3.表基本信息**   
+### 3.表基本信息 
 - 表的总行数：{{.TableInfo.Rows}}
 - 列信息：{{range .TableInfo.Columns}}
   - {{.}}{{end}}

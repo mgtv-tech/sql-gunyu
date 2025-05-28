@@ -15,17 +15,24 @@ import (
 
 func sqlNoWhereHandler(ctx *RuleHandlerCtx) {
 	rule := ctx.getAuditRuleByID(SQLRuleNoWhereID)
+	if rule == nil {
+		return
+	}
+
 	switch stmt := ctx.node.(type) {
 	case *ast.SelectStmt:
 		selectStmtVisitor := &helper.SelectStmtVisitor{}
 		stmt.Accept(selectStmtVisitor)
 		for _, selectStmt := range selectStmtVisitor.SelectStmt {
-			if selectStmt.Where == nil {
-				ctx.AddResults(&SQLAuditRuleResult{
-					Rule: rule,
-					Pos:  stmt.OriginTextPosition(),
-					Msg:  locale.Localize(ctx.GetLanguage(), locale.SQLRuleNoWhereMessage, nil),
-				})
+			if selectStmt.Where == nil && selectStmt.From != nil && selectStmt.From.TableRefs != nil && selectStmt.From.TableRefs.Left != nil {
+				_, fromTable := helper.ResultSetNodeToTableName(selectStmt.From.TableRefs.Left)
+				if fromTable != nil {
+					ctx.AddResults(&SQLAuditRuleResult{
+						Rule: rule,
+						Pos:  selectStmt.OriginTextPosition(),
+						Msg:  locale.Localize(ctx.GetLanguage(), locale.SQLRuleNoWhereMessage, nil),
+					})
+				}
 			}
 		}
 	}
@@ -493,8 +500,8 @@ func (m *matchCombineIndexInfo) Swap(i int, j int) {
 
 func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 	leftMostRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostID)
-	leftMostNotEqRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostNotEqID)
-	if leftMostRule == nil && leftMostNotEqRule == nil {
+	//leftMostNotEqRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostNotEqID)
+	if leftMostRule == nil {
 		return
 	}
 
@@ -556,26 +563,26 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 
 		matchPos0Indexes := []*matchCombineIndexInfo{}
 		matchPosNot0Indexes := []*matchCombineIndexInfo{}
-		matchPos0NotEqIndexes := []*matchCombineIndexInfo{}
+		//matchPos0NotEqIndexes := []*matchCombineIndexInfo{}
 		for _, idx := range matchCombineIndex {
 			sort.Sort(idx)
 			if idx.Cols[0].Pos != 0 {
 				matchPosNot0Indexes = append(matchPosNot0Indexes, idx)
 			} else {
 				matchPos0Indexes = append(matchPos0Indexes, idx)
-				if idx.Cols[0].Ops != opcode.EQ {
-					matchPos0NotEqIndexes = append(matchPos0NotEqIndexes, idx)
-				}
+				//if idx.Cols[0].Ops != opcode.EQ {
+				//matchPos0NotEqIndexes = append(matchPos0NotEqIndexes, idx)
+				//}
 			}
 		}
 
-		if len(matchPos0NotEqIndexes) > 0 && len(matchPos0NotEqIndexes) == len(matchPos0Indexes) {
-			ctx.AddResults(&SQLAuditRuleResult{
-				Rule: leftMostRule,
-				Pos:  matchPos0NotEqIndexes[0].Cols[0].Col.OriginTextPosition(),
-				Msg:  locale.Localize(ctx.GetLanguage(), leftMostNotEqRule.Message, nil),
-			})
-		}
+		// if len(matchPos0NotEqIndexes) > 0 && len(matchPos0NotEqIndexes) == len(matchPos0Indexes) {
+		// 	ctx.AddResults(&SQLAuditRuleResult{
+		// 		Rule: leftMostRule,
+		// 		Pos:  matchPos0NotEqIndexes[0].Cols[0].Col.OriginTextPosition(),
+		// 		Msg:  locale.Localize(ctx.GetLanguage(), leftMostNotEqRule.Message, nil),
+		// 	})
+		// }
 		if len(matchPosNot0Indexes) > 0 && len(matchPos0Indexes) == 0 {
 			ctx.AddResults(&SQLAuditRuleResult{
 				Rule: leftMostRule,

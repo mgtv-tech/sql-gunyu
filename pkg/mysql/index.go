@@ -126,7 +126,9 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 	for _, row := range fullScanTableRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
 		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
-		if len(tableSuggestion.Optimize) > 0 {
+		if len(tableSuggestion.Optimize) > 0 ||
+			len(tableSuggestion.TableInfo.Columns) > 0 ||
+			len(tableSuggestion.TableInfo.Indexes) > 0 {
 			suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		}
 	}
@@ -134,7 +136,9 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 	for _, row := range noUseIndexRows {
 		tableSuggestion := newIndexSuggestion(row.TableName, ctx.GetLanguage())
 		mg.suggestionTableIndex(table, row.TableName, row, ctx.GetLanguage(), tableSuggestion)
-		if len(tableSuggestion.Optimize) > 0 {
+		if len(tableSuggestion.Optimize) > 0 ||
+			len(tableSuggestion.TableInfo.Columns) > 0 ||
+			len(tableSuggestion.TableInfo.Indexes) > 0 {
 			suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		}
 	}
