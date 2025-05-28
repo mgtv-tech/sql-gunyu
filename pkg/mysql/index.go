@@ -737,6 +737,16 @@ func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, e
 		return
 	}
 
+	if err := tc.ctx.UpdateStats(tableInfo.Table.Schema.O, tableInfo.Table.Name.O); err != nil {
+		slog.Error(
+			"UpdateStats failed",
+			"schema", tableInfo.Table.Schema.O,
+			"table", tableInfo.Table.Name.O,
+			"error", err.Error(),
+		)
+		return
+	}
+
 	hasIndex := false
 	for i := 0; i < len(matchTables); i++ {
 		matchTables[i].Second = matchTables[i].First.possibleIndexes(tc.ctx, mg.config.MinColumnSelectivityForIndex)
@@ -746,16 +756,6 @@ func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, e
 	}
 
 	if !hasIndex {
-		return
-	}
-
-	if err := tc.ctx.UpdateStats(tableInfo.Table.Schema.O, tableInfo.Table.Name.O); err != nil {
-		slog.Error(
-			"UpdateStats failed",
-			"schema", tableInfo.Table.Schema.O,
-			"table", tableInfo.Table.Name.O,
-			"error", err.Error(),
-		)
 		return
 	}
 

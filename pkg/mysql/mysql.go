@@ -38,28 +38,32 @@ const indexEvaluationTemplate = `# 索引评估
 
 > **优化建议只能作为参考，需要DBA来决定如何优化。**
 
+----
+
 {{range .Suggestion}}
 ## 库表 {{.Table}}
 
 
-**现状分析**
+### **1.现状分析**
 
 {{range .Diagnosis}}- {{.}}
 {{end}}
 
 
 
-**优化建议**
+### **2.优化建议**
 
+{{if .Optimize}}
 {{range .Optimize}}
 {{.Problem}}。
 {{range joinTextAndSQL .Text .SQL}}- {{.}}
 {{end}}
 {{end}}
+{{else}}
+暂时无法给出建议。
+{{end}}
 
-
-
-**表基本信息**   
+### **3.表基本信息**   
 - 表的总行数：{{.TableInfo.Rows}}
 - 列信息：{{range .TableInfo.Columns}}
   - {{.}}{{end}}
@@ -69,6 +73,7 @@ const indexEvaluationTemplate = `# 索引评估
 {{end}}
 
 
+----
 
 ## 说明
 
