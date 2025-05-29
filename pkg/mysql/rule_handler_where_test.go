@@ -211,6 +211,8 @@ func (r *ruleHandlerWhereTest) TestSQLWhereCombineIndex() {
 		{sql: `SELECT * FROM users WHERE (age = 10 AND firstname = 'xxx') OR (age = 10 AND firstname = 'yyy')`, expected: nil},
 
 		{sql: `SELECT * FROM users WHERE firstname != 'xxx'`, expected: []AuditRuleLevel{rule.Level}},
+		{sql: `SELECT * FROM users WHERE firstname not like 'xxx'`, expected: []AuditRuleLevel{rule.Level}},
+		{sql: `SELECT * FROM users WHERE firstname like '%xxx'`, expected: []AuditRuleLevel{rule.Level}},
 		{sql: `SELECT * FROM users WHERE age != 10 AND firstname != 'xxx'`, expected: []AuditRuleLevel{rule.Level}},
 		{sql: `SELECT * FROM users WHERE age != 10 AND firstname in ('xxx')`, expected: []AuditRuleLevel{rule.Level}},
 		{sql: `SELECT * FROM users WHERE age = 10`, expected: []AuditRuleLevel{rule.Level}},

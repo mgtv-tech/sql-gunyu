@@ -32,6 +32,7 @@ func sqlNoWhereHandler(ctx *RuleHandlerCtx) {
 						Pos:  selectStmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), locale.SQLRuleNoWhereMessage, nil),
 					})
+					return // 只检查第一个select
 				}
 			}
 		}
@@ -71,6 +72,8 @@ func sqlWhereLikeHandler(ctx *RuleHandlerCtx) {
 						Pos:  x.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), fuzzyRule.Message, nil),
 					})
+					// @TODO 其实应该检查出所有的模糊匹配，然后给出建议，但需要做好分类，否则前端不好展示
+					fuzzyRule = nil
 				}
 				if noWildcardRule != nil && !strings.Contains(datum, "%") && !strings.Contains(datum, "_") {
 					ctx.AddResults(&SQLAuditRuleResult{
@@ -78,6 +81,7 @@ func sqlWhereLikeHandler(ctx *RuleHandlerCtx) {
 						Pos:  x.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), noWildcardRule.Message, nil),
 					})
+					noWildcardRule = nil
 				}
 			}
 		}
@@ -121,7 +125,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						if !ok {
 							continue
 						}
-						addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
+						return addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
 					}
 				}
 			case *ast.BinaryOperationExpr:
@@ -130,10 +134,10 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						return false
 					}
 					if col, ok := stmt.L.(*ast.ColumnNameExpr); ok {
-						addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
+						return addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
 					}
 					if col, ok := stmt.R.(*ast.ColumnNameExpr); ok {
-						addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
+						return addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
 					}
 				}
 			case *ast.UnaryOperationExpr:
@@ -142,12 +146,12 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 					if !ok {
 						return false
 					}
-					addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
+					return addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
 				}
 			case *ast.BetweenExpr:
 				if indexOpRule != nil {
 					if col, ok := stmt.Expr.(*ast.ColumnNameExpr); !ok {
-						addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
+						return addResultIfIsIndexColumn(indexOpRule, tables, col, stmt)
 					}
 				}
 				if indexOpNotRule != nil && stmt.Not {
@@ -156,6 +160,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						Pos:  stmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), indexOpNotRule.Message, nil),
 					})
+					indexOpNotRule = nil
 				}
 			case *ast.ExistsSubqueryExpr:
 				if indexOpNotRule != nil && stmt.Not {
@@ -164,6 +169,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						Pos:  stmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), indexOpNotRule.Message, nil),
 					})
+					indexOpNotRule = nil
 				}
 			case *ast.PatternInExpr:
 				if indexOpNotRule != nil && stmt.Not {
@@ -172,6 +178,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						Pos:  stmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), indexOpNotRule.Message, nil),
 					})
+					indexOpNotRule = nil
 				}
 				// @TODO operate on expr of patternIn
 			case *ast.PatternLikeOrIlikeExpr:
@@ -181,6 +188,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						Pos:  stmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), indexOpNotRule.Message, nil),
 					})
+					indexOpNotRule = nil
 				}
 			case *ast.PatternRegexpExpr:
 				if indexOpNotRule != nil && stmt.Not {
@@ -189,6 +197,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 						Pos:  stmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), indexOpNotRule.Message, nil),
 					})
+					indexOpNotRule = nil
 				}
 			}
 			return false
@@ -476,9 +485,9 @@ func sqlWhereMeaninglessHandler(ctx *RuleHandlerCtx) {
 }
 
 type matchCombineIndexInfoCol struct {
-	Pos int
-	Col *ast.ColumnNameExpr
-	Ops opcode.Op
+	Pos   int
+	Col   *ast.ColumnNameExpr
+	Match bool
 }
 
 type matchCombineIndexInfo struct {
@@ -500,7 +509,7 @@ func (m *matchCombineIndexInfo) Swap(i int, j int) {
 
 func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 	leftMostRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostID)
-	//leftMostNotEqRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostNotEqID)
+	leftMostNotEqRule := ctx.getAuditRuleByID(SQLRuleWhereCombineIndexLeftMostNotEqID)
 	if leftMostRule == nil {
 		return
 	}
@@ -524,7 +533,8 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 		return nil
 	}
 
-	addMatchedIndex := func(matchCombineIndex map[string]*matchCombineIndexInfo, index *tableIndexInfo, pos int, col *ast.ColumnNameExpr, op opcode.Op) {
+	addMatchedIndex := func(matchCombineIndex map[string]*matchCombineIndexInfo, index *tableIndexInfo,
+		pos int, col *ast.ColumnNameExpr, match bool) {
 		idx, ok := matchCombineIndex[index.FullName()]
 		if !ok {
 			idx = &matchCombineIndexInfo{
@@ -533,12 +543,11 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 			}
 		}
 		idx.Cols = append(idx.Cols, &matchCombineIndexInfoCol{
-			Pos: pos,
-			Col: col,
-			Ops: op,
+			Pos:   pos,
+			Col:   col,
+			Match: match,
 		})
 		matchCombineIndex[index.FullName()] = idx
-
 	}
 
 	checkCombineIndex := func(exprNodes []ast.ExprNode, tables []*tableSourceDefInfo) {
@@ -548,14 +557,38 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 			case *ast.BinaryOperationExpr:
 				col, ok := tt.L.(*ast.ColumnNameExpr)
 				if ok {
+					matched := true
+					if tt.Op == opcode.NE || tt.Op == opcode.Not || tt.Op == opcode.Not2 {
+						matched = false
+					}
 					for _, idxCol := range lookupIndex(col, tables) {
-						addMatchedIndex(matchCombineIndex, idxCol, idxCol.IndexCol(col.Name.Name.O), col, tt.Op)
+						addMatchedIndex(matchCombineIndex, idxCol, idxCol.IndexCol(col.Name.Name.O), col, matched)
 					}
 				}
 				col, ok = tt.R.(*ast.ColumnNameExpr)
 				if ok {
+					matched := true
+					if tt.Op == opcode.NE || tt.Op == opcode.Not || tt.Op == opcode.Not2 {
+						matched = false
+					}
 					for _, idxCol := range lookupIndex(col, tables) {
-						addMatchedIndex(matchCombineIndex, idxCol, idxCol.IndexCol(col.Name.Name.O), col, tt.Op)
+						addMatchedIndex(matchCombineIndex, idxCol, idxCol.IndexCol(col.Name.Name.O), col, matched)
+					}
+				}
+			case *ast.PatternLikeOrIlikeExpr:
+				col, ok := tt.Expr.(*ast.ColumnNameExpr)
+				if ok && col != nil {
+					val, ok := tt.Pattern.(*test_driver.ValueExpr)
+					if ok && (val.Datum.Kind() == test_driver.KindString || val.Datum.Kind() == test_driver.KindBytes) {
+						data := val.Datum.GetBytes()
+						matched := true
+						// 前缀匹配
+						if len(data) > 0 && (data[0] == '%' || data[0] == '_' || tt.Not) {
+							matched = false
+						}
+						for _, idxCol := range lookupIndex(col, tables) {
+							addMatchedIndex(matchCombineIndex, idxCol, idxCol.IndexCol(col.Name.Name.O), col, matched)
+						}
 					}
 				}
 			}
@@ -563,26 +596,26 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 
 		matchPos0Indexes := []*matchCombineIndexInfo{}
 		matchPosNot0Indexes := []*matchCombineIndexInfo{}
-		//matchPos0NotEqIndexes := []*matchCombineIndexInfo{}
+		matchPos0NotEqIndexes := []*matchCombineIndexInfo{}
 		for _, idx := range matchCombineIndex {
 			sort.Sort(idx)
 			if idx.Cols[0].Pos != 0 {
 				matchPosNot0Indexes = append(matchPosNot0Indexes, idx)
 			} else {
 				matchPos0Indexes = append(matchPos0Indexes, idx)
-				//if idx.Cols[0].Ops != opcode.EQ {
-				//matchPos0NotEqIndexes = append(matchPos0NotEqIndexes, idx)
-				//}
+				if !idx.Cols[0].Match {
+					matchPos0NotEqIndexes = append(matchPos0NotEqIndexes, idx)
+				}
 			}
 		}
 
-		// if len(matchPos0NotEqIndexes) > 0 && len(matchPos0NotEqIndexes) == len(matchPos0Indexes) {
-		// 	ctx.AddResults(&SQLAuditRuleResult{
-		// 		Rule: leftMostRule,
-		// 		Pos:  matchPos0NotEqIndexes[0].Cols[0].Col.OriginTextPosition(),
-		// 		Msg:  locale.Localize(ctx.GetLanguage(), leftMostNotEqRule.Message, nil),
-		// 	})
-		// }
+		if len(matchPos0NotEqIndexes) > 0 && len(matchPos0NotEqIndexes) == len(matchPos0Indexes) {
+			ctx.AddResults(&SQLAuditRuleResult{
+				Rule: leftMostRule,
+				Pos:  matchPos0NotEqIndexes[0].Cols[0].Col.OriginTextPosition(),
+				Msg:  locale.Localize(ctx.GetLanguage(), leftMostNotEqRule.Message, nil),
+			})
+		}
 		if len(matchPosNot0Indexes) > 0 && len(matchPos0Indexes) == 0 {
 			ctx.AddResults(&SQLAuditRuleResult{
 				Rule: leftMostRule,
@@ -611,6 +644,11 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 				if ok {
 					return []ast.ExprNode{tt}
 				}
+			}
+		case *ast.PatternLikeOrIlikeExpr:
+			col, ok := tt.Expr.(*ast.ColumnNameExpr)
+			if ok && col != nil {
+				return []ast.ExprNode{tt}
 			}
 		case *ast.ParenthesesExpr:
 			return checkIndex(tt.Expr, tables)

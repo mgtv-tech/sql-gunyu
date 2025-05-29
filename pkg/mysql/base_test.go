@@ -187,7 +187,7 @@ func (r *auditRuleBaseTest) RunTestCases(ruleIDs []string, testCases []ruleTestC
 		}
 		ctx.ctx.Schema = schema
 		ctx.GetCurrentRule().RunHandler(ctx)
-		r.Require().Equal(len(checkCase.expected), len(ctx.res.Result))
+		r.Require().Equal(len(checkCase.expected), len(ctx.res.Result), checkCase.sql)
 		for i, result := range ctx.res.Result {
 			r.Equal(checkCase.expected[i], result.Level)
 			if len(checkCase.expParams) > 0 {
