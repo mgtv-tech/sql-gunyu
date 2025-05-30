@@ -33,9 +33,9 @@ var (
 	IndexSuggestionWarningColumnType = &i18n.Message{ID: "IndexSuggestionWarningColumnType", Other: "列({{.Column}})的类型不适合创建索引"}
 	causalMessageKey                 = "CausalMessage"
 	IndexSuggestionNewSingle         = &i18n.Message{ID: "IndexSuggestionNewSingle",
-		Other: "在列({{.Column}})上创建单列索引，选择度({{.Selectivity}})"}
+		Other: "在列({{.Column}})上创建单列索引，选择度({{.Selectivity}}){{.Warning}}"}
 	IndexSuggestionNewCombine = &i18n.Message{ID: "IndexSuggestionNewCombine",
-		Other: "在列({{.Column}})上创建联合索引，列的选择度分别是({{.ColumnSelectivity}})，估算出的索引选择度是({{.Selectivity}})"}
+		Other: "在列({{.Column}})上创建联合索引，列的选择度分别是({{.ColumnSelectivity}})，估算出的索引选择度是({{.Selectivity}}){{.Warning}}"}
 	IndexSuggestionNewIndexIsBetter = &i18n.Message{ID: "IndexSuggestionNewIndexIsBetter",
 		Other: "可以在列({{.NewIndexColumn}})上创建更优的索引，选择度是({{.NewIndexSelectivity}})"}
 
@@ -68,6 +68,12 @@ var (
 		ID:    "IndexSuggestionTableInfoIndexInfo",
 		Other: "索引{{.Index}}：覆盖了列({{.Columns}})，选择度({{.Selectivity}})",
 	}
+	IndexSuggestionNewIndexWarningLowSelectivity = &i18n.Message{ID: "IndexSuggestionNewIndexWarningLowSelectivity",
+		Other: "【索引选择度较低，可能不适合创建索引】"}
+)
+
+const (
+	MinNewIndexSelectivity = 0.01
 )
 
 func (mg *MysqlGroup) suggestIndexByTable(ctx *sqlContext, tables []string) (*SQLIndexSuggestion, error) {
@@ -1018,10 +1024,17 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 	if enableSingleColIndex || possibleIndex.len() == 1 {
 		// 单列索引
 		indexCol := possibleIndex.get(0)
+
+		warning := ""
+		if indexCol.getStat().GetSelectivity() < MinNewIndexSelectivity {
+			warning = locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionNewIndexWarningLowSelectivity, nil)
+		}
+
 		newIndex.Text = append(newIndex.Text, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionNewSingle,
 			map[string]interface{}{
 				"Column":      indexCol.Col,
 				"Selectivity": selectivityPrintText(indexCol.getStat().GetSelectivity()),
+				"Warning":     warning,
 			}))
 		newIndex.SQL = append(newIndex.SQL, isd.createIndexSQL(tableName, possibleIndex, true))
 	}
@@ -1036,11 +1049,16 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 			colSels = append(colSels, selectivityPrintText(col.getStat().GetSelectivity()))
 		}
 
+		warning := ""
+		if possibleIndex.selectivity < MinNewIndexSelectivity {
+			warning = locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionNewIndexWarningLowSelectivity, nil)
+		}
 		newIndex.Text = append(newIndex.Text, locale.Localize(isd.ctx.GetLanguage(), IndexSuggestionNewCombine,
 			map[string]interface{}{
 				"Column":            strings.Join(colNames, ","),
 				"ColumnSelectivity": strings.Join(colSels, ","),
 				"Selectivity":       selectivityPrintText(possibleIndex.selectivity),
+				"Warning":           warning,
 			}))
 		newIndex.SQL = append(newIndex.SQL, isd.createIndexSQL(tableName, possibleIndex, false))
 	}
