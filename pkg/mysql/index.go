@@ -1334,8 +1334,28 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			maxIndex := commonColIndexes.Get(0)
 			if explainedIndex != nil && maxIndex.id == explainedIndex.id {
 				// explain的索引更优，跳过
+
+				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       maxIndex.id,
+						"Selectivity": selectivityPrintText(explainedIndex.selectivity),
+						"Column": strings.Join(util.EachForGet(explainedIndex.cols(),
+							func(i int) string {
+								return explainedIndex.get(i).Col
+							}), ","),
+					}))
+
 			} else if commonColIndexes.Len() > 0 && maxIndex.id == commonColIndexes.GetUncheck(0).id {
 				// 已存在索引更优
+				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       maxIndex.id,
+						"Selectivity": selectivityPrintText(maxIndex.selectivity),
+						"Column": strings.Join(util.EachForGet(maxIndex.cols(),
+							func(i int) string {
+								return maxIndex.get(i).Col
+							}), ","),
+					}))
 				if explainedIndex != nil {
 					// 如果已存在索引更优，而不是explainIndex，则说明评估不对，MySQL会选择较优的索引来执行
 					// 跳过
@@ -1350,15 +1370,17 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 		// 没有公共列，跳过
 	}
 
-	if len(messages) > 0 {
-		i.suggestion.Optimize = append(i.suggestion.Optimize, suggest)
+	if len(messages) > 0 || len(problems) > 0 {
 		joinOp := locale.Localize(i.ctx.GetLanguage(), IndexSuggestionMessageJoin, nil)
-		message := strings.Join(messages, joinOp)
+
+		i.suggestion.Optimize = append(i.suggestion.Optimize, suggest)
 
 		if len(problems) > 0 {
 			suggest.Problem = strings.Join(problems, joinOp)
 		}
-		if len(message) > 0 {
+
+		if len(messages) > 0 {
+			message := strings.Join(messages, joinOp)
 			suggest.Text = append(suggest.Text, message)
 		}
 		if len(SQL) > 0 {
@@ -2802,7 +2824,7 @@ type sqlAbstractTableOrExpr struct {
 
 func (st *sqlAbstractTableOrExpr) add(expr ...sqlAbstractTableExpr) {
 	for _, e := range expr {
-		if e.empty() {
+		if e == nil || e.empty() {
 			continue
 		}
 		st.expr = append(st.expr, e)
