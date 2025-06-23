@@ -90,9 +90,9 @@ var (
 )
 
 var (
-	SQLRuleWhereOpColumnDesc       = &i18n.Message{ID: "SQLRuleWhereOpColumnDesc", Other: "最好不要对条件字段使用函数操作"}
-	SQLRuleWhereOpColumnAnnotation = &i18n.Message{ID: "SQLRuleWhereOpColumnAnnotation", Other: "避最好不要对条件字段使用函数操作"}
-	SQLRuleWhereOpColumnMessage    = &i18n.Message{ID: "SQLRuleWhereOpColumnMessage", Other: "最好不要对条件字段{{.Column}}使用函数操作"}
+	SQLRuleWhereOpColumnDesc       = &i18n.Message{ID: "SQLRuleWhereOpColumnDesc", Other: "最好不要对条件字段使用函数或操作符操作"}
+	SQLRuleWhereOpColumnAnnotation = &i18n.Message{ID: "SQLRuleWhereOpColumnAnnotation", Other: "最好不要对条件字段使用函数或操作符操作"}
+	SQLRuleWhereOpColumnMessage    = &i18n.Message{ID: "SQLRuleWhereOpColumnMessage", Other: "最好不要对条件字段{{.Column}}使用函数或操作符操作"}
 )
 
 var (
