@@ -2802,7 +2802,7 @@ type sqlAbstractTableOrExpr struct {
 
 func (st *sqlAbstractTableOrExpr) add(expr ...sqlAbstractTableExpr) {
 	for _, e := range expr {
-		if e.empty() {
+		if e == nil || e.empty() {
 			continue
 		}
 		st.expr = append(st.expr, e)
