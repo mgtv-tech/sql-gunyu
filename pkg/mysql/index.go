@@ -27,7 +27,7 @@ var (
 	IndexSuggestionColumnStatsSample = &i18n.Message{ID: "IndexSuggestionColumnStatsSample",
 		Other: "列基数{{.Cardinality}}，选择率{{.Selectivity}}（来自采样，采样{{.SampleRows}}行数据，数据可能不准确）"}
 	IndexSuggestionWarning = &i18n.Message{ID: "IndexSuggestionWarning",
-		Other: "索引推荐只能作为参考，具体是否创建索引需要DBA来决定，数据来自采样，可能不准确"}
+		Other: "索引推荐只能作为参考，需要研发决定如何优化，数据来自采样，可能不准确"}
 	IndexSuggestionWarningColumnSelectivity = &i18n.Message{ID: "IndexSuggestionWarningColumnSelectivity",
 		Other: "列({{.Column}})的选择度({{.Selectivity}})太低，不适合创建索引"}
 	IndexSuggestionWarningColumnType = &i18n.Message{ID: "IndexSuggestionWarningColumnType", Other: "列({{.Column}})的类型不适合创建索引"}
