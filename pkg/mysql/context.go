@@ -560,8 +560,8 @@ func (sc *sqlContext) updateTableStats(td *tableDefInfo) error {
 }
 
 func (sc *sqlContext) queryTableStats(schema string, table string) (*tableInfoStats, error) {
-	sql := fmt.Sprintf("SELECT TABLE_ROWS,AVG_ROW_LENGTH,DATA_LENGTH,MAX_DATA_LENGTH FROM information_schema.TABLES WHERE TABLE_SCHEMA = '%s' AND TABLE_NAME = '%s';", schema, table)
-	rows, err := sc.mysql.QueryContext(sc.Context, sql)
+	query := "SELECT TABLE_ROWS,AVG_ROW_LENGTH,DATA_LENGTH,MAX_DATA_LENGTH FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
+	rows, err := sc.mysql.QueryContext(sc.Context, query, schema, table)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +572,10 @@ func (sc *sqlContext) queryTableStats(schema string, table string) (*tableInfoSt
 			UpdatedTime:                time.Now(),
 			prefixJoinColCardinalities: make(map[string]int64),
 		}
-		_ = rows.Scan(&stats.TableRows, &stats.AvgRowLen, &stats.DataLen, &stats.MaxDataLen)
+		err = rows.Scan(&stats.TableRows, &stats.AvgRowLen, &stats.DataLen, &stats.MaxDataLen)
+		if err != nil {
+			return nil, err
+		}
 		return stats, nil
 	}
 	return nil, nil
@@ -598,8 +601,7 @@ func (sc *sqlContext) getTableIndexStatsByStats(schema, table string, tableInfo 
 	}
 
 	// @TODO SUB_PART column
-	rows, err := sc.mysql.QueryContext(sc.Context, fmt.Sprintf("SELECT INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s';",
-		schema, table))
+	rows, err := sc.mysql.QueryContext(sc.Context, "SELECT INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", schema, table)
 	if err != nil {
 		return nil, err
 	}
@@ -716,8 +718,7 @@ func (sc *sqlContext) getTableIndexStatsByInnonDB(schema, table string, tableInf
 		return nil, nil
 	}
 
-	rows, err := sc.mysql.QueryContext(sc.Context, fmt.Sprintf("SELECT index_name,stat_name,stat_value,sample_size,stat_description FROM mysql.innodb_index_stats where database_name='%s' AND table_name='%s';",
-		schema, table))
+	rows, err := sc.mysql.QueryContext(sc.Context, "SELECT index_name,stat_name,stat_value,sample_size,stat_description FROM mysql.innodb_index_stats where database_name = ? AND table_name = ?", schema, table)
 	if err != nil {
 		return nil, err
 	}

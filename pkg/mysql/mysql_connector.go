@@ -45,13 +45,13 @@ type schemaRo struct {
 	Comment   string
 }
 
-func (mc *mysqlConnector) QueryContext(ctx context.Context, sql string) (*sql.Rows, error) {
-	return mc.conn.QueryContext(ctx, sql)
+func (mc *mysqlConnector) QueryContext(ctx context.Context, sql string, args ...interface{}) (*sql.Rows, error) {
+	return mc.conn.QueryContext(ctx, sql, args...)
 }
 
 func (mc *mysqlConnector) GetSchema(ctx context.Context, schema string) (*schemaRo, error) {
-	sql := fmt.Sprintf("SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH, SCHEMA_COMMENT FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='%s';", schema)
-	rows, err := mc.conn.QueryContext(ctx, sql)
+	query := "SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH, SCHEMA_COMMENT FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?"
+	rows, err := mc.conn.QueryContext(ctx, query, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,10 @@ func (mc *mysqlConnector) GetSchema(ctx context.Context, schema string) (*schema
 
 	if rows.Next() {
 		schemaRo := &schemaRo{}
-		_ = rows.Scan(&schemaRo.Catalog, &schemaRo.Name, &schemaRo.Character, &schemaRo.Collation, &schemaRo.SQLPath, &schemaRo.Comment)
+		err = rows.Scan(&schemaRo.Catalog, &schemaRo.Name, &schemaRo.Character, &schemaRo.Collation, &schemaRo.SQLPath, &schemaRo.Comment)
+		if err != nil {
+			return nil, err
+		}
 		return schemaRo, nil
 	}
 	return nil, nil
@@ -117,12 +120,10 @@ type tableColumnRo struct {
 }
 
 func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tableRo, error) {
-
 	tbls := []*tableRo{}
-	query := fmt.Sprintf(
-		"SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE table_schema='%s' AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')", schema)
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE table_schema = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
-	rows, err := mc.conn.QueryContext(ctx, query)
+	rows, err := mc.conn.QueryContext(ctx, query, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -130,26 +131,30 @@ func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tabl
 
 	for rows.Next() {
 		res := tableRo{}
-		_ = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		if err != nil {
+			return nil, err
+		}
 		tbls = append(tbls, &res)
 	}
 	return tbls, nil
 }
 
 func (mc *mysqlConnector) GetTable(ctx context.Context, schema, table string) (*tableRo, error) {
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
-	query := fmt.Sprintf(
-		"SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')", schema, table)
-
-	rows, err := mc.conn.QueryContext(ctx, query)
+	rows, err := mc.conn.QueryContext(ctx, query, schema, table)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	//
-	for rows.Next() {
+	if rows.Next() {
 		res := tableRo{}
-		_ = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		if err != nil {
+			return nil, err
+		}
 		return &res, nil
 	}
 	return nil, nil
@@ -158,9 +163,8 @@ func (mc *mysqlConnector) GetTable(ctx context.Context, schema, table string) (*
 func (mc *mysqlConnector) GetTableColumn(ctx context.Context, schema, table string) ([]*tableColumnRo, error) {
 	tbls := []*tableColumnRo{}
 
-	query := fmt.Sprintf(
-		"SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, IS_GENERATED, GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = '%s' AND table_name = '%s'", schema, table)
-	rows, err := mc.conn.QueryContext(ctx, query)
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, IS_GENERATED, GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = ? AND table_name = ?"
+	rows, err := mc.conn.QueryContext(ctx, query, schema, table)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +172,10 @@ func (mc *mysqlConnector) GetTableColumn(ctx context.Context, schema, table stri
 	//
 	for rows.Next() {
 		res := tableColumnRo{}
-		_ = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.ColumnName, &res.OrdinalPosition, &res.ColumnDefault, &res.IsNullable, &res.DataType, &res.CharacterMaximumLength, &res.CharacterOctetLength, &res.NumericPrecision, &res.NumericScale, &res.DatetimePrecision, &res.CharacterSetName, &res.CollationName, &res.ColumnType, &res.ColumnKey, &res.Extra, &res.Privileges, &res.ColumnComment, &res.IsGenerated, &res.GenerationExpression)
+		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.ColumnName, &res.OrdinalPosition, &res.ColumnDefault, &res.IsNullable, &res.DataType, &res.CharacterMaximumLength, &res.CharacterOctetLength, &res.NumericPrecision, &res.NumericScale, &res.DatetimePrecision, &res.CharacterSetName, &res.CollationName, &res.ColumnType, &res.ColumnKey, &res.Extra, &res.Privileges, &res.ColumnComment, &res.IsGenerated, &res.GenerationExpression)
+		if err != nil {
+			return nil, err
+		}
 		tbls = append(tbls, &res)
 	}
 	return tbls, nil
@@ -206,6 +213,10 @@ func newDBConn(ctx context.Context, db *sql.DB) (*sql.Conn, error) {
 }
 
 func (mc *mysqlConnector) ShowCreateSchema(ctx context.Context, schema string) (string, error) {
+	if schema == "" {
+		return "", fmt.Errorf("invalid schema name: %s", schema)
+	}
+
 	type showCreateDB struct {
 		DB     string
 		Create string
@@ -255,7 +266,11 @@ func (mc *mysqlConnector) ShowCreateTableSQL(ctx context.Context, schema, table 
 }
 
 func (mc *mysqlConnector) GetSystemVariable(ctx context.Context, varName string) (string, error) {
-	results, err := mc.conn.QueryContext(ctx, fmt.Sprintf(`SHOW GLOBAL VARIABLES LIKE '%v'`, varName))
+	if varName == "" {
+		return "", fmt.Errorf("invalid variable name: %s", varName)
+	}
+
+	results, err := mc.conn.QueryContext(ctx, fmt.Sprintf(`SHOW GLOBAL VARIABLES LIKE '%s'`, varName))
 	if err != nil {
 		return "", err
 	}
