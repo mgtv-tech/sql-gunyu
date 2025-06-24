@@ -36,7 +36,7 @@ type SQLIndexSuggestion struct {
 
 const indexEvaluationTemplate = `# 索引评估
 
-> **优化建议只能作为参考，需要DBA来决定如何优化。**
+> **优化建议只能作为参考，需要研发决定如何优化。**
 
 ----
 
