@@ -280,7 +280,10 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 		// @TODO 如果 GROUP BY 是子查询或CTE的列， ORDER BY 是聚合后的列，则忽略
 		if stmt.GroupBy != nil {
 			for _, gb := range stmt.GroupBy.Items {
-				tc2.addCols(tc2.newTableColExpr(helper.ToColumnName(gb.Expr), tableColOpTypeGroup))
+				col := helper.ToColumnName(gb.Expr)
+				if col != nil {
+					tc2.addCols(tc2.newTableColExpr(col, tableColOpTypeGroup))
+				}
 			}
 		}
 
@@ -291,7 +294,10 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 				if ob.Desc {
 					tp = tableColOpTypeOrderDesc
 				}
-				tc2.addCols(tc2.newTableColExpr(helper.ToColumnName(ob.Expr), tp))
+				col := helper.ToColumnName(ob.Expr)
+				if col != nil {
+					tc2.addCols(tc2.newTableColExpr(col, tp))
+				}
 			}
 		}
 
@@ -342,7 +348,10 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 				if order.Desc {
 					tp = tableColOpTypeOrderDesc
 				}
-				tc2.addCols(tc2.newTableColExpr(helper.ToColumnName(order.Expr), tp))
+				col := helper.ToColumnName(order.Expr)
+				if col != nil {
+					tc2.addCols(tc2.newTableColExpr(col, tp))
+				}
 			}
 		}
 		for _, sub := range tc2.subTables {
@@ -428,12 +437,12 @@ func (tc *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) sqlAbstractTableE
 		case opcode.EQ:
 			andExpr := &sqlAbstractTableAndExpr{}
 			if l := helper.ToColumnName(expr.L); l != nil {
-				andExpr.add(tc.newTableColExpr(helper.ToColumnName(expr.L), tableColOpTypeEqual))
+				andExpr.add(tc.newTableColExpr(l, tableColOpTypeEqual))
 			} else if expr.L != nil {
 				andExpr.add(tc.parseWhereExpr(expr.L))
 			}
 			if r := helper.ToColumnName(expr.R); r != nil {
-				andExpr.add(tc.newTableColExpr(helper.ToColumnName(expr.R), tableColOpTypeEqual))
+				andExpr.add(tc.newTableColExpr(r, tableColOpTypeEqual))
 			} else if expr.R != nil {
 				andExpr.add(tc.parseWhereExpr(expr.R))
 			}
@@ -444,12 +453,12 @@ func (tc *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) sqlAbstractTableE
 		case opcode.LT, opcode.LE, opcode.GT, opcode.GE:
 			andExpr := &sqlAbstractTableAndExpr{}
 			if l := helper.ToColumnName(expr.L); l != nil {
-				andExpr.add(tc.newTableColExpr(helper.ToColumnName(expr.L), tableColOpTypeRange))
+				andExpr.add(tc.newTableColExpr(l, tableColOpTypeRange))
 			} else if expr.L != nil {
 				andExpr.add(tc.parseWhereExpr(expr.L))
 			}
 			if r := helper.ToColumnName(expr.R); r != nil {
-				andExpr.add(tc.newTableColExpr(helper.ToColumnName(expr.R), tableColOpTypeRange))
+				andExpr.add(tc.newTableColExpr(r, tableColOpTypeRange))
 			} else if expr.R != nil {
 				andExpr.add(tc.parseWhereExpr(expr.R))
 			}
