@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	mysql_type "github.com/pingcap/tidb/pkg/parser/mysql"
 	"github.com/pingcap/tidb/pkg/parser/opcode"
 	"github.com/pingcap/tidb/pkg/parser/test_driver"
+	"github.com/pingcap/tidb/pkg/parser/types"
 )
 
 func sqlNoWhereHandler(ctx *RuleHandlerCtx) {
@@ -412,8 +414,166 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 				   E    F
 	*/
 
+	hasIndexColRule := ctx.getAuditRuleByID(SQLRuleWhereCheckHasIndexColumnID)
+	checkIndexColValTpRule := ctx.getAuditRuleByID(SQLRuleWhereCheckIndexColValTypeID)
+	if checkIndexColValTpRule == nil && hasIndexColRule == nil {
+		return
+	}
+
 	visitor := &helper.TableNameWhereVisitor{}
 	ctx.node.Accept(visitor)
+
+	getTables := func(col *ast.ColumnNameExpr, tables []*tableSourceDefInfo) *tableSourceDefInfo {
+		for _, table := range tables {
+			if col.Name.Schema.O != "" && col.Name.Schema.O == table.SchemaName() {
+				continue
+			}
+			if col.Name.Table.O != "" && !table.IsTable(col.Name.Table.O) {
+				continue
+			}
+			return table
+		}
+		return nil
+	}
+
+	checkColValType := func(colExpr *ast.ColumnNameExpr, value ast.ExprNode, tables []*tableSourceDefInfo) {
+		if colExpr == nil || value == nil {
+			return
+		}
+
+		table := getTables(colExpr, tables)
+		if table == nil {
+			return
+		}
+		col := table.Table.GetColumn(colExpr.Name.Name.O)
+		if col == nil {
+			return
+		}
+
+		var valueFieldTp *types.FieldType
+		var valueName string
+		var valueDatum test_driver.Datum
+		if v, ok := value.(*test_driver.ValueExpr); ok {
+			valueFieldTp = v.GetType()
+			valueDatum = v.Datum
+			valueName = fmt.Sprintf("%v", valueDatum.GetValue())
+		} else {
+			colB, ok := value.(*ast.ColumnNameExpr)
+			if !ok {
+				return
+			}
+			table := getTables(colB, tables)
+			if table == nil {
+				return
+			}
+			tableCol := table.Table.GetColumn(col.Name.Name.O)
+			if tableCol == nil {
+				return
+			}
+			valueName = colB.Name.String()
+			valueFieldTp = tableCol.Tp
+		}
+		colTp := col.Tp.GetType()
+		if valueFieldTp == nil || colTp == valueFieldTp.GetType() {
+			return
+		}
+
+		switch colTp {
+		case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny,
+			mysql_type.TypeFloat, mysql_type.TypeDouble:
+
+		case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
+			switch valueFieldTp.GetType() {
+			/* 字符串列 vs 数字 → 全表扫描 */
+			case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny,
+				mysql_type.TypeFloat, mysql_type.TypeDouble:
+				ctx.AddResults(&SQLAuditRuleResult{
+					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
+						"ColumnName": col.Name.String(),
+						"ColumnType": col.Tp.String(),
+						"ValueName":  valueName,
+						"ValueType":  valueFieldTp.String(),
+					}),
+				})
+			}
+		case mysql_type.TypeDate, mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeYear, mysql_type.TypeNewDate:
+			/* 时间列 vs 浮点数 → 失效 */
+			switch valueFieldTp.GetType() {
+			case mysql_type.TypeFloat, mysql_type.TypeDouble:
+				ctx.AddResults(&SQLAuditRuleResult{
+					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
+						"ColumnName": col.Name.String(),
+						"ColumnType": col.Tp.String(),
+						"ValueName":  valueName,
+						"ValueType":  valueFieldTp.String(),
+					}),
+				})
+			case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
+
+			}
+		case mysql_type.TypeNewDecimal:
+		case mysql_type.TypeEnum:
+			if valueDatum.Kind() == test_driver.KindNull {
+				return
+			}
+			elems := col.Tp.GetElems()
+			if len(elems) == 0 {
+				return
+			}
+
+			switch valueFieldTp.GetType() {
+			case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny:
+				if valueDatum.GetInt64() <= int64(len(elems)) {
+					return
+				}
+			case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
+				key := valueDatum.GetString()
+				for _, elem := range elems {
+					if key == elem {
+						return
+					}
+				}
+			}
+			ctx.AddResults(&SQLAuditRuleResult{
+				Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
+					"ColumnName": col.Name.String(),
+					"ColumnType": col.Tp.String(),
+					"ValueName":  valueName,
+					"ValueType":  valueFieldTp.String(),
+				}),
+			})
+		case mysql_type.TypeSet:
+		case mysql_type.TypeBit:
+		}
+
+	}
+
+	var checkTypes func(node ast.ExprNode, tables []*tableSourceDefInfo) bool
+	checkTypes = func(node ast.ExprNode, tables []*tableSourceDefInfo) bool {
+		if node == nil || len(tables) == 0 {
+			return true
+		}
+		switch tt := node.(type) {
+		case *ast.BinaryOperationExpr:
+			switch tt.Op {
+			case opcode.LogicAnd, opcode.LogicOr:
+				return checkTypes(tt.L, tables) && checkTypes(tt.R, tables)
+			default:
+				col, ok := tt.L.(*ast.ColumnNameExpr)
+				if ok {
+					checkColValType(col, tt.R, tables)
+				}
+				col, ok = tt.R.(*ast.ColumnNameExpr)
+				if ok {
+					checkColValType(col, tt.L, tables)
+				}
+			}
+			return true
+		case *ast.ParenthesesExpr:
+			return checkTypes(tt.Expr, tables)
+		}
+		return true
+	}
 
 	var checkIndex func(node ast.ExprNode, tables []*tableSourceDefInfo) bool
 	checkIndex = func(node ast.ExprNode, tables []*tableSourceDefInfo) bool {
@@ -439,13 +599,8 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 				}
 				if len(cols) > 0 {
 					for _, col := range cols {
-						for _, table := range tables {
-							if col.Name.Schema.O != "" && col.Name.Schema.O == table.SchemaName() {
-								continue
-							}
-							if col.Name.Table.O != "" && !table.IsTable(col.Name.Table.O) {
-								continue
-							}
+						table := getTables(col, tables)
+						if table != nil {
 							idxCol := table.Table.GetIndexCol(col.Name.Name.O)
 							return len(idxCol) > 0
 						}
@@ -470,12 +625,17 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 			tables = append(tables, tableInfo)
 		}
 
-		hasIndexCol := checkIndex(whereInfo.WhereExpr, tables)
-		if !hasIndexCol {
-			ctx.AddResults(&SQLAuditRuleResult{
-				Pos: whereInfo.WhereExpr.OriginTextPosition(),
-				Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckHasIndexColumnMessage, nil),
-			})
+		if hasIndexColRule != nil {
+			hasIndexCol := checkIndex(whereInfo.WhereExpr, tables)
+			if !hasIndexCol {
+				ctx.AddResults(&SQLAuditRuleResult{
+					Pos: whereInfo.WhereExpr.OriginTextPosition(),
+					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckHasIndexColumnMessage, nil),
+				})
+			}
+		}
+		if checkIndexColValTpRule != nil {
+			checkTypes(whereInfo.WhereExpr, tables)
 		}
 	}
 }
