@@ -46,6 +46,7 @@ const (
 	SQLRuleWhereOrDiffTableID             = "sql_where_or_diff_table"
 	SQLRuleWhereCompareNullID             = "sql_where_compare_null"
 	SQLRuleWhereCheckHasIndexColumnID     = "sql_where_check_has_index_column"
+	SQLRuleWhereCheckIndexColValTypeID    = "sql_where_check_index_col_val_type"
 	SQLRuleWhereMeaninglessConditionID    = "sql_where_meaningless_condition"
 
 	SQLRuleWhereCombineIndexID              = "sql_where_combine_index"
@@ -482,6 +483,16 @@ var ruleLists = []*AuditRuleItem{
 		Level:      AuditRuleLevelError,
 		Handler:    sqlWhereCheckIndexHandler,
 		RequiredDB: true,
+	},
+	{
+		ID:         SQLRuleWhereCheckIndexColValTypeID,
+		SQLType:    SQLRuleTypeWhere,
+		Desc:       locale.SQLRuleWhereCheckIndexColValTypeDesc,
+		Annotation: locale.SQLRuleWhereCheckIndexColValTypeAnnotation,
+		Category:   locale.SQLRuleTypeSQLConvention,
+		Message:    locale.SQLRuleWhereCheckIndexColValTypeMessage,
+		Level:      AuditRuleLevelError,
+		Handler:    nil,
 	},
 	{
 		ID:         SQLRuleWhereMeaninglessConditionID,

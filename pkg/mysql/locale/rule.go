@@ -114,6 +114,12 @@ var (
 )
 
 var (
+	SQLRuleWhereCheckIndexColValTypeDesc       = &i18n.Message{ID: "SQLRuleWhereCheckIndexColValTypeDesc", Other: "where条件中列和值类型不匹配，可能导致索引失效"}
+	SQLRuleWhereCheckIndexColValTypeAnnotation = &i18n.Message{ID: "SQLRuleWhereCheckIndexColValTypeAnnotation", Other: "where条件中列和值类型不匹配，可能导致索引失效"}
+	SQLRuleWhereCheckIndexColValTypeMessage    = &i18n.Message{ID: "SQLRuleWhereCheckIndexColValTypeMessage", Other: "where条件中列类型不匹配，可能导致索引失效，请检查({{.ColumnName}}, {{.ColumnType}})和({{.ValueName}}, {{.ValueType}})的类型"}
+)
+
+var (
 	SQLRuleWhereMeaninglessConditionDesc       = &i18n.Message{ID: "SQLRuleWhereMeaninglessConditionDesc", Other: "存在无意义条件"}
 	SQLRuleWhereMeaninglessConditionAnnotation = &i18n.Message{ID: "SQLRuleWhereMeaninglessConditionAnnotation", Other: "存在无意义条件"}
 	SQLRuleWhereMeaninglessConditionMessage    = &i18n.Message{ID: "SQLRuleWhereMeaninglessConditionMessage", Other: "无意义条件 : {{.Condition}}"}
