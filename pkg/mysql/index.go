@@ -484,7 +484,7 @@ func (tc *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) sqlAbstractTableE
 				tc.parseWhereExpr(expr.Sel)
 			}
 			if exprCol != nil {
-				return tc.newTableColExpr(exprCol, tableColOpTypeRange)
+				return tc.newTableColExpr(exprCol, tableColOpTypeEqual)
 			}
 		}
 		return nil
