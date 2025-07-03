@@ -17,7 +17,7 @@ func TestIndex(t *testing.T) {
 
 type testIndexTestCase struct {
 	auditRuleBaseTest
-	ctx        *sqlContext
+	//ctx        *sqlContext
 	mg         *MysqlGroup
 	schemaName string
 	tableName  string
@@ -223,6 +223,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users force index(idx_age) where age = 12 or no_index_col_b>2`,
 		Optimize: [](*IndexSuggestionOptimizeIndex){
 			{
+				Problem: "列(no_index_col_b)缺乏索引",
 				SQL: []string{
 					"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)",
 				},
@@ -231,6 +232,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 						causalMessageKey: "",
 						"Column":         "no_index_col_b",
 						"Selectivity":    selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
+						"Warning":        "",
 					}),
 				},
 			},
@@ -265,12 +267,13 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users ignore index(idx_age) where age = 12 or no_index_col_b>2`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
-				SQL: []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
+				Problem: "列(no_index_col_b)缺乏索引",
+				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle, map[string]interface{}{
-						"Column":         "no_index_col_b",
-						"Selectivity":    selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
-						causalMessageKey: "",
+						"Column":      "no_index_col_b",
+						"Selectivity": selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
+						"Warning":     "",
 					}),
 				},
 			},
@@ -366,13 +369,14 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 				},
 			},
 			{
-				SQL: []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
+				Problem: "列(no_index_col_b)缺乏索引",
+				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle,
 						map[string]interface{}{
-							"Column":         "no_index_col_b",
-							"Selectivity":    selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
-							causalMessageKey: "",
+							"Column":      "no_index_col_b",
+							"Selectivity": selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
+							"Warning":     "",
 						}),
 				},
 			},
@@ -398,13 +402,14 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users ignore index(PRIMARY) order by no_index_col_b`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
-				SQL: []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
+				Problem: "列(no_index_col_b)缺乏索引",
+				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle,
 						map[string]interface{}{
-							"Column":         "no_index_col_b",
-							"Selectivity":    selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
-							causalMessageKey: "",
+							"Column":      "no_index_col_b",
+							"Selectivity": selectivityPrintText(r.getColSelectivity(schemaName, tableName, "no_index_col_b")),
+							"Warning":     "",
 						}),
 				},
 			},
@@ -614,11 +619,11 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 	// └── 否
 	//     └── 跳过？ 实际可以考虑index merge的情况，不过过于复杂，暂时先跳过 @TODO
 
-	joinMessages := func(msgs ...string) string {
-		messages := []string{}
-		messages = append(messages, msgs...)
-		return strings.Join(messages, locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
-	}
+	// joinMessages := func(msgs ...string) string {
+	// 	messages := []string{}
+	// 	messages = append(messages, msgs...)
+	// 	return strings.Join(messages, locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
+	// }
 
 	testData = append(testData, oneCase{
 		sql: `select id from users u where id in
@@ -626,18 +631,19 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 								(select id from users where age < 100 and no_index_col_a < 80 group by age order by id))`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_age",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
+						"Column":      "age",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_age_no_index_col_a_id ON users (age,no_index_col_a,id)"},
 				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_age",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
-							"Column":      "age",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
 						map[string]interface{}{
 							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_a", "id"})),
 							"NewIndexColumn":      "age,no_index_col_a,id",
-						})),
+						}),
 				},
 			},
 		},
@@ -648,18 +654,18 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select * from users where age = 12 and no_index_col_b>2 order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_age",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
+						"Column":      "age",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_age_no_index_col_b ON users (age,no_index_col_b)"},
-				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_age",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
-							"Column":      "age",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
-						map[string]interface{}{
-							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_b"})),
-							"NewIndexColumn":      "age,no_index_col_b",
-						})),
+				Text: []string{locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					map[string]interface{}{
+						"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_b"})),
+						"NewIndexColumn":      "age,no_index_col_b",
+					}),
 				},
 			},
 		},
@@ -670,19 +676,20 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select * from users where age = 12 and no_index_col_e>2 order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_age",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
+						"Column":      "age",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_age_no_index_col_e ON users (age,no_index_col_e)"},
 				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_age",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
-							"Column":      "age",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
 						map[string]interface{}{
 							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName,
 								[]string{"age", "no_index_col_e"})),
 							"NewIndexColumn": "age,no_index_col_e",
-						})),
+						}),
 				},
 			},
 		},
@@ -692,18 +699,19 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select * from users where age = 12 and email='xxx' order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_email",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "email")),
+						"Column":      "email",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_email_age ON users (email,age)"},
 				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_email",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "email")),
-							"Column":      "email",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
 						map[string]interface{}{
 							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"email", "age"})),
 							"NewIndexColumn":      "email,age",
-						})),
+						}),
 				},
 			},
 		},
@@ -714,18 +722,19 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select u.* from (select * from users) u where u.age = 12 and u.no_index_col_b>2 order by u.age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_age",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
+						"Column":      "age",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_age_no_index_col_b ON users (age,no_index_col_b)"},
 				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_age",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
-							"Column":      "age",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
 						map[string]interface{}{
 							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_b"})),
 							"NewIndexColumn":      "age,no_index_col_b",
-						})),
+						}),
 				},
 			},
 		},
@@ -735,18 +744,18 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select u.* from (select * from users where age > 9) u where u.email = 'xxx' and u.no_index_col_b>2 order by u.age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_email",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "email")),
+						"Column":      "email",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_email_age_no_index_col_b ON users (email,age,no_index_col_b)"},
-				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_email",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "email")),
-							"Column":      "email",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
-						map[string]interface{}{
-							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"email", "age", "no_index_col_b"})),
-							"NewIndexColumn":      "email,age,no_index_col_b",
-						})),
+				Text: []string{locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					map[string]interface{}{
+						"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"email", "age", "no_index_col_b"})),
+						"NewIndexColumn":      "email,age,no_index_col_b",
+					}),
 				},
 			},
 		},
@@ -777,18 +786,18 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		sql: `select * from users where (id > 1 or age<100) and (age < 100 AND no_index_col_a < 80) order by age;`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
+				Problem: locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+					map[string]interface{}{
+						"Index":       "idx_age",
+						"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
+						"Column":      "age",
+					}),
 				SQL: []string{"CREATE INDEX idx_users_age_no_index_col_a ON users (age,no_index_col_a)"},
-				Text: []string{
-					joinMessages(locale.Localize(ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-						map[string]interface{}{
-							"Index":       "idx_age",
-							"Selectivity": selectivityPrintText(r.getIndexSelectivity(schemaName, tableName, "age")),
-							"Column":      "age",
-						}), locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
-						map[string]interface{}{
-							"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_a"})),
-							"NewIndexColumn":      "age,no_index_col_a",
-						})),
+				Text: []string{locale.Localize(ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+					map[string]interface{}{
+						"NewIndexSelectivity": selectivityPrintText(r.getCombinedSelectivity(schemaName, tableName, []string{"age", "no_index_col_a"})),
+						"NewIndexColumn":      "age,no_index_col_a",
+					}),
 				},
 			},
 		},
@@ -871,14 +880,14 @@ func (r *testIndexTestCase) Test2DMatrix() {
 }
 
 func (r *testIndexTestCase) SetupTest() {
-	r.auditRuleBaseTest.SetupTest()
 	schemaName := "test1"
 	tableName := "users"
 	mg := NewMysqlGroup(DefaultMysqlGroupConfig())
-	ctx := mg.newSQLContext(&Context{
+	r.ctx = mg.newSQLContext(&Context{
 		Context: context.TODO(),
 		Schema:  schemaName,
 	})
+	r.auditRuleBaseTest.SetupTest()
 
 	r.schemas[schemaName].Tables[tableName].Table.Stats.TableRows = 10000
 	r.schemas[schemaName].Tables[tableName].Table.Stats.UpdatedTime = time.Now()
@@ -890,12 +899,16 @@ func (r *testIndexTestCase) SetupTest() {
 	r.setIndexCardinality(schemaName, tableName, "id", 10000, 10000)
 	r.setIndexCardinality(schemaName, tableName, "age", 7000, 10000)
 	r.setIndexCardinality(schemaName, tableName, "email", 9000, 10000)
+	r.setIndexCardinality(schemaName, tableName, "phone_number", 10000, 10000)
+	r.setIndexCardinality(schemaName, tableName, "firstname", 8000, 10000)
+	r.setComIndexCardinality(schemaName, tableName, "idx_firstname_age",
+		[]string{"firstname", "age"}, []int64{8000, 7000}, 10000, 0.9)
 
-	ctx.schemaCache = r.schemas
-	ctx.sysVarCache["lower_case_table_names"] = "1"
-	ctx.estimateSelectivity = true
+	r.ctx.schemaCache = r.schemas
+	r.ctx.sysVarCache["lower_case_table_names"] = "1"
+	r.ctx.sysVarCache["innodb_stats_persistent"] = "ON"
+	r.ctx.estimateSelectivity = true
 
-	r.ctx = ctx
 	r.mg = mg
 	r.schemaName = schemaName
 	r.tableName = tableName
@@ -950,7 +963,19 @@ func (r *testIndexTestCase) setIndexCardinality(schema string, table string, col
 	}
 
 	r.setColCardinality(schema, table, col, cardinality, rows)
+}
 
+func (r *testIndexTestCase) setComIndexCardinality(schema string, table string, index string, cols []string, cardinality []int64, rows int64, selectivity float32) {
+	schemaDef := r.schemas[schema].Tables[table]
+	idx := schemaDef.Table.GetIndexByName(index)
+	if idx == nil {
+		return
+	}
+	idx.Stats.Selectivity = selectivity
+	idx.Stats.Cols = cols
+	idx.Stats.Cardinalities = cardinality
+	idx.Stats.TableRows = rows
+	idx.Stats.UpdatedTime = time.Now()
 }
 
 func (r *testIndexTestCase) setIndexSelectivity(schema string, table string, col string, selectivity float32) {
