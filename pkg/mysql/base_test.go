@@ -12,6 +12,7 @@ import (
 type auditRuleBaseTest struct {
 	suite.Suite
 	schemas map[string]*schemaDefInfo
+	ctx     *sqlContext
 }
 
 func (r *auditRuleBaseTest) parseSQL(sql string) ast.StmtNode {
@@ -149,7 +150,7 @@ func (r *auditRuleBaseTest) SetupTest() {
 	r.schemas = map[string]*schemaDefInfo{}
 	for _, sql := range sqls {
 		node := r.parseSQL(sql)
-		ti := astCreateTableStmtToTableInfo(nil, "test1", node.(*ast.CreateTableStmt))
+		ti := astCreateTableStmtToTableInfo(r.ctx, "test1", node.(*ast.CreateTableStmt))
 		r.Require().NotNil(ti)
 
 		schema, ok := r.schemas[ti.Table.Schema.String()]

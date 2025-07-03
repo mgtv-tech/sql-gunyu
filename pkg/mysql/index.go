@@ -1283,12 +1283,23 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 
 		//
 		adequateNewIndexes := i.findQualifiedNewIndex(newIndexes)
-		adequateNewIndexes = i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
+		adequateNewIndexes2 := i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
+		if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // 新索引在选择度上没有明显的优势
+			adequate1 := adequateNewIndexes.Get(0)
+			newIdxGOs := adequate1.getColsByTpMask(tableColOpTypeGroupOrderMask)
+			maxCommonIndex := commonColIndexes.Get(0)
+			comIdxGOs := maxCommonIndex.getColsByTpMask(tableColOpTypeGroupOrderMask)
+			// 如果新索引的group order没有比已存在索引的group order多，则不建立新索引
+			if len(newIdxGOs) <= len(comIdxGOs) {
+				adequateNewIndexes = adequateNewIndexes2
+			}
+		} else {
+			adequateNewIndexes = adequateNewIndexes2
+		}
 
 		if adequateNewIndexes.Len() > 0 {
 			// 建立新索引
 			// 检查新索引与已存在索引的匹配程度
-
 			newIndex = i.findLowCostNewIndexes(adequateNewIndexes)
 
 			newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
@@ -1337,9 +1348,6 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			}
 		} else {
 			// 已存在索引更佳
-			commonColIndexes.Sort(func(i, j int) bool {
-				return commonColIndexes.GetUncheck(i).selectivity > commonColIndexes.GetUncheck(j).selectivity
-			})
 			maxIndex := commonColIndexes.Get(0)
 			if explainedIndex != nil && maxIndex.id == explainedIndex.id {
 				// explain的索引更优，跳过
@@ -2201,23 +2209,23 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexC
 		} else {
 			ord := 0
 			lastIdx := 0
-			for i, o := range orders {
+			for j, o := range orders {
 				if o.tp.isOrderDesc() {
 					if ord == 1 {
 						break
 					}
 					ord = 2
-					lastIdx = i
+					lastIdx = j
 				} else {
 					if ord == 2 {
 						break
 					}
 					ord = 1
-					lastIdx = i
+					lastIdx = j
 				}
 			}
-			for i := 0; i <= lastIdx; i++ {
-				cIdx.append(orders[i])
+			for j := 0; j <= lastIdx; j++ {
+				cIdx.append(orders[j])
 			}
 		}
 	}
