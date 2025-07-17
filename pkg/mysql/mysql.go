@@ -41,7 +41,7 @@ const indexEvaluationTemplate = `# 索引评估
 ----
 
 {{range .Suggestion}}
-## 库表 {{.Table}}
+## 库表 {{.Table}} ({{.Schema}}.{{.RawTable}})
 
 
 ### 1.现状分析
@@ -70,9 +70,13 @@ const indexEvaluationTemplate = `# 索引评估
 - 索引信息：{{range .TableInfo.Indexes}}
   - {{.}}{{end}}
 
+{{if .Warnings}}
+### 4.警告
+{{range .Warnings}}
+- {{.}}{{end}}
 {{end}}
 
-
+{{end}}
 ----
 
 ## 说明
@@ -82,13 +86,13 @@ const indexEvaluationTemplate = `# 索引评估
 
 `
 
-func (is *SQLIndexSuggestion) formatMarkdownText(ctx *sqlContext) string {
+func (is *SQLIndexSuggestion) FormatMarkdownText(lang string) string {
 
 	if len(is.Suggestion) == 0 {
 		return ""
 	}
 
-	msgOr := locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageOr, nil)
+	msgOr := locale.Localize(lang, IndexSuggestionMessageOr, nil)
 	joinTextAndSQL := func(texts, sqls []string) []string {
 		var result []string
 		for i, text := range texts {
@@ -163,7 +167,7 @@ func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string, options ...SuggestI
 	}
 
 	if opts.textFormat == "markdown" {
-		suggestion.SuggestionText = suggestion.formatMarkdownText(sqlCtx)
+		suggestion.SuggestionText = suggestion.FormatMarkdownText(sqlCtx.GetLanguage())
 	}
 
 	suggestion.Explain = expRes
