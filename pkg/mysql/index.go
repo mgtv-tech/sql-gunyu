@@ -1245,7 +1245,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 				map[string]interface{}{
 					"Rows": i.explainRow.Rows.RawValue,
 				}))
-			//tryOptimize = false
+			tryOptimize = false
 		}
 	}
 
