@@ -74,6 +74,9 @@ var (
 		Other: "【表的总行数较少，可能不适合创建索引】"}
 	IndexSuggestionNewIndexWarningInAdequateButNoFileSort = &i18n.Message{ID: "IndexSuggestionNewIndexWarningInAdequateButNoFileSort",
 		Other: "【新索引虽然选择度不够好，但是可以避免排序】"}
+
+	IndexSuggestionNotOptIndexExplainRows = &i18n.Message{ID: "IndexSuggestionNotOptIndexExplainRows",
+		Other: "从EXPLAIN结果看，扫描行数({{.Rows}})较少，无需优化索引。"}
 )
 
 const (
@@ -1240,195 +1243,208 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 	// 比较新索引和 index merge 的选择度
 
 	// 如果不存在，则直接走公共列逻辑
-	//
+	tryOptimize := true
 
-	// CNF有公共列
-	if !i.isCNFNoCommonColumn() || (i.explainRow != nil && i.explainRow.hasKeys()) {
-		// 有公共字段就 应该有 cnfCommonNewIndex
-		newIndex := i.cnfCommonNewIndex()
-		if newIndex.len() == 0 {
-			return
+	if i.explainRow != nil {
+		// 引擎只扫描100行数据，则不走索引优化流程了，除非统计信息不准确
+		if i.explainRow.Rows.RawValue < 100 {
+			problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNotOptIndexExplainRows,
+				map[string]interface{}{
+					"Rows": i.explainRow.Rows.RawValue,
+				}))
+			tryOptimize = false
 		}
-		newIndexes := i.prefixIndexes(newIndex)
+	}
 
-		// @TODO
-		// 对于索引优先度，没必要都计算一遍选择度，可以先看列的覆盖度，
-		commonColIndexes := i.coverCommonColIndexes(i.candidateIndexes)
+	if tryOptimize {
+		// CNF有公共列
+		if !i.isCNFNoCommonColumn() || (i.explainRow != nil && i.explainRow.hasKeys()) {
+			// 有公共字段就 应该有 cnfCommonNewIndex
+			newIndex := i.cnfCommonNewIndex()
+			if newIndex.len() == 0 {
+				return
+			}
+			newIndexes := i.prefixIndexes(newIndex)
 
-		// 如果newIndexes已经是存在的index，则删除
-		newIndexes = newIndexes.Filter(func(index int, value *sqlAbstractIndexColExpr) bool {
-			for _, idx := range commonColIndexes.Data() {
-				if idx.isCover(value) {
-					return false
+			// @TODO
+			// 对于索引优先度，没必要都计算一遍选择度，可以先看列的覆盖度，
+			commonColIndexes := i.coverCommonColIndexes(i.candidateIndexes)
+
+			// 如果newIndexes已经是存在的index，则删除
+			newIndexes = newIndexes.Filter(func(index int, value *sqlAbstractIndexColExpr) bool {
+				for _, idx := range commonColIndexes.Data() {
+					if idx.isCover(value) {
+						return false
+					}
 				}
+
+				// 如果新索引没有包含了唯一键
+				return !i.indexCoverUK(value)
+			})
+
+			// 第一个newIndexes就是选择率最高的index
+			newIndex = newIndexes.Get(0)
+			if newIndex == nil {
+				return
 			}
 
-			// 如果新索引没有包含了唯一键
-			return !i.indexCoverUK(value)
-		})
+			selectivityIndexes := []*sqlAbstractIndexColExpr{}
+			collections.ForeachSlice(func(i int, a *sqlAbstractIndexColExpr) {
+				if a.selectivity == 0 {
+					selectivityIndexes = append(selectivityIndexes, a)
+				}
+			}, commonColIndexes, newIndexes)
 
-		// 第一个newIndexes就是选择率最高的index
-		newIndex = newIndexes.Get(0)
-		if newIndex == nil {
-			return
-		}
-
-		selectivityIndexes := []*sqlAbstractIndexColExpr{}
-		collections.ForeachSlice(func(i int, a *sqlAbstractIndexColExpr) {
-			if a.selectivity == 0 {
-				selectivityIndexes = append(selectivityIndexes, a)
-			}
-		}, commonColIndexes, newIndexes)
-
-		var explainedIndex *sqlAbstractIndexColExpr
-		if i.explainRow != nil && i.explainRow.hasKeys() {
-			keys := i.explainRow.getKeys()
-			// 暂时不考虑index merge @TODO
-			if len(keys) == 1 {
-				usedIndexInfo := i.tableInfo.GetIndexByName(keys[0])
-				if usedIndexInfo != nil {
-					explainedIndex = i.candidateIndexes.coverIndex(usedIndexInfo)
-					if explainedIndex != nil {
-						commonColIndexes.Append(explainedIndex)
-						if explainedIndex.selectivity == 0 {
-							selectivityIndexes = append(selectivityIndexes, explainedIndex)
+			var explainedIndex *sqlAbstractIndexColExpr
+			if i.explainRow != nil && i.explainRow.hasKeys() {
+				keys := i.explainRow.getKeys()
+				// 暂时不考虑index merge @TODO
+				if len(keys) == 1 {
+					usedIndexInfo := i.tableInfo.GetIndexByName(keys[0])
+					if usedIndexInfo != nil {
+						explainedIndex = i.candidateIndexes.coverIndex(usedIndexInfo)
+						if explainedIndex != nil {
+							commonColIndexes.Append(explainedIndex)
+							if explainedIndex.selectivity == 0 {
+								selectivityIndexes = append(selectivityIndexes, explainedIndex)
+							}
 						}
 					}
 				}
 			}
-		}
 
-		if len(selectivityIndexes) > 0 {
-			statsCombinedIndexesSelectivity(i.ctx, i.table, selectivityIndexes, !i.ctx.estimateSelectivity)
-		}
-		commonColIndexes.Sort(func(i, j int) bool {
-			return commonColIndexes.GetUncheck(i).selectivity > commonColIndexes.GetUncheck(j).selectivity
-		})
-
-		//
-		warningsForNewIndexes := []string{}
-		adequateNewIndexes := i.findQualifiedNewIndex(newIndexes)
-		adequateNewIndexes2 := i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
-		if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // 新索引在选择度上没有明显的优势
-			adequate1 := adequateNewIndexes.Get(0)
-			newIdxGOs := adequate1.getColsByTpMask(tableColOpTypeGroupOrderMask)
-			maxCommonIndex := commonColIndexes.Get(0)
-			comIdxGOs := maxCommonIndex.getColsByTpMask(tableColOpTypeGroupOrderMask)
-			// 如果新索引的group order没有比已存在索引的group order多，则不建立新索引
-			if len(newIdxGOs) <= len(comIdxGOs) {
-				adequateNewIndexes = adequateNewIndexes2
-			} else {
-				// 查找extra是否有排序，如果有，则建立新索引
-				if i.explainRow != nil && strings.Contains(i.explainRow.Extra.RawValue, "Using filesort") {
-					adequateNewIndexes.Clear()
-					adequateNewIndexes.Append(adequate1)
-					warningsForNewIndexes = append(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNewIndexWarningInAdequateButNoFileSort, nil))
-				} else {
-					adequateNewIndexes = adequateNewIndexes2
-				}
+			if len(selectivityIndexes) > 0 {
+				statsCombinedIndexesSelectivity(i.ctx, i.table, selectivityIndexes, !i.ctx.estimateSelectivity)
 			}
-		} else {
-			adequateNewIndexes = adequateNewIndexes2
-		}
-
-		if adequateNewIndexes.Len() > 0 {
-			// 建立新索引
-			// 检查新索引与已存在索引的匹配程度
-			newIndex = i.findLowCostNewIndexes(adequateNewIndexes)
-
-			newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
-				return newIndex.get(i).Col
+			commonColIndexes.Sort(func(i, j int) bool {
+				return commonColIndexes.GetUncheck(i).selectivity > commonColIndexes.GetUncheck(j).selectivity
 			})
 
-			newIndexWarning := i.newIndexWarning(newIndex.selectivity, i.tableInfo.Table.GetStats().GetTableRows())
-			if len(newIndexWarning) > 0 {
-				warningsForNewIndexes = append(warningsForNewIndexes, newIndexWarning)
-			}
-			if len(warningsForNewIndexes) > 0 {
-				newIndexWarning = strings.Join(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
+			//
+			warningsForNewIndexes := []string{}
+			adequateNewIndexes := i.findQualifiedNewIndex(newIndexes)
+			adequateNewIndexes2 := i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
+			if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // 新索引在选择度上没有明显的优势
+				adequate1 := adequateNewIndexes.Get(0)
+				newIdxGOs := adequate1.getColsByTpMask(tableColOpTypeGroupOrderMask)
+				maxCommonIndex := commonColIndexes.Get(0)
+				comIdxGOs := maxCommonIndex.getColsByTpMask(tableColOpTypeGroupOrderMask)
+				// 如果新索引的group order没有比已存在索引的group order多，则不建立新索引
+				if len(newIdxGOs) <= len(comIdxGOs) {
+					adequateNewIndexes = adequateNewIndexes2
+				} else {
+					// 查找extra是否有排序，如果有，则建立新索引
+					if i.explainRow != nil && strings.Contains(i.explainRow.Extra.RawValue, "Using filesort") {
+						adequateNewIndexes.Clear()
+						adequateNewIndexes.Append(adequate1)
+						warningsForNewIndexes = append(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNewIndexWarningInAdequateButNoFileSort, nil))
+					} else {
+						adequateNewIndexes = adequateNewIndexes2
+					}
+				}
+			} else {
+				adequateNewIndexes = adequateNewIndexes2
 			}
 
-			if commonColIndexes.Len() > 0 {
-				maxCommonIndex := commonColIndexes.GetUncheck(0)
-				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-					map[string]interface{}{
-						"Index":       maxCommonIndex.id,
-						"Selectivity": selectivityPrintText(maxCommonIndex.selectivity),
-						"Column": strings.Join(util.EachForGet(maxCommonIndex.cols(),
-							func(i int) string {
-								return maxCommonIndex.get(i).Col
-							}), ","),
-					}))
-				messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
-					map[string]interface{}{
-						"NewIndexSelectivity": selectivityPrintText(newIndex.selectivity),
-						"NewIndexColumn":      strings.Join(newIndexCols, ","),
-						"Warning":             newIndexWarning,
-					}))
-				SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
-			} else {
-				newIndexColsSelectivity := util.EachForGet(newIndex.cols(), func(i int) string {
-					return selectivityPrintText(newIndex.get(i).getStat().GetSelectivity())
+			if adequateNewIndexes.Len() > 0 {
+				// 建立新索引
+				// 检查新索引与已存在索引的匹配程度
+				newIndex = i.findLowCostNewIndexes(adequateNewIndexes)
+
+				newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
+					return newIndex.get(i).Col
 				})
 
-				causalMsg := i.ctx.GetContextValueString(causalMessageKey)
-				if len(causalMsg) > 0 {
-					problems = append(problems, causalMsg)
+				newIndexWarning := i.newIndexWarning(newIndex.selectivity, i.tableInfo.Table.GetStats().GetTableRows())
+				if len(newIndexWarning) > 0 {
+					warningsForNewIndexes = append(warningsForNewIndexes, newIndexWarning)
 				}
-				suggest := IndexSuggestionNewSingle
-				suggestParams := map[string]interface{}{
-					"Selectivity": selectivityPrintText(newIndex.selectivity),
-					"Column":      strings.Join(newIndexCols, ","),
+				if len(warningsForNewIndexes) > 0 {
+					newIndexWarning = strings.Join(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
 				}
-				if newIndex.len() > 1 {
-					suggest = IndexSuggestionNewCombine
-					suggestParams["ColumnSelectivity"] = strings.Join(newIndexColsSelectivity, ",")
-				}
-				suggestParams["Warning"] = newIndexWarning
-				messages = append(messages,
-					locale.Localize(i.ctx.GetLanguage(), suggest, suggestParams))
 
-				SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
+				if commonColIndexes.Len() > 0 {
+					maxCommonIndex := commonColIndexes.GetUncheck(0)
+					problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+						map[string]interface{}{
+							"Index":       maxCommonIndex.id,
+							"Selectivity": selectivityPrintText(maxCommonIndex.selectivity),
+							"Column": strings.Join(util.EachForGet(maxCommonIndex.cols(),
+								func(i int) string {
+									return maxCommonIndex.get(i).Col
+								}), ","),
+						}))
+					messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNewIndexIsBetter,
+						map[string]interface{}{
+							"NewIndexSelectivity": selectivityPrintText(newIndex.selectivity),
+							"NewIndexColumn":      strings.Join(newIndexCols, ","),
+							"Warning":             newIndexWarning,
+						}))
+					SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
+				} else {
+					newIndexColsSelectivity := util.EachForGet(newIndex.cols(), func(i int) string {
+						return selectivityPrintText(newIndex.get(i).getStat().GetSelectivity())
+					})
+
+					causalMsg := i.ctx.GetContextValueString(causalMessageKey)
+					if len(causalMsg) > 0 {
+						problems = append(problems, causalMsg)
+					}
+					suggest := IndexSuggestionNewSingle
+					suggestParams := map[string]interface{}{
+						"Selectivity": selectivityPrintText(newIndex.selectivity),
+						"Column":      strings.Join(newIndexCols, ","),
+					}
+					if newIndex.len() > 1 {
+						suggest = IndexSuggestionNewCombine
+						suggestParams["ColumnSelectivity"] = strings.Join(newIndexColsSelectivity, ",")
+					}
+					suggestParams["Warning"] = newIndexWarning
+					messages = append(messages,
+						locale.Localize(i.ctx.GetLanguage(), suggest, suggestParams))
+
+					SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
+				}
+			} else {
+				// 已存在索引更佳
+				maxIndex := commonColIndexes.Get(0)
+				if explainedIndex != nil && maxIndex.id == explainedIndex.id {
+					// explain的索引更优，跳过
+
+					problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+						map[string]interface{}{
+							"Index":       maxIndex.id,
+							"Selectivity": selectivityPrintText(explainedIndex.selectivity),
+							"Column": strings.Join(util.EachForGet(explainedIndex.cols(),
+								func(i int) string {
+									return explainedIndex.get(i).Col
+								}), ","),
+						}))
+
+				} else if commonColIndexes.Len() > 0 && maxIndex.id == commonColIndexes.GetUncheck(0).id {
+					// 已存在索引更优
+					problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
+						map[string]interface{}{
+							"Index":       maxIndex.id,
+							"Selectivity": selectivityPrintText(maxIndex.selectivity),
+							"Column": strings.Join(util.EachForGet(maxIndex.cols(),
+								func(i int) string {
+									return maxIndex.get(i).Col
+								}), ","),
+						}))
+					if explainedIndex != nil {
+						// 如果已存在索引更优，而不是explainIndex，则说明评估不对，MySQL会选择较优的索引来执行
+						// 跳过
+					} else {
+						// 其他索引比新建索引更优，说明没有必要建立新索引，而MySQL没有使用其他索引
+						// 说明评估不对或者MySQL做了错误选择
+						// 跳过
+					}
+				}
 			}
 		} else {
-			// 已存在索引更佳
-			maxIndex := commonColIndexes.Get(0)
-			if explainedIndex != nil && maxIndex.id == explainedIndex.id {
-				// explain的索引更优，跳过
-
-				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-					map[string]interface{}{
-						"Index":       maxIndex.id,
-						"Selectivity": selectivityPrintText(explainedIndex.selectivity),
-						"Column": strings.Join(util.EachForGet(explainedIndex.cols(),
-							func(i int) string {
-								return explainedIndex.get(i).Col
-							}), ","),
-					}))
-
-			} else if commonColIndexes.Len() > 0 && maxIndex.id == commonColIndexes.GetUncheck(0).id {
-				// 已存在索引更优
-				problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
-					map[string]interface{}{
-						"Index":       maxIndex.id,
-						"Selectivity": selectivityPrintText(maxIndex.selectivity),
-						"Column": strings.Join(util.EachForGet(maxIndex.cols(),
-							func(i int) string {
-								return maxIndex.get(i).Col
-							}), ","),
-					}))
-				if explainedIndex != nil {
-					// 如果已存在索引更优，而不是explainIndex，则说明评估不对，MySQL会选择较优的索引来执行
-					// 跳过
-				} else {
-					// 其他索引比新建索引更优，说明没有必要建立新索引，而MySQL没有使用其他索引
-					// 说明评估不对或者MySQL做了错误选择
-					// 跳过
-				}
-			}
+			// 没有公共列，跳过
 		}
-	} else {
-		// 没有公共列，跳过
 	}
 
 	if len(messages) > 0 || len(problems) > 0 {
