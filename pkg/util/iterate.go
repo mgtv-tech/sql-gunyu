@@ -1,5 +1,7 @@
 package util
 
+import "math"
+
 func Range(count int, action func(i int) (stop bool)) {
 	for i := 0; i < count; i++ {
 		if action(i) {
@@ -55,6 +57,40 @@ func Filter[T any](slice []T, filter func(i int) bool) []T {
 		}
 	}
 	return res
+}
+
+// 写一个组合函数，传入数组，返回数组的所有组合，如(a,b,c) -> (a,b,c), (a,b), (a,c), (b,c), (a), (b), (c)
+func Combination[T any](nums []T) [][]T {
+	if len(nums) == 0 {
+		return [][]T{}
+	}
+
+	var result [][]T
+	var backtrack func(start int, path []T)
+
+	backtrack = func(start int, path []T) {
+		// 将当前路径加入结果集
+		tmp := make([]T, len(path))
+		copy(tmp, path)
+		result = append(result, tmp)
+
+		// 遍历剩余元素
+		for i := start; i < len(nums); i++ {
+			// 选择当前元素
+			path = append(path, nums[i])
+			// 递归处理后续元素
+			backtrack(i+1, path)
+			// 撤销选择
+			path = path[:len(path)-1]
+		}
+	}
+
+	backtrack(0, []T{})
+	return result
+}
+
+func CombinationValue(n int) int {
+	return int(math.Pow(float64(2), float64(n)))
 }
 
 func Permute[T any](nums []T) [][]T {

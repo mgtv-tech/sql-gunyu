@@ -223,10 +223,15 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		}
 
 		// extra
+		tips := []string{}
 		for k, v := range explainExtra {
 			if strings.Contains(row.Extra.RawValue, k) {
-				row.Extra.ToolTip = locale.Localize(ctx.GetLanguage(), v, nil)
+				tips = append(tips, locale.Localize(ctx.GetLanguage(), v, nil))
 			}
+		}
+		if len(tips) > 0 {
+			joinChar := locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageJoin, nil)
+			row.Extra.ToolTip = strings.Join(tips, joinChar)
 		}
 
 		for _, v := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyExtra) {

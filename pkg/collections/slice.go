@@ -77,6 +77,10 @@ func (s *Slice[T]) Append(values ...T) {
 	s.data = append(s.data, values...)
 }
 
+func (s *Slice[T]) Clear() {
+	s.data = s.data[:0]
+}
+
 func (s *Slice[T]) AppendSlice(b *Slice[T]) {
 	s.data = append(s.data, b.data...)
 }

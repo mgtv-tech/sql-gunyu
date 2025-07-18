@@ -72,6 +72,8 @@ var (
 		Other: "【索引选择度较低，可能不适合创建索引】"}
 	IndexSuggestionNewIndexWarningLowTableCount = &i18n.Message{ID: "IndexSuggestionNewIndexWarningLowTableCount",
 		Other: "【表的总行数较少，可能不适合创建索引】"}
+	IndexSuggestionNewIndexWarningInAdequateButNoFileSort = &i18n.Message{ID: "IndexSuggestionNewIndexWarningInAdequateButNoFileSort",
+		Other: "【新索引虽然选择度不够好，但是可以避免排序】"}
 )
 
 const (
@@ -1304,6 +1306,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 		})
 
 		//
+		warningsForNewIndexes := []string{}
 		adequateNewIndexes := i.findQualifiedNewIndex(newIndexes)
 		adequateNewIndexes2 := i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
 		if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // 新索引在选择度上没有明显的优势
@@ -1314,6 +1317,15 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			// 如果新索引的group order没有比已存在索引的group order多，则不建立新索引
 			if len(newIdxGOs) <= len(comIdxGOs) {
 				adequateNewIndexes = adequateNewIndexes2
+			} else {
+				// 查找extra是否有排序，如果有，则建立新索引
+				if i.explainRow != nil && strings.Contains(i.explainRow.Extra.RawValue, "Using filesort") {
+					adequateNewIndexes.Clear()
+					adequateNewIndexes.Append(adequate1)
+					warningsForNewIndexes = append(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNewIndexWarningInAdequateButNoFileSort, nil))
+				} else {
+					adequateNewIndexes = adequateNewIndexes2
+				}
 			}
 		} else {
 			adequateNewIndexes = adequateNewIndexes2
@@ -1327,6 +1339,14 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
 				return newIndex.get(i).Col
 			})
+
+			newIndexWarning := i.newIndexWarning(newIndex.selectivity, i.tableInfo.Table.GetStats().GetTableRows())
+			if len(newIndexWarning) > 0 {
+				warningsForNewIndexes = append(warningsForNewIndexes, newIndexWarning)
+			}
+			if len(warningsForNewIndexes) > 0 {
+				newIndexWarning = strings.Join(warningsForNewIndexes, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
+			}
 
 			if commonColIndexes.Len() > 0 {
 				maxCommonIndex := commonColIndexes.GetUncheck(0)
@@ -1343,7 +1363,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 					map[string]interface{}{
 						"NewIndexSelectivity": selectivityPrintText(newIndex.selectivity),
 						"NewIndexColumn":      strings.Join(newIndexCols, ","),
-						"Warning":             i.newIndexWarning(newIndex.selectivity, i.tableInfo.Table.GetStats().GetTableRows()),
+						"Warning":             newIndexWarning,
 					}))
 				SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
 			} else {
@@ -1364,7 +1384,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 					suggest = IndexSuggestionNewCombine
 					suggestParams["ColumnSelectivity"] = strings.Join(newIndexColsSelectivity, ",")
 				}
-				suggestParams["Warning"] = i.newIndexWarning(newIndex.selectivity, i.tableInfo.Table.GetStats().GetTableRows())
+				suggestParams["Warning"] = newIndexWarning
 				messages = append(messages,
 					locale.Localize(i.ctx.GetLanguage(), suggest, suggestParams))
 
@@ -2220,38 +2240,35 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexC
 	// 有范围列的时候，不加入分组和排序，semifat index
 	// 加入分组和排序也不是完全没有意义的，例如covering index，只是有了range之后的分组排序无法全局有序而已
 
-	// 先加进去，后面根据选择度决定是否移除
-	// 而且也要看排序列是否也是前面的equal列
-
 	orders := i.candidateIndexes.getIndex(0).getColsByTpMask(tableColOpTypeGroupOrderMask)
 
-	//if len(rangeCols) == 0 {
-
-	// 考虑排序方向，mysql 8.0才支持索引降序排序； 如果SQL中有升序和降序，则后面的降序无法利用索引优势
-	if len(orders) > 0 {
-		mysqlVersion := i.ctx.getMySQLVersion()
-		if mysqlVersion.IsValid() && mysqlVersion.IsMySQL() && mysqlVersion.Major >= 8 {
-			cIdx.append(orders...)
-		} else {
-			ord := 0
-			lastIdx := 0
-			for j, o := range orders {
-				if o.tp.isOrderDesc() {
-					if ord == 1 {
-						break
+	if len(rangeCols) == 0 {
+		// 考虑排序方向，mysql 8.0才支持索引降序排序； 如果SQL中有升序和降序，则后面的降序无法利用索引优势
+		if len(orders) > 0 {
+			mysqlVersion := i.ctx.getMySQLVersion()
+			if mysqlVersion.IsValid() && mysqlVersion.IsMySQL() && mysqlVersion.Major >= 8 {
+				cIdx.append(orders...)
+			} else {
+				ord := 0
+				lastIdx := 0
+				for j, o := range orders {
+					if o.tp.isOrderDesc() {
+						if ord == 1 {
+							break
+						}
+						ord = 2
+						lastIdx = j
+					} else {
+						if ord == 2 {
+							break
+						}
+						ord = 1
+						lastIdx = j
 					}
-					ord = 2
-					lastIdx = j
-				} else {
-					if ord == 2 {
-						break
-					}
-					ord = 1
-					lastIdx = j
 				}
-			}
-			for j := 0; j <= lastIdx; j++ {
-				cIdx.append(orders[j])
+				for j := 0; j <= lastIdx; j++ {
+					cIdx.append(orders[j])
+				}
 			}
 		}
 	}
@@ -2928,26 +2945,26 @@ func statsCombinedIndexesSelectivity(ctx *sqlContext, table *tableInfo, indexes 
 	}
 
 	idxes := []*sqlAbstractIndexColExpr{}
+	idxesCols := [][]string{}
 
 	tableStats := table.GetStats()
 	if tableStats != nil && tableStats.GetTableRows() > 0 {
 		for _, idx := range indexes {
-			idxCol := []string{}
-			for _, col := range idx.cols() {
-				if col.tp.isScan() {
-					idxCol = append(idxCol, col.Col)
-				}
-			}
+			idxCol := idx.getColNamesByTpMask(tableColOpTypeScanMask)
 			joinCol := strings.Join(idxCol, ",")
 			card := tableStats.GetJoinColsCardinality(joinCol)
 			if card > 0 {
 				idx.selectivity = float32(card) / float32(tableStats.GetTableRows())
 			} else {
 				idxes = append(idxes, idx)
+				idxesCols = append(idxesCols, idxCol)
 			}
 		}
 	} else {
 		idxes = indexes
+		for _, idx := range indexes {
+			idxesCols = append(idxesCols, idx.getColNamesByTpMask(tableColOpTypeScanMask))
+		}
 	}
 
 	if len(idxes) == 0 {
@@ -2957,6 +2974,26 @@ func statsCombinedIndexesSelectivity(ctx *sqlContext, table *tableInfo, indexes 
 		statsCombinedSelectivityByDB(ctx, table, idxes)
 	} else {
 		statsCombinedSelectivityByCols(table, idxes)
+	}
+
+	// 可能采样算的基数不准确
+	// 从统计数据中找基数，如果基数大于采样的基数，则采用统计的基数
+	for i, idx := range idxes {
+		cols := idxesCols[i]
+		if len(cols) == 0 {
+			continue
+		}
+		if len(idxesCols[i]) > 6 {
+			cols = cols[:6]
+		}
+		allCombines := util.Combination(cols)
+		cardinality := idx.selectivity * float32(table.GetStats().GetTableRows())
+		for _, cols := range allCombines {
+			cardinality2 := float32(table.GetStats().GetJoinColsCardinality(strings.Join(cols, ",")))
+			if cardinality2 > 0 && cardinality2 >= cardinality {
+				idx.selectivity = cardinality2 / float32(table.GetStats().GetTableRows())
+			}
+		}
 	}
 }
 
@@ -3016,6 +3053,15 @@ func statsCombinedSelectivityByDB(ctx *sqlContext, table *tableInfo, indexes []*
 	for i, idx := range indexes {
 		idx.selectivity = sel[i]
 	}
+	return nil
+}
+
+func statsCombinedSelectivityByDBSample(ctx *sqlContext, table *tableInfo, indexes []*sqlAbstractIndexColExpr) error {
+
+	// 采样table数据
+	// 如果有唯一索引且是整型，则采样唯一索引的值
+	// 否则，查找是否有唯一索引不是整型，如果有，则采样唯一
+
 	return nil
 }
 
@@ -3567,6 +3613,16 @@ func (i *sqlAbstractIndexColExpr) colNames() []string {
 	return util.EachForGet(i.index.exprs, func(j int) string {
 		return i.index.exprs[j].Col
 	})
+}
+
+func (i *sqlAbstractIndexColExpr) getColNamesByTpMask(tp sqlAbstractTableColOpType) []string {
+	idxCol := []string{}
+	for _, col := range i.index.exprs {
+		if col.tp&tp != 0 {
+			idxCol = append(idxCol, col.Col)
+		}
+	}
+	return idxCol
 }
 
 func (i *sqlAbstractIndexColExpr) getColsByTpMask(tp sqlAbstractTableColOpType) []*sqlAbstractTableColExpr {

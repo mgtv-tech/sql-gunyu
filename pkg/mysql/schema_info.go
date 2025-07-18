@@ -214,15 +214,15 @@ func (tii *tableIndexInfo) GetFirstCol() string {
 }
 
 type tableIndexStats struct {
-	Name                  string
-	SeqInIndex            []int
-	Cols                  []string
-	Cardinalities         []int64
-	Selectivity           float32
-	Cardinality           int64
-	TableRows             int64
-	UpdatedTime           time.Time
-	PrefixColsCadinarlity map[string]int64
+	Name          string
+	SeqInIndex    []int
+	Cols          []string
+	Cardinalities []int64
+	Selectivity   float32
+	Cardinality   int64
+	TableRows     int64
+	UpdatedTime   time.Time
+	//PrefixColsCadinarlity map[string]int64
 }
 
 func (tis *tableIndexStats) Expired() bool {
