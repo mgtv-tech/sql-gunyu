@@ -783,24 +783,13 @@ func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, e
 	}
 	suggestion.RawTable = tableInfo.Table.Name.O
 
-	hasIndex := false
 	for i := 0; i < len(matchTables); i++ {
 		matchTables[i].Second = matchTables[i].First.possibleIndexes(tc.ctx, mg.config.MinColumnSelectivityForIndex)
-		if matchTables[i].Second != nil && matchTables[i].Second.len() > 0 {
-			hasIndex = true
-		}
-	}
-
-	if !hasIndex {
-		return
 	}
 
 	for _, tb := range matchTables {
 		// @TODO explain has not database name
 		possibleIndexes := tb.Second
-		if possibleIndexes == nil || possibleIndexes.len() == 0 {
-			continue
-		}
 
 		ds := &indexSuggestionDecisionStrategy{
 			mg:              mg,
@@ -889,12 +878,14 @@ func (isd *indexSuggestionDecisionStrategy) action() {
 		return
 	}
 
-	if isd.abstractTable.checkHint {
-		isd.hintIndex()
-	} else if isd.possibleIndexes.hasMissIndexCNF() {
-		isd.missIndex()
-	} else {
-		isd.optimizeIndex()
+	if isd.possibleIndexes != nil && isd.possibleIndexes.len() > 0 {
+		if isd.abstractTable.checkHint {
+			isd.hintIndex()
+		} else if isd.possibleIndexes.hasMissIndexCNF() {
+			isd.missIndex()
+		} else {
+			isd.optimizeIndex()
+		}
 	}
 
 	isd.suggestion.TableInfo.Rows = isd.tableInfo.Table.GetStats().GetTableRows()
@@ -911,16 +902,18 @@ func (isd *indexSuggestionDecisionStrategy) action() {
 		isd.suggestion.TableInfo.Indexes = append(isd.suggestion.TableInfo.Indexes, idxText)
 	})
 
-	colsInfo := map[string]string{}
-	isd.possibleIndexes.cols.Each(func(key string, col *sqlAbstractTableColExpr) {
-		if _, ok := colsInfo[col.Col]; ok {
-			return
-		}
-		colInfo := isd.colStatsToText(col)
-		colsInfo[col.Col] = colInfo
-		text := col.Col + " : " + colInfo
-		isd.suggestion.TableInfo.Columns = append(isd.suggestion.TableInfo.Columns, text)
-	})
+	if isd.possibleIndexes != nil && isd.possibleIndexes.len() > 0 {
+		colsInfo := map[string]string{}
+		isd.possibleIndexes.cols.Each(func(key string, col *sqlAbstractTableColExpr) {
+			if _, ok := colsInfo[col.Col]; ok {
+				return
+			}
+			colInfo := isd.colStatsToText(col)
+			colsInfo[col.Col] = colInfo
+			text := col.Col + " : " + colInfo
+			isd.suggestion.TableInfo.Columns = append(isd.suggestion.TableInfo.Columns, text)
+		})
+	}
 }
 
 func (isd *indexSuggestionDecisionStrategy) colStatsToText(col *sqlAbstractTableColExpr) string {
@@ -1252,7 +1245,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 				map[string]interface{}{
 					"Rows": i.explainRow.Rows.RawValue,
 				}))
-			tryOptimize = false
+			//tryOptimize = false
 		}
 	}
 
