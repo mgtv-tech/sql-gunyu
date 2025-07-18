@@ -71,7 +71,7 @@ const indexEvaluationTemplate = `# 索引评估
   - {{.}}{{end}}
 
 {{if .Warnings}}
-### 4.警告
+### 4.其他信息
 {{range .Warnings}}
 - {{.}}{{end}}
 {{end}}
