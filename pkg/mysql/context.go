@@ -647,10 +647,10 @@ func (sc *sqlContext) getTableIndexStatsByStats(schema, table string, tableInfo 
 		})
 
 		idx := &tableIndexStats{
-			Name:                  k,
-			TableRows:             tableStats.TableRows,
-			UpdatedTime:           time.Now(),
-			PrefixColsCadinarlity: make(map[string]int64),
+			Name:        k,
+			TableRows:   tableStats.TableRows,
+			UpdatedTime: time.Now(),
+			//PrefixColsCadinarlity: make(map[string]int64),
 		}
 
 		for col := range v.DistPrefix {
@@ -660,17 +660,16 @@ func (sc *sqlContext) getTableIndexStatsByStats(schema, table string, tableInfo 
 				cardinality = tableStats.TableRows
 			}
 
-			if len(idx.Cols) <= 3 {
+			if len(idx.Cols) <= 6 {
 				// 计算全排列
 				perm := util.Permute(idx.Cols)
 				for _, p := range perm {
 					key := strings.Join(p, ",")
 					// 其实应该比较sample_size，index不一样采样率可能不一样
 					tableStats.prefixJoinColCardinalities[key] = cardinality
+					//idx.PrefixColsCadinarlity[key] = cardinality
 				}
 			}
-
-			idx.PrefixColsCadinarlity[strings.Join(idx.Cols, ",")] = cardinality
 
 			idx.SeqInIndex = append(idx.SeqInIndex, v.DistPrefix[col].seqInIdx)
 			idx.Cardinalities = append(idx.Cardinalities, cardinality)
@@ -786,13 +785,13 @@ func (sc *sqlContext) getTableIndexStatsByInnonDB(schema, table string, tableInf
 			})
 
 			idx := &tableIndexStats{
-				Name:                  k,
-				Cols:                  []string{},
-				SeqInIndex:            []int{},
-				Cardinalities:         []int64{},
-				TableRows:             tableStats.TableRows,
-				PrefixColsCadinarlity: make(map[string]int64),
-				UpdatedTime:           time.Now(),
+				Name:          k,
+				Cols:          []string{},
+				SeqInIndex:    []int{},
+				Cardinalities: []int64{},
+				TableRows:     tableStats.TableRows,
+				//PrefixColsCadinarlity: make(map[string]int64),
+				UpdatedTime: time.Now(),
 			}
 
 			for i := 0; i < len(v.DistPrefix); i++ {
@@ -810,17 +809,16 @@ func (sc *sqlContext) getTableIndexStatsByInnonDB(schema, table string, tableInf
 					cardinality = tableStats.TableRows
 				}
 
-				if len(idx.Cols) <= 3 {
+				if len(idx.Cols) <= 6 {
 					// 计算全排列
 					perm := util.Permute(idx.Cols)
 					for _, p := range perm {
 						key := strings.Join(p, ",")
 						// 其实应该比较sample_size，index不一样采样率可能不一样
 						tableStats.prefixJoinColCardinalities[key] = cardinality
+						//idx.PrefixColsCadinarlity[key] = cardinality
 					}
 				}
-
-				idx.PrefixColsCadinarlity[strings.Join(idx.Cols, ",")] = cardinality
 
 				idx.SeqInIndex = append(idx.SeqInIndex, v.DistPrefix[i].prefixIdx)
 				idx.Cardinalities = append(idx.Cardinalities, cardinality)
