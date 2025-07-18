@@ -917,7 +917,7 @@ func (sc *sqlContext) calCombinedColumnSelectivity(td *tableInfo, columns [][]st
 	sels := make([]interface{}, 0, len(values))
 	for _, val := range values {
 		sels = append(sels, new(float32))
-		distCol = append(distCol, fmt.Sprintf("COUNT(DISTINCT CONCAT(%s)) / COUNT(*)", val))
+		distCol = append(distCol, fmt.Sprintf(`COUNT(DISTINCT concat_ws(",", %s)) / COUNT(*)`, val))
 	}
 	sql := fmt.Sprintf(
 		"SELECT %s FROM (SELECT %s FROM `%s`.`%s` LIMIT 20000) t;",
