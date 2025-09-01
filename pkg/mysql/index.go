@@ -80,7 +80,7 @@ var (
 )
 
 const (
-	MinNewIndexSelectivity = 0.01
+	MinNewIndexSelectivity = 0.05
 	MinNewIndexTableCount  = 10000
 )
 
