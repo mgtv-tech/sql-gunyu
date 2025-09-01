@@ -63,7 +63,7 @@ func (er *ExplainRow) hasKey() bool {
 }
 
 func (er *ExplainRow) hasKeys() bool {
-	return len(er.keys) > 0 || er.keys[0] != "NULL"
+	return len(er.keys) > 0 && er.keys[0] != "NULL"
 }
 
 func (er *ExplainRow) getKeys() []string {
@@ -203,6 +203,10 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		explainRows = append(explainRows, expRow)
 	}
 
+	return analyzeExplainRows(ctx, explainRows), nil
+}
+
+func analyzeExplainRows(ctx *sqlContext, explainRows []ExplainRow) []ExplainRow {
 	// translate
 	// SelectType
 	for i := range explainRows {
@@ -260,12 +264,27 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		if row.Filtered > 0 {
 			qRows := int64(float64(row.Rows.RawValue) * (float64(row.Filtered) / 100.0))
 			for _, rule := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyFilter) {
-				maxRow, ok := rule.Params["max_rows"].(int64)
-				if ok && qRows > maxRow {
-					row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
-						Level: rule.Level,
-						Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
-					})
+				maxRow, maxRowOk := rule.Params["max_rows"].(int64)
+				minFilter, maxFitOk := rule.Params["min_filtered"].(float64)
+				if maxRowOk && maxFitOk {
+					if row.hasKeys() && row.Filtered < minFilter && row.Rows.RawValue >= maxRow {
+						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
+							Level: rule.Level,
+							Msg: locale.Localize(ctx.GetLanguage(), rule.Msg, map[string]interface{}{
+								"rows":     row.Rows.RawValue,
+								"filtered": row.Filtered,
+							}),
+						})
+					}
+				} else if maxRowOk {
+					if qRows > maxRow {
+						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
+							Level: rule.Level,
+							Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
+						})
+					}
+				} else if maxFitOk {
+
 				}
 			}
 
@@ -274,7 +293,7 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 		// @TODO key is NULL ?
 	}
 
-	return explainRows, nil
+	return explainRows
 }
 
 func (mg *MysqlGroup) lastQueryCost(ctx *sqlContext) (float64, error) {
@@ -454,7 +473,7 @@ const (
 
 	// filter
 	SQLExplainHeaderKeyFilter = "filtered"
-	SQLExplainRuleFilterMax   = "sql_explain_rule_filter_max"
+	SQLExplainRuleFilterMin   = "sql_explain_rule_filter_min"
 )
 
 func GetSQLExplainRule(key string) *ExplainRule {
@@ -504,24 +523,15 @@ func init() {
 		Msg: &i18n.Message{ID: "SQLExplainRowsTooManyRows", Other: "估算需要扫描的行数较多"},
 	}
 
-	explainRuleMap[SQLExplainRuleFilterMax] = &ExplainRule{
-		Key:           SQLExplainRuleFilterMax,
+	explainRuleMap[SQLExplainRuleFilterMin] = &ExplainRule{
+		Key:           SQLExplainRuleFilterMin,
 		ExplainHeader: SQLExplainHeaderKeyFilter,
 		Level:         ExplainRuleLevelWarn,
 		Params: map[string]interface{}{
-			"max_filtered": float64(70),
+			"max_rows":     int64(100000),
+			"min_filtered": float64(20),
 		},
-		Msg: &i18n.Message{ID: "SQLExplainFilteredTooLow", Other: "过滤率过低，可能会导致查询性能下降，请添加过滤条件"},
-	}
-
-	explainRuleMap[SQLExplainRuleRowsQueryMax] = &ExplainRule{
-		Key:           SQLExplainRuleRowsQueryMax,
-		ExplainHeader: SQLExplainHeaderKeyFilter,
-		Level:         ExplainRuleLevelWarn,
-		Params: map[string]interface{}{
-			"max_rows": int64(10000),
-		},
-		Msg: &i18n.Message{ID: "SQLExplainQueryRowsTooManyRows", Other: "查询结果集过大，请进行分页查询"},
+		Msg: &i18n.Message{ID: "SQLExplainFilteredTooLow", Other: "存储引擎返回了{{.rows}}行数据，但只有{{.filtered}}%的数据符合WHERE条件，可以认为索引选择度不高，导致存储引擎返回了大量不符合WHERE条件的数据"},
 	}
 }
 

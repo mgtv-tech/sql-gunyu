@@ -57,3 +57,62 @@ func (m *Map[K, V]) Each(f func(key K, value V)) {
 		f(key, value)
 	}
 }
+
+//// double map
+
+// DoubleMap 两层嵌套的泛型Map结构
+type DoubleMap[K1 comparable, K2 comparable, V any] struct {
+	m map[K1]map[K2]V
+}
+
+func NewDoubleMap[K1 comparable, K2 comparable, V any]() *DoubleMap[K1, K2, V] {
+	return &DoubleMap[K1, K2, V]{
+		m: make(map[K1]map[K2]V),
+	}
+}
+
+func (dm *DoubleMap[K1, K2, V]) Get(k1 K1, k2 K2) (V, bool) {
+	inner, ok := dm.m[k1]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	v, ok := inner[k2]
+	return v, ok
+}
+
+func (dm *DoubleMap[K1, K2, V]) Set(k1 K1, k2 K2, v V) {
+	if dm.m[k1] == nil {
+		dm.m[k1] = make(map[K2]V)
+	}
+	dm.m[k1][k2] = v
+}
+
+func (dm *DoubleMap[K1, K2, V]) Delete(k1 K1, k2 K2) {
+	if inner, ok := dm.m[k1]; ok {
+		delete(inner, k2)
+		// 如果内层Map为空，则删除外层键
+		if len(inner) == 0 {
+			delete(dm.m, k1)
+		}
+	}
+}
+
+// DeleteAll 删除外层键及其所有内层键值
+func (dm *DoubleMap[K1, K2, V]) DeleteAll(k1 K1) {
+	delete(dm.m, k1)
+}
+
+func (dm *DoubleMap[K1, K2, V]) HasKey(k1 K1) bool {
+	_, ok := dm.m[k1]
+	return ok
+}
+
+func (dm *DoubleMap[K1, K2, V]) HasInnerKey(k1 K1, k2 K2) bool {
+	inner, ok := dm.m[k1]
+	if !ok {
+		return false
+	}
+	_, ok = inner[k2]
+	return ok
+}
