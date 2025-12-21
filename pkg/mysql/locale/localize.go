@@ -3,6 +3,7 @@ package locale
 import (
 	"log/slog"
 
+	"github.com/BurntSushi/toml"
 	"golang.org/x/text/language"
 
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -15,8 +16,10 @@ var (
 
 func init() {
 	Bundle = i18n.NewBundle(language.English)
+	Bundle.RegisterUnmarshalFunc("toml", toml.Unmarshal)
 	Localizers = make(map[string]*i18n.Localizer)
 	Localizers[language.English.String()] = i18n.NewLocalizer(Bundle, language.English.String())
+	Localizers[language.Chinese.String()] = i18n.NewLocalizer(Bundle, language.Chinese.String())
 }
 
 func LoadTranslateFile(fp string) error {

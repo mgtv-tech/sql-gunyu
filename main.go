@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/ikenchina/sql-GunYu/mysql"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 )
 
 func main() {

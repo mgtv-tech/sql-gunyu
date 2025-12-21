@@ -3,6 +3,7 @@ module git.imgo.tv/ft/sql-gunyu
 go 1.22.0
 
 require (
+	github.com/BurntSushi/toml v1.4.0
 	github.com/go-sql-driver/mysql v1.7.1
 	github.com/nicksnyder/go-i18n/v2 v2.4.1
 	github.com/pingcap/tidb/pkg/parser v0.0.0-20241217155936-68d6b9932b61

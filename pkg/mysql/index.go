@@ -20,63 +20,63 @@ import (
 )
 
 var (
-	IndexSuggestionMessageJoin      = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: "，"}
-	IndexSuggestionMessageOr        = &i18n.Message{ID: "IndexSuggestionMessageOr", Other: "或者"}
+	IndexSuggestionMessageJoin      = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: ", "}
+	IndexSuggestionMessageOr        = &i18n.Message{ID: "IndexSuggestionMessageOr", Other: "or"}
 	IndexSuggestionColumnStatsIndex = &i18n.Message{ID: "IndexSuggestionColumnInfo",
-		Other: "列基数{{.Cardinality}}，选择率{{.Selectivity}}（来自MySQL统计表）"}
+		Other: "Column cardinality {{.Cardinality}}, selectivity {{.Selectivity}} (from MySQL statistics table)"}
 	IndexSuggestionColumnStatsSample = &i18n.Message{ID: "IndexSuggestionColumnStatsSample",
-		Other: "列基数{{.Cardinality}}，选择率{{.Selectivity}}（来自采样，采样{{.SampleRows}}行数据，数据可能不准确）"}
+		Other: "Column cardinality {{.Cardinality}}, selectivity {{.Selectivity}} (from sampling {{.SampleRows}} rows, data may be inaccurate)"}
 	IndexSuggestionWarning = &i18n.Message{ID: "IndexSuggestionWarning",
-		Other: "索引推荐只能作为参考，需要研发决定如何优化，数据来自采样，可能不准确"}
+		Other: "Index suggestions are for reference only. Developers should decide how to optimize. Data is from sampling and may be inaccurate."}
 	IndexSuggestionWarningColumnSelectivity = &i18n.Message{ID: "IndexSuggestionWarningColumnSelectivity",
-		Other: "列({{.Column}})的选择度({{.Selectivity}})太低，不适合创建索引"}
-	IndexSuggestionWarningColumnType = &i18n.Message{ID: "IndexSuggestionWarningColumnType", Other: "列({{.Column}})的类型不适合创建索引"}
+		Other: "Column ({{.Column}}) selectivity ({{.Selectivity}}) is too low, not suitable for indexing"}
+	IndexSuggestionWarningColumnType = &i18n.Message{ID: "IndexSuggestionWarningColumnType", Other: "Column ({{.Column}}) type is not suitable for indexing"}
 	causalMessageKey                 = "CausalMessage"
 	IndexSuggestionNewSingle         = &i18n.Message{ID: "IndexSuggestionNewSingle",
-		Other: "在列({{.Column}})上创建单列索引，选择度({{.Selectivity}}){{.Warning}}"}
+		Other: "Create single-column index on column ({{.Column}}), selectivity ({{.Selectivity}}){{.Warning}}"}
 	IndexSuggestionNewCombine = &i18n.Message{ID: "IndexSuggestionNewCombine",
-		Other: "在列({{.Column}})上创建联合索引，列的选择度分别是({{.ColumnSelectivity}})，估算出的索引选择度是({{.Selectivity}}){{.Warning}}"}
+		Other: "Create composite index on columns ({{.Column}}), column selectivities are ({{.ColumnSelectivity}}), estimated index selectivity is ({{.Selectivity}}){{.Warning}}"}
 	IndexSuggestionNewIndexIsBetter = &i18n.Message{ID: "IndexSuggestionNewIndexIsBetter",
-		Other: "可以在列({{.NewIndexColumn}})上创建更优的索引，选择度是({{.NewIndexSelectivity}}){{.Warning}}"}
+		Other: "A better index can be created on columns ({{.NewIndexColumn}}), selectivity is ({{.NewIndexSelectivity}}){{.Warning}}"}
 
 	// no common CNF
 	IndexSuggestionHintIgnoreIndexNoCommonCNF = &i18n.Message{ID: "IndexSuggestionHintIgnoreIndexNoCommonCNF",
-		Other: "使用了ignore index({{.Index}})，导致有的条件({{.Condition}})没有可用的索引，建议取消force index"}
+		Other: "Using ignore index({{.Index}}) causes some conditions ({{.Condition}}) to have no available index. Consider removing force index."}
 	IndexSuggestionHintForceIndexNoCommonCNF = &i18n.Message{ID: "IndexSuggestionHintForceIndexNoCommonCNF",
-		Other: "使用了force index({{.Index}})，导致有的条件无法使用此索引，建议取消force index"}
+		Other: "Using force index({{.Index}}) causes some conditions to be unable to use this index. Consider removing force index."}
 
 	// hint no cover common CNF
 	IndexSuggestionHintForceIndexNoCoverColumn = &i18n.Message{ID: "IndexSuggestionHintForceIndexNoCoverColumn",
-		Other: "force index没有覆盖了任何公共列({{.Column}})， 建议取消 force index"}
+		Other: "Force index does not cover any common columns ({{.Column}}). Consider removing force index."}
 
 	IndexSuggestionBestExistIndex = &i18n.Message{ID: "IndexSuggestionBestExistIndex",
-		Other: "符合条件的索引中，索引({{.Index}})的选择度是({{.Selectivity}})，覆盖了列({{.Column}})，是已存在索引中最优的"}
+		Other: "Among matching indexes, index ({{.Index}}) has selectivity ({{.Selectivity}}) and covers columns ({{.Column}}). It is the best among existing indexes."}
 	IndexSuggestionHintIgnoreIsBestRemoveIt = &i18n.Message{ID: "IndexSuggestionHintIgnoreIsBestRemoveIt",
-		Other: "符合条件的索引中，索引({{.Index}})的选择度({{.Selectivity}})最高，且覆盖了列({{.Column}})， 所以建议取消 ignore index"}
+		Other: "Among matching indexes, index ({{.Index}}) has the highest selectivity ({{.Selectivity}}) and covers columns ({{.Column}}). Consider removing ignore index."}
 	IndexSuggestionHintOtherIndexIsBetterThanForceIndex = &i18n.Message{ID: "IndexSuggestionHintOtherIndexIsBetterThanForceIndex",
-		Other: "选择度最高({{.ForceIndexSelectivity}})的force index({{.ForceIndex}})覆盖了列({{.ForceIndexColumn}})， 而索引({{.OtherIndex}})的选择度是({{.OtherIndexSelectivity}})且覆盖了列({{.OtherIndexColumn}})，所以索引({{.OtherIndex}})更优， 建议取消force index"}
+		Other: "Force index ({{.ForceIndex}}) with highest selectivity ({{.ForceIndexSelectivity}}) covers columns ({{.ForceIndexColumn}}), but index ({{.OtherIndex}}) has selectivity ({{.OtherIndexSelectivity}}) and covers columns ({{.OtherIndexColumn}}), so index ({{.OtherIndex}}) is better. Consider removing force index."}
 	IndexSuggestionHintNewIndexIsBetterThanForceIndex = &i18n.Message{ID: "IndexSuggestionHintNewIndexIsBetterThanForceIndex",
-		Other: "选择度最高({{.ForceIndexSelectivity}})的force index({{.ForceIndex}})覆盖了列({{.ForceIndexColumn}})， 而可以在列({{.NewIndexColumn}})上创建更优的索引，选择度是({{.NewIndexSelectivity}})， 建议取消force index， 创建新索引"}
+		Other: "Force index ({{.ForceIndex}}) with highest selectivity ({{.ForceIndexSelectivity}}) covers columns ({{.ForceIndexColumn}}), but a better index can be created on columns ({{.NewIndexColumn}}) with selectivity ({{.NewIndexSelectivity}}). Consider removing force index and creating a new index."}
 
 	//
 	IndexSuggestionHintForceNoEqualNoCoverOrderGroupCols = &i18n.Message{ID: "IndexSuggestionHintForceNoEqualNoCoverOrderGroupCols",
-		Other: "force index 的索引({{.Index}})没有覆盖排序或分组列({{.Column}})，所以建议移除 force index"}
+		Other: "Force index ({{.Index}}) does not cover ORDER BY or GROUP BY columns ({{.Column}}). Consider removing force index."}
 	IndexSuggestionHintIgnoreNoEqualNoCoverOrderGroupCols = &i18n.Message{ID: "IndexSuggestionHintIgnoreNoEqualNoCoverOrderGroupCols",
-		Other: "使用了ignore index 的索引({{.Index}})，导致有覆盖排序或分组列({{.Column}})无法使用索引，所以建议移除 force index"}
+		Other: "Using ignore index ({{.Index}}) prevents ORDER BY or GROUP BY columns ({{.Column}}) from using indexes. Consider removing ignore index."}
 
 	IndexSuggestionTableInfoIndexInfo = &i18n.Message{
 		ID:    "IndexSuggestionTableInfoIndexInfo",
-		Other: "索引{{.Index}}：覆盖了列({{.Columns}})，选择度({{.Selectivity}})",
+		Other: "Index {{.Index}}: covers columns ({{.Columns}}), selectivity ({{.Selectivity}})",
 	}
 	IndexSuggestionNewIndexWarningLowSelectivity = &i18n.Message{ID: "IndexSuggestionNewIndexWarningLowSelectivity",
-		Other: "【索引选择度较低，可能不适合创建索引】"}
+		Other: " [Index selectivity is low, may not be suitable for indexing]"}
 	IndexSuggestionNewIndexWarningLowTableCount = &i18n.Message{ID: "IndexSuggestionNewIndexWarningLowTableCount",
-		Other: "【表的总行数较少，可能不适合创建索引】"}
+		Other: " [Table row count is low, may not be suitable for indexing]"}
 	IndexSuggestionNewIndexWarningInAdequateButNoFileSort = &i18n.Message{ID: "IndexSuggestionNewIndexWarningInAdequateButNoFileSort",
-		Other: "【新索引虽然选择度不够好，但是可以避免排序】"}
+		Other: " [New index selectivity is not ideal, but can avoid sorting]"}
 
 	IndexSuggestionNotOptIndexExplainRows = &i18n.Message{ID: "IndexSuggestionNotOptIndexExplainRows",
-		Other: "从EXPLAIN结果看，扫描行数({{.Rows}})较少，无需优化索引。"}
+		Other: "Based on EXPLAIN results, scanned rows ({{.Rows}}) is low. No index optimization needed."}
 )
 
 const (
@@ -163,7 +163,7 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 		suggestions.Suggestion = append(suggestions.Suggestion, tableSuggestion)
 		tableSuggestion.Optimize = append(tableSuggestion.Optimize, &IndexSuggestionOptimizeIndex{
 			Text: []string{locale.Localize(ctx.GetLanguage(), &i18n.Message{ID: "IndexSuggestionExplainAccessTypeIndexCheckWhere",
-				Other: "由于数据库全量扫描整个{{.Index}}索引，请确认where条件是否有效或者查询范围过大"},
+				Other: "Database is performing full scan on index {{.Index}}. Please verify if WHERE conditions are effective or if query range is too large."},
 				map[string]interface{}{
 					"Index": row.Key,
 				},
@@ -1033,7 +1033,7 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 	} else {
 		newIndex.Problem = locale.Localize(isd.ctx.GetLanguage(), &i18n.Message{
 			ID:    "IndexSuggestionNewIndexProblem",
-			Other: "列({{.Columns}})缺乏索引",
+			Other: "Columns ({{.Columns}}) lack indexes",
 		}, map[string]interface{}{
 			"Columns": strings.Join(possibleIndex.colNames(), ","),
 		})
