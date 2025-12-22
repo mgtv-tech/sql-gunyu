@@ -34,57 +34,6 @@ type SQLIndexSuggestion struct {
 	Explain        *SQLExplainResult  `json:"explain"`
 }
 
-const indexEvaluationTemplate = `# 索引评估
-
-> **优化建议只能作为参考，需要研发决定如何优化。**
-
-----
-
-{{range .Suggestion}}
-## 库表 {{.Table}} ({{.Schema}}.{{.RawTable}})
-
-
-### 1.现状分析
-
-{{range .Diagnosis}}- {{.}}
-{{end}}
-
-
-
-### 2.优化建议
-
-{{if .Optimize}}
-{{range .Optimize}}
-{{.Problem}}
-{{range joinTextAndSQL .Text .SQL}}- {{.}}
-{{end}}
-{{end}}
-{{else}}
-暂时无法给出建议。
-{{end}}
-
-### 3.表基本信息 
-- 表的总行数：{{.TableInfo.Rows}}
-- 列信息：{{range .TableInfo.Columns}}
-  - {{.}}{{end}}
-- 索引信息：{{range .TableInfo.Indexes}}
-  - {{.}}{{end}}
-
-{{if .Warnings}}
-### 4.其他信息
-{{range .Warnings}}
-- {{.}}{{end}}
-{{end}}
-
-{{end}}
-----
-
-## 说明
-
-- 列选择率： 公式（` + "`" + `100 * 列基数/总行数` + "`" + `），列选择率越高表示过滤性更好，更适合创建索引。
-- 创建新索引的逻辑： 提取出SQL中公共的等值列、范围列、排序和分组列，再对他们根据选择率进行排序，依次从高到低选择这些列来创建新索引。
-
-`
 
 func (is *SQLIndexSuggestion) FormatMarkdownText(lang string) string {
 
@@ -107,10 +56,11 @@ func (is *SQLIndexSuggestion) FormatMarkdownText(lang string) string {
 		return result
 	}
 
+	templateText := locale.Localize(lang, locale.IndexEvaluationTemplate, nil)
 	buffer := bytes.Buffer{}
 	tmpl := template.Must(template.New("suggestion").Funcs(template.FuncMap{
 		"joinTextAndSQL": joinTextAndSQL,
-	}).Parse(indexEvaluationTemplate))
+	}).Parse(templateText))
 	tmpl.Execute(&buffer, is)
 	return buffer.String()
 }

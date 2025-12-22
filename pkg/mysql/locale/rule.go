@@ -277,3 +277,58 @@ var (
 	SQLRuleOrderbyCheckColumnLengthAnnotation = &i18n.Message{ID: "SQLRuleOrderbyCheckColumnLengthAnnotation", Other: "Sorting on long fields causes significant sorting overhead, increases disk I/O, may use temporary tables leading to increased memory usage, and cannot effectively use indexes"}
 	SQLRuleOrderbyCheckColumnLengthMessage    = &i18n.Message{ID: "SQLRuleOrderbyCheckColumnLengthMessage", Other: "Sorting on long fields causes significant sorting overhead, increases disk I/O, may use temporary tables leading to increased memory usage, and cannot effectively use indexes"}
 )
+
+// Index Evaluation Template
+var (
+	IndexEvaluationTemplate = &i18n.Message{ID: "IndexEvaluationTemplate", Other: `# Index Evaluation
+
+> **Optimization suggestions are for reference only. Developers should decide how to optimize.**
+
+----
+
+{{range .Suggestion}}
+## Table {{.Table}} ({{.Schema}}.{{.RawTable}})
+
+
+### 1. Current Analysis
+
+{{range .Diagnosis}}- {{.}}
+{{end}}
+
+
+
+### 2. Optimization Suggestions
+
+{{if .Optimize}}
+{{range .Optimize}}
+{{.Problem}}
+{{range joinTextAndSQL .Text .SQL}}- {{.}}
+{{end}}
+{{end}}
+{{else}}
+No suggestions available at this time.
+{{end}}
+
+### 3. Table Basic Information
+- Total rows in table: {{.TableInfo.Rows}}
+- Column information:{{range .TableInfo.Columns}}
+  - {{.}}{{end}}
+- Index information:{{range .TableInfo.Indexes}}
+  - {{.}}{{end}}
+
+{{if .Warnings}}
+### 4. Other Information
+{{range .Warnings}}
+- {{.}}{{end}}
+{{end}}
+
+{{end}}
+----
+
+## Notes
+
+- Column Selectivity: Formula (` + "`" + `100 * column_cardinality / total_rows` + "`" + `). Higher selectivity means better filtering, making it more suitable for indexing.
+- Logic for creating new indexes: Extract common equality columns, range columns, sorting and grouping columns from SQL, then sort them by selectivity from high to low to create new indexes.
+
+`}
+)
