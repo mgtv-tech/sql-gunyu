@@ -59,7 +59,7 @@ func Filter[T any](slice []T, filter func(i int) bool) []T {
 	return res
 }
 
-// 写一个组合函数，传入数组，返回数组的所有组合，如(a,b,c) -> (a,b,c), (a,b), (a,c), (b,c), (a), (b), (c)
+// Combination function: given an array, returns all combinations, e.g. (a,b,c) -> (a,b,c), (a,b), (a,c), (b,c), (a), (b), (c)
 func Combination[T any](nums []T) [][]T {
 	if len(nums) == 0 {
 		return [][]T{}
@@ -69,18 +69,18 @@ func Combination[T any](nums []T) [][]T {
 	var backtrack func(start int, path []T)
 
 	backtrack = func(start int, path []T) {
-		// 将当前路径加入结果集
+		// Add current path to result set
 		tmp := make([]T, len(path))
 		copy(tmp, path)
 		result = append(result, tmp)
 
-		// 遍历剩余元素
+		// Iterate over remaining elements
 		for i := start; i < len(nums); i++ {
-			// 选择当前元素
+			// Select current element
 			path = append(path, nums[i])
-			// 递归处理后续元素
+			// Recursively process remaining elements
 			backtrack(i+1, path)
-			// 撤销选择
+			// Undo selection
 			path = path[:len(path)-1]
 		}
 	}

@@ -45,7 +45,7 @@ type ExplainRow struct {
 	KeyLen       string        `json:"keyLen"` // index length, if index_merge occurs, KeyLen is N,N, so it cannot be defined as an integer
 	Ref          []string      `json:"ref"`
 	Rows         ExplainInt64  `json:"rows"`
-	Filtered     float64       `json:"filtered"`    // 5.6 JSON, 5.7+, 5.5 EXTENDED 存储引擎返回的数据在server层过滤后剩余的比例
+	Filtered     float64       `json:"filtered"`    // 5.6 JSON, 5.7+, 5.5 EXTENDED - Percentage of data remaining after server-side filtering of data returned by the storage engine
 	Scalability  string        `json:"scalability"` // O(1), O(n), O(log n), O(log n)+
 	Extra        ExplainString `json:"extra"`
 }
@@ -137,8 +137,8 @@ func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSQL string) (*SQLExplainR
 // |    1 | SIMPLE      | users | range | PRIMARY,idx_age,idx_age_idx | PRIMARY | 4       | NULL | 4332 |     8.56 | Using where |
 // +------+-------------+-------+-------+-----------------------------+---------+---------+------+------+----------+-------------+
 //
-// rows : 根据表达式匹配出的数据量
-// filtered : 估算存储引擎输出的数据量，经过WHERE条件过滤后的过滤率
+// rows: Number of rows matched by the expression
+// filtered: Estimated filter rate after WHERE condition filtering on the data output by the storage engine
 func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) {
 
 	// Different MySQL version has different columns define
@@ -250,7 +250,7 @@ func analyzeExplainRows(ctx *sqlContext, explainRows []ExplainRow) []ExplainRow 
 		}
 
 		// rows
-		// 有这么多数据满足索引条件
+		// This many rows satisfy the index condition
 		for _, rule := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyRows) {
 			maxRow, ok := rule.Params["max_rows"].(int64)
 			if ok && row.Rows.RawValue > maxRow {
@@ -260,7 +260,7 @@ func analyzeExplainRows(ctx *sqlContext, explainRows []ExplainRow) []ExplainRow 
 				})
 			}
 		}
-		// where条件过滤后的数据
+		// Data after WHERE condition filtering
 		if row.Filtered > 0 {
 			qRows := int64(float64(row.Rows.RawValue) * (float64(row.Filtered) / 100.0))
 			for _, rule := range getSQLExplainRuleByHeader(SQLExplainHeaderKeyFilter) {
@@ -341,7 +341,7 @@ func nullFloat(buf []byte) float64 {
 	return f
 }
 
-// ExplainScalability ACCESS TYPE对应的运算复杂度 [AccessType]scalability map
+// ExplainScalability Computational complexity corresponding to ACCESS TYPE [AccessType]scalability map
 var explainScalability = map[string]string{
 	"NULL":            "NULL",
 	"ALL":             "O(n)",
@@ -358,7 +358,7 @@ var explainScalability = map[string]string{
 	"system":          "O(1)",
 }
 
-// ExplainSelectType EXPLAIN中SELECT TYPE会出现的类型
+// ExplainSelectType Types that appear as SELECT TYPE in EXPLAIN output
 
 var explainSelectType = map[string]*i18n.Message{
 	"SIMPLE":               {ID: "SQLExplainSelectTypeSimple", Other: "Simple SELECT (not using UNION or subqueries)."},
@@ -379,7 +379,7 @@ const (
 	explainAccessTypeIndex = "index" // scan entire index
 )
 
-// ExplainAccessType EXPLAIN中ACCESS TYPE会出现的类型
+// ExplainAccessType Types that appear as ACCESS TYPE in EXPLAIN output
 var explainAccessType = map[string]*i18n.Message{
 	"system":               {ID: "SQLExplainAccessTypeSystem", Other: "Special case of const join type, the table has only one row (= system table)."},
 	"const":                {ID: "SQLExplainAccessTypeConst", Other: `Used when comparing PRIMARY KEY with a constant value. When the queried table has only one row, system is used. Example: SELECT * FROM tbl WHERE col = 1.`},
@@ -406,12 +406,12 @@ var explainAccessTypeRule = map[string]*ExplainRule{
 	},
 }
 
-// ExplainExtra Extra信息解读
+// ExplainExtra Interpretation of Extra information
 // https://dev.mysql.com/doc/refman/8.0/en/explain-output.html
 // sql/opt_explain_traditional.cc:traditional_extra_tags
 var explainExtra = map[string]*i18n.Message{
 	"Using temporary": {ID: "SQLExplainExtraUsingTemporary", Other: "MySQL uses a temporary table when sorting query results. Common in ORDER BY and GROUP BY queries."},
-	// 即使使用内存排序，MySQL仍标记为filesort
+	// Even when using in-memory sorting, MySQL still marks it as filesort
 	"Using filesort":                    {ID: "SQLExplainExtraUsingFilesort", Other: "MySQL uses an external index sort on the results instead of reading related content from the table in index order. Sorting may be done in memory or on disk. Sorting operations that cannot use indexes in MySQL are called 'filesort' (even when using memory sorting, MySQL still marks it as filesort)."},
 	"Using index condition":             {ID: "SQLExplainExtraUsingIndexCondition", Other: "New feature added in version 5.6 (Index Condition Pushdown). Using index condition first filters the index, finds all data rows matching the index condition, then filters those rows using other conditions in the WHERE clause."},
 	"Range checked for each record":     {ID: "SQLExplainExtraRangeCheckedForEachRecord", Other: "MySQL did not find a good index to use, but found that some indexes might be usable if column values from preceding tables are known."},

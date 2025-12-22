@@ -661,11 +661,11 @@ func (sc *sqlContext) getTableIndexStatsByStats(schema, table string, tableInfo 
 			}
 
 			if len(idx.Cols) <= 6 {
-				// 计算全排列
+				// Calculate all permutations
 				perm := util.Permute(idx.Cols)
 				for _, p := range perm {
 					key := strings.Join(p, ",")
-					// 其实应该比较sample_size，index不一样采样率可能不一样
+					// Actually should compare sample_size, different indexes may have different sampling rates
 					tableStats.prefixJoinColCardinalities[key] = cardinality
 					//idx.PrefixColsCadinarlity[key] = cardinality
 				}
@@ -810,11 +810,11 @@ func (sc *sqlContext) getTableIndexStatsByInnonDB(schema, table string, tableInf
 				}
 
 				if len(idx.Cols) <= 6 {
-					// 计算全排列
+					// Calculate all permutations
 					perm := util.Permute(idx.Cols)
 					for _, p := range perm {
 						key := strings.Join(p, ",")
-						// 其实应该比较sample_size，index不一样采样率可能不一样
+						// Actually should compare sample_size, different indexes may have different sampling rates
 						tableStats.prefixJoinColCardinalities[key] = cardinality
 						//idx.PrefixColsCadinarlity[key] = cardinality
 					}

@@ -60,7 +60,7 @@ func (m *Map[K, V]) Each(f func(key K, value V)) {
 
 //// double map
 
-// DoubleMap 两层嵌套的泛型Map结构
+// DoubleMap is a two-level nested generic Map structure
 type DoubleMap[K1 comparable, K2 comparable, V any] struct {
 	m map[K1]map[K2]V
 }
@@ -91,14 +91,14 @@ func (dm *DoubleMap[K1, K2, V]) Set(k1 K1, k2 K2, v V) {
 func (dm *DoubleMap[K1, K2, V]) Delete(k1 K1, k2 K2) {
 	if inner, ok := dm.m[k1]; ok {
 		delete(inner, k2)
-		// 如果内层Map为空，则删除外层键
+		// If inner map is empty, delete outer key
 		if len(inner) == 0 {
 			delete(dm.m, k1)
 		}
 	}
 }
 
-// DeleteAll 删除外层键及其所有内层键值
+// DeleteAll deletes the outer key and all its inner key-values
 func (dm *DoubleMap[K1, K2, V]) DeleteAll(k1 K1) {
 	delete(dm.m, k1)
 }

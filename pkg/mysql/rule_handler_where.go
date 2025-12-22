@@ -34,7 +34,7 @@ func sqlNoWhereHandler(ctx *RuleHandlerCtx) {
 						Pos:  selectStmt.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), locale.SQLRuleNoWhereMessage, nil),
 					})
-					return // 只检查第一个select
+					return // Only check the first SELECT
 				}
 			}
 		}
@@ -42,7 +42,7 @@ func sqlNoWhereHandler(ctx *RuleHandlerCtx) {
 }
 
 // @TODO
-// 1. 应该查看是否命中索引，可能AND其他条件命中索引，而这个like就相当于filter了，这种情况是合理的
+// 1. Should check if index is hit. Other AND conditions may hit index while this like acts as a filter, which is reasonable
 func sqlWhereLikeHandler(ctx *RuleHandlerCtx) {
 	fuzzyRule := ctx.getAuditRuleByID(SQLRuleWhereLikeFuzzyMatchID)
 	noWildcardRule := ctx.getAuditRuleByID(SQLRuleWhereLikeNoWildcardID)
@@ -74,7 +74,7 @@ func sqlWhereLikeHandler(ctx *RuleHandlerCtx) {
 						Pos:  x.OriginTextPosition(),
 						Msg:  locale.Localize(ctx.GetLanguage(), fuzzyRule.Message, nil),
 					})
-					// @TODO 其实应该检查出所有的模糊匹配，然后给出建议，但需要做好分类，否则前端不好展示
+					// @TODO Should actually check all fuzzy matches and provide suggestions, but needs proper categorization for frontend display
 					fuzzyRule = nil
 				}
 				if noWildcardRule != nil && !strings.Contains(datum, "%") && !strings.Contains(datum, "_") {
@@ -92,7 +92,7 @@ func sqlWhereLikeHandler(ctx *RuleHandlerCtx) {
 
 }
 
-// 检查索引字段是否失效
+// Check if index columns are invalidated
 func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 	indexOpRule := ctx.getAuditRuleByID(SQLRuleWhereIndexInvalidOpID)
 	indexOpNotRule := ctx.getAuditRuleByID(SQLRuleWhereIndexInvalidOpNotID)
@@ -208,7 +208,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 	})
 }
 
-// 条件字段使用函数操作
+// Function operation on condition columns
 func sqlWhereOpColumnHandler(ctx *RuleHandlerCtx) {
 	rule := ctx.getAuditRuleByID(SQLRuleWhereOpColumnID)
 	if rule == nil {
@@ -484,7 +484,7 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 
 		case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
 			switch valueFieldTp.GetType() {
-			/* 字符串列 vs 数字 → 全表扫描 */
+			/* String column vs number → full table scan */
 			case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny,
 				mysql_type.TypeFloat, mysql_type.TypeDouble:
 				ctx.AddResults(&SQLAuditRuleResult{
@@ -497,7 +497,7 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 				})
 			}
 		case mysql_type.TypeDate, mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeYear, mysql_type.TypeNewDate:
-			/* 时间列 vs 浮点数 → 失效 */
+			/* Date/time column vs float → index invalidation */
 			switch valueFieldTp.GetType() {
 			case mysql_type.TypeFloat, mysql_type.TypeDouble:
 				ctx.AddResults(&SQLAuditRuleResult{
@@ -742,7 +742,7 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 					if ok && (val.Datum.Kind() == test_driver.KindString || val.Datum.Kind() == test_driver.KindBytes) {
 						data := val.Datum.GetBytes()
 						matched := true
-						// 前缀匹配
+						// Prefix matching
 						if len(data) > 0 && (data[0] == '%' || data[0] == '_' || tt.Not) {
 							matched = false
 						}

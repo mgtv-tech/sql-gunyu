@@ -60,7 +60,7 @@ func dmlNotAllowInsertAutoincrementHandler(ctx *RuleHandlerCtx) {
 	}
 
 	if tableInfo == nil {
-		// @TODO 临时表
+		// @TODO temporary table
 		ctx.AddResults(&SQLAuditRuleResult{
 			Msg: locale.Localize(ctx.GetLanguage(), locale.ErrNoTable, nil),
 			Pos: source.OriginTextPosition(),

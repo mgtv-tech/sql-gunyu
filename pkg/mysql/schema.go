@@ -15,9 +15,9 @@ const (
 	schemaOperationDrop
 )
 
-// 要维护schema信息，这里有数据库已经存在的信息，
-// 也要有SQL上下文中，修改的信息，放在一起，更新
-// 这个信息最好全局维护，每个SQL审核clone一份，每个SQL上下文自己更新自己的，提交后通知全局从DB更新。
+// Maintains schema information, which includes existing database information
+// as well as modifications from the SQL context. Best practice is to maintain
+// this globally, clone for each SQL audit, let each SQL context update its own copy, and notify global to update from DB after commit.
 type schemaDefInfo struct {
 	Tables map[string]*tableDefInfo
 	Schema *schemaRo

@@ -111,7 +111,7 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 			if res.noPossibleIndex() {
 				fullScanTableRows = append(fullScanTableRows, &res)
 			} else {
-				// 索引不合适，或者某个or条件没有索引
+				// Index is not suitable, or some OR condition has no index
 				noUseIndexRows = append(noUseIndexRows, &res)
 			}
 		}
@@ -285,7 +285,7 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 		tc2 := tc.newTable()
 		tc2.addSubTable(tc2.parseAstNode(stmt.From.TableRefs))
 
-		// @TODO 如果 GROUP BY 是子查询或CTE的列， ORDER BY 是聚合后的列，则忽略
+		// @TODO If GROUP BY uses columns from subqueries or CTEs, and ORDER BY uses post-aggregation columns, ignore them
 		if stmt.GroupBy != nil {
 			for _, gb := range stmt.GroupBy.Items {
 				col := helper.ToColumnName(gb.Expr)
@@ -295,7 +295,7 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 			}
 		}
 
-		// 排序在分组后
+		// Sorting comes after grouping
 		if stmt.OrderBy != nil {
 			for _, ob := range stmt.OrderBy.Items {
 				tp := tableColOpTypeOrder
@@ -428,11 +428,11 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 	return tc
 }
 
-// @TODO 对于表达式，其实不是所有的情况都可以合并索引，
-// 太复杂的表达式可能不行，
-// 如index merge也有一定条件： https://dev.mysql.com/doc/refman/8.0/en/index-merge-optimization.html
-// 对于层级很多嵌套的也包含or的，则其实应该遍历所有路径来计算成本，选择最优索引
-// 而且一个表可能在一个SQL语句中的多处被查询，而查询条件中列可能不一样，这样就不能单纯的将所有条件pushdown到
+// @TODO For expressions, not all cases allow index merging.
+// Complex expressions may not work.
+// Index merge also has certain conditions: https://dev.mysql.com/doc/refman/8.0/en/index-merge-optimization.html
+// For deeply nested expressions containing OR, all paths should be traversed to calculate cost and select the optimal index.
+// Also, a table may be queried in multiple places in one SQL statement with different column conditions, so conditions cannot simply be pushed down entirely.
 
 func (tc *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) sqlAbstractTableExpr {
 	if whereExpr == nil {
@@ -511,7 +511,7 @@ func (tc *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) sqlAbstractTableE
 				val, ok := expr.Pattern.(*test_driver.ValueExpr)
 				if ok && (val.Datum.Kind() == test_driver.KindString || val.Datum.Kind() == test_driver.KindBytes) {
 					data := val.Datum.GetBytes()
-					// 前缀匹配
+					// Prefix matching
 					if len(data) > 0 && data[0] != '%' && data[0] != '_' {
 						return tc.newTableColExpr(exprCol, tableColOpTypeRange)
 					}
@@ -568,9 +568,9 @@ func (tc *sqlAbstractTable) pushdown() {
 	   //
 	*/
 
-	// pushdown ： 下推where表达式到内层，不是所有情况都能下推的，就算下推了，也不一定会被数据库使用
-	// 不是数据库中的下推，但要参考
-	// 对于数据库来说，无法下推的情况有：
+	// pushdown: Push WHERE expressions to inner layers. Not all cases can be pushed down, and even if pushed, the database may not use it.
+	// This is not database pushdown, but for reference.
+	// For databases, cases that cannot be pushed down include:
 	// Non-deterministic Functions
 	// Correlated Subqueries
 	// Post-aggregation Filtering
@@ -688,7 +688,7 @@ func (tc *sqlAbstractTable) pushdown() {
 
 func (tc *sqlAbstractTable) projection() {
 	// @TODO
-	// 裁切投影，方便后续计算覆盖索引
+	// Trim projection to facilitate subsequent covering index calculation
 }
 
 type sqlAbstractTable struct {
@@ -701,7 +701,7 @@ type sqlAbstractTable struct {
 	checkHint      bool
 	asName         string
 	subTables      []*sqlAbstractTable
-	pushdownExpr   bool // 本层不接受将外层条件
+	pushdownExpr   bool // This layer does not accept outer layer conditions being pushed down
 	joinOn         sqlAbstractTableColExprSet
 	ords           sqlAbstractTableColExprSet
 	using          sqlAbstractTableColExprSet
@@ -852,27 +852,27 @@ type cnfIndexes struct {
 func (isd *indexSuggestionDecisionStrategy) action() {
 
 	// @TODO
-	// 如果建立新索引，要评估以下情况，也要告诉用户：
-	// 磁盘空间
-	// 表的DQL和DML占比
-	// 索引重叠度
+	// When creating a new index, the following situations need to be evaluated and communicated to the user:
+	// Disk space
+	// Ratio of DQL to DML operations on the table
+	// Index overlap degree
 
 	// @TODO
-	// 哪个索引更优，应该基于SQL对于索引的成本来估算；而现在没有数据分布的数据，
-	// 所以，根据选择度来选择，其实并不合适。
-	// 如：条件 WHERE col1 = 1 AND col2 > 10， 要考虑col1=1和col2>10的数据分布，
-	// 如果走(col1,col2)索引，会扫描多少数据，然后估算出cost成本来进行比较
+	// Which index is better should be estimated based on the cost of the SQL using the index; but without data distribution info,
+	// selecting based on selectivity is not really appropriate.
+	// For example: condition WHERE col1 = 1 AND col2 > 10, need to consider data distribution of col1=1 and col2>10,
+	// If using (col1,col2) index, how much data will be scanned, then estimate cost for comparison
 	//
 
-	// @TODO 如果存在explain，且使用了索引，说明CNF都有索引，可以对possible indexes的CNF进行修正
+	// @TODO If explain exists and uses an index, it means all CNFs have indexes, so possible indexes CNF can be corrected
 	//
-	// 如果CNF都有索引
-	// ├── 是
-	// │   └── 是 hint index
-	// │        └── 是 ： hint index 逻辑
-	// │        └── 否 ： optimize index 逻辑
-	// └── 否
-	//     └── miss index 逻辑
+	// If all CNFs have indexes
+	// ├── Yes
+	// │   └── Is hint index
+	// │        └── Yes: hint index logic
+	// │        └── No: optimize index logic
+	// └── No
+	//     └── miss index logic
 	//
 	if !isd.init() {
 		return
@@ -1003,8 +1003,9 @@ func (isd *indexSuggestionDecisionStrategy) newIndex(possibleIndex *sqlAbstractI
 	newIndex := possibleIndex
 
 	// @TODO
-	// 这里简单的裁切也不好，如果裁切掉后面的SCAN的列，选择度仍然很高，则可以优先裁切掉SCAN列，保留ORDER列
-	// ORDER和GROUP的成本也很高
+	// Simple truncation here is not ideal. If truncating the SCAN columns at the end still yields high selectivity,
+	// then SCAN columns should be preferentially truncated while keeping ORDER columns.
+	// The cost of ORDER and GROUP operations is also very high.
 	newIndex.truncate(isd.mg.config.MaxCombineIndexCount)
 
 	if statsSelectivity {
@@ -1041,7 +1042,7 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 	}
 
 	if enableSingleColIndex || possibleIndex.len() == 1 {
-		// 单列索引
+		// Single column index
 		indexCol := possibleIndex.get(0)
 		warning := isd.newIndexWarning(indexCol.getStat().GetSelectivity(), isd.tableInfo.Table.GetStats().GetTableRows())
 
@@ -1054,9 +1055,9 @@ func (isd *indexSuggestionDecisionStrategy) newIndexSuggest(possibleIndex *sqlAb
 		newIndex.SQL = append(newIndex.SQL, isd.createIndexSQL(tableName, possibleIndex, true))
 	}
 
-	// 复合索引
+	// Composite index
 	if possibleIndex.len() > 1 {
-		// 只考虑where条件的复合索引
+		// Only consider composite indexes for WHERE conditions
 		colNames := []string{}
 		colSels := []string{}
 		for _, col := range possibleIndex.cols() {
@@ -1157,7 +1158,7 @@ func (is *indexSuggestionDecisionStrategy) uniqIndexes() []*tableIndexInfo {
 
 	is._uniqIndexes = util.Filter(is.tableInfo.Table.Indexes, func(i int) bool {
 		if is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintUniq || is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintPrimaryKey ||
-			is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintUniqIndex || is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintUniqKey { // 其实parser并没有用到这两个
+			is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintUniqIndex || is.tableInfo.Table.Indexes[i].cons.Tp == ast.ConstraintUniqKey { // Actually the parser does not use these two
 			return true
 		}
 		return false
@@ -1196,50 +1197,50 @@ func (is *indexSuggestionDecisionStrategy) indexCoverUK(index *sqlAbstractIndexC
 func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 	suggest := newIndexSuggestionOptimizeIndex()
 
-	// 由于不确定MySQL是否会利用外层的列，所以这里排除掉pushdown的列
+	// Since it's uncertain whether MySQL will use outer layer columns, exclude pushdown columns here
 	i.candidateIndexes = i.possibleIndexes.filterNoPushdownIndexes()
 	if i.candidateIndexes.len() == 0 {
 		return
 	}
 
-	// 若存在explain row
-	// ├── 是
-	// │   └── 使用了索引
-	// │        └── 是
-	// |            |── 是否存在公共列
-	// │            |    |── 是 ： 在公共列上创建新索引，与使用的索引比较
-	// │            |    └── 否 ： 在公共列上创建新索引，与已存在索引比较
-	// |            └── 否 ： 跳过，应该检验index merge ， 如果CNF没有索引，则会走miss逻辑，到这里，肯定是成本问题
-	// └── 否
-	//     └── 是否存在公共列
-	//          ├── 是  -> 这样也不严谨，需要考虑index merge的情况是否更优 @TODO
-	//          |     └── 是否已有索引，覆盖公共列
-	//          |          |── 是 ： 在公共列上创建新索引，与已存在索引比较
-	//          |          └── 否 ： 在公共列上创建新索引
-	//          └── 否
-	//               └── 跳过？ 实际可以考虑index merge的情况，不过过于复杂，暂时先跳过 @TODO
+	// If explain row exists
+	// ├── Yes
+	// │   └── Uses index
+	// │        └── Yes
+	// |            |── Common columns exist?
+	// │            |    |── Yes: Create new index on common columns, compare with used index
+	// │            |    └── No: Create new index on common columns, compare with existing indexes
+	// |            └── No: Skip, should verify index merge. If CNF has no index, will go to miss logic. Here it's definitely a cost issue.
+	// └── No
+	//     └── Common columns exist?
+	//          ├── Yes -> This is also not rigorous, need to consider if index merge is more optimal @TODO
+	//          |     └── Existing index covers common columns?
+	//          |          |── Yes: Create new index on common columns, compare with existing indexes
+	//          |          └── No: Create new index on common columns
+	//          └── No
+	//               └── Skip? Could actually consider index merge cases, but too complex, skip for now @TODO
 
 	messages := []string{}
 	problems := []string{}
 	SQL := ""
 
-	// 是否有公共索引，和index merge没有关系
-	// 找出公共列，在公共列上建立新索引
-	// 找出公共列上已建立的索引
-	// 找出CNF匹配的索引，index merge情况
+	// Whether common index exists is unrelated to index merge
+	// Find common columns, create new index on common columns
+	// Find existing indexes on common columns
+	// Find CNF matching indexes for index merge cases
 	//
 	//
 	// (a AND c AND e) OR (a AND b AND f)
-	// 公共列是a，
-	// 如果存在2个索引，覆盖(c或e 或 c和e)，(b或f 或 b和f)，则需要考虑index merge
-	// 公共列上建立新索引
-	// 比较新索引和 index merge 的选择度
+	// Common column is a
+	// If 2 indexes exist covering (c or e or c and e), (b or f or b and f), need to consider index merge
+	// Create new index on common columns
+	// Compare selectivity of new index and index merge
 
-	// 如果不存在，则直接走公共列逻辑
+	// If not exists, go directly to common column logic
 	tryOptimize := true
 
 	if i.explainRow != nil {
-		// 引擎只扫描100行数据，则不走索引优化流程了，除非统计信息不准确
+		// If engine only scans 100 rows, skip index optimization process, unless statistics are inaccurate
 		if i.explainRow.Rows.RawValue < 100 {
 			problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionNotOptIndexExplainRows,
 				map[string]interface{}{
@@ -1250,9 +1251,9 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 	}
 
 	if tryOptimize {
-		// CNF有公共列
+		// CNF has common columns
 		if !i.isCNFNoCommonColumn() || (i.explainRow != nil && i.explainRow.hasKeys()) {
-			// 有公共字段就 应该有 cnfCommonNewIndex
+			// If there are common fields, there should be cnfCommonNewIndex
 			newIndex := i.cnfCommonNewIndex()
 			if newIndex.len() == 0 {
 				return
@@ -1260,10 +1261,10 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			newIndexes := i.prefixIndexes(newIndex)
 
 			// @TODO
-			// 对于索引优先度，没必要都计算一遍选择度，可以先看列的覆盖度，
+			// For index priority, no need to calculate selectivity for all, can first look at column coverage
 			commonColIndexes := i.coverCommonColIndexes(i.candidateIndexes)
 
-			// 如果newIndexes已经是存在的index，则删除
+			// If newIndexes is already an existing index, remove it
 			newIndexes = newIndexes.Filter(func(index int, value *sqlAbstractIndexColExpr) bool {
 				for _, idx := range commonColIndexes.Data() {
 					if idx.isCover(value) {
@@ -1271,11 +1272,11 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 					}
 				}
 
-				// 如果新索引没有包含了唯一键
+				// If new index does not cover unique key
 				return !i.indexCoverUK(value)
 			})
 
-			// 第一个newIndexes就是选择率最高的index
+			// The first newIndexes is the index with highest selectivity
 			newIndex = newIndexes.Get(0)
 			if newIndex == nil {
 				return
@@ -1291,7 +1292,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			var explainedIndex *sqlAbstractIndexColExpr
 			if i.explainRow != nil && i.explainRow.hasKeys() {
 				keys := i.explainRow.getKeys()
-				// 暂时不考虑index merge @TODO
+				// Not considering index merge for now @TODO
 				if len(keys) == 1 {
 					usedIndexInfo := i.tableInfo.GetIndexByName(keys[0])
 					if usedIndexInfo != nil {
@@ -1317,16 +1318,16 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			warningsForNewIndexes := []string{}
 			adequateNewIndexes := i.findQualifiedNewIndex(newIndexes)
 			adequateNewIndexes2 := i.findBetterNewIndexes(adequateNewIndexes, commonColIndexes)
-			if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // 新索引在选择度上没有明显的优势
+			if adequateNewIndexes2.Len() == 0 && commonColIndexes.Len() > 0 && adequateNewIndexes.Len() > 0 { // New index has no significant advantage in selectivity
 				adequate1 := adequateNewIndexes.Get(0)
 				newIdxGOs := adequate1.getColsByTpMask(tableColOpTypeGroupOrderMask)
 				maxCommonIndex := commonColIndexes.Get(0)
 				comIdxGOs := maxCommonIndex.getColsByTpMask(tableColOpTypeGroupOrderMask)
-				// 如果新索引的group order没有比已存在索引的group order多，则不建立新索引
+				// If new index's group order is not more than existing index's group order, don't create new index
 				if len(newIdxGOs) <= len(comIdxGOs) {
 					adequateNewIndexes = adequateNewIndexes2
 				} else {
-					// 查找extra是否有排序，如果有，则建立新索引
+					// Check if extra has sorting, if so, create new index
 					if i.explainRow != nil && strings.Contains(i.explainRow.Extra.RawValue, "Using filesort") {
 						adequateNewIndexes.Clear()
 						adequateNewIndexes.Append(adequate1)
@@ -1340,8 +1341,8 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 			}
 
 			if adequateNewIndexes.Len() > 0 {
-				// 建立新索引
-				// 检查新索引与已存在索引的匹配程度
+				// Create new index
+				// Check the matching degree between new index and existing indexes
 				newIndex = i.findLowCostNewIndexes(adequateNewIndexes)
 
 				newIndexCols := util.EachForGet(newIndex.cols(), func(i int) string {
@@ -1399,10 +1400,10 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 					SQL = i.createIndexSQL(i.table.Table.Name.O, newIndex, false)
 				}
 			} else {
-				// 已存在索引更佳
+				// Existing index is better
 				maxIndex := commonColIndexes.Get(0)
 				if explainedIndex != nil && maxIndex.id == explainedIndex.id {
-					// explain的索引更优，跳过
+					// Explained index is more optimal, skip
 
 					problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
 						map[string]interface{}{
@@ -1415,7 +1416,7 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 						}))
 
 				} else if commonColIndexes.Len() > 0 && maxIndex.id == commonColIndexes.GetUncheck(0).id {
-					// 已存在索引更优
+					// Existing index is more optimal
 					problems = append(problems, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionBestExistIndex,
 						map[string]interface{}{
 							"Index":       maxIndex.id,
@@ -1426,17 +1427,17 @@ func (i *indexSuggestionDecisionStrategy) optimizeIndex() {
 								}), ","),
 						}))
 					if explainedIndex != nil {
-						// 如果已存在索引更优，而不是explainIndex，则说明评估不对，MySQL会选择较优的索引来执行
-						// 跳过
+						// If existing index is better but not explainIndex, the evaluation is incorrect, MySQL will choose better index
+						// Skip
 					} else {
-						// 其他索引比新建索引更优，说明没有必要建立新索引，而MySQL没有使用其他索引
-						// 说明评估不对或者MySQL做了错误选择
-						// 跳过
+						// Other indexes are better than new index, meaning no need to create new index, but MySQL didn't use other indexes
+						// This means evaluation is incorrect or MySQL made wrong choice
+						// Skip
 					}
 				}
 			}
 		} else {
-			// 没有公共列，跳过
+			// No common columns, skip
 		}
 	}
 
@@ -1472,7 +1473,7 @@ func (i *indexSuggestionDecisionStrategy) init() bool {
 
 func (i *indexSuggestionDecisionStrategy) initHint() bool {
 
-	// 由于不确定MySQL是否会利用外层的列，所以这里排除掉pushdown的列
+	// Since it's uncertain whether MySQL will use outer layer columns, exclude pushdown columns here
 	i.candidateIndexes = i.possibleIndexes.filterNoPushdownIndexes()
 	if i.candidateIndexes.len() == 0 {
 		return false
@@ -1505,53 +1506,53 @@ func (i *indexSuggestionDecisionStrategy) hintIndex() {
 		return
 	}
 
-	// 没有equal, join on, join using的情况，只存在排序或分组列
+	// No equal, join on, join using conditions, only sort or group columns exist
 	i.handleNoEqualHasGroupOrder()
 	if i.stopped() {
 		return
 	}
 
-	// 避免一次做两次优化建议
+	// Avoid making two optimization suggestions at once
 	//
 	// force index
-	// CNF是否有公共字段
-	// ├── 是
-	// │   └── force index 覆盖所有CNF
-	// │        ├── 是 ： 根据公共字段建立新索引，与 hint index 比较，与其他的现有的匹配公共字段的索引比较
-	// │        └── 否 ： 取消 force index， 根据公共字段建立新索引，与其他的现有的匹配公共字段的索引比较
-	// └── 否
-	//     └── 所有CNF都有索引? 取消 force index
-	//         ├── 是
-	//         │   └── 跳过
-	//         └── 否
-	//			   └── 加新索引
+	// Does CNF have common fields?
+	// ├── Yes
+	// │   └── Force index covers all CNFs
+	// │        ├── Yes: Create new index on common fields, compare with hint index, compare with other existing indexes matching common fields
+	// │        └── No: Cancel force index, create new index on common fields, compare with other existing indexes matching common fields
+	// └── No
+	//     └── All CNFs have indexes? Cancel force index
+	//         ├── Yes
+	//         │   └── Skip
+	//         └── No
+	//             └── Add new index
 	//
 	// // ignore index
-	// CNF是否有公共字段
-	// ├── 是
-	// │   └── ignore index 覆盖所有CNF
-	// │        ├── 是 ： 其他索引覆盖所有CNF
-	// │        │    ├── 是 ： 根据公共字段建立新索引，与 hint index 比较，与其他的现有的匹配公共字段的索引比较
-	// │        │    └── 否 ： 根据公共字段建立新索引，与 hint index 比较
-	// │        └── 否
-	// │             └── 其他所有覆盖所有CNF
-	// │                  ├── 是 ： 根据公共字段建立新索引，与其他的现有的匹配公共字段的索引比较
-	// │                  └── 否 ： 根据公共字段建立新索引
-	// └── 否
-	//     └── 所有CNF都有索引
-	//         │── 是
-	//         │    └── 有CNF只有一个索引，就是 hint index
-	//         │         ├── 是 -> 取消ignore index
-	//         │         └── 否
-	//         │              └── hint index是否为最优
-	//         │                   ├── 是 -> 取消 hint index
-	//         │                   └── 否 -> 跳过
-	//         └── 否
-	//             └── 有CNF只有一个索引，就是 hint index
-	//                  ├── 是 -> 取消ignore index，加新索引
-	//                  └── 否 -> 加新索引
+	// Does CNF have common fields?
+	// ├── Yes
+	// │   └── Ignore index covers all CNFs
+	// │        ├── Yes: Other indexes cover all CNFs
+	// │        │    ├── Yes: Create new index on common fields, compare with hint index, compare with other existing indexes matching common fields
+	// │        │    └── No: Create new index on common fields, compare with hint index
+	// │        └── No
+	// │             └── All others cover all CNFs
+	// │                  ├── Yes: Create new index on common fields, compare with other existing indexes matching common fields
+	// │                  └── No: Create new index on common fields
+	// └── No
+	//     └── All CNFs have indexes
+	//         │── Yes
+	//         │    └── Some CNF has only one index, which is hint index
+	//         │         ├── Yes -> Cancel ignore index
+	//         │         └── No
+	//         │              └── Is hint index optimal?
+	//         │                   ├── Yes -> Cancel hint index
+	//         │                   └── No -> Skip
+	//         └── No
+	//             └── Some CNF has only one index, which is hint index
+	//                  ├── Yes -> Cancel ignore index, add new index
+	//                  └── No -> Add new index
 
-	// 没有公共字段的情况
+	// No common fields case
 	if i.isCNFNoCommonColumn() {
 		i.handleHintCNFNoCommonColumn()
 		if i.stopped() {
@@ -1559,7 +1560,7 @@ func (i *indexSuggestionDecisionStrategy) hintIndex() {
 		}
 	}
 
-	// 有公共字段的情况
+	// Has common fields case
 
 	i.bestIndexHintNewOther()
 }
@@ -1609,7 +1610,7 @@ func (i *indexSuggestionDecisionStrategy) prefixIndexes(index *sqlAbstractIndexC
 func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	suggest := newIndexSuggestionOptimizeIndex()
 
-	// 根据公共字段建立新索引，与 hint index 比较，与其他的现有的匹配公共字段的索引比较
+	// Create new index on common fields, compare with hint index, compare with other existing indexes matching common fields
 	hintIndexes := i.indexCoverCNF(i.hintIndexes.Keys())
 	commonColIndexes := i.otherCommonIndexesCover()
 	newIndex := i.cnfCommonNewIndex()
@@ -1618,7 +1619,7 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	}
 	newIndexes := i.prefixIndexes(newIndex)
 
-	// 如果newIndexes已经是存在的index，则删除
+	// If newIndexes is already an existing index, remove it
 	newIndexes = newIndexes.Filter(func(index int, value *sqlAbstractIndexColExpr) bool {
 		for _, idx := range commonColIndexes.Data() {
 			if idx.isCover(value) {
@@ -1630,7 +1631,7 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 				return false
 			}
 		}
-		// 如果新索引没有包含了唯一键
+		// If new index does not cover unique key
 		return !i.indexCoverUK(value)
 	})
 
@@ -1676,7 +1677,7 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	SQL := ""
 	if i.isForceIndex {
 		if !i.hintCoverCommon() {
-			// force index 没有覆盖公共字段，所以建议取消 force index
+			// Force index does not cover common fields, so suggest canceling force index
 			maxHint = nil
 			messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionHintForceIndexNoCoverColumn,
 				map[string]interface{}{
@@ -1687,14 +1688,14 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 
 	bestIndex := newIndex
 
-	// 如果已存在的更好，则没必要创建新索引
+	// If existing index is better, no need to create new index
 	if maxOther != nil && maxOther.better(bestIndex) {
 		bestIndex = maxOther
 	}
 
-	// 如果是force，bestIndex比force更好，则取消force
-	// 如果是ignore，ignore比force更好，则取消ignore
-	if i.isForceIndex && (bestIndex == nil || !bestIndex.better(maxHint)) { // better是不精确，所以bestIndex
+	// If force, and bestIndex is better than force, cancel force
+	// If ignore, and ignore is better than force, cancel ignore
+	if i.isForceIndex && (bestIndex == nil || !bestIndex.better(maxHint)) { // better is imprecise, so bestIndex
 		bestIndex = maxHint
 	} else if !i.isForceIndex && maxHint != nil && maxHint.better(bestIndex) {
 		bestIndex = maxHint
@@ -1704,24 +1705,24 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 	maxOtherOrder := util.Ternary(maxOther != nil, maxOther.getColsByTpMask(tableColOpTypeGroupOrderMask), nil)
 	newIndexOrder := newIndex.getColsByTpMask(tableColOpTypeGroupOrderMask)
 
-	// 根据公共字段建立新索引，与 hint index 比较，与其他的现有的匹配公共字段的索引比较
-	// 如果 hint index 选择度最高 且 覆盖更多排序分组列
-	// ├── 是
-	// │    └── 如果是force：跳过
-	// │    └── 如果是ignore：取消ignore
-	// └── 否
-	//      └── 如果 其他已存在索引 选择度最高 且 覆盖更多排序分组列
-	//           ├── 是
-	//           │    └── 如果是 force index ： 取消 force index
-	//           │    └── 如果是 ignore index ： 跳过
-	//           └── 否 （说明可能是新索引选择度最高 且 覆盖最多排序分组列，或者是交叉情况）
-	//                └── 如果是 force index ： 取消force index，建立新索引
-	//                └── 如果是 ignore index ： 建立新索引
+	// Create new index on common fields, compare with hint index, compare with other existing indexes matching common fields
+	// If hint index has highest selectivity AND covers more sort/group columns
+	// ├── Yes
+	// │    └── If force: Skip
+	// │    └── If ignore: Cancel ignore
+	// └── No
+	//      └── If other existing index has highest selectivity AND covers more sort/group columns
+	//           ├── Yes
+	//           │    └── If force index: Cancel force index
+	//           │    └── If ignore index: Skip
+	//           └── No (means possibly new index has highest selectivity AND covers most sort/group columns, or cross situation)
+	//                └── If force index: Cancel force index, create new index
+	//                └── If ignore index: Create new index
 
 	if maxHint != nil && bestIndex.id == maxHint.id && len(maxHintOrder) >= len(maxOtherOrder) &&
 		len(maxHintOrder) >= len(newIndexOrder) {
 		if i.isForceIndex {
-			// 跳过
+			// Skip
 			//return
 		} else {
 			messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionHintIgnoreIsBestRemoveIt,
@@ -1750,13 +1751,13 @@ func (i *indexSuggestionDecisionStrategy) bestIndexHintNewOther() {
 					}), ","),
 				}))
 		} else {
-			// 跳过
+			// Skip
 			//return
 		}
 	} else {
-		// 说明可能是新索引选择度最高且覆盖最多排序分组列，或者是交叉情况
+		// Means possibly new index has highest selectivity and covers most sort/group columns, or cross situation
 
-		// 选择一个比较合适的newIndex
+		// Select a more suitable newIndex
 		newIndex = i.findLowCostNewIndexes(newIndexes)
 		newIndexCols := util.EachForGet[*sqlAbstractTableColExpr, string](newIndex.cols(), func(i int) string {
 			return newIndex.get(i).Col
@@ -1876,8 +1877,8 @@ func (i *indexSuggestionDecisionStrategy) findLowCostNewIndexes(newIndexes *coll
 		rows2 := cur.selectivity * tableRows
 		diff2 := rows1 - rows2
 		if diff < 0.05 && diff2 < 50000 {
-			// 因为暂时无分布数据，所以如果存在range，则可能导致大范围扫描，应该跳过这种情况
-			// @TODO 后续有列统计柱状图，则改进
+			// Since there's no distribution data yet, if range exists it may cause large-scale scanning, should skip this case
+			// @TODO Improve when column statistics histogram is available
 			if len(cur.getColsByTpMask(tableColOpTypeRange)) == 0 {
 				lowcostIndex = cur
 			}
@@ -1888,7 +1889,7 @@ func (i *indexSuggestionDecisionStrategy) findLowCostNewIndexes(newIndexes *coll
 
 func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 
-	// 没有equal，using，on的列，但是有排序或分组列
+	// No equal, using, on columns, but has sort or group columns
 	orderCols := []*sqlAbstractTableColExpr{}
 	noEqualCol := true
 	util.EachDo(i.candidateIndexes.getIndex(0).cols(), func(col *sqlAbstractTableColExpr) {
@@ -1903,7 +1904,7 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 
 		messages := []string{}
 
-		// 索引第一个字段是第一个排序列
+		// Index first column is the first sort column
 		idxs := i.tableInfo.GetIndexCol(orderCols[0].Col)
 
 		hintSet := collections.NewSetFromSlice(i.hintIndexes.Keys())
@@ -1913,7 +1914,7 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 					return
 				}
 			}
-			// 取消 force index，让MySQL选择其他索引
+			// Cancel force index, let MySQL choose other indexes
 			messages = append(messages, locale.Localize(i.ctx.GetLanguage(),
 				IndexSuggestionHintForceNoEqualNoCoverOrderGroupCols,
 				map[string]interface{}{
@@ -1930,7 +1931,7 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 				}
 
 				if matched == 0 {
-					// 取消 ignore index，让MySQL选择其他索引
+					// Cancel ignore index, let MySQL choose other indexes
 					messages = append(messages, locale.Localize(i.ctx.GetLanguage(),
 						IndexSuggestionHintIgnoreNoEqualNoCoverOrderGroupCols,
 						map[string]interface{}{
@@ -1952,7 +1953,7 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 			i.suggestion.Optimize = append(i.suggestion.Optimize, suggest)
 		}
 
-		// order 字段没有索引
+		// Order columns have no index
 		if len(idxs) == 0 {
 			i.missIndex()
 		}
@@ -1961,12 +1962,12 @@ func (i *indexSuggestionDecisionStrategy) handleNoEqualHasGroupOrder() {
 	}
 }
 
-// CNF是否有公共列
+// Check if CNF has common columns
 func (i *indexSuggestionDecisionStrategy) isCNFNoCommonColumn() bool {
 	return i.cnfCommonCNF().len() == 0
 }
 
-// 每个CNF匹配到的已经存在的索引
+// Existing indexes matched by each CNF
 func (i *indexSuggestionDecisionStrategy) cnfMatchedIndex() []*cnfIndexes {
 	if i._cnfMatchedIndex != nil {
 		return i._cnfMatchedIndex
@@ -2014,7 +2015,7 @@ func (i *indexSuggestionDecisionStrategy) cnfMatchedIndex() []*cnfIndexes {
 	return i._cnfMatchedIndex
 }
 
-// DNF里面的公共CNF部分
+// Common CNF part within DNF
 func (i *indexSuggestionDecisionStrategy) cnfCommonCNF() *sqlAbstractTableColExprCnf {
 	if i._cnfCommonCNF == nil {
 		i._cnfCommonCNF = i.candidateIndexes.exprCommonCNF()
@@ -2023,12 +2024,12 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonCNF() *sqlAbstractTableColExp
 	return i._cnfCommonCNF
 }
 
-// 没有公共列的情况
+// No common columns case
 func (i *indexSuggestionDecisionStrategy) handleHintCNFNoCommonColumn() {
 	otherCNF := collections.NewSet[string]()
 	noHintOtherCNF := newSQLAbstractIndexSetExpr()
 	noHintCNF := newSQLAbstractIndexSetExpr()
-	onlyHintCNF := newSQLAbstractIndexSetExpr() // 只有hint index一个索引的CNF
+	onlyHintCNF := newSQLAbstractIndexSetExpr() // CNF that only has hint index as its only index
 	for _, cnf := range i.cnfMatchedIndex() {
 		if len(cnf.force) == 0 && len(cnf.ignore) == 0 {
 			noHintCNF.addIndex(cnf.cnf)
@@ -2048,28 +2049,28 @@ func (i *indexSuggestionDecisionStrategy) handleHintCNFNoCommonColumn() {
 
 	// force index
 	if i.isForceIndex {
-		// 取消 force index
+		// Cancel force index
 		messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionHintForceIndexNoCommonCNF,
 			map[string]interface{}{
 				"Index": strings.Join(i.hintIndexes.Keys(), ","),
 			}))
 
-		// 所有CNF都有索引 : 是
+		// All CNFs have indexes: Yes
 		if noHintOtherCNF.len() == 0 {
-			// 跳过
+			// Skip
 		} else {
-			// 加新索引
+			// Add new index
 			i.missIndex()
 		}
 	} else {
 		// ignore index
 
-		// 所有CNF都有索引 : 是
+		// All CNFs have indexes: Yes
 		if noHintOtherCNF.len() == 0 {
-			// 有CNF只有一个索引，就是 hint index ： 是
+			// Some CNF has only one index, which is hint index: Yes
 			if onlyHintCNF.len() > 0 {
 
-				// 取消 ignore index
+				// Cancel ignore index
 				messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionHintIgnoreIndexNoCommonCNF,
 					map[string]interface{}{
 						"Index": strings.Join(i.hintIndexes.Keys(), ","),
@@ -2079,13 +2080,13 @@ func (i *indexSuggestionDecisionStrategy) handleHintCNFNoCommonColumn() {
 							}), ","),
 					}))
 
-			} else { // 否
-				// hint index是否为最优
+			} else { // No
+				// Is hint index optimal?
 			}
-		} else { // 否
-			// 有的CNF只有一个索引，就是 hint index ： 是
+		} else { // No
+			// Some CNF has only one index, which is hint index: Yes
 			if onlyHintCNF.len() > 0 {
-				// 取消ignore index
+				// Cancel ignore index
 				messages = append(messages, locale.Localize(i.ctx.GetLanguage(), IndexSuggestionHintIgnoreIndexNoCommonCNF,
 					map[string]interface{}{
 						"Index": strings.Join(i.hintIndexes.Keys(), ","),
@@ -2110,7 +2111,7 @@ func (i *indexSuggestionDecisionStrategy) handleHintCNFNoCommonColumn() {
 	i.setStop()
 }
 
-// hint index 是否有覆盖到公共列
+// Check if hint index covers common columns
 func (i *indexSuggestionDecisionStrategy) hintCoverCommon() bool {
 	for _, idx := range i.hintIndexes.Values() {
 		if i.cnfCommonColSet().Exists(idx.GetFirstCol()) {
@@ -2175,8 +2176,8 @@ func (i *indexSuggestionDecisionStrategy) otherCommonIndexesCover() *collections
 		}
 	})
 
-	// other匹配到的共同的index，计算其对candidate index的列匹配度，
-	//   也就是说，这个index有几个列是CNF共有的，计算其选择度
+	// Other matched common indexes, calculate their column matching degree against candidate index,
+	//   i.e., how many columns of this index are common to CNF, calculate its selectivity
 	otherCommonIndexes := collections.NewSlice[*sqlAbstractIndexColExpr]()
 	idx.Each(func(key string, value *sqlAbstractTableColExpr) {
 		info := i.tableInfo.GetIndexByName(key)
@@ -2184,10 +2185,10 @@ func (i *indexSuggestionDecisionStrategy) otherCommonIndexesCover() *collections
 		otherCommonIndexes.Append(cnf)
 	})
 
-	// 计算选择度
+	// Calculate selectivity
 	// idxes := []*sqlAbstractIndexColExpr{}
 	// util.EachDo(otherCommonIndexes, func(idx *sqlAbstractIndexColExpr) {
-	// 	if idx.selectivity == 0 { // 这里的浮点可以直接比较
+	// 	if idx.selectivity == 0 { // Float comparison is ok here
 	// 		idxes = append(idxes, idx)
 	// 	}
 	// })
@@ -2203,10 +2204,10 @@ func (i *indexSuggestionDecisionStrategy) otherCommonIndexesCover() *collections
 	return i._cnfCommonOtherIndexCover
 }
 
-// 根据表达式额公共字段，创建一个候选索引
+// Create a candidate index based on common fields in the expression
 func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexColExpr {
-	// @TODO 对公共CNF来建立索引，会有排序问题，如果仅仅根据选择度来排序，就可能会导致下推的列排在面前
-	// 而MySQL不一定会利用这个列
+	// @TODO Building index on common CNF has ordering issues. If sorted only by selectivity, pushdown columns may be placed first.
+	// And MySQL may not use these columns.
 
 	if i._cnfCommonNewIndex != nil {
 		return i._cnfCommonNewIndex
@@ -2222,13 +2223,13 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexC
 	rangeCols := []*sqlAbstractTableColExpr{}
 
 	// @TODO
-	// 处理字符串列，
-	// 对长文本字段（如VARCHAR(255)），可使用前缀索引节省空间，例如INDEX (title(20))
-	// 当然，SQL不能用==
+	// Handle string columns.
+	// For long text fields (e.g., VARCHAR(255)), prefix index can be used to save space, e.g., INDEX (title(20))
+	// Of course, SQL cannot use ==
 
 	for _, col := range commonCols.exprs {
 		if col.tp.isEQ() || col.tp.isJoin() || col.mixedTp {
-			// 对于mixed，有的CNF还是属于equal columns的，所以加入到eqCols
+			// For mixed, some CNFs still belong to equal columns, so add to eqCols
 			eqCols = append(eqCols, col)
 		} else if col.tp.isRange() {
 			rangeCols = append(rangeCols, col)
@@ -2246,13 +2247,13 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexC
 	cIdx.append(eqCols...)
 	cIdx.append(rangeCols...)
 
-	// 有范围列的时候，不加入分组和排序，semifat index
-	// 加入分组和排序也不是完全没有意义的，例如covering index，只是有了range之后的分组排序无法全局有序而已
+	// When there are range columns, don't add grouping and sorting, semifat index
+	// Adding grouping and sorting is not entirely meaningless, e.g., covering index, but grouping/sorting after range cannot be globally ordered
 
 	orders := i.candidateIndexes.getIndex(0).getColsByTpMask(tableColOpTypeGroupOrderMask)
 
 	if len(rangeCols) == 0 {
-		// 考虑排序方向，mysql 8.0才支持索引降序排序； 如果SQL中有升序和降序，则后面的降序无法利用索引优势
+		// Consider sort direction, MySQL 8.0+ supports index descending sort. If SQL has both ASC and DESC, later DESC cannot leverage index advantage
 		if len(orders) > 0 {
 			mysqlVersion := i.ctx.getMySQLVersion()
 			if mysqlVersion.IsValid() && mysqlVersion.IsMySQL() && mysqlVersion.Major >= 8 {
@@ -2289,7 +2290,7 @@ func (i *indexSuggestionDecisionStrategy) cnfCommonNewIndex() *sqlAbstractIndexC
 	return i._cnfCommonNewIndex
 }
 
-// 除了 hint index 之外，还有其他索引覆盖公共字段吗？
+// Are there other indexes besides hint index that cover common fields?
 func (i *indexSuggestionDecisionStrategy) otherCoverCommon() bool {
 	for _, idx := range i.otherCommonIndexesCover().Data() {
 		if i.cnfCommonColSet().Exists(idx.get(0).Col) {
@@ -2369,7 +2370,7 @@ func cnfSuggestIndexGreedy(matrix [][]int, matrixCols []*sqlAbstractTableColExpr
 	indexCols := make([]*sqlAbstractTableColExpr, 0, len(mapColCounter))
 
 	// combine index
-	if len(mapColCounter) > 1 { // 最大列及其覆盖的列
+	if len(mapColCounter) > 1 { // Max column and its covered columns
 		for j := range mapColCounter {
 			indexCols = append(indexCols, matrixCols[j].copy())
 		}
@@ -2484,7 +2485,7 @@ func (tc *sqlAbstractTable) possibleIndexes(ctx *sqlContext, minSelectivity floa
 			if cols[i].pushed == cols[j].pushed {
 				return cols[i].getStat().GetSelectivity() > cols[j].getStat().GetSelectivity()
 			}
-			// 因为不确定数据库是否会下推，所以采用保守策略，下推列放后面
+			// Since it's uncertain whether database will push down, use conservative strategy: push down columns placed at the end
 			if !cols[i].pushed {
 				return true
 			}
@@ -2935,8 +2936,8 @@ func (s *sqlAbstractTableColExprCnf) clone() *sqlAbstractTableColExprCnf {
 
 // max selectivity of combined index
 // min((cardinality1 * cardinality2 * ... * cardinalityN), totalRow) / totalRow
-// 前提是：数据是均匀分布的。
-// 可以改成 SELECT COUNT(DISTINCT CONCAT(a, ':', b)) / COUNT(*) FROM table;
+// Prerequisite: data is uniformly distributed.
+// Can be changed to SELECT COUNT(DISTINCT CONCAT(a, ':', b)) / COUNT(*) FROM table;
 func (s *sqlAbstractTableColExprCnf) selectivity(ctx *sqlContext, table *tableInfo, estimate bool) float32 {
 
 	index := newSQLAbstractIndexColExpr()
@@ -2985,8 +2986,8 @@ func statsCombinedIndexesSelectivity(ctx *sqlContext, table *tableInfo, indexes 
 		statsCombinedSelectivityByCols(table, idxes)
 	}
 
-	// 可能采样算的基数不准确
-	// 从统计数据中找基数，如果基数大于采样的基数，则采用统计的基数
+	// Sampling calculated cardinality may be inaccurate
+	// Find cardinality from statistics, if cardinality is greater than sampled cardinality, use statistics cardinality
 	for i, idx := range idxes {
 		cols := idxesCols[i]
 		if len(cols) == 0 {
@@ -3030,8 +3031,8 @@ func statsCombinedSelectivityByCols(table *tableInfo, indexes []*sqlAbstractInde
 }
 
 // @TODO
-// 其实，并不需要全部都计算，可以计算相对量，
-// 例如索引A包含(a,b,c,d)，所以B(b,c)或(a,b,c)，那么，索引A绝对优于索引B
+// Actually, no need to calculate all, can calculate relative amounts.
+// For example, index A contains (a,b,c,d), so B(b,c) or (a,b,c), then index A is definitely better than index B
 func statsCombinedSelectivityByDB(ctx *sqlContext, table *tableInfo, indexes []*sqlAbstractIndexColExpr) error {
 	if len(indexes) == 0 {
 		return nil
@@ -3067,9 +3068,9 @@ func statsCombinedSelectivityByDB(ctx *sqlContext, table *tableInfo, indexes []*
 
 func statsCombinedSelectivityByDBSample(ctx *sqlContext, table *tableInfo, indexes []*sqlAbstractIndexColExpr) error {
 
-	// 采样table数据
-	// 如果有唯一索引且是整型，则采样唯一索引的值
-	// 否则，查找是否有唯一索引不是整型，如果有，则采样唯一
+	// Sample table data
+	// If there is a unique index and it's integer type, sample the unique index values
+	// Otherwise, find if there's a unique index that's not integer type, if so, sample it
 
 	return nil
 }
@@ -3138,8 +3139,8 @@ func (s *sqlAbstractTableColExprCnf) add(c *sqlAbstractTableColExpr) {
 	for i, e := range s.exprs {
 		if e.Schema == c.Schema && e.Table == c.Table && e.Col == c.Col {
 			if e.tp > c.tp {
-				// 对于下推的表达式，如果已经有了，且不是Group Order，则不做下推
-				// 因为下推是否走索引是不确定的
+				// For pushed down expressions, if already exists and not Group Order, don't push down
+				// Because it's uncertain whether pushdown will use index
 				if c.pushed && !e.tp.isGroupOrder() {
 					return
 				}
@@ -3297,7 +3298,7 @@ func (s *sqlAbstractIndexSetExpr) coverIndex(index *tableIndexInfo) *sqlAbstract
 	//  ├──  index(a,b,d) => covered(a,b)
 	//  └──  index(a,b,c,d) => covered(a,b,c)， 【covering_index(a,b,c,d) don't consider covering index NOW】
 
-	// 从左开始尝试匹配index的列
+	// Try to match index columns starting from the left
 	scanCols := collections.NewMap[string, *sqlAbstractTableColExpr]()
 	orderCols := collections.NewSlice[*sqlAbstractTableColExpr]()
 
@@ -3320,17 +3321,17 @@ func (s *sqlAbstractIndexSetExpr) coverIndex(index *tableIndexInfo) *sqlAbstract
 		}
 
 		if col.mixedTp || col.tp.isRange() {
-			// 对于范围查询，其后面的列对于SCAN操作时无法利用的，仅仅只能用于覆盖索引而已，
-			// 所以现阶段不考虑覆盖索引，加入并跳过后续列
+			// For range queries, subsequent columns cannot be used for SCAN operations, only for covering index,
+			// So at this stage we don't consider covering index, add and skip subsequent columns
 			cover.add(col.copy())
 			break
 		}
 		cover.add(col.copy())
 	}
 
-	// 已存在索引，如果覆盖的列不是索引所有的列，直接用索引的选择度或者基数并不正确
-	// 由外面单独计算(放外面主要是考虑性能问题)
-	// order group, 不参与计算选择度
+	// For existing index, if covered columns are not all index columns, directly using index selectivity or cardinality is incorrect
+	// Calculated separately outside (mainly for performance reasons)
+	// order group columns don't participate in selectivity calculation
 	if len(index.cons.Keys) == cover.len() {
 		stat := index.GetStats()
 		cover.selectivity = stat.Selectivity
@@ -3342,11 +3343,11 @@ func (s *sqlAbstractIndexSetExpr) coverIndex(index *tableIndexInfo) *sqlAbstract
 		return cover
 	}
 
-	// 如果所有的scan列都加入到cover中了，或者没有scan列，
+	// If all scan columns are added to cover, or there are no scan columns,
 	if (scanCols.Len() > 0 && cover.len() == scanCols.Len()) ||
 		scanCols.Len() == 0 {
 		col := cover.get(cover.len() - 1)
-		// 如果最后一个cover列时点查或者mixed，则把后续的ordergroup列加入到cover
+		// If the last cover column is point query or mixed, add subsequent ordergroup columns to cover
 		if col.mixedTp || col.tp.isPointScan() {
 			orderCols.Each(func(index int, value *sqlAbstractTableColExpr) {
 				cover.add(value.copy())
@@ -3550,8 +3551,8 @@ func (s *sqlAbstractIndexColExpr) sortedColsID() string {
 	return s.colsID
 }
 
-// 索引s能否cover索引b
-// cover是指没有必要建立索引b，如s(a,b,c),b(a,b)
+// Can index s cover index b
+// Cover means there's no need to create index b, e.g., s(a,b,c), b(a,b)
 func (s *sqlAbstractIndexColExpr) isCover(b *sqlAbstractIndexColExpr) bool {
 	return strings.HasPrefix(s.sortedColsID(), b.sortedColsID())
 }
@@ -3565,8 +3566,8 @@ func (s *sqlAbstractIndexColExpr) clone() *sqlAbstractIndexColExpr {
 	}
 }
 
-// better是不精确的，只有明显优于other，才返回true
-// 如果选择度相差不大，则看谁覆盖的列多
+// better is imprecise, only returns true when obviously better than other
+// If selectivity difference is small, compare who covers more columns
 func (s *sqlAbstractIndexColExpr) better(o *sqlAbstractIndexColExpr) bool {
 	if s == nil {
 		return false
@@ -3574,11 +3575,11 @@ func (s *sqlAbstractIndexColExpr) better(o *sqlAbstractIndexColExpr) bool {
 	if o == nil || o.selectivity == 0 {
 		return true
 	}
-	// compromised : 由于无法量化成本，所以采用这种方案来评估谁更优
+	// compromised: Since cost cannot be quantified, use this approach to evaluate which is better
 	diff := s.selectivity - o.selectivity
 	equal := (diff > 0 && diff < 0.05) || (diff < 0 && diff > -0.05)
 	if equal {
-		// @TODO 继续看谁的排序分组列多?
+		// @TODO Continue to check who has more sort/group columns?
 		//return s.len() > o.len()
 		return false
 	}

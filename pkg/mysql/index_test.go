@@ -96,7 +96,7 @@ func (r *testIndexTestCase) TestIndexSuggestionMissing() {
 				"CREATE INDEX idx_users_no_index_col_a ON users (no_index_col_a)",
 			},
 		},
-		{ // no_index_col_a 选择度最高，但是由于是排序键，放最后
+		{ // no_index_col_a has highest selectivity, but placed last since it's a sort key
 			sql: `select * from users where
 							 no_index_col_b=2 group by no_index_col_d order by no_index_col_a`,
 			indexSQL: []string{
@@ -217,13 +217,13 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users ignore index(PRIMARY) group by age order by id`,
 	})
 
-	// // CNF 没有公共字段的情况
+	// // CNF with no common columns
 
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(idx_age) where age = 12 or no_index_col_b>2`,
 		Optimize: [](*IndexSuggestionOptimizeIndex){
 			{
-				Problem: "列(no_index_col_b)缺乏索引",
+				Problem: "Column(no_index_col_b) lacks index",
 				SQL: []string{
 					"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)",
 				},
@@ -267,7 +267,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users ignore index(idx_age) where age = 12 or no_index_col_b>2`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
-				Problem: "列(no_index_col_b)缺乏索引",
+				Problem: "Column(no_index_col_b) lacks index",
 				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle, map[string]interface{}{
@@ -317,9 +317,9 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		return strings.Join(messages, locale.Localize(ctx.GetLanguage(), IndexSuggestionMessageJoin, nil))
 	}
 
-	// *********  只有order、group字段 **********
+	// *********  Only order/group columns **********
 	//
-	// 有索引
+	// Has index
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(PRIMARY) order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -353,7 +353,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		},
 	})
 
-	// 没有索引
+	// No index
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(PRIMARY) order by no_index_col_b`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -369,7 +369,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 				},
 			},
 			{
-				Problem: "列(no_index_col_b)缺乏索引",
+				Problem: "Column(no_index_col_b) lacks index",
 				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle,
@@ -402,7 +402,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		sql: `select * from users ignore index(PRIMARY) order by no_index_col_b`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
 			{
-				Problem: "列(no_index_col_b)缺乏索引",
+				Problem: "Column(no_index_col_b) lacks index",
 				SQL:     []string{"CREATE INDEX idx_users_no_index_col_b ON users (no_index_col_b)"},
 				Text: []string{
 					locale.Localize(ctx.GetLanguage(), IndexSuggestionNewSingle,
@@ -416,9 +416,9 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		},
 	})
 
-	//  ******* CNF有公共字段的情况  ***********
+	//  ******* CNF with common columns  ***********
 
-	// 有公共字段，但是force index 没有覆盖
+	// Has common columns, but force index doesn't cover them
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(idx_age) where (age = 12  and no_index_col_b>2) or (no_index_col_b>2 and id > 1)`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -440,7 +440,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		},
 	})
 
-	//有公共字段，force index 有覆盖，但不是最优
+	// Has common columns, force index covers them, but not optimal
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(idx_age) where (age = 12  and id>2) or (age>2 and id > 1)`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -461,7 +461,7 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		},
 	})
 
-	// 有公共字段，force index 有覆盖，但不是最优
+	// Has common columns, force index covers them, but not optimal
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(idx_age) where (age = 12  and no_index_col_e>2) or (age>2 and no_index_col_e > 1)`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -500,12 +500,12 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 		},
 	})
 
-	// 有公共字段，force index 有覆盖且最优
+	// Has common columns, force index covers them and is optimal
 	testData = append(testData, oneCase{
 		sql: `select * from users force index(PRIMARY) where (age = 12  and id>2) or (age>2 and id > 1)`,
 	})
 
-	// 有公共字段， ignore index 有覆盖且最优
+	// Has common columns, ignore index covers them and is optimal
 	testData = append(testData, oneCase{
 		sql: `select * from users ignore index(PRIMARY) where (age = 12  and id>2) or (age>2 and id > 1)`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -522,12 +522,12 @@ func (r *testIndexTestCase) TestIndexSuggestionHint() {
 			},
 		},
 	})
-	// 有公共字段， ignore index 有覆盖，但不是最优
+	// Has common columns, ignore index covers them, but not optimal
 	testData = append(testData, oneCase{
 		sql: `select * from users ignore index(idx_age) where (age = 12  and id>2) or (age>2 and id > 1)`,
 	})
 
-	//有公共字段， ignore index 有覆盖，但不是最优， 新索引
+	// Has common columns, ignore index covers them, but not optimal, new index
 	testData = append(testData, oneCase{
 		sql: `select * from users ignore index(idx_age) where (age = 12  and no_index_col_e>2) or (age>2 and no_index_col_e > 1) order by no_index_col_a`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -606,18 +606,18 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 
 	testData := []oneCase{}
 
-	// 已有索引更优，跳过
+	// Existing index is better, skip
 	testData = append(testData, oneCase{
 		sql: `select * from users where age = 12 order by age`,
 	})
 
-	// CNF是否有公共列
-	// ├── 是
-	// │   └── 是否已有索引，覆盖公共列
-	// │        └── 是 ： 在公共列上创建新索引，与已有索引比较
-	// │        └── 否 ： 在公共列上创建新索引
-	// └── 否
-	//     └── 跳过？ 实际可以考虑index merge的情况，不过过于复杂，暂时先跳过 @TODO
+	// Does CNF have common columns?
+	// ├── Yes
+	// │   └── Does existing index cover common columns?
+	// │        └── Yes: Create new index on common columns, compare with existing index
+	// │        └── No: Create new index on common columns
+	// └── No
+	//     └── Skip? Could consider index merge cases, but too complex, skip for now @TODO
 
 	// joinMessages := func(msgs ...string) string {
 	// 	messages := []string{}
@@ -649,7 +649,7 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		},
 	})
 
-	// // 新索引更优
+	// // New index is better
 	testData = append(testData, oneCase{
 		sql: `select * from users where age = 12 and no_index_col_b>2 order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -671,7 +671,7 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		},
 	})
 
-	// // 新索引更优
+	// // New index is better
 	testData = append(testData, oneCase{
 		sql: `select * from users where age = 12 and no_index_col_e>2 order by age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
@@ -717,7 +717,7 @@ func (r *testIndexTestCase) TestIndexSuggestionOptimize() {
 		},
 	})
 
-	// // 新索引更优
+	// // New index is better
 	testData = append(testData, oneCase{
 		sql: `select u.* from (select * from users) u where u.age = 12 and u.no_index_col_b>2 order by u.age`,
 		Optimize: []*IndexSuggestionOptimizeIndex{
