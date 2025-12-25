@@ -1,0 +1,601 @@
+package stats
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"unsafe"
+
+	"gorm.io/gorm"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+)
+
+// ColumnStats represents statistical information about a column
+type ColumnStats struct {
+	Name          string
+	DataType      string
+	NullCount     int
+	DistinctCount int // Estimated using MySQL's algorithm
+	MinValue      interface{}
+	MaxValue      interface{}
+	AvgLength     float64
+}
+
+// IndexColumn represents a column in an index
+type IndexColumn struct {
+	Name     string
+	Position int // Position in the index (1-based)
+}
+
+// IndexStats represents statistics about an index
+type IndexStats struct {
+	Name                string
+	Columns             []IndexColumn
+	IsUnique            bool
+	IsPrimary           bool
+	Cardinality         int64   // Estimated number of unique values (full index)
+	PrefixCardinalities []int64 // Cardinality for each prefix: (a), (a,b), (a,b,c), etc.
+}
+
+// OptimizerSwitches represents MySQL optimizer switch settings
+// These affect how the optimizer estimates selectivity and cost
+type OptimizerSwitches struct {
+	// ConditionFanoutFilter controls whether condition filtering is used in join optimization
+	// When OFF, condition filtering returns COND_FILTER_ALLPASS (1.0) for all conditions
+	// Default: ON in MySQL 5.7+ and MySQL 8.0+
+	ConditionFanoutFilter bool
+
+	// Other optimizer switches that may affect cost estimation
+	IndexMerge              bool
+	IndexMergeUnion         bool
+	IndexMergeSort          bool
+	IndexMergeIntersection  bool
+	EngineConditionPushdown bool
+	IndexConditionPushdown  bool
+	MRR                     bool
+	MRRCostBased            bool
+	BatchedKeyAccess        bool
+	BlockNestedLoop         bool
+	UseInvisibleIndexes     bool
+	SkipScan                bool
+	HashJoin                bool
+	Subquery                bool
+	DerivedMerge            bool
+	PreferOrderingIndex     bool
+}
+
+// TableStats represents comprehensive statistics for a table
+type TableStats struct {
+	Database          string
+	Table             string
+	TotalRows         int64
+	TotalPages        int64
+	RowsPerPage       int64 // Dynamic rows per page based on actual row size
+	SampledPages      int
+	SamplingMethod    string
+	MySQLVersion      util.MySQLVersion
+	Columns           []ColumnStats
+	Indexes           []IndexStats          // Index information
+	Histograms        map[string]*Histogram // MySQL 8.0+ only
+	PageSamples       []PageSample          // Raw sampled data for composite index cardinality calculation
+	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
+}
+
+// CollectTableStatsWithVersion collects statistics with specific MySQL version algorithm
+// Uses Random sampling method by default (MySQL's approach)
+func CollectTableStatsWithVersion(db *gorm.DB, database, table string, version util.MySQLVersion) (*TableStats, error) {
+	return CollectTableStatsWithOptions(db, database, table, version, SamplingMethodRandom)
+}
+
+// CollectTableStatsWithOptions collects statistics with full control over sampling
+func CollectTableStatsWithOptions(db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod) (*TableStats, error) {
+	return CollectTableStatsWithHistogramConfig(db, database, table, version, samplingMethod, nil)
+}
+
+// CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
+// If histogramConfig is nil, it will be read from database or use defaults
+func CollectTableStatsWithHistogramConfig(db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableStats, error) {
+	// Get table metadata
+	metadata, err := getTableMetadata(db, database, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get table metadata: %w", err)
+	}
+
+	// Select best sampling index
+	samplingIndex := selectBestIndex(metadata)
+	if samplingIndex == nil {
+		return nil, fmt.Errorf("no suitable index found for sampling")
+	}
+
+	// Estimate total pages using dynamic calculation
+	var totalPages int64
+	if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
+		totalPages = metadata.PageConfig.EstimatedPages
+	} else {
+		// Fallback to default if PageConfig is not available
+		totalPages = (metadata.RowCount + DefaultRowsPerPage - 1) / DefaultRowsPerPage
+	}
+
+	var pageSamples []PageSample
+	var columnStats []ColumnStats
+	var histograms map[string]*Histogram
+
+	// Use different sampling and calculation algorithms based on version
+	if version.GEV8() {
+		// MySQL 8.0+ sampling
+		pageSamples, err = sampleTablePages80WithMethod(db, metadata, samplingIndex, samplingMethod)
+		if err != nil {
+			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
+		}
+
+		// Get histogram configuration
+		// Use provided config, or read from database, or use defaults
+		if histogramConfig == nil {
+			histogramConfig = NewHistogramConfigFromDB(db, database, table)
+		}
+
+		// Calculate statistics with histogram support
+		rowsPerPage := int64(DefaultRowsPerPage)
+		if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
+			rowsPerPage = metadata.PageConfig.RowsPerPage
+		}
+		columnStats, histograms = CalculateColumnStatsWithHistogram(
+			pageSamples, metadata.Columns, totalPages, int64(len(pageSamples)), rowsPerPage, histogramConfig)
+
+	} else {
+		// MySQL 5.7 sampling
+		pageSamples, err = sampleTablePagesWithMethod(db, metadata, samplingIndex, samplingMethod)
+		if err != nil {
+			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
+		}
+
+		// Calculate statistics without histogram
+		rowsPerPage := int64(DefaultRowsPerPage)
+		if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
+			rowsPerPage = metadata.PageConfig.RowsPerPage
+		}
+		columnStats = calculateColumnStatsFromPages(
+			pageSamples, metadata.Columns, totalPages, int64(len(pageSamples)), rowsPerPage)
+		histograms = nil
+	}
+
+	// Convert metadata indexes to IndexStats
+	indexes := convertToIndexStats(metadata.Indexes)
+
+	// Get dynamic rows per page
+	rowsPerPage := int64(DefaultRowsPerPage)
+	if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
+		rowsPerPage = metadata.PageConfig.RowsPerPage
+	}
+
+	// Build result
+	stats := &TableStats{
+		Database:       database,
+		Table:          table,
+		TotalRows:      metadata.RowCount,
+		TotalPages:     totalPages,
+		RowsPerPage:    rowsPerPage,
+		SampledPages:   len(pageSamples),
+		SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
+		MySQLVersion:   version,
+		Columns:        columnStats,
+		Indexes:        indexes,
+		Histograms:     histograms,
+		PageSamples:    pageSamples, // Save raw samples for composite index cardinality calculation
+	}
+
+	return stats, nil
+}
+
+// calculateColumnStatsFromPages computes statistics by simulating MySQL's algorithm:
+// For each column, cardinality = avg_distinct_per_page * total_pages
+// This matches the formula: V * (P1 + P2 + ... + PN) / N
+// where V = total_pages, Pi = distinct values in page i, N = sampled pages
+func calculateColumnStatsFromPages(pageSamples []PageSample, columns []ColumnInfo, totalPages, sampledPages, rowsPerPage int64) []ColumnStats {
+	stats := make([]ColumnStats, 0, len(columns))
+
+	for _, col := range columns {
+		colStats := ColumnStats{
+			Name:     col.Name,
+			DataType: col.DataType,
+		}
+
+		// Track per-page distinct counts
+		pageDistinctCounts := make([]int, 0, len(pageSamples))
+		totalNulls := 0
+		globalDistinct := make(map[string]bool) // For min/max tracking
+		var minVal, maxVal interface{}
+
+		// Process each page sample
+		for _, page := range pageSamples {
+			pageDistinct := make(map[string]bool)
+			pageNulls := 0
+
+			for _, row := range page.Rows {
+				val, exists := row[col.Name]
+				if !exists || val == nil {
+					pageNulls++
+					continue
+				}
+
+				// Track distinct values in this page
+				valStr := fmt.Sprintf("%v", val)
+				pageDistinct[valStr] = true
+				globalDistinct[valStr] = true
+
+				// Track min/max
+				if minVal == nil {
+					minVal = val
+					maxVal = val
+				} else {
+					if compareValues(val, minVal) < 0 {
+						minVal = val
+					}
+					if compareValues(val, maxVal) > 0 {
+						maxVal = val
+					}
+				}
+			}
+
+			pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
+			totalNulls += pageNulls
+		}
+
+		// MySQL's cardinality estimation formula:
+		// cardinality = (sum of distinct values in each page / number of pages) * total pages
+		sumDistinct := 0
+		for _, count := range pageDistinctCounts {
+			sumDistinct += count
+		}
+
+		// Estimate total distinct count
+		if sampledPages > 0 {
+			avgDistinctPerPage := float64(sumDistinct) / float64(sampledPages)
+			estimatedDistinct := avgDistinctPerPage * float64(totalPages)
+			colStats.DistinctCount = int(math.Round(estimatedDistinct))
+
+			// Cap at reasonable bounds
+			if colStats.DistinctCount < len(globalDistinct) {
+				colStats.DistinctCount = len(globalDistinct)
+			}
+			if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
+				colStats.DistinctCount = int(totalPages * rowsPerPage)
+			}
+		} else {
+			colStats.DistinctCount = len(globalDistinct)
+		}
+
+		// Calculate null count proportion
+		totalSampledRows := 0
+		for _, page := range pageSamples {
+			totalSampledRows += len(page.Rows)
+		}
+		if totalSampledRows > 0 {
+			nullRatio := float64(totalNulls) / float64(totalSampledRows)
+			colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
+		}
+
+		// Set min/max values
+		colStats.MinValue = minVal
+		colStats.MaxValue = maxVal
+
+		// Calculate average length for string/binary types
+		if col.IsString() {
+			totalLength := 0
+			valueCount := 0
+
+			for _, page := range pageSamples {
+				for _, row := range page.Rows {
+					val, exists := row[col.Name]
+					if !exists || val == nil {
+						continue
+					}
+
+					if str, ok := val.(string); ok {
+						totalLength += len(str)
+						valueCount++
+					} else if bytes, ok := val.([]byte); ok {
+						totalLength += len(bytes)
+						valueCount++
+					}
+				}
+			}
+
+			if valueCount > 0 {
+				colStats.AvgLength = float64(totalLength) / float64(valueCount)
+			}
+		}
+
+		stats = append(stats, colStats)
+	}
+
+	return stats
+}
+
+func compareValues(a, b interface{}) int {
+	// Try numeric comparison first
+	aNum, aIsNum := toFloat(a)
+	bNum, bIsNum := toFloat(b)
+
+	// If both numeric
+	if aIsNum && bIsNum {
+		if aNum < bNum {
+			return -1
+		}
+		if aNum > bNum {
+			return 1
+		}
+		return 0
+	}
+
+	// Fallback to string compare
+	aStr := toString(a)
+	bStr := toString(b)
+
+	if aStr < bStr {
+		return -1
+	}
+	if aStr > bStr {
+		return 1
+	}
+	return 0
+}
+
+func toFloat(v interface{}) (float64, bool) {
+	switch n := v.(type) {
+	case int, int8, int16, int32, int64:
+		return float64(reflect.ValueOf(n).Int()), true
+	case uint, uint8, uint16, uint32, uint64:
+		return float64(reflect.ValueOf(n).Uint()), true
+	case float32:
+		return float64(n), true
+	case float64:
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+func toString(v interface{}) string {
+	switch s := v.(type) {
+	case string:
+		return s
+	case []byte:
+		return unsafeBytesToString(s)
+	default:
+		return fmt.Sprint(v) // fmt.Sprint 比 Sprintf(%v) 更快
+	}
+}
+
+func unsafeBytesToString(b []byte) string {
+	return *(*string)(unsafe.Pointer(&b))
+}
+
+// describeSamplingMethod returns a human-readable description of the sampling method
+func describeSamplingMethod(samplingIndex *SamplingIndex, version util.MySQLVersion, samplingMethod SamplingMethod) string {
+	if samplingIndex == nil {
+		return "No index (full table scan)"
+	}
+
+	var method string
+
+	// Describe sampling algorithm
+	switch samplingMethod {
+	case SamplingMethodRandom:
+		if version.GEV8() {
+			method = "Random sampling (MySQL 8.0 Random Dive, 100 samples × 1000 rows)"
+		} else {
+			method = "Random sampling (MySQL 5.7 Random Dive, 20 samples × 1000 rows)"
+		}
+	case SamplingMethodSystematic:
+		if version.GEV8() {
+			method = "Systematic sampling (fixed intervals, 100 samples × 1000 rows)"
+		} else {
+			method = "Systematic sampling (fixed intervals, 20 samples × 1000 rows)"
+		}
+	default:
+		method = fmt.Sprintf("Unknown sampling method: %s", samplingMethod)
+	}
+
+	// Add index type info
+	if samplingIndex.LeadingColIsInt() {
+		method += " using integer range queries"
+	} else {
+		method += " using offset-based sampling"
+	}
+
+	// Add index name
+	if samplingIndex.Name != "NO_INDEX" {
+		if samplingIndex.IsComposite {
+			method += fmt.Sprintf(" on composite index '%s'", samplingIndex.Name)
+		} else {
+			method += fmt.Sprintf(" on index '%s'", samplingIndex.Name)
+		}
+	}
+
+	return method
+}
+
+// convertToIndexStats converts metadata IndexColInfo to IndexStats
+func convertToIndexStats(metadataIndexes map[string][]IndexColInfo) []IndexStats {
+	indexes := make([]IndexStats, 0, len(metadataIndexes))
+
+	for indexName, indexCols := range metadataIndexes {
+		if len(indexCols) == 0 {
+			continue
+		}
+
+		// Build IndexStats
+		indexStats := IndexStats{
+			Name:      indexName,
+			Columns:   make([]IndexColumn, len(indexCols)),
+			IsUnique:  indexCols[0].IsUnique,
+			IsPrimary: indexCols[0].IsPrimary,
+		}
+
+		// Add columns in order and collect prefix cardinalities
+		// For composite index (a,b,c), MySQL stores:
+		// - indexCols[0].Cardinality = cardinality of (a)
+		// - indexCols[1].Cardinality = cardinality of (a,b)
+		// - indexCols[2].Cardinality = cardinality of (a,b,c)
+		indexStats.PrefixCardinalities = make([]int64, len(indexCols))
+
+		for i, col := range indexCols {
+			indexStats.Columns[i] = IndexColumn{
+				Name:     col.ColumnName,
+				Position: col.SeqInIndex,
+			}
+			// Store the cardinality for this prefix
+			indexStats.PrefixCardinalities[i] = col.Cardinality
+		}
+
+		// The overall cardinality is the last prefix (full index)
+		if len(indexCols) > 0 {
+			indexStats.Cardinality = indexCols[len(indexCols)-1].Cardinality
+		}
+
+		indexes = append(indexes, indexStats)
+	}
+
+	return indexes
+}
+
+// DefaultOptimizerSwitches returns the default optimizer switch settings
+// matching MySQL 8.0 defaults
+func DefaultOptimizerSwitches() *OptimizerSwitches {
+	return &OptimizerSwitches{
+		ConditionFanoutFilter:   true, // ON by default in MySQL 5.7+ and 8.0+
+		IndexMerge:              true,
+		IndexMergeUnion:         true,
+		IndexMergeSort:          true,
+		IndexMergeIntersection:  true,
+		EngineConditionPushdown: true,
+		IndexConditionPushdown:  true,
+		MRR:                     true,
+		MRRCostBased:            true,
+		BatchedKeyAccess:        false, // OFF by default
+		BlockNestedLoop:         true,
+		UseInvisibleIndexes:     false, // OFF by default
+		SkipScan:                true,
+		HashJoin:                true,
+		Subquery:                true,
+		DerivedMerge:            true,
+		PreferOrderingIndex:     true,
+	}
+}
+
+// GetOptimizerSwitches reads the current optimizer_switch settings from MySQL
+// Returns default settings if database query fails
+func GetOptimizerSwitches(db *gorm.DB) *OptimizerSwitches {
+	switches := DefaultOptimizerSwitches()
+
+	if db == nil {
+		return switches
+	}
+
+	// Query optimizer_switch from database
+	var optimizerSwitch string
+	err := db.Raw("SELECT @@optimizer_switch").Row().Scan(&optimizerSwitch)
+	if err != nil {
+		return switches
+	}
+
+	// Parse the optimizer_switch string
+	// Format: "switch1=on,switch2=off,switch3=on,..."
+	return ParseOptimizerSwitch(optimizerSwitch)
+}
+
+// ParseOptimizerSwitch parses the optimizer_switch string from MySQL
+// and returns an OptimizerSwitches struct
+func ParseOptimizerSwitch(switchStr string) *OptimizerSwitches {
+	switches := DefaultOptimizerSwitches()
+
+	if switchStr == "" {
+		return switches
+	}
+
+	// Parse each switch setting
+	// Format: "switch1=on,switch2=off,switch3=on,..."
+	parts := splitOptSwitches(switchStr)
+
+	for _, part := range parts {
+		kv := splitOptSwitch(part)
+		if len(kv) != 2 {
+			continue
+		}
+
+		name := kv[0]
+		value := kv[1] == "on"
+
+		switch name {
+		case "condition_fanout_filter":
+			switches.ConditionFanoutFilter = value
+		case "index_merge":
+			switches.IndexMerge = value
+		case "index_merge_union":
+			switches.IndexMergeUnion = value
+		case "index_merge_sort_union":
+			switches.IndexMergeSort = value
+		case "index_merge_intersection":
+			switches.IndexMergeIntersection = value
+		case "engine_condition_pushdown":
+			switches.EngineConditionPushdown = value
+		case "index_condition_pushdown":
+			switches.IndexConditionPushdown = value
+		case "mrr":
+			switches.MRR = value
+		case "mrr_cost_based":
+			switches.MRRCostBased = value
+		case "batched_key_access":
+			switches.BatchedKeyAccess = value
+		case "block_nested_loop":
+			switches.BlockNestedLoop = value
+		case "use_invisible_indexes":
+			switches.UseInvisibleIndexes = value
+		case "skip_scan":
+			switches.SkipScan = value
+		case "hash_join":
+			switches.HashJoin = value
+		case "subquery_materialization_cost_based", "materialization", "semijoin":
+			// These are all related to subquery optimization
+			if name == "subquery_materialization_cost_based" || name == "materialization" {
+				switches.Subquery = value
+			}
+		case "derived_merge":
+			switches.DerivedMerge = value
+		case "prefer_ordering_index":
+			switches.PreferOrderingIndex = value
+		}
+	}
+
+	return switches
+}
+
+// splitOptSwitches splits the optimizer_switch string by comma
+func splitOptSwitches(s string) []string {
+	var result []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == ',' {
+			if start < i {
+				result = append(result, s[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		result = append(result, s[start:])
+	}
+	return result
+}
+
+// splitOptSwitch splits a single optimizer switch by '='
+func splitOptSwitch(s string) []string {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '=' {
+			return []string{s[:i], s[i+1:]}
+		}
+	}
+	return nil
+}

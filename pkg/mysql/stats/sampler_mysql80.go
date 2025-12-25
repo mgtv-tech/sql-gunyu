@@ -1,0 +1,609 @@
+package stats
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+
+	"gorm.io/gorm"
+)
+
+// MySQL 8.0+ 采样逻辑
+// MySQL 8.0 引入了持久化直方图统计和改进的采样算法
+
+const (
+	// MySQL 8.0 默认直方图桶数
+	DefaultHistogramBuckets = 100
+
+	// MySQL 8.0 使用更多的采样页
+	MySQL80SamplePages = 100
+)
+
+// HistogramConfig holds histogram generation configuration
+// In MySQL 8.0, these parameters can be configured via system variables or ANALYZE TABLE options
+type HistogramConfig struct {
+	// NumBuckets is the number of buckets in the histogram (default 100)
+	// Corresponds to the number specified in ANALYZE TABLE ... UPDATE HISTOGRAM ON ... WITH N BUCKETS
+	NumBuckets int
+}
+
+// DefaultHistogramConfig returns the default histogram configuration
+// This matches MySQL 8.0's default behavior
+func DefaultHistogramConfig() *HistogramConfig {
+	return &HistogramConfig{
+		NumBuckets: DefaultHistogramBuckets,
+	}
+}
+
+// NewHistogramConfigFromDB 从 MySQL 获取特定表的直方图配置
+func NewHistogramConfigFromDB(db *gorm.DB, schema, table string) *HistogramConfig {
+	config := DefaultHistogramConfig()
+
+	var result struct {
+		BucketsSpecified string `gorm:"column:buckets_specified"`
+		BucketsCreated   string `gorm:"buckets_created"`
+	}
+
+	query := `
+		SELECT 
+			HISTOGRAM->>'$."number-of-buckets-specified"' AS buckets_specified,
+			JSON_LENGTH(HISTOGRAM->>'$."buckets"') AS buckets_created
+		FROM information_schema.column_statistics 
+		WHERE SCHEMA_NAME = ? AND TABLE_NAME = ? 
+		LIMIT 1
+	`
+
+	err := db.Raw(query, schema, table).Scan(&result).Error
+
+	if err == nil && result.BucketsSpecified != "" {
+		if val, err := strconv.Atoi(result.BucketsSpecified); err == nil && val > 0 {
+			config.NumBuckets = val
+			return config
+		}
+	}
+
+	return config
+}
+
+// Histogram represents a column histogram (MySQL 8.0+)
+type Histogram struct {
+	ColumnName    string
+	Buckets       []HistogramBucket
+	SamplingRate  float64
+	HistogramType string // "singleton" or "equi-height"
+}
+
+// HistogramBucket represents a single bucket in the histogram
+type HistogramBucket struct {
+	BucketNumber  int
+	LowerBound    interface{}
+	UpperBound    interface{}
+	Frequency     float64 // Cumulative frequency (0.0 to 1.0)
+	DistinctCount int
+}
+
+// sampleTablePages80 implements MySQL 8.0+ sampling algorithm (uses Random by default)
+func sampleTablePages80(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex) ([]PageSample, error) {
+	return sampleTablePages80WithMethod(db, metadata, samplingIndex, SamplingMethodRandom)
+}
+
+func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int64, float64, float64, error) {
+	var err error
+	// Get index boundaries
+	var minInt, maxInt int64
+	var minFlt, maxFlt float64
+	indexCol := index.Columns[0]
+	if index.LeadingColIsInt() {
+		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
+			indexCol, indexCol, table)).Row().Scan(&minInt, &maxInt)
+	} else if index.IsCol1Float() {
+		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
+			indexCol, indexCol, table)).Row().Scan(&minFlt, &maxFlt)
+	} else {
+	}
+	if err != nil {
+		return 0, 0, 0, 0, fmt.Errorf("failed to get index boundaries: %w", err)
+	}
+	return minInt, maxInt, minFlt, maxFlt, nil
+}
+
+// sampleTablePages80WithMethod implements MySQL 8.0+ sampling with configurable method
+// Key differences from 5.7:
+// 1. Samples more intervals than 5.7 (100 vs 20)
+// 2. Each interval covers fixed range (1000 rows)
+// 3. Can utilize persistent statistics if available
+func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex, method SamplingMethod) ([]PageSample, error) {
+	numPages := MySQL80SamplePages
+
+	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Database, metadata.Table)
+	totalRows := metadata.RowCount
+
+	if totalRows == 0 {
+		return nil, fmt.Errorf("table is empty")
+	}
+
+	minInt, maxInt, minFlt, maxFlt, err := queryColMinMax(db, tableName, samplingIndex)
+	if err != nil {
+		return nil, err
+	}
+
+	indexCol := samplingIndex.Columns[0]
+	// Use specified sampling method
+	switch method {
+	case SamplingMethodRandom:
+		if samplingIndex.LeadingColIsInt() {
+			return randomSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
+		} else if samplingIndex.IsCol1Float() {
+			return randomSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
+		} else {
+			return randomSamplingOffset(db, tableName, totalRows, numPages)
+		}
+
+	case SamplingMethodSystematic:
+		if samplingIndex.LeadingColIsInt() {
+			return systematicSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
+		} else if samplingIndex.IsCol1Float() {
+			return systematicSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
+		} else {
+			return systematicSamplingOffset(db, tableName, totalRows, numPages)
+		}
+
+	default:
+		return nil, fmt.Errorf("unknown sampling method: %s", method)
+	}
+}
+
+// buildHistogram creates a histogram from sampled data (MySQL 8.0 feature)
+// Automatically chooses between singleton and equi-height based on cardinality
+func buildHistogram(columnName string, pageSamples []PageSample, config *HistogramConfig) *Histogram {
+	if config == nil {
+		config = DefaultHistogramConfig()
+	}
+
+	// Collect all values
+	var values []interface{}
+	for _, page := range pageSamples {
+		for _, row := range page.Rows {
+			if val, exists := row[columnName]; exists && val != nil {
+				values = append(values, val)
+			}
+		}
+	}
+
+	if len(values) == 0 {
+		return nil
+	}
+
+	// Count distinct values
+	distinctValues := make(map[string]interface{})
+	for _, val := range values {
+		key := fmt.Sprintf("%v", val)
+		if _, exists := distinctValues[key]; !exists {
+			distinctValues[key] = val
+		}
+	}
+
+	/*
+	   If the number of buckets specified is greater or equal to the number
+	   of distinct values, we create a Singleton histogram. Otherwise we create
+	   an equi-height histogram.
+	*/
+	if len(distinctValues) <= config.NumBuckets {
+		return buildSingletonHistogram(columnName, values, distinctValues)
+	}
+	return buildEquiHeightHistogram(columnName, values, config.NumBuckets)
+}
+
+// buildSingletonHistogram creates a singleton histogram (one bucket per distinct value)
+func buildSingletonHistogram(columnName string, values []interface{}, distinctValues map[string]interface{}) *Histogram {
+	// Count frequency of each value
+	valueCounts := make(map[string]int)
+	for _, val := range values {
+		// @TODO @optimize
+		key := fmt.Sprintf("%v", val)
+		valueCounts[key]++
+	}
+
+	// Create buckets sorted by value
+	type valueFreq struct {
+		value interface{}
+		count int
+	}
+	var sortedValues []valueFreq
+	for key, val := range distinctValues {
+		sortedValues = append(sortedValues, valueFreq{
+			value: val,
+			count: valueCounts[key],
+		})
+	}
+
+	// Sort by value
+	sort.Slice(sortedValues, func(i, j int) bool {
+		return compareValues(sortedValues[i].value, sortedValues[j].value) < 0
+	})
+
+	// Build histogram
+	histogram := &Histogram{
+		ColumnName:    columnName,
+		Buckets:       make([]HistogramBucket, 0, len(sortedValues)),
+		SamplingRate:  float64(len(values)),
+		HistogramType: "singleton",
+	}
+
+	cumulativeFreq := 0
+	for i, vf := range sortedValues {
+		cumulativeFreq += vf.count
+		bucket := HistogramBucket{
+			BucketNumber:  i,
+			LowerBound:    vf.value,
+			UpperBound:    vf.value, // Singleton: lower = upper
+			Frequency:     float64(cumulativeFreq) / float64(len(values)),
+			DistinctCount: 1, // Singleton: always 1
+		}
+		histogram.Buckets = append(histogram.Buckets, bucket)
+	}
+
+	return histogram
+}
+
+// buildEquiHeightHistogram creates an equi-height histogram
+func buildEquiHeightHistogram(columnName string, values []interface{}, numBuckets int) *Histogram {
+	// Build equi-height histogram
+	histogram := &Histogram{
+		ColumnName:    columnName,
+		Buckets:       make([]HistogramBucket, 0, numBuckets),
+		SamplingRate:  float64(len(values)),
+		HistogramType: "equi-height",
+	}
+
+	// Sort values for histogram construction
+	sortValues(values)
+
+	// Calculate bucket size
+	bucketSize := len(values) / numBuckets
+	if bucketSize < 1 {
+		bucketSize = 1
+		numBuckets = len(values)
+	}
+
+	// Create buckets
+	for i := 0; i < numBuckets; i++ {
+		startIdx := i * bucketSize
+		endIdx := startIdx + bucketSize
+		if i == numBuckets-1 {
+			endIdx = len(values) // Last bucket takes remaining values
+		}
+
+		if startIdx >= len(values) {
+			break
+		}
+		if endIdx > len(values) {
+			endIdx = len(values)
+		}
+
+		bucketValues := values[startIdx:endIdx]
+		distinctCount := countDistinct(bucketValues)
+
+		bucket := HistogramBucket{
+			BucketNumber:  i,
+			LowerBound:    bucketValues[0],
+			UpperBound:    bucketValues[len(bucketValues)-1],
+			Frequency:     float64(endIdx) / float64(len(values)),
+			DistinctCount: distinctCount,
+		}
+
+		histogram.Buckets = append(histogram.Buckets, bucket)
+	}
+
+	return histogram
+}
+
+// sortValues sorts a slice of interface{} values
+func sortValues(values []interface{}) {
+	sort.Slice(values, func(i, j int) bool {
+		return compareValues(values[i], values[j]) < 0
+	})
+}
+
+// countDistinct counts distinct values in a slice
+func countDistinct(values []interface{}) int {
+	seen := make(map[string]bool)
+	for _, val := range values {
+		key := fmt.Sprintf("%v", val)
+		seen[key] = true
+	}
+	return len(seen)
+}
+
+// EstimateSelectivityWithHistogram estimates selectivity using histogram (MySQL 8.0)
+func EstimateSelectivityWithHistogram(histogram *Histogram, operator string, value interface{}) float64 {
+	if histogram == nil || len(histogram.Buckets) == 0 {
+		// Fallback to default selectivity
+		return 0.1
+	}
+
+	// Handle singleton and equi-height histograms differently
+	if histogram.HistogramType == "singleton" {
+		return estimateSelectivitySingleton(histogram, operator, value)
+	}
+	return estimateSelectivityEquiHeight(histogram, operator, value)
+}
+
+// estimateSelectivitySingleton handles selectivity for singleton histograms
+func estimateSelectivitySingleton(histogram *Histogram, operator string, value interface{}) float64 {
+	switch operator {
+	case "=":
+		// For singleton histogram, find exact match
+		for i, bucket := range histogram.Buckets {
+			if compareValues(bucket.LowerBound, value) == 0 {
+				// Found exact match
+				prevFreq := 0.0
+				if i > 0 {
+					prevFreq = histogram.Buckets[i-1].Frequency
+				}
+				return bucket.Frequency - prevFreq
+			}
+		}
+		// Value not found in histogram, return very low selectivity
+		return 0.0
+
+	case ">", ">=":
+		// Sum frequencies of all buckets >= value
+		selectivity := 0.0
+		for i, bucket := range histogram.Buckets {
+			cmp := compareValues(bucket.LowerBound, value)
+			if (operator == ">" && cmp > 0) || (operator == ">=" && cmp >= 0) {
+				// This bucket and all following buckets qualify
+				prevFreq := 0.0
+				if i > 0 {
+					prevFreq = histogram.Buckets[i-1].Frequency
+				}
+				selectivity = 1.0 - prevFreq
+				break
+			}
+		}
+		return selectivity
+
+	case "<", "<=":
+		// Sum frequencies of all buckets <= value
+		selectivity := 0.0
+		for _, bucket := range histogram.Buckets {
+			cmp := compareValues(bucket.LowerBound, value)
+			if (operator == "<" && cmp < 0) || (operator == "<=" && cmp <= 0) {
+				selectivity = bucket.Frequency
+			} else {
+				break
+			}
+		}
+		return selectivity
+
+	default:
+		return 0.1 // Default selectivity
+	}
+}
+
+// estimateSelectivityEquiHeight handles selectivity for equi-height histograms
+func estimateSelectivityEquiHeight(histogram *Histogram, operator string, value interface{}) float64 {
+	switch operator {
+	case "=":
+		// For equality, estimate based on bucket frequency
+		bucket := findBucket(histogram, value)
+		if bucket != nil {
+			// Selectivity = 1 / distinct_count_in_bucket
+			if bucket.DistinctCount > 0 {
+				bucketSelectivity := 1.0 / float64(bucket.DistinctCount)
+				// Weight by bucket frequency
+				prevFreq := 0.0
+				if bucket.BucketNumber > 0 {
+					prevFreq = histogram.Buckets[bucket.BucketNumber-1].Frequency
+				}
+				bucketWeight := bucket.Frequency - prevFreq
+				return bucketSelectivity * bucketWeight
+			}
+		}
+		return 1.0 / float64(len(histogram.Buckets)*10) // Conservative estimate
+
+	case ">", ">=":
+		// For range queries, sum frequencies of qualifying buckets
+		selectivity := 0.0
+		for i, bucket := range histogram.Buckets {
+			if compareValues(bucket.LowerBound, value) >= 0 {
+				// This bucket and all following buckets qualify
+				prevFreq := 0.0
+				if i > 0 {
+					prevFreq = histogram.Buckets[i-1].Frequency
+				}
+				selectivity = 1.0 - prevFreq
+				break
+			} else if compareValues(bucket.UpperBound, value) >= 0 {
+				// Value is in this bucket, estimate partial bucket
+				prevFreq := 0.0
+				if i > 0 {
+					prevFreq = histogram.Buckets[i-1].Frequency
+				}
+				bucketRange := bucket.Frequency - prevFreq
+				// Assume uniform distribution within bucket
+				selectivity = bucketRange * 0.5         // Conservative: assume half the bucket
+				selectivity += (1.0 - bucket.Frequency) // Plus all following buckets
+				break
+			}
+		}
+		return selectivity
+
+	case "<", "<=":
+		// For less than queries
+		selectivity := 0.0
+		for i, bucket := range histogram.Buckets {
+			if compareValues(bucket.UpperBound, value) <= 0 {
+				selectivity = bucket.Frequency
+			} else if compareValues(bucket.LowerBound, value) <= 0 {
+				// Value is in this bucket
+				prevFreq := 0.0
+				if i > 0 {
+					prevFreq = histogram.Buckets[i-1].Frequency
+				}
+				bucketRange := bucket.Frequency - prevFreq
+				selectivity = prevFreq + bucketRange*0.5 // Partial bucket
+				break
+			} else {
+				break
+			}
+		}
+		return selectivity
+
+	default:
+		return 0.1 // Default selectivity
+	}
+}
+
+// findBucket finds the histogram bucket containing the value
+func findBucket(histogram *Histogram, value interface{}) *HistogramBucket {
+	for i := range histogram.Buckets {
+		bucket := &histogram.Buckets[i]
+		if compareValues(value, bucket.LowerBound) >= 0 &&
+			compareValues(value, bucket.UpperBound) <= 0 {
+			return bucket
+		}
+	}
+	return nil
+}
+
+// CalculateColumnStatsWithHistogram calculates statistics using histogram (MySQL 8.0)
+func CalculateColumnStatsWithHistogram(pageSamples []PageSample, columns []ColumnInfo,
+	totalPages, sampledPages, rowsPerPage int64, histogramConfig *HistogramConfig) ([]ColumnStats, map[string]*Histogram) {
+
+	if histogramConfig == nil {
+		histogramConfig = DefaultHistogramConfig()
+	}
+
+	stats := make([]ColumnStats, 0, len(columns))
+	histograms := make(map[string]*Histogram)
+
+	for _, col := range columns {
+		colStats := ColumnStats{
+			Name:     col.Name,
+			DataType: col.DataType,
+		}
+
+		// Build histogram for this column using the provided configuration
+		histogram := buildHistogram(col.Name, pageSamples, histogramConfig)
+		if histogram != nil {
+			histograms[col.Name] = histogram
+		}
+
+		// Calculate statistics (similar to 5.7 but with histogram enhancement)
+		pageDistinctCounts := make([]int, 0, len(pageSamples))
+		totalNulls := 0
+		globalDistinct := make(map[string]bool)
+		var minVal, maxVal interface{}
+
+		for _, page := range pageSamples {
+			pageDistinct := make(map[string]bool)
+			pageNulls := 0
+
+			for _, row := range page.Rows {
+				val, exists := row[col.Name]
+				if !exists || val == nil {
+					pageNulls++
+					continue
+				}
+
+				valStr := fmt.Sprintf("%v", val)
+				pageDistinct[valStr] = true
+				globalDistinct[valStr] = true
+
+				if minVal == nil {
+					minVal = val
+					maxVal = val
+				} else {
+					if compareValues(val, minVal) < 0 {
+						minVal = val
+					}
+					if compareValues(val, maxVal) > 0 {
+						maxVal = val
+					}
+				}
+			}
+
+			pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
+			totalNulls += pageNulls
+		}
+
+		// MySQL 8.0 improved cardinality estimation
+		// Use histogram if available for better accuracy
+		if histogram != nil && len(histogram.Buckets) > 0 {
+			// Estimate based on histogram buckets
+			totalDistinct := 0
+			for _, bucket := range histogram.Buckets {
+				totalDistinct += bucket.DistinctCount
+			}
+			// Scale to full table
+			colStats.DistinctCount = int(math.Round(float64(totalDistinct) *
+				float64(totalPages) / float64(sampledPages)))
+		} else {
+			// Fallback to 5.7 algorithm
+			sumDistinct := 0
+			for _, count := range pageDistinctCounts {
+				sumDistinct += count
+			}
+			if sampledPages > 0 {
+				avgDistinctPerPage := float64(sumDistinct) / float64(sampledPages)
+				estimatedDistinct := avgDistinctPerPage * float64(totalPages)
+				colStats.DistinctCount = int(math.Round(estimatedDistinct))
+			}
+		}
+
+		// Bounds checking
+		if colStats.DistinctCount < len(globalDistinct) {
+			colStats.DistinctCount = len(globalDistinct)
+		}
+		if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
+			colStats.DistinctCount = int(totalPages * rowsPerPage)
+		}
+
+		// Calculate null count
+		totalSampledRows := 0
+		for _, page := range pageSamples {
+			totalSampledRows += len(page.Rows)
+		}
+		if totalSampledRows > 0 {
+			nullRatio := float64(totalNulls) / float64(totalSampledRows)
+			colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
+		}
+
+		colStats.MinValue = minVal
+		colStats.MaxValue = maxVal
+
+		// Calculate average length for string/binary types
+		if col.IsString() {
+			totalLength := 0
+			valueCount := 0
+
+			for _, page := range pageSamples {
+				for _, row := range page.Rows {
+					val, exists := row[col.Name]
+					if !exists || val == nil {
+						continue
+					}
+
+					if str, ok := val.(string); ok {
+						totalLength += len(str)
+						valueCount++
+					} else if bytes, ok := val.([]byte); ok {
+						totalLength += len(bytes)
+						valueCount++
+					}
+				}
+			}
+
+			if valueCount > 0 {
+				colStats.AvgLength = float64(totalLength) / float64(valueCount)
+			}
+		}
+
+		stats = append(stats, colStats)
+	}
+
+	return stats, histograms
+}
