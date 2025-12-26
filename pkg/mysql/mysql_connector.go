@@ -6,32 +6,41 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-sql-driver/mysql"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type mysqlConnector struct {
-	db   *sql.DB
-	conn *sql.Conn
+	db *gorm.DB
 }
 
 func (mc *mysqlConnector) Close() {
-	mc.conn.Close()
-	mc.db.Close()
+	sqlDB, err := mc.db.DB()
+	if err == nil {
+		sqlDB.Close()
+	}
 }
 
 func newMysqlFacade(ctx context.Context, dsn string) (*mysqlConnector, error) {
-	db, err := newDB(ctx, dsn)
+	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
+		Logger: logger.Discard,
+	})
 	if err != nil {
 		return nil, err
 	}
-	conn, err := newDBConn(ctx, db)
+
+	sqlDB, err := db.DB()
 	if err != nil {
-		db.Close()
 		return nil, err
 	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	sqlDB.SetConnMaxIdleTime(2 * time.Minute)
+	sqlDB.SetConnMaxLifetime(time.Hour)
+
 	facade := &mysqlConnector{
-		db:   db,
-		conn: conn,
+		db: db,
 	}
 	return facade, nil
 }
@@ -45,13 +54,13 @@ type schemaRo struct {
 	Comment   string
 }
 
-func (mc *mysqlConnector) QueryContext(ctx context.Context, sql string, args ...interface{}) (*sql.Rows, error) {
-	return mc.conn.QueryContext(ctx, sql, args...)
+func (mc *mysqlConnector) QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error) {
+	return mc.db.WithContext(ctx).Raw(query, args...).Rows()
 }
 
 func (mc *mysqlConnector) GetSchema(ctx context.Context, schema string) (*schemaRo, error) {
 	query := "SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH, SCHEMA_COMMENT FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?"
-	rows, err := mc.conn.QueryContext(ctx, query, schema)
+	rows, err := mc.db.WithContext(ctx).Raw(query, schema).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +132,7 @@ func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tabl
 	tbls := []*tableRo{}
 	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE table_schema = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
-	rows, err := mc.conn.QueryContext(ctx, query, schema)
+	rows, err := mc.db.WithContext(ctx).Raw(query, schema).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +152,7 @@ func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tabl
 func (mc *mysqlConnector) GetTable(ctx context.Context, schema, table string) (*tableRo, error) {
 	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
-	rows, err := mc.conn.QueryContext(ctx, query, schema, table)
+	rows, err := mc.db.WithContext(ctx).Raw(query, schema, table).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +173,7 @@ func (mc *mysqlConnector) GetTableColumn(ctx context.Context, schema, table stri
 	tbls := []*tableColumnRo{}
 
 	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, IS_GENERATED, GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = ? AND table_name = ?"
-	rows, err := mc.conn.QueryContext(ctx, query, schema, table)
+	rows, err := mc.db.WithContext(ctx).Raw(query, schema, table).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -181,37 +190,6 @@ func (mc *mysqlConnector) GetTableColumn(ctx context.Context, schema, table stri
 	return tbls, nil
 }
 
-func newDB(ctx context.Context, dsn string) (*sql.DB, error) {
-	var db *sql.DB
-	var err error
-
-	config, err := mysql.ParseDSN(dsn)
-	if err != nil {
-		return nil, err
-	}
-
-	driver, err := mysql.NewConnector(config)
-	if err != nil {
-		return nil, err
-	}
-	db = sql.OpenDB(driver)
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxIdleTime(2 * time.Minute)
-	db.SetConnMaxLifetime(time.Hour)
-
-	return db, nil
-}
-
-func newDBConn(ctx context.Context, db *sql.DB) (*sql.Conn, error) {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return conn, nil
-}
-
 func (mc *mysqlConnector) ShowCreateSchema(ctx context.Context, schema string) (string, error) {
 	if schema == "" {
 		return "", fmt.Errorf("invalid schema name: %s", schema)
@@ -225,7 +203,7 @@ func (mc *mysqlConnector) ShowCreateSchema(ctx context.Context, schema string) (
 	query := fmt.Sprintf("SHOW CREATE DATABASE `%s`", schema)
 
 	var row showCreateDB
-	res, err := mc.conn.QueryContext(ctx, query)
+	res, err := mc.db.WithContext(ctx).Raw(query).Rows()
 	if err != nil {
 		return "", err
 	}
@@ -252,7 +230,7 @@ func (mc *mysqlConnector) ShowCreateTableSQL(ctx context.Context, schema, table 
 	}
 
 	var row showCreateTable
-	res, err := mc.conn.QueryContext(ctx, query)
+	res, err := mc.db.WithContext(ctx).Raw(query).Rows()
 	if err != nil {
 		return "", err
 	}
@@ -270,7 +248,7 @@ func (mc *mysqlConnector) GetSystemVariable(ctx context.Context, varName string)
 		return "", fmt.Errorf("invalid variable name: %s", varName)
 	}
 
-	results, err := mc.conn.QueryContext(ctx, fmt.Sprintf(`SHOW GLOBAL VARIABLES LIKE '%s'`, varName))
+	results, err := mc.db.WithContext(ctx).Raw(fmt.Sprintf(`SHOW GLOBAL VARIABLES LIKE '%s'`, varName)).Rows()
 	if err != nil {
 		return "", err
 	}

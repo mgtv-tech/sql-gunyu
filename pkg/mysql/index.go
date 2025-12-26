@@ -111,7 +111,7 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 			if res.noPossibleIndex() {
 				fullScanTableRows = append(fullScanTableRows, &res)
 			} else {
-				// Index is not suitable, or some OR condition has no index
+				// Index is not suitable, or some OR conditions have no index
 				noUseIndexRows = append(noUseIndexRows, &res)
 			}
 		}
@@ -2922,6 +2922,7 @@ func (st *sqlAbstractTableAndExpr) empty() bool {
 	return len(st.expr) == 0
 }
 
+// @TODO 不应该局限于CNF，而是要处理很多情况，如NOT等非操作
 type sqlAbstractTableColExprCnf struct {
 	exprs []*sqlAbstractTableColExpr
 }

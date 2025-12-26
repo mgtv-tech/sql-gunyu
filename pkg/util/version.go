@@ -19,6 +19,16 @@ func (mv *MySQLVersion) IsValid() bool {
 	return true
 }
 
+// GEV8 : version >= MySQL8
+func (mv *MySQLVersion) GEV8() bool {
+	if mv.MySQLDBType == 1 {
+		return mv.Major >= 8
+	} else if mv.MySQLDBType == 2 {
+		return mv.Major >= 10 && mv.Minor >= 6
+	}
+	return false
+}
+
 func (mv *MySQLVersion) IsMySQL() bool {
 	return mv.MySQLDBType == 1
 }
