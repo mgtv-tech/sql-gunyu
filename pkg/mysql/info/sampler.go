@@ -1,10 +1,11 @@
-package stats
+package info
 
 import (
 	"fmt"
 	"math/rand"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"gorm.io/gorm"
 )
 
@@ -29,25 +30,13 @@ const (
 type SamplingIndex struct {
 	Name        string
 	Columns     []string
-	Column1     ColumnInfo
+	Column1     *TableColumnMeta
 	IsComposite bool
 	Priority    int // Lower is better
 }
 
-func (si *SamplingIndex) setLeadingCol(col ColumnInfo) {
-	si.Column1 = col
-}
-
-func (si *SamplingIndex) LeadingColIsInt() bool {
-	return si.Column1.IsInt()
-}
-
-func (si *SamplingIndex) IsCol1Float() bool {
-	return si.Column1.IsFloat()
-}
-
-func (si *SamplingIndex) IsCol1Str() bool {
-	return si.Column1.IsString()
+func (si *SamplingIndex) LeadingColType() ColumnDataType {
+	return si.Column1.GetType()
 }
 
 // PageSample represents a sampled page of data
@@ -75,67 +64,60 @@ const (
 // 1. Primary key (preferably integer)
 // 2. Unique index (preferably integer)
 // 3. Any index with good cardinality
-func selectBestIndex(metadata *TableMetadata) *SamplingIndex {
+func selectBestIndex(tableMeta *TableMeta, indexMeta *collections.Map[string, *TableIndexMeta]) *SamplingIndex {
 	var bestIndex *SamplingIndex
 
-	for indexName, indexCols := range metadata.Indexes {
-		if len(indexCols) == 0 {
-			continue
+	indexMeta.Each(func(indexName string, index *TableIndexMeta) {
+		if len(index.Columns) == 0 {
+			return
 		}
 
 		samplingIdx := &SamplingIndex{
-			Name:        indexName,
-			Columns:     make([]string, len(indexCols)),
-			IsComposite: len(indexCols) > 1,
+			Name:        index.Name,
+			IsComposite: len(index.Columns) > 1,
+		}
+		for _, colName := range index.Columns {
+			samplingIdx.Columns = append(samplingIdx.Columns, colName.ColumnName)
 		}
 
-		// Collect column names
-		for i, col := range indexCols {
-			samplingIdx.Columns[i] = col.ColumnName
-		}
+		col1 := tableMeta.GetColumn(index.Columns[0].ColumnName)
+		samplingIdx.Column1 = col1
 
 		// Get column info for first column
-		var firstColInfo *ColumnInfo
-		for _, col := range metadata.Columns {
-			if col.Name == indexCols[0].ColumnName {
-				firstColInfo = &col
+		var firstColInfo *TableColumnMeta
+		for _, col := range tableMeta.Columns {
+			if col.Name == index.Columns[0].ColumnName {
+				firstColInfo = col
 				break
 			}
 		}
 
 		if firstColInfo == nil {
-			continue
+			return
 		}
 
-		// Check data type
-		samplingIdx.setLeadingCol(*firstColInfo)
-
 		// Assign priority (lower is better)
-		isPrimary := indexCols[0].IsPrimary
-		isUnique := indexCols[0].IsUnique
+		isPrimary := index.Columns[0].IsPrimary
+		isUnique := index.Columns[0].IsUnique
 
 		if !samplingIdx.IsComposite {
-			// Single column indexes
-			if isPrimary && samplingIdx.LeadingColIsInt() {
+			colTp := samplingIdx.Column1.GetType()
+			if isPrimary {
 				samplingIdx.Priority = 1
-			} else if isPrimary && samplingIdx.IsCol1Float() {
-				samplingIdx.Priority = 2
-			} else if isPrimary && samplingIdx.IsCol1Str() {
-				samplingIdx.Priority = 3
-			} else if isUnique && samplingIdx.LeadingColIsInt() {
+			} else if isUnique {
 				samplingIdx.Priority = 4
-			} else if isUnique && samplingIdx.IsCol1Float() {
-				samplingIdx.Priority = 5
-			} else if isUnique && samplingIdx.IsCol1Str() {
-				samplingIdx.Priority = 6
-			} else if samplingIdx.LeadingColIsInt() {
-				samplingIdx.Priority = 7
-			} else if samplingIdx.IsCol1Float() {
-				samplingIdx.Priority = 8
-			} else if samplingIdx.IsCol1Str() {
-				samplingIdx.Priority = 9
 			} else {
-				samplingIdx.Priority = 10
+				samplingIdx.Priority = 7
+			}
+			switch colTp {
+			case ColumnDataTypeInt:
+				samplingIdx.Priority += 0
+			case ColumnDataTypeFloat:
+				samplingIdx.Priority += 1
+			case ColumnDataTypeString:
+				samplingIdx.Priority += 2
+			default:
+				samplingIdx.Priority += 10
 			}
 		} else {
 			// Composite indexes - use first column
@@ -152,33 +134,33 @@ func selectBestIndex(metadata *TableMetadata) *SamplingIndex {
 		if bestIndex == nil || samplingIdx.Priority < bestIndex.Priority {
 			bestIndex = samplingIdx
 		}
-	}
+	})
 
 	// If no index found, use first column
-	if bestIndex == nil && len(metadata.Columns) > 0 {
-		firstCol := metadata.Columns[0]
+	if bestIndex == nil && len(tableMeta.Columns) > 0 {
+		firstCol := tableMeta.Columns[0]
 		bestIndex = &SamplingIndex{
 			Name:        "NO_INDEX",
 			Columns:     []string{firstCol.Name},
+			Column1:     firstCol,
 			IsComposite: false,
 			Priority:    12,
 		}
-		bestIndex.setLeadingCol(firstCol)
 	}
 
 	return bestIndex
 }
 
 // performSampling is the main sampling function that selects the appropriate algorithm
-func performSampling(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex, numPages int, method SamplingMethod) ([]PageSample, error) {
+func performSampling(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, numPages int, method SamplingMethod) ([]*PageSample, error) {
 	if samplingIndex == nil {
 		return nil, fmt.Errorf("no sampling index available")
 	}
 
-	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Database, metadata.Table)
+	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Schema, metadata.Name)
 	indexCol := samplingIndex.Columns[0]
 
-	totalRows := metadata.RowCount
+	totalRows := metadata.Rows
 	if totalRows == 0 {
 		return nil, fmt.Errorf("table is empty")
 	}
@@ -193,19 +175,20 @@ func performSampling(db *gorm.DB, metadata *TableMetadata, samplingIndex *Sampli
 	switch method {
 	case SamplingMethodRandom:
 		// MySQL's Random Dive algorithm
-		if samplingIndex.LeadingColIsInt() {
+		switch samplingIndex.Column1.GetType() {
+		case ColumnDataTypeInt:
 			return randomSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
-		} else if samplingIndex.IsCol1Float() {
+		case ColumnDataTypeFloat:
 			return randomSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
-		} else {
+		default:
 			return randomSamplingOffset(db, tableName, totalRows, numPages)
 		}
 
 	case SamplingMethodSystematic:
 		// Fixed-interval systematic sampling
-		if samplingIndex.LeadingColIsInt() {
+		if samplingIndex.Column1.GetType() == ColumnDataTypeInt {
 			return systematicSamplingInteger(db, tableName, indexCol, minFlt, maxFlt, numPages)
-		} else if samplingIndex.IsCol1Float() {
+		} else if samplingIndex.Column1.GetType() == ColumnDataTypeFloat {
 			return systematicSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
 		} else {
 			return systematicSamplingOffset(db, tableName, totalRows, numPages)
@@ -218,14 +201,14 @@ func performSampling(db *gorm.DB, metadata *TableMetadata, samplingIndex *Sampli
 
 // performRandomDive is kept for backward compatibility
 // It now calls performSampling with the Random method (MySQL default)
-func performRandomDive(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex, numPages int) ([]PageSample, error) {
+func performRandomDive(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, numPages int) ([]*PageSample, error) {
 	return performSampling(db, metadata, samplingIndex, numPages, SamplingMethodRandom)
 }
 
 // randomSamplingInteger implements MySQL's Random Dive algorithm for integer indexes
 // Algorithm: Completely random selection of starting points
 // Each sample is independent and randomly chosen
-func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int64, numPages int) ([]PageSample, error) {
+func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int64, numPages int) ([]*PageSample, error) {
 	// Convert to int64 for range calculations
 
 	if max <= min {
@@ -233,7 +216,7 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 	}
 
 	totalRange := max - min
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	// Initialize random seed
 	rand.Seed(time.Now().UnixNano())
@@ -261,7 +244,7 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -275,7 +258,7 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 // randomSamplingFloat implements MySQL's Random Dive algorithm for float indexes
 // Algorithm: Completely random selection of starting points using float ranges
 // Each sample is independent and randomly chosen
-func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]PageSample, error) {
+func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
 	// Convert to float64 for range calculations
 	var min, max float64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%f", &min)
@@ -286,7 +269,7 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 	}
 
 	totalRange := max - min
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	// Initialize random seed
 	rand.Seed(time.Now().UnixNano())
@@ -319,7 +302,7 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -331,12 +314,12 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 }
 
 // randomSamplingOffset implements random sampling for non-integer indexes using OFFSET
-func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPages int) ([]PageSample, error) {
+func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPages int) ([]*PageSample, error) {
 	if totalRows == 0 {
 		return nil, fmt.Errorf("table is empty")
 	}
 
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	// Initialize random seed
 	rand.Seed(time.Now().UnixNano())
@@ -363,7 +346,7 @@ func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPag
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -378,7 +361,7 @@ func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPag
 // Algorithm: Fixed number of samples (20) with dynamic step size
 // step = (max - min) / num_samples
 // Each sample covers a fixed range (DefaultSampleRangeSize = 1000)
-func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]PageSample, error) {
+func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
 	// Convert to int64 for range calculations
 	var min, max int64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%d", &min)
@@ -394,7 +377,7 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 	// This ensures fixed sampling count regardless of table size
 	step := float64(totalRange) / float64(numPages)
 
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	// Generate systematic sampling intervals
 	for i := 0; i < numPages; i++ {
@@ -419,7 +402,7 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -434,7 +417,7 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 // Algorithm: Fixed number of samples (20) with dynamic step size
 // step = (max - min) / num_samples
 // Each sample covers a percentage-based range
-func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]PageSample, error) {
+func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
 	// Convert to float64 for range calculations
 	var min, max float64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%f", &min)
@@ -456,7 +439,7 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 		rangeSize = 1.0
 	}
 
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	// Generate systematic sampling intervals
 	for i := 0; i < numPages; i++ {
@@ -481,7 +464,7 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -494,7 +477,7 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 
 // systematicSamplingOffset implements fixed-count systematic sampling for non-integer indexes
 // Uses OFFSET-based approach with fixed step size
-func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPages int) ([]PageSample, error) {
+func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPages int) ([]*PageSample, error) {
 	if totalRows == 0 {
 		return nil, fmt.Errorf("table is empty")
 	}
@@ -502,7 +485,7 @@ func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, nu
 	// Calculate step size based on total rows
 	step := float64(totalRows) / float64(numPages)
 
-	pageSamples := make([]PageSample, 0, numPages)
+	pageSamples := make([]*PageSample, 0, numPages)
 
 	for i := 0; i < numPages; i++ {
 		// Calculate offset for this sample
@@ -523,7 +506,7 @@ func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, nu
 		}
 
 		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, PageSample{
+			pageSamples = append(pageSamples, &PageSample{
 				Rows:        pageRows,
 				PageNumber:  i,
 				RecordCount: len(pageRows),
@@ -535,7 +518,7 @@ func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, nu
 }
 
 // sampleTablePagesWithMethod orchestrates the sampling process with configurable method
-func sampleTablePagesWithMethod(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex, method SamplingMethod) ([]PageSample, error) {
+func sampleTablePagesWithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, method SamplingMethod) ([]*PageSample, error) {
 	// Use default number of pages (20 for persistent stats)
 	numPages := DefaultSamplePages
 

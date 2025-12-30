@@ -71,7 +71,7 @@ type tableInfo struct {
 	// TableOptionSecondaryEngine, TableOptionSecondaryEngineNull, TableOptionInsertMethod, TableOptionTableCheckSum
 	// TableOptionUnion, TableOptionEncryption
 	// tidb : TableOptionShardRowID, TableOptionAutoRandomBase, TableOptionPreSplitRegion, TableOptionNodegroup, TableOptionTTL, TableOptionTTLEnable, TableOptionTTLJobInterval, TableOptionPlacementPolicy, TableOptionStatsBuckets, TableOptionStatsTopN, TableOptionStatsColsChoice , TableOptionStatsColList , TableOptionStatsSampleRate
-	Options []*ast.TableOption
+	//Options []*ast.TableOption
 
 	Partition *ast.PartitionOptions
 
@@ -543,7 +543,7 @@ func astCreateTableStmtToTableInfo(sc *sqlContext, schemaName string, createStmt
 				tableInfo.Storage = mysqlStorageDefault
 			}
 		default:
-			tableInfo.Options = append(tableInfo.Options, option)
+			//tableInfo.Options = append(tableInfo.Options, option)
 		}
 	}
 

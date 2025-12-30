@@ -1,6 +1,7 @@
-package stats
+package info
 
 import (
+	"context"
 	"fmt"
 	"math"
 
@@ -39,29 +40,29 @@ const (
 )
 
 // GetPageConfig retrieves InnoDB page configuration and calculates dynamic page metrics
-func GetPageConfig(db *gorm.DB, database, tableName string, metadata *TableMetadata) (*PageConfig, error) {
+func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64) (*PageConfig, error) {
 	config := &PageConfig{
 		PageSize:   DefaultPageSize,
 		FillFactor: DefaultFillFactor,
-		TotalRows:  metadata.RowCount,
+		TotalRows:  totalRows,
 	}
 
 	// Get InnoDB page size from system variable
 	var pageSize int64
-	err := db.Raw("SELECT @@innodb_page_size").Scan(&pageSize).Error
+	err := db.WithContext(ctx).Raw("SELECT @@innodb_page_size").Scan(&pageSize).Error
 	if err == nil && pageSize > 0 {
 		config.PageSize = pageSize
 	}
 
 	// Get fill factor from system variable (MySQL 8.0+)
 	var fillFactorPercent int64
-	err = db.Raw("SELECT @@innodb_fill_factor").Scan(&fillFactorPercent).Error
+	err = db.WithContext(ctx).Raw("SELECT @@innodb_fill_factor").Scan(&fillFactorPercent).Error
 	if err == nil && fillFactorPercent > 0 {
 		config.FillFactor = float64(fillFactorPercent) / 100.0
 	}
 
 	// Get table-specific metrics from INFORMATION_SCHEMA
-	err = config.getTableMetrics(db, database, tableName)
+	err = config.getTableMetrics(ctx, db, database, tableName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metrics: %w", err)
 	}
@@ -91,7 +92,7 @@ func GetPageConfig(db *gorm.DB, database, tableName string, metadata *TableMetad
 }
 
 // getTableMetrics retrieves table-specific metrics from INFORMATION_SCHEMA
-func (pc *PageConfig) getTableMetrics(db *gorm.DB, database, tableName string) error {
+func (pc *PageConfig) getTableMetrics(ctx context.Context, db *gorm.DB, database, tableName string) error {
 	var result struct {
 		AvgRowLength int64 `gorm:"column:AVG_ROW_LENGTH"`
 		DataLength   int64 `gorm:"column:DATA_LENGTH"`
@@ -108,7 +109,7 @@ func (pc *PageConfig) getTableMetrics(db *gorm.DB, database, tableName string) e
 		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 	`
 
-	err := db.Raw(query, database, tableName).Scan(&result).Error
+	err := db.WithContext(ctx).Raw(query, database, tableName).Scan(&result).Error
 	if err != nil {
 		return fmt.Errorf("failed to query table metrics: %w", err)
 	}

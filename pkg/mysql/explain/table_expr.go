@@ -112,6 +112,216 @@ func (table *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) tableExpr {
 	return nil
 }
 
+func (table *sqlAbstractTable) pushdown() {
+	/*
+	   	             or
+	   	            / \
+	   	          and  c
+	   	         / \
+	   	        a   b
+
+	   				 or
+	   			    / \
+	   			and    and
+	   			/ \    / \
+	   		   1   2  3   4
+
+
+	   			       and
+	   			      /   \
+	   			     or    or
+	   			    / \    / \
+	   			  and  c  d   e
+	   			 / \
+	   			a   b
+
+
+	   			       and
+	   			      /   \
+	   			     or    or
+	   			    / \    / \
+	   			  and  c  d   e
+	   			 / \
+	   			a   b
+
+	   //
+	*/
+
+	// pushdown: Push WHERE expressions to inner layers. Not all cases can be pushed down, and even if pushed, the database may not use it.
+	// This is not database pushdown, but for reference.
+	// For databases, cases that cannot be pushed down include:
+	// Non-deterministic Functions
+	// Correlated Subqueries
+	// Post-aggregation Filtering
+	// UDFs
+	// Cross-table Column Operations
+	// UNION/INTERSECT/EXCEPT
+	// CTE
+	// Implicit Type Conversions
+	// Window Functions
+	// LIMIT/OFFSET
+
+	if table.whereExprDNF.empty() && table.ordsCols.empty() &&
+		table.joinOnCols.empty() && table.usingCols.empty() {
+		for _, sub := range table.subTables {
+			sub.pushdown()
+		}
+	}
+
+	// fast path
+	pushdownExpr := false
+	for _, sub := range table.subTables {
+		if sub.pushdownExpr {
+			pushdownExpr = true
+			break
+		}
+	}
+	if !pushdownExpr {
+		return
+	}
+
+	// update
+	// select u.age as a from () whereExpr a > 10
+	for _, andExpr := range table.whereExprDNF.exprs {
+		for _, expr := range andExpr.exprs {
+			if expr.Table == table.asName {
+				expr.Table = ""
+			}
+
+			col := table.fieldCols.getCol(expr.Schema, expr.Table, expr.Col)
+			if col != nil {
+				// u.age as a ... a > 10;  `a > 10`` => `u.age > 10`
+				if col.asName != "" { // a => age
+					//expr.AsCol = expr.Col
+					expr.Col = col.Col
+				}
+				// select u.id, u.age from (select * from users) u where u.age > 1;
+				if col.Table != "" {
+					if col.Table != table.asName {
+						expr.Table = col.Table
+					}
+					expr.Schema = col.Schema
+				}
+			}
+		}
+	}
+
+	// pushdown join conditions
+	if table.astTableName == nil {
+		// join on, using
+		for _, on := range table.joinOnCols.cols.Values() {
+			// logic or
+			table.whereExprDNF.add(&tableExprColExprCNF{
+				exprs: []*tableExprColExpr{on},
+			})
+		}
+		for _, using := range table.usingCols.cols.Values() {
+			table.whereExprDNF.add(&tableExprColExprCNF{
+				exprs: []*tableExprColExpr{using},
+			})
+		}
+
+		// orders
+		for _, ord := range table.ordsCols.cols.Values() {
+			table.whereExprDNF.addCol(ord)
+		}
+	}
+
+	dnf := &table.whereExprDNF
+	for _, sub := range table.subTables {
+		if !sub.pushdownExpr {
+			continue
+		}
+		toExprs1 := tableExprColExprDNF{}
+		for i := range dnf.exprs {
+			toExprs2 := tableExprColExprCNF{}
+			for j := 0; j < len(dnf.exprs[i].exprs); {
+				expr := dnf.getCol(i, j)
+				// select u.age from (select * from users) u whereExpr u.age > 10
+				// select u.age from (select u.id, u.age, o.id from users u join orders o ON u.id=o.user_id) u whereExpr u.age > 10
+				if sub.isTable(expr.Schema, expr.Table, true) || expr.Table == "" {
+					if sub.fieldCols.getCol("", "", expr.Col) != nil {
+						if sub.astTableName == nil {
+							expr.pushed = true
+						}
+						toExprs2.add(expr)
+						expr.Table = sub.tableName()
+						dnf.delCol(i, j)
+						continue
+					}
+				}
+				j++
+			}
+			if !toExprs2.empty() {
+				toExprs1.add(&toExprs2)
+			}
+		}
+
+		if !toExprs1.empty() {
+			sub.whereExprDNF.cartesianProduct(&toExprs1)
+		}
+	}
+
+	for _, sub := range table.subTables {
+		sub.pushdown()
+	}
+}
+
+func (table *sqlAbstractTable) projection() {
+	// @TODO
+	// Trim projection to facilitate subsequent covering index calculation
+}
+
+func (table *sqlAbstractTable) pullFields() {
+
+	for _, sub := range table.subTables {
+		sub.pullFields()
+	}
+
+	// select *, age as a
+	// select u.*, e.*
+	// select ... from (select u.id, u.age, o.id from users u join orders o on u.id=o.uid ) uo where age > 100
+	// select ... from () u join () e on u.id = e.id
+	// select ... from () u
+
+	if table.astTableName != nil {
+		schemaName := table.astTableName.Schema.O
+		tableName := table.astTableName.Name.O
+		if table.asName != "" {
+			tableName = table.asName
+		}
+		fields := table.fieldCols.fields
+		if len(fields) == 0 {
+			fields = append(fields, &ast.SelectField{
+				WildCard: &ast.WildCardField{},
+			})
+		}
+		for _, sel := range fields {
+			if sel.Expr != nil {
+				// @TODO :
+				// SELECT department_id, MAX(salary) AS max_salary FROM employees
+				// 			GROUP BY department_id ORDER BY max_salary DESC;
+				if col, ok := sel.Expr.(*ast.ColumnNameExpr); ok {
+					table.fieldCols.addCol(&tableExprSelColExpr{
+						Schema: schemaName,
+						Table:  tableName,
+						Col:    col.Name.Name.O,
+						asName: sel.AsName.O,
+					})
+				}
+			} else if sel.WildCard != nil && table.tableInfo != nil { // add all columns
+				for _, col := range table.tableInfo.Columns {
+					table.fieldCols.addCol(&tableExprSelColExpr{
+						Schema: schemaName,
+						Table:  tableName,
+						Col:    col.Meta.Name,
+					})
+				}
+			}
+		}
+	}
+}
+
 type tableExprColOpType int
 
 const (
@@ -283,8 +493,8 @@ func (s *tableExprColExprCNF) append(cols ...*tableExprColExpr) {
 }
 
 // A ⋀ A = A
-func (s *tableExprColExprCNF) add(c *tableExprColExpr) {
-	for i, e := range s.exprs {
+func (t *tableExprColExprCNF) add(c *tableExprColExpr) {
+	for i, e := range t.exprs {
 		if e.Schema == c.Schema && e.Table == c.Table && e.Col == c.Col {
 			if e.tp > c.tp {
 				// For pushed down expressions, if already exists and not Group Order, don't push down
@@ -292,17 +502,25 @@ func (s *tableExprColExprCNF) add(c *tableExprColExpr) {
 				if c.pushed && !e.tp.isGroupOrder() {
 					return
 				}
-				s.exprs[i] = c
+				t.exprs[i] = c
 			}
 			return
 		}
 	}
-	s.exprs = append(s.exprs, c)
+	t.exprs = append(t.exprs, c)
+}
+
+func (t *tableExprColExprCNF) empty() bool {
+	return len(t.exprs) == 0
 }
 
 // table col expr dnf
 type tableExprColExprDNF struct {
 	exprs []*tableExprColExprCNF
+}
+
+func (tdf *tableExprColExprDNF) empty() bool {
+	return len(tdf.exprs) == 0
 }
 
 func (tdf *tableExprColExprDNF) getCol(i, j int) *tableExprColExpr {
@@ -327,6 +545,34 @@ func (tdf *tableExprColExprDNF) addCol(col *tableExprColExpr) {
 
 func (tdf *tableExprColExprDNF) add(expr *tableExprColExprCNF) {
 	tdf.exprs = append(tdf.exprs, expr)
+}
+
+// DNF ⋀ DNF = (A ⋁ B ) ⋀ (C ⋁ D)
+// 1. distributive law :  => (A ⋀ (C ⋁ D)) ⋁ (B ⋀ (C ⋁ D))
+// 2. distributive law :  => ((A ⋀ C) ⋁ (A ⋀ D)) ⋁ ((B ⋀ C) ⋁ (B ⋀ D))
+// 3. associative law  :  => (A ⋀ C) ⋁ (A ⋀ D) ⋁ (B ⋀ C) ⋁ (B ⋀ D)
+func (tdf *tableExprColExprDNF) cartesianProduct(b *tableExprColExprDNF) {
+	if b.empty() {
+		return
+	}
+	if tdf.empty() {
+		tdf.exprs = b.exprs
+		return
+	}
+
+	res := []*tableExprColExprCNF{}
+	for _, x := range tdf.exprs {
+		for _, y := range b.exprs {
+			cnf := &tableExprColExprCNF{}
+			cnf.exprs = append(cnf.exprs, x.exprs...)
+			for _, expr := range y.exprs {
+				cnf.add(expr)
+			}
+			res = append(res, cnf)
+		}
+	}
+
+	tdf.exprs = res
 }
 
 func tableExprColExprToDNF(expr tableExpr) tableExprColExprDNF {

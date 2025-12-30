@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/info"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 )
 
@@ -13,6 +14,8 @@ type sqlAbstractTable struct {
 	astTableName *ast.TableName
 	asName       string
 	tableAccess  *ExplainTableAccess
+
+	tableInfo *info.TableInfo
 
 	// 存放虚拟子表，可能是join或者union的子节点
 	subTables []*sqlAbstractTable
@@ -132,6 +135,42 @@ func (table *sqlAbstractTable) parse() {
 		sub.parse()
 		sub.pushdownExpr = false
 	}
+
+}
+
+func (table *sqlAbstractTable) isTable(schema string, tableName string, exact bool) bool {
+	if schema != "" && table.astTableName != nil && table.astTableName.Schema.O != schema {
+		return false
+	}
+
+	if !exact {
+		return (table.asName != "" && table.isSameTableName(table.asName, tableName)) ||
+			(table.astTableName != nil && table.isSameTableName(table.astTableName.Name.O, tableName))
+	}
+	if table.asName != "" {
+		return table.isSameTableName(table.asName, tableName)
+	}
+	if table.astTableName != nil {
+		return table.isSameTableName(table.astTableName.Name.O, tableName)
+	}
+	return false
+}
+
+func (table *sqlAbstractTable) isSameTableName(a, b string) bool {
+	if !table.lowerTableName {
+		return a == b
+	}
+	return strings.EqualFold(a, b)
+}
+
+func (table *sqlAbstractTable) tableName() string {
+	if table.asName != "" {
+		return table.asName
+	}
+	if table.astTableName != nil {
+		return table.astTableName.Name.O
+	}
+	return ""
 }
 
 // ==============================================================================

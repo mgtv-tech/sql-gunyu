@@ -1,6 +1,7 @@
-package stats
+package info
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
@@ -31,7 +33,7 @@ type IndexColumn struct {
 // IndexStats represents statistics about an index
 type IndexStats struct {
 	Name                string
-	Columns             []IndexColumn
+	Columns             []*IndexColumn
 	IsUnique            bool
 	IsPrimary           bool
 	Cardinality         int64   // Estimated number of unique values (full index)
@@ -75,56 +77,64 @@ type TableStats struct {
 	SampledPages      int
 	SamplingMethod    string
 	MySQLVersion      util.MySQLVersion
-	Columns           []ColumnStats
-	Indexes           []IndexStats          // Index information
+	Columns           []*ColumnStats
+	Indexes           []*IndexStats         // Index information
 	Histograms        map[string]*Histogram // MySQL 8.0+ only
-	PageSamples       []PageSample          // Raw sampled data for composite index cardinality calculation
+	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation
 	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
 }
 
 // CollectTableStatsWithVersion collects statistics with specific MySQL version algorithm
 // Uses Random sampling method by default (MySQL's approach)
-func CollectTableStatsWithVersion(db *gorm.DB, database, table string, version util.MySQLVersion) (*TableStats, error) {
-	return CollectTableStatsWithOptions(db, database, table, version, SamplingMethodRandom)
+func CollectTableStatsWithVersion(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion) (*TableInfo, error) {
+	return CollectTableStatsWithOptions(ctx, db, database, table, version, SamplingMethodRandom)
 }
 
 // CollectTableStatsWithOptions collects statistics with full control over sampling
-func CollectTableStatsWithOptions(db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod) (*TableStats, error) {
-	return CollectTableStatsWithHistogramConfig(db, database, table, version, samplingMethod, nil)
+func CollectTableStatsWithOptions(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod) (*TableInfo, error) {
+	return CollectTableStatsWithHistogramConfig(ctx, db, database, table, version, samplingMethod, nil)
 }
 
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
 // If histogramConfig is nil, it will be read from database or use defaults
-func CollectTableStatsWithHistogramConfig(db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableStats, error) {
+func CollectTableStatsWithHistogramConfig(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
 	// Get table metadata
-	metadata, err := getTableMetadata(db, database, table)
+	tableMeta, err := GetTableMeta(ctx, db, database, table)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
+	indexMeta, err := GetIndexMeta(ctx, db, database, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get index metadata: %w", err)
+	}
+	pageConfig, err := GetPageConfig(ctx, db, database, table, tableMeta.Rows)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get page config: %w", err)
+	}
 
 	// Select best sampling index
-	samplingIndex := selectBestIndex(metadata)
+	samplingIndex := selectBestIndex(tableMeta, indexMeta)
 	if samplingIndex == nil {
 		return nil, fmt.Errorf("no suitable index found for sampling")
 	}
 
 	// Estimate total pages using dynamic calculation
 	var totalPages int64
-	if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
-		totalPages = metadata.PageConfig.EstimatedPages
+	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
+		totalPages = pageConfig.EstimatedPages
 	} else {
 		// Fallback to default if PageConfig is not available
-		totalPages = (metadata.RowCount + DefaultRowsPerPage - 1) / DefaultRowsPerPage
+		totalPages = (tableMeta.Rows + DefaultRowsPerPage - 1) / DefaultRowsPerPage
 	}
 
-	var pageSamples []PageSample
-	var columnStats []ColumnStats
+	var pageSamples []*PageSample
+	var columnStats []*ColumnStats
 	var histograms map[string]*Histogram
 
 	// Use different sampling and calculation algorithms based on version
 	if version.GEV8() {
 		// MySQL 8.0+ sampling
-		pageSamples, err = sampleTablePages80WithMethod(db, metadata, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePages80WithMethod(db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
 		}
@@ -137,43 +147,43 @@ func CollectTableStatsWithHistogramConfig(db *gorm.DB, database, table string, v
 
 		// Calculate statistics with histogram support
 		rowsPerPage := int64(DefaultRowsPerPage)
-		if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
-			rowsPerPage = metadata.PageConfig.RowsPerPage
+		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
+			rowsPerPage = pageConfig.RowsPerPage
 		}
 		columnStats, histograms = CalculateColumnStatsWithHistogram(
-			pageSamples, metadata.Columns, totalPages, int64(len(pageSamples)), rowsPerPage, histogramConfig)
+			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage, histogramConfig)
 
 	} else {
 		// MySQL 5.7 sampling
-		pageSamples, err = sampleTablePagesWithMethod(db, metadata, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePagesWithMethod(db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
 		}
 
 		// Calculate statistics without histogram
 		rowsPerPage := int64(DefaultRowsPerPage)
-		if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
-			rowsPerPage = metadata.PageConfig.RowsPerPage
+		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
+			rowsPerPage = pageConfig.RowsPerPage
 		}
 		columnStats = calculateColumnStatsFromPages(
-			pageSamples, metadata.Columns, totalPages, int64(len(pageSamples)), rowsPerPage)
+			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage)
 		histograms = nil
 	}
 
 	// Convert metadata indexes to IndexStats
-	indexes := convertToIndexStats(metadata.Indexes)
+	indexes := convertToIndexStats(indexMeta)
 
 	// Get dynamic rows per page
 	rowsPerPage := int64(DefaultRowsPerPage)
-	if metadata.PageConfig != nil && metadata.PageConfig.RowsPerPage > 0 {
-		rowsPerPage = metadata.PageConfig.RowsPerPage
+	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
+		rowsPerPage = pageConfig.RowsPerPage
 	}
 
 	// Build result
 	stats := &TableStats{
 		Database:       database,
 		Table:          table,
-		TotalRows:      metadata.RowCount,
+		TotalRows:      tableMeta.Rows,
 		TotalPages:     totalPages,
 		RowsPerPage:    rowsPerPage,
 		SampledPages:   len(pageSamples),
@@ -185,15 +195,51 @@ func CollectTableStatsWithHistogramConfig(db *gorm.DB, database, table string, v
 		PageSamples:    pageSamples, // Save raw samples for composite index cardinality calculation
 	}
 
-	return stats, nil
+	tableInfo := &TableInfo{
+		Meta:               tableMeta,
+		Stats:              stats,
+		PageConfig:         pageConfig,
+		Columns:            make([]*ColumnInfo, 0),
+		Indexes:            make([]*TableIndexInfo, 0),
+		ColIndexes:         make(map[string][]*TableIndexInfo),
+		CompositeIndexCols: make(map[string][]*TableIndexInfo),
+	}
+
+	// ColumnInfo
+	for _, col := range columnStats {
+		colMeta := tableMeta.GetColumn(col.Name)
+		tableInfo.Columns = append(tableInfo.Columns, &ColumnInfo{
+			Meta:  colMeta,
+			Stats: col,
+		})
+	}
+
+	// TableIndexInfo
+	for _, index := range indexes {
+		meta, _ := indexMeta.Get(index.Name)
+		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
+			Meta:  meta,
+			Stats: index,
+		})
+	}
+	for _, index := range tableInfo.Indexes {
+		for _, col := range index.Meta.Columns {
+			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
+			if len(index.Meta.Columns) > 1 {
+				tableInfo.CompositeIndexCols[col.ColumnName] = append(tableInfo.CompositeIndexCols[col.ColumnName], index)
+			}
+		}
+	}
+
+	return tableInfo, nil
 }
 
 // calculateColumnStatsFromPages computes statistics by simulating MySQL's algorithm:
 // For each column, cardinality = avg_distinct_per_page * total_pages
 // This matches the formula: V * (P1 + P2 + ... + PN) / N
 // where V = total_pages, Pi = distinct values in page i, N = sampled pages
-func calculateColumnStatsFromPages(pageSamples []PageSample, columns []ColumnInfo, totalPages, sampledPages, rowsPerPage int64) []ColumnStats {
-	stats := make([]ColumnStats, 0, len(columns))
+func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableColumnMeta, totalPages, sampledPages, rowsPerPage int64) []*ColumnStats {
+	stats := make([]*ColumnStats, 0, len(columns))
 
 	for _, col := range columns {
 		colStats := ColumnStats{
@@ -281,7 +327,7 @@ func calculateColumnStatsFromPages(pageSamples []PageSample, columns []ColumnInf
 		colStats.MaxValue = maxVal
 
 		// Calculate average length for string/binary types
-		if col.IsString() {
+		if col.GetType() == ColumnDataTypeString {
 			totalLength := 0
 			valueCount := 0
 
@@ -307,7 +353,7 @@ func calculateColumnStatsFromPages(pageSamples []PageSample, columns []ColumnInf
 			}
 		}
 
-		stats = append(stats, colStats)
+		stats = append(stats, &colStats)
 	}
 
 	return stats
@@ -399,7 +445,7 @@ func describeSamplingMethod(samplingIndex *SamplingIndex, version util.MySQLVers
 	}
 
 	// Add index type info
-	if samplingIndex.LeadingColIsInt() {
+	if samplingIndex.LeadingColType() == ColumnDataTypeInt {
 		method += " using integer range queries"
 	} else {
 		method += " using offset-based sampling"
@@ -418,20 +464,20 @@ func describeSamplingMethod(samplingIndex *SamplingIndex, version util.MySQLVers
 }
 
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
-func convertToIndexStats(metadataIndexes map[string][]IndexColInfo) []IndexStats {
-	indexes := make([]IndexStats, 0, len(metadataIndexes))
+func convertToIndexStats(metadataIndexes *collections.Map[string, *TableIndexMeta]) []*IndexStats {
+	indexes := make([]*IndexStats, 0, metadataIndexes.Len())
 
-	for indexName, indexCols := range metadataIndexes {
-		if len(indexCols) == 0 {
-			continue
+	metadataIndexes.Each(func(indexName string, indexCols *TableIndexMeta) {
+		if len(indexCols.Columns) == 0 {
+			return
 		}
 
 		// Build IndexStats
-		indexStats := IndexStats{
+		indexStats := &IndexStats{
 			Name:      indexName,
-			Columns:   make([]IndexColumn, len(indexCols)),
-			IsUnique:  indexCols[0].IsUnique,
-			IsPrimary: indexCols[0].IsPrimary,
+			Columns:   make([]*IndexColumn, len(indexCols.Columns)),
+			IsUnique:  indexCols.Columns[0].IsUnique,
+			IsPrimary: indexCols.Columns[0].IsPrimary,
 		}
 
 		// Add columns in order and collect prefix cardinalities
@@ -439,10 +485,10 @@ func convertToIndexStats(metadataIndexes map[string][]IndexColInfo) []IndexStats
 		// - indexCols[0].Cardinality = cardinality of (a)
 		// - indexCols[1].Cardinality = cardinality of (a,b)
 		// - indexCols[2].Cardinality = cardinality of (a,b,c)
-		indexStats.PrefixCardinalities = make([]int64, len(indexCols))
+		indexStats.PrefixCardinalities = make([]int64, len(indexCols.Columns))
 
-		for i, col := range indexCols {
-			indexStats.Columns[i] = IndexColumn{
+		for i, col := range indexCols.Columns {
+			indexStats.Columns[i] = &IndexColumn{
 				Name:     col.ColumnName,
 				Position: col.SeqInIndex,
 			}
@@ -451,12 +497,11 @@ func convertToIndexStats(metadataIndexes map[string][]IndexColInfo) []IndexStats
 		}
 
 		// The overall cardinality is the last prefix (full index)
-		if len(indexCols) > 0 {
-			indexStats.Cardinality = indexCols[len(indexCols)-1].Cardinality
+		if len(indexCols.Columns) > 0 {
+			indexStats.Cardinality = indexCols.Columns[len(indexCols.Columns)-1].Cardinality
 		}
-
 		indexes = append(indexes, indexStats)
-	}
+	})
 
 	return indexes
 }

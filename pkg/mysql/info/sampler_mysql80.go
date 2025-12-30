@@ -1,4 +1,4 @@
-package stats
+package info
 
 import (
 	"fmt"
@@ -84,7 +84,7 @@ type HistogramBucket struct {
 }
 
 // sampleTablePages80 implements MySQL 8.0+ sampling algorithm (uses Random by default)
-func sampleTablePages80(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex) ([]PageSample, error) {
+func sampleTablePages80(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex) ([]*PageSample, error) {
 	return sampleTablePages80WithMethod(db, metadata, samplingIndex, SamplingMethodRandom)
 }
 
@@ -94,10 +94,10 @@ func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int
 	var minInt, maxInt int64
 	var minFlt, maxFlt float64
 	indexCol := index.Columns[0]
-	if index.LeadingColIsInt() {
+	if index.LeadingColType() == ColumnDataTypeInt {
 		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
 			indexCol, indexCol, table)).Row().Scan(&minInt, &maxInt)
-	} else if index.IsCol1Float() {
+	} else if index.LeadingColType() == ColumnDataTypeFloat {
 		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
 			indexCol, indexCol, table)).Row().Scan(&minFlt, &maxFlt)
 	} else {
@@ -113,11 +113,11 @@ func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int
 // 1. Samples more intervals than 5.7 (100 vs 20)
 // 2. Each interval covers fixed range (1000 rows)
 // 3. Can utilize persistent statistics if available
-func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMetadata, samplingIndex *SamplingIndex, method SamplingMethod) ([]PageSample, error) {
+func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, method SamplingMethod) ([]*PageSample, error) {
 	numPages := MySQL80SamplePages
 
-	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Database, metadata.Table)
-	totalRows := metadata.RowCount
+	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Schema, metadata.Name)
+	totalRows := metadata.Rows
 
 	if totalRows == 0 {
 		return nil, fmt.Errorf("table is empty")
@@ -132,18 +132,18 @@ func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMetadata, sampling
 	// Use specified sampling method
 	switch method {
 	case SamplingMethodRandom:
-		if samplingIndex.LeadingColIsInt() {
+		if samplingIndex.LeadingColType() == ColumnDataTypeInt {
 			return randomSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
-		} else if samplingIndex.IsCol1Float() {
+		} else if samplingIndex.LeadingColType() == ColumnDataTypeFloat {
 			return randomSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
 		} else {
 			return randomSamplingOffset(db, tableName, totalRows, numPages)
 		}
 
 	case SamplingMethodSystematic:
-		if samplingIndex.LeadingColIsInt() {
+		if samplingIndex.LeadingColType() == ColumnDataTypeInt {
 			return systematicSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
-		} else if samplingIndex.IsCol1Float() {
+		} else if samplingIndex.LeadingColType() == ColumnDataTypeFloat {
 			return systematicSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
 		} else {
 			return systematicSamplingOffset(db, tableName, totalRows, numPages)
@@ -156,7 +156,7 @@ func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMetadata, sampling
 
 // buildHistogram creates a histogram from sampled data (MySQL 8.0 feature)
 // Automatically chooses between singleton and equi-height based on cardinality
-func buildHistogram(columnName string, pageSamples []PageSample, config *HistogramConfig) *Histogram {
+func buildHistogram(columnName string, pageSamples []*PageSample, config *HistogramConfig) *Histogram {
 	if config == nil {
 		config = DefaultHistogramConfig()
 	}
@@ -470,14 +470,14 @@ func findBucket(histogram *Histogram, value interface{}) *HistogramBucket {
 }
 
 // CalculateColumnStatsWithHistogram calculates statistics using histogram (MySQL 8.0)
-func CalculateColumnStatsWithHistogram(pageSamples []PageSample, columns []ColumnInfo,
-	totalPages, sampledPages, rowsPerPage int64, histogramConfig *HistogramConfig) ([]ColumnStats, map[string]*Histogram) {
+func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*TableColumnMeta,
+	totalPages, sampledPages, rowsPerPage int64, histogramConfig *HistogramConfig) ([]*ColumnStats, map[string]*Histogram) {
 
 	if histogramConfig == nil {
 		histogramConfig = DefaultHistogramConfig()
 	}
 
-	stats := make([]ColumnStats, 0, len(columns))
+	stats := make([]*ColumnStats, 0, len(columns))
 	histograms := make(map[string]*Histogram)
 
 	for _, col := range columns {
@@ -576,7 +576,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []PageSample, columns []Colum
 		colStats.MaxValue = maxVal
 
 		// Calculate average length for string/binary types
-		if col.IsString() {
+		if col.GetType() == ColumnDataTypeString {
 			totalLength := 0
 			valueCount := 0
 
@@ -602,7 +602,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []PageSample, columns []Colum
 			}
 		}
 
-		stats = append(stats, colStats)
+		stats = append(stats, &colStats)
 	}
 
 	return stats, histograms
