@@ -1,4 +1,4 @@
-package info
+package db
 
 import (
 	"fmt"
@@ -64,23 +64,6 @@ func NewHistogramConfigFromDB(db *gorm.DB, schema, table string) *HistogramConfi
 	}
 
 	return config
-}
-
-// Histogram represents a column histogram (MySQL 8.0+)
-type Histogram struct {
-	ColumnName    string
-	Buckets       []HistogramBucket
-	SamplingRate  float64
-	HistogramType string // "singleton" or "equi-height"
-}
-
-// HistogramBucket represents a single bucket in the histogram
-type HistogramBucket struct {
-	BucketNumber  int
-	LowerBound    interface{}
-	UpperBound    interface{}
-	Frequency     float64 // Cumulative frequency (0.0 to 1.0)
-	DistinctCount int
 }
 
 // sampleTablePages80 implements MySQL 8.0+ sampling algorithm (uses Random by default)
@@ -483,11 +466,14 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 	for _, col := range columns {
 		colStats := ColumnStats{
 			Name:     col.Name,
-			DataType: col.DataType,
+			DataType: col.DataTypeRaw,
 		}
 
 		// Build histogram for this column using the provided configuration
 		histogram := buildHistogram(col.Name, pageSamples, histogramConfig)
+		if histogram != nil {
+			histograms[col.Name] = histogram
+		}
 		if histogram != nil {
 			histograms[col.Name] = histogram
 		}

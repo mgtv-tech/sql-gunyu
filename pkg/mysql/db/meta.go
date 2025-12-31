@@ -1,108 +1,15 @@
-package info
+package db
 
 import (
 	"context"
 	"database/sql"
+	"sort"
+	"strconv"
 	"strings"
-	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"gorm.io/gorm"
 )
-
-type SchemaMeta struct {
-	Catalog   string
-	Name      string
-	Character string
-	Collation string
-	SQLPath   string
-	Comment   string
-}
-
-type TableMeta struct {
-	Catalog        string
-	Schema         string
-	Name           string
-	Type           string
-	Engine         string
-	Version        int64
-	RowFormat      string
-	Rows           int64
-	AvgRowLength   int64
-	DataLength     int64
-	MaxDataLength  int64
-	IndexLength    int64
-	DataFree       int64
-	AutoIncrement  int64
-	CreateTime     time.Time
-	UpdateTime     time.Time
-	CheckTime      time.Time
-	Collation      string
-	Checksum       int64
-	CreateOptions  string
-	Comment        string
-	MaxIndexLength int64
-	Temporary      string
-
-	Columns   []*TableColumnMeta
-	columnMap map[string]*TableColumnMeta
-}
-
-func (t *TableMeta) GetColumn(name string) *TableColumnMeta {
-	return t.columnMap[strings.ToLower(name)]
-}
-
-type IndexColMeta struct {
-	IndexName   string
-	ColumnName  string
-	IsUnique    bool
-	IsPrimary   bool
-	SeqInIndex  int
-	Cardinality int64
-}
-
-type TableColumnMeta struct {
-	TableCatalog           string
-	TableSchema            string
-	TableName              string
-	Name                   string
-	OrdinalPosition        uint64
-	ColumnDefault          string
-	IsNullable             bool
-	DataType               string
-	CharacterMaximumLength int64
-	CharacterOctetLength   int64
-	NumericPrecision       int64
-	NumericScale           int64
-	DatetimePrecision      int64
-	CharacterSetName       string
-	CollationName          string
-	ColumnType             string
-	ColumnKey              string
-	Extra                  string
-	Privileges             string
-	ColumnComment          string
-	IsGenerated            string
-	GenerationExpression   string
-
-	PrimaryKey    bool
-	UniqueKey     bool
-	AutoIncrement bool
-	dataType      ColumnDataType
-}
-
-type ColumnDataType int
-
-const (
-	ColumnDataTypeInt    ColumnDataType = iota
-	ColumnDataTypeFloat  ColumnDataType = iota
-	ColumnDataTypeString ColumnDataType = iota
-	ColumnDataTypeOther  ColumnDataType = iota
-)
-
-func (col *TableColumnMeta) GetType() ColumnDataType {
-	return col.dataType
-}
 
 func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) ([]*TableColumnMeta, error) {
 
@@ -150,7 +57,7 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 			OrdinalPosition:        dbCol.OrdinalPosition,
 			ColumnDefault:          dbCol.ColumnDefault.String,
 			IsNullable:             dbCol.IsNullable,
-			DataType:               dbCol.DataType,
+			DataTypeRaw:            dbCol.DataType,
 			CharacterMaximumLength: dbCol.CharacterMaximumLength.Int64,
 			CharacterOctetLength:   dbCol.CharacterOctetLength.Int64,
 			NumericPrecision:       dbCol.NumericPrecision.Int64,
@@ -169,13 +76,13 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 		tp := getColumnDataType(dbCol.ColumnType)
 		switch tp {
 		case "tinyint", "smallint", "mediumint", "int", "bigint":
-			col.dataType = ColumnDataTypeInt
+			col.DataType = ColumnDataTypeInt
 		case "float", "double", "decimal", "numeric":
-			col.dataType = ColumnDataTypeFloat
+			col.DataType = ColumnDataTypeFloat
 		case "char", "varchar", "text", "tinytext", "mediumtext", "longtext":
-			col.dataType = ColumnDataTypeString
+			col.DataType = ColumnDataTypeString
 		default:
-			col.dataType = ColumnDataTypeOther
+			col.DataType = ColumnDataTypeOther
 		}
 		switch col.ColumnKey {
 		case "PRI":
@@ -264,7 +171,7 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		Comment:        metadata.TableComment,
 		MaxIndexLength: metadata.MaxIndexLength.Int64,
 		Temporary:      metadata.Temporary.String,
-		columnMap:      make(map[string]*TableColumnMeta),
+		ColumnMap:      make(map[string]*TableColumnMeta),
 	}
 
 	meta.Columns, err = GetTableColumnMeta(ctx, db, schema, table)
@@ -272,7 +179,7 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		return nil, err
 	}
 	for _, col := range meta.Columns {
-		meta.columnMap[col.Name] = col
+		meta.ColumnMap[col.Name] = col
 	}
 
 	return meta, nil
@@ -304,6 +211,20 @@ func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta
 }
 
 func GetIndexMeta(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
+	persist := false
+	val, err := GetSystemVariable(ctx, db, SysVarInnonDBStatsPersist)
+	if err == nil && val == "ON" {
+		persist = true
+	}
+
+	if persist {
+		return getIndexMetaFromInnonDB(ctx, db, database, table)
+	}
+
+	return getIndexMetaFromStatistics(ctx, db, database, table)
+}
+
+func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
 	var indexList []*IndexColMeta
 
 	query := `
@@ -327,11 +248,113 @@ func GetIndexMeta(ctx context.Context, db *gorm.DB, database, table string) (*co
 
 	// Group indexes by name
 	for _, idx := range indexList {
-		if meta, ok := indexes.Get(idx.IndexName); ok {
+		if meta, ok := indexes.TryGet(idx.IndexName); ok {
 			meta.Columns = append(meta.Columns, idx)
 		} else {
 			indexes.Set(idx.IndexName, &TableIndexMeta{Name: idx.IndexName, Columns: []*IndexColMeta{idx}})
 		}
+	}
+
+	return indexes, nil
+}
+
+func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
+	// SELECT index_name,stat_name,stat_value,sample_size,stat_description FROM mysql.innodb_index_stats where table_name='users';
+	// +-------------------+--------------+------------+-------------+-----------------------------------+
+	// | index_name        | stat_name    | stat_value | sample_size | stat_description                  |
+	// +-------------------+--------------+------------+-------------+-----------------------------------+
+	// | PRIMARY           | n_diff_pfx01 |      12165 |          20 | id                                |
+	// | PRIMARY           | n_leaf_pages |        100 |        NULL | Number of leaf pages in the index |
+	// | PRIMARY           | size         |        161 |        NULL | Number of pages in the index      |
+	// | idx_age           | n_diff_pfx01 |        100 |          15 | age                               |
+	// | idx_age           | n_diff_pfx02 |      12116 |          15 | age,id                            |
+	// +-------------------+--------------+------------+-------------+-----------------------------------+
+
+	// Get index uniqueness info from INFORMATION_SCHEMA.STATISTICS
+	type IndexUniqueInfo struct {
+		IndexName string
+		NonUnique int
+	}
+	var uniqueInfoList []IndexUniqueInfo
+	uniqueQuery := `SELECT DISTINCT INDEX_NAME, NON_UNIQUE FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
+	if err := db.WithContext(ctx).Raw(uniqueQuery, database, table).Scan(&uniqueInfoList).Error; err != nil {
+		return nil, err
+	}
+	indexUniqueMap := make(map[string]bool)
+	for _, info := range uniqueInfoList {
+		indexUniqueMap[info.IndexName] = info.NonUnique == 0
+	}
+
+	type StatsRow struct {
+		IndexName  string
+		StatName   string
+		StatValue  int64
+		SampleSize sql.NullInt64
+		StatDesc   string
+	}
+
+	var rows []StatsRow
+	query := "SELECT index_name, stat_name, stat_value, sample_size, stat_description FROM mysql.innodb_index_stats WHERE database_name = ? AND table_name = ?"
+	err := db.WithContext(ctx).Raw(query, database, table).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	// Group by index name, collect n_diff_pfx stats
+	type PrefixStats struct {
+		prefixIdx int
+		statValue int64
+		columns   []string
+	}
+
+	indexPrefixStats := make(map[string][]*PrefixStats)
+	for _, row := range rows {
+		if strings.HasPrefix(row.StatName, "n_diff_pfx") {
+			no, _ := strings.CutPrefix(row.StatName, "n_diff_pfx")
+			idx, err := strconv.Atoi(no)
+			if err != nil {
+				continue
+			}
+			columns := strings.Split(row.StatDesc, ",")
+			ps := &PrefixStats{
+				prefixIdx: idx,
+				statValue: row.StatValue,
+				columns:   columns,
+			}
+			indexPrefixStats[row.IndexName] = append(indexPrefixStats[row.IndexName], ps)
+		}
+	}
+
+	indexes := collections.NewMap[string, *TableIndexMeta]()
+	for indexName, prefixStats := range indexPrefixStats {
+		// Sort by prefixIdx
+		sort.Slice(prefixStats, func(i, j int) bool {
+			return prefixStats[i].prefixIdx < prefixStats[j].prefixIdx
+		})
+
+		isPrimary := indexName == "PRIMARY"
+		isUnique := indexUniqueMap[indexName]
+		meta := &TableIndexMeta{
+			Name:    indexName,
+			Columns: make([]*IndexColMeta, 0),
+		}
+
+		for i, ps := range prefixStats {
+			// Get the newly added column in this prefix
+			colName := ps.columns[len(ps.columns)-1]
+			cardinality := ps.statValue
+
+			meta.Columns = append(meta.Columns, &IndexColMeta{
+				IndexName:   indexName,
+				ColumnName:  colName,
+				IsUnique:    isUnique,
+				IsPrimary:   isPrimary,
+				SeqInIndex:  i + 1,
+				Cardinality: cardinality,
+			})
+		}
+
+		indexes.Set(indexName, meta)
 	}
 
 	return indexes, nil

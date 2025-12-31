@@ -1,4 +1,4 @@
-package info
+package db
 
 import (
 	"fmt"
@@ -37,13 +37,6 @@ type SamplingIndex struct {
 
 func (si *SamplingIndex) LeadingColType() ColumnDataType {
 	return si.Column1.GetType()
-}
-
-// PageSample represents a sampled page of data
-type PageSample struct {
-	Rows        []map[string]interface{}
-	PageNumber  int
-	RecordCount int
 }
 
 const (
@@ -233,7 +226,7 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 		}
 
 		// Fetch data in this range
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
 			tableName, indexCol, indexCol)
 
@@ -258,7 +251,7 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 // randomSamplingFloat implements MySQL's Random Dive algorithm for float indexes
 // Algorithm: Completely random selection of starting points using float ranges
 // Each sample is independent and randomly chosen
-func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
+func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal any, numPages int) ([]*PageSample, error) {
 	// Convert to float64 for range calculations
 	var min, max float64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%f", &min)
@@ -291,7 +284,7 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 		}
 
 		// Fetch data in this range
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
 			tableName, indexCol, indexCol)
 
@@ -337,7 +330,7 @@ func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPag
 		}
 
 		// Fetch data at this offset
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s LIMIT ? OFFSET ?", tableName)
 
 		err := db.Raw(query, DefaultSampleRangeSize, offset).Scan(&pageRows).Error
@@ -361,7 +354,7 @@ func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPag
 // Algorithm: Fixed number of samples (20) with dynamic step size
 // step = (max - min) / num_samples
 // Each sample covers a fixed range (DefaultSampleRangeSize = 1000)
-func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
+func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, maxVal any, numPages int) ([]*PageSample, error) {
 	// Convert to int64 for range calculations
 	var min, max int64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%d", &min)
@@ -391,7 +384,7 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 		}
 
 		// Fetch data in this range using COUNT queries (database-side aggregation)
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
 			tableName, indexCol, indexCol)
 
@@ -417,7 +410,7 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 // Algorithm: Fixed number of samples (20) with dynamic step size
 // step = (max - min) / num_samples
 // Each sample covers a percentage-based range
-func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal interface{}, numPages int) ([]*PageSample, error) {
+func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal any, numPages int) ([]*PageSample, error) {
 	// Convert to float64 for range calculations
 	var min, max float64
 	fmt.Sscanf(fmt.Sprintf("%v", minVal), "%f", &min)
@@ -453,7 +446,7 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 		}
 
 		// Fetch data in this range using database-side filtering
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
 			tableName, indexCol, indexCol)
 
@@ -497,7 +490,7 @@ func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, nu
 		}
 
 		// Fetch data at this offset
-		var pageRows []map[string]interface{}
+		var pageRows []map[string]any
 		query := fmt.Sprintf("SELECT * FROM %s LIMIT ? OFFSET ?", tableName)
 
 		err := db.Raw(query, DefaultSampleRangeSize, offset).Scan(&pageRows).Error
@@ -536,13 +529,13 @@ func sampleTablePagesWithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex 
 }
 
 // flattenPageSamples converts page samples into a flat list of rows
-func flattenPageSamples(pageSamples []PageSample) []map[string]interface{} {
+func flattenPageSamples(pageSamples []PageSample) []map[string]any {
 	totalRows := 0
 	for _, page := range pageSamples {
 		totalRows += len(page.Rows)
 	}
 
-	allRows := make([]map[string]interface{}, 0, totalRows)
+	allRows := make([]map[string]any, 0, totalRows)
 	for _, page := range pageSamples {
 		allRows = append(allRows, page.Rows...)
 	}

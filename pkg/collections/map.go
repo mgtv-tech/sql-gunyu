@@ -14,9 +14,14 @@ func (m *Map[K, V]) Set(key K, value V) {
 	m.data[key] = value
 }
 
-func (m *Map[K, V]) Get(key K) (V, bool) {
+func (m *Map[K, V]) TryGet(key K) (V, bool) {
 	value, exists := m.data[key]
 	return value, exists
+}
+
+func (m *Map[K, V]) Get(key K) V {
+	value, _ := m.data[key]
+	return value
 }
 
 func (m *Map[K, V]) Delete(key K) {

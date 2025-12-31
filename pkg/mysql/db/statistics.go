@@ -1,4 +1,4 @@
-package info
+package db
 
 import (
 	"context"
@@ -13,91 +13,19 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
-// ColumnStats represents statistical information about a column
-type ColumnStats struct {
-	Name          string
-	DataType      string
-	NullCount     int
-	DistinctCount int // Estimated using MySQL's algorithm
-	MinValue      interface{}
-	MaxValue      interface{}
-	AvgLength     float64
-}
-
-// IndexColumn represents a column in an index
-type IndexColumn struct {
-	Name     string
-	Position int // Position in the index (1-based)
-}
-
-// IndexStats represents statistics about an index
-type IndexStats struct {
-	Name                string
-	Columns             []*IndexColumn
-	IsUnique            bool
-	IsPrimary           bool
-	Cardinality         int64   // Estimated number of unique values (full index)
-	PrefixCardinalities []int64 // Cardinality for each prefix: (a), (a,b), (a,b,c), etc.
-}
-
-// OptimizerSwitches represents MySQL optimizer switch settings
-// These affect how the optimizer estimates selectivity and cost
-type OptimizerSwitches struct {
-	// ConditionFanoutFilter controls whether condition filtering is used in join optimization
-	// When OFF, condition filtering returns COND_FILTER_ALLPASS (1.0) for all conditions
-	// Default: ON in MySQL 5.7+ and MySQL 8.0+
-	ConditionFanoutFilter bool
-
-	// Other optimizer switches that may affect cost estimation
-	IndexMerge              bool
-	IndexMergeUnion         bool
-	IndexMergeSort          bool
-	IndexMergeIntersection  bool
-	EngineConditionPushdown bool
-	IndexConditionPushdown  bool
-	MRR                     bool
-	MRRCostBased            bool
-	BatchedKeyAccess        bool
-	BlockNestedLoop         bool
-	UseInvisibleIndexes     bool
-	SkipScan                bool
-	HashJoin                bool
-	Subquery                bool
-	DerivedMerge            bool
-	PreferOrderingIndex     bool
-}
-
-// TableStats represents comprehensive statistics for a table
-type TableStats struct {
-	Database          string
-	Table             string
-	TotalRows         int64
-	TotalPages        int64
-	RowsPerPage       int64 // Dynamic rows per page based on actual row size
-	SampledPages      int
-	SamplingMethod    string
-	MySQLVersion      util.MySQLVersion
-	Columns           []*ColumnStats
-	Indexes           []*IndexStats         // Index information
-	Histograms        map[string]*Histogram // MySQL 8.0+ only
-	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation
-	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
-}
-
 // CollectTableStatsWithVersion collects statistics with specific MySQL version algorithm
 // Uses Random sampling method by default (MySQL's approach)
-func CollectTableStatsWithVersion(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion) (*TableInfo, error) {
-	return CollectTableStatsWithOptions(ctx, db, database, table, version, SamplingMethodRandom)
+func CollectTableInfoWithVersion(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion) (*TableInfo, error) {
+	return CollectTableInfoWithOptions(ctx, db, database, table, version, SamplingMethodRandom)
 }
 
 // CollectTableStatsWithOptions collects statistics with full control over sampling
-func CollectTableStatsWithOptions(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod) (*TableInfo, error) {
-	return CollectTableStatsWithHistogramConfig(ctx, db, database, table, version, samplingMethod, nil)
+func CollectTableInfoWithOptions(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod) (*TableInfo, error) {
+	return CollectTableInfoWithHistogramConfig(ctx, db, database, table, version, samplingMethod, nil)
 }
 
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
-// If histogramConfig is nil, it will be read from database or use defaults
-func CollectTableStatsWithHistogramConfig(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
+func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
 	// Get table metadata
 	tableMeta, err := GetTableMeta(ctx, db, database, table)
 	if err != nil {
@@ -216,12 +144,64 @@ func CollectTableStatsWithHistogramConfig(ctx context.Context, db *gorm.DB, data
 
 	// TableIndexInfo
 	for _, index := range indexes {
-		meta, _ := indexMeta.Get(index.Name)
+		meta := indexMeta.Get(index.Name)
 		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
 			Meta:  meta,
 			Stats: index,
 		})
 	}
+	for _, index := range tableInfo.Indexes {
+		for _, col := range index.Meta.Columns {
+			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
+			if len(index.Meta.Columns) > 1 {
+				tableInfo.CompositeIndexCols[col.ColumnName] = append(tableInfo.CompositeIndexCols[col.ColumnName], index)
+			}
+		}
+	}
+
+	return tableInfo, nil
+}
+
+// CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
+// If histogramConfig is nil, it will be read from database or use defaults
+func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, table string) (*TableInfo, error) {
+	// Get table metadata
+	tableMeta, err := GetTableMeta(ctx, db, database, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get table metadata: %w", err)
+	}
+	indexMeta, err := GetIndexMeta(ctx, db, database, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get index metadata: %w", err)
+	}
+
+	// Select best sampling index
+	samplingIndex := selectBestIndex(tableMeta, indexMeta)
+	if samplingIndex == nil {
+		return nil, fmt.Errorf("no suitable index found for sampling")
+	}
+
+	tableInfo := &TableInfo{
+		Meta:               tableMeta,
+		Columns:            make([]*ColumnInfo, 0),
+		Indexes:            make([]*TableIndexInfo, 0),
+		ColIndexes:         make(map[string][]*TableIndexInfo),
+		CompositeIndexCols: make(map[string][]*TableIndexInfo),
+	}
+
+	// ColumnInfo
+	for _, col := range tableMeta.Columns {
+		tableInfo.Columns = append(tableInfo.Columns, &ColumnInfo{
+			Meta: col,
+		})
+	}
+
+	indexMeta.Each(func(key string, value *TableIndexMeta) {
+		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
+			Meta: value,
+		})
+	})
+
 	for _, index := range tableInfo.Indexes {
 		for _, col := range index.Meta.Columns {
 			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
@@ -242,16 +222,16 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 	stats := make([]*ColumnStats, 0, len(columns))
 
 	for _, col := range columns {
-		colStats := ColumnStats{
+		colStats := &ColumnStats{
 			Name:     col.Name,
-			DataType: col.DataType,
+			DataType: col.DataTypeRaw,
 		}
 
 		// Track per-page distinct counts
 		pageDistinctCounts := make([]int, 0, len(pageSamples))
 		totalNulls := 0
 		globalDistinct := make(map[string]bool) // For min/max tracking
-		var minVal, maxVal interface{}
+		var minVal, maxVal any
 
 		// Process each page sample
 		for _, page := range pageSamples {
@@ -353,13 +333,13 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 			}
 		}
 
-		stats = append(stats, &colStats)
+		stats = append(stats, colStats)
 	}
 
 	return stats
 }
 
-func compareValues(a, b interface{}) int {
+func compareValues(a, b any) int {
 	// Try numeric comparison first
 	aNum, aIsNum := toFloat(a)
 	bNum, bIsNum := toFloat(b)
@@ -388,7 +368,7 @@ func compareValues(a, b interface{}) int {
 	return 0
 }
 
-func toFloat(v interface{}) (float64, bool) {
+func toFloat(v any) (float64, bool) {
 	switch n := v.(type) {
 	case int, int8, int16, int32, int64:
 		return float64(reflect.ValueOf(n).Int()), true
@@ -403,7 +383,7 @@ func toFloat(v interface{}) (float64, bool) {
 	}
 }
 
-func toString(v interface{}) string {
+func toString(v any) string {
 	switch s := v.(type) {
 	case string:
 		return s

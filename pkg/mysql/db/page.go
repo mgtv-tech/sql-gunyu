@@ -1,4 +1,4 @@
-package info
+package db
 
 import (
 	"context"
@@ -7,23 +7,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-// PageConfig holds InnoDB page configuration and calculated metrics
-type PageConfig struct {
-	// MySQL configuration
-	PageSize   int64   // InnoDB page size in bytes (4KB, 8KB, 16KB, 32KB, 64KB)
-	FillFactor float64 // Percentage of page used (default ~93.75% = 15/16)
-
-	// Table-specific metrics
-	AvgRowLength int64 // Average row size in bytes from INFORMATION_SCHEMA
-	DataLength   int64 // Total data size in bytes
-	TotalRows    int64 // Total number of rows
-
-	// Calculated values
-	UsableSpace    int64 // Usable space per page after overhead
-	RowsPerPage    int64 // Calculated rows that fit per page
-	EstimatedPages int64 // Total pages needed for the table
-}
 
 const (
 	// InnoDB page overhead (FIL Header + FIL Trailer)
@@ -62,7 +45,7 @@ func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 	}
 
 	// Get table-specific metrics from INFORMATION_SCHEMA
-	err = config.getTableMetrics(ctx, db, database, tableName)
+	err = fillTableMetrics(ctx, db, database, tableName, config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metrics: %w", err)
 	}
@@ -92,7 +75,7 @@ func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 }
 
 // getTableMetrics retrieves table-specific metrics from INFORMATION_SCHEMA
-func (pc *PageConfig) getTableMetrics(ctx context.Context, db *gorm.DB, database, tableName string) error {
+func fillTableMetrics(ctx context.Context, db *gorm.DB, database, tableName string, pc *PageConfig) error {
 	var result struct {
 		AvgRowLength int64 `gorm:"column:AVG_ROW_LENGTH"`
 		DataLength   int64 `gorm:"column:DATA_LENGTH"`
@@ -161,14 +144,4 @@ func CalculateIndexPages(totalRows int64, avgKeyLength int64, pageSize int64, fi
 	totalPages := int64(math.Ceil(float64(leafPages) * 1.01))
 
 	return totalPages
-}
-
-// GetRowsPerPage returns the calculated rows per page for a table
-func (pc *PageConfig) GetRowsPerPage() int64 {
-	return pc.RowsPerPage
-}
-
-// GetEstimatedPages returns the calculated total pages for a table
-func (pc *PageConfig) GetEstimatedPages() int64 {
-	return pc.EstimatedPages
 }

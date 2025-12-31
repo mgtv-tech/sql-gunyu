@@ -2157,7 +2157,7 @@ func (i *indexSuggestionDecisionStrategy) otherCommonIndexesCover() *collections
 			if !other.Second.tp.isScan() {
 				continue
 			}
-			val, ok := otherIndexCounter.Get(other.First.cons.Name)
+			val, ok := otherIndexCounter.TryGet(other.First.cons.Name)
 			if !ok {
 				otherIndexCounter.Set(other.First.cons.Name, &collections.Pair[int, *sqlAbstractTableColExpr]{
 					First:  1,
@@ -2475,7 +2475,7 @@ func (tc *sqlAbstractTable) possibleIndexes(ctx *sqlContext, minSelectivity floa
 	}
 
 	for _, col := range indexes.getCols() {
-		if stat, ok := columnStats.Get(col.Col); ok {
+		if stat, ok := columnStats.TryGet(col.Col); ok {
 			col.setStat(stat)
 		}
 	}
@@ -2499,7 +2499,7 @@ func (tc *sqlAbstractTable) possibleIndexes(ctx *sqlContext, minSelectivity floa
 	orderCol := []*sqlAbstractTableColExpr{}
 	for _, index := range indexes.getAllIndexes() {
 		for _, col := range index.cols() {
-			if stat, ok := columnStats.Get(col.Col); ok {
+			if stat, ok := columnStats.TryGet(col.Col); ok {
 				col.setStat(stat)
 			}
 			if indexes.getCol(col.Col).isIgnore() {
@@ -3316,7 +3316,7 @@ func (s *sqlAbstractIndexSetExpr) coverIndex(index *tableIndexInfo) *sqlAbstract
 	})
 
 	for _, key := range index.cons.Keys {
-		col, ok := scanCols.Get(key.Column.Name.O)
+		col, ok := scanCols.TryGet(key.Column.Name.O)
 		if !ok || col.scanRefCount != s.len() {
 			break
 		}
@@ -3425,7 +3425,7 @@ func (s *sqlAbstractIndexSetExpr) getIndex(i int) *sqlAbstractIndexColExpr {
 }
 
 func (s *sqlAbstractIndexSetExpr) getCol(name string) *sqlAbstractTableColExpr {
-	v, _ := s.cols.Get(name)
+	v := s.cols.Get(name)
 	return v
 }
 
@@ -3489,7 +3489,7 @@ func (s *sqlAbstractIndexSetExpr) addIndex(indexes ...*sqlAbstractIndexColExpr) 
 		if !equal {
 			s.sets = append(s.sets, index)
 			for _, col := range index.index.exprs {
-				cc, ok := s.cols.Get(col.Col)
+				cc, ok := s.cols.TryGet(col.Col)
 				if !ok {
 					cc = col.copy()
 					s.cols.Set(col.Col, cc)

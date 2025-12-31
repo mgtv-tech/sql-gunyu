@@ -14,12 +14,14 @@ import (
 	"github.com/pingcap/tidb/pkg/parser/ast"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 type RuleHandlerCtx struct {
 	ctx       *sqlContext
+	dbCtx     *db.DBContext
 	sql       string
 	node      ast.StmtNode
 	res       SQLAuditResult
@@ -30,11 +32,11 @@ type RuleHandlerCtx struct {
 }
 
 func (rh *RuleHandlerCtx) Execute() {
-	node, err := rh.ctx.ParseOneStmt(rh.sql)
+	node, err := rh.dbCtx.ParseOneStmt(rh.sql)
 	if err != nil {
 		rh.res.Result = append(rh.res.Result, &SQLAuditRuleResult{
 			Pos: 0,
-			Msg: locale.Localize(rh.ctx.GetLanguage(), locale.ErrSQLParse, nil),
+			Msg: locale.Localize(rh.dbCtx.GetLanguage(), locale.ErrSQLParse, nil),
 		})
 		return
 	}
@@ -48,7 +50,7 @@ func (rh *RuleHandlerCtx) Execute() {
 }
 
 func (rh *RuleHandlerCtx) GetLanguage() string {
-	return rh.ctx.Language
+	return rh.dbCtx.Language
 }
 
 func (rh *RuleHandlerCtx) AddRule(rule *AuditRuleItem) {
@@ -57,7 +59,7 @@ func (rh *RuleHandlerCtx) AddRule(rule *AuditRuleItem) {
 
 func (rh *RuleHandlerCtx) getAuditRuleByID(ruleID string) *AuditRuleItem {
 	if rule, ok := rh.rules[ruleID]; ok {
-		if rule.Disabled || (rule.RequiredDB && rh.ctx.mysql == nil) {
+		if rule.Disabled || (rule.RequiredDB && !rh.dbCtx.ValidDB()) {
 			return nil
 		}
 		return rule
@@ -93,7 +95,10 @@ func (rh *RuleHandlerCtx) AddResults(result *SQLAuditRuleResult) {
 }
 
 func (rh *RuleHandlerCtx) GetSchemaName(table *ast.TableName) string {
-	return rh.ctx.GetSchemaName(table)
+	if table.Schema.String() != "" {
+		return table.Schema.String()
+	}
+	return rh.dbCtx.Schema
 }
 
 func (rh *RuleHandlerCtx) GetSchemaTableInfo(table *ast.TableName) (*tableDefInfo, error) {
@@ -111,24 +116,24 @@ type sqlContext struct {
 	sqlParser   *parser.Parser
 	schemaCache map[string]*schemaDefInfo
 	sysVarCache map[string]string
-	kvCache     *collections.Map[string, interface{}]
+	kvCache     *collections.Map[string, any]
 
 	astNode ast.StmtNode
 
 	estimateSelectivity bool
 }
 
-func (ctx *sqlContext) SetContextKV(key string, value interface{}) {
+func (ctx *sqlContext) SetContextKV(key string, value any) {
 	ctx.kvCache.Set(key, value)
 }
 
-func (ctx *sqlContext) GetContextValue(key string) interface{} {
-	v, _ := ctx.kvCache.Get(key)
+func (ctx *sqlContext) GetContextValue(key string) any {
+	v := ctx.kvCache.Get(key)
 	return v
 }
 
 func (ctx *sqlContext) GetContextValueString(key string) string {
-	v, _ := ctx.kvCache.Get(key)
+	v := ctx.kvCache.Get(key)
 	if str, ok := v.(string); ok {
 		return str
 	}
@@ -382,86 +387,6 @@ func (ac *sqlContext) UpdateStats(schema string, table string) error {
 
 	return nil
 }
-
-// func (sc *sqlContext) GetColumnSelectivity(schema string, table string, columns []string) (map[string]float32, error) {
-
-// 	td, err := sc.GetSchemaTable(schema, table)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-
-// 	sel := make(map[string]float32, len(columns))
-// 	plainCols := []string{}
-// 	for _, col := range columns {
-// 		selectivity := td.GetColSelectivity(col)
-// 		if selectivity > 0.0 {
-// 			sel[col] = selectivity
-// 		} else {
-// 			plainCols = append(plainCols, col)
-// 		}
-// 	}
-
-// 	if len(plainCols) == 0 {
-// 		return sel, nil
-// 	}
-
-// 	// index?
-// 	indexNames := []string{}
-// 	indexCols := []string{}
-// 	for i := 0; i < len(plainCols); {
-// 		indexes := td.GetIndexCol(plainCols[i])
-// 		matched := false
-// 		for _, index := range indexes {
-// 			if index != nil && !index.CompositeIndex() {
-// 				ic := index.GetSelectivity()
-// 				if ic > 0 {
-// 					sel[plainCols[i]] = ic
-// 				} else {
-// 					indexCols = append(indexCols, plainCols[i])
-// 					indexNames = append(indexNames, index.cons.Name)
-// 				}
-// 				plainCols = append(plainCols[:i], plainCols[i+1:]...)
-// 				matched = true
-// 				break
-// 			}
-// 		}
-// 		if !matched {
-// 			i++
-// 		}
-// 	}
-
-// 	// index
-// 	if len(indexCols) > 0 {
-// 		for i, col := range indexCols {
-// 			idx := td.GetIndexStats(indexNames[i])
-// 			if idx != nil && len(idx.Cols) == 1 && idx.Selectivity > 0 {
-// 				sel[col] = idx.Selectivity
-// 			} else {
-// 				plainCols = append(plainCols, col)
-// 			}
-// 		}
-// 	}
-
-// 	// plain
-// 	if len(plainCols) > 0 {
-// 		cards, err := sc.calColumnSelectivity(td, plainCols)
-// 		if err != nil {
-// 			return nil, err
-// 		}
-// 		for i, col := range plainCols {
-// 			sel[col] = cards[i]
-// 		}
-// 	}
-
-// 	for col, sel := range sel {
-// 		colInfo := td.GetColumn(col)
-// 		if colInfo != nil {
-// 			colInfo.SetSelectivity(sel)
-// 		}
-// 	}
-
-// 	return sel, nil
-// }
 
 func (sc *sqlContext) GetColumnStats(schema string, table string, columns []string) (*collections.Map[string, *columnInfoStats], error) {
 
@@ -843,6 +768,7 @@ func (sc *sqlContext) updateTableIndexStats(schema, table string, tableInfo *tab
 
 	var idxStats []*tableIndexStats
 	if persist {
+		// 最为准确，优化器参考的数据
 		idxStats, err = sc.getTableIndexStatsByInnonDB(schema, table, tableInfo)
 	} else {
 		idxStats, err = sc.getTableIndexStatsByStats(schema, table, tableInfo)
@@ -914,7 +840,7 @@ func (sc *sqlContext) calCombinedColumnSelectivity(td *tableInfo, columns [][]st
 
 	values := joinColSet.Values()
 	distCol := []string{}
-	sels := make([]interface{}, 0, len(values))
+	sels := make([]any, 0, len(values))
 	for _, val := range values {
 		sels = append(sels, new(float32))
 		distCol = append(distCol, fmt.Sprintf(`COUNT(DISTINCT concat_ws(",", %s)) / COUNT(*)`, val))
@@ -949,7 +875,7 @@ func (sc *sqlContext) calCombinedColumnSelectivity(td *tableInfo, columns [][]st
 		if col == "" {
 			continue
 		}
-		if s, ok := colSelMap.Get(col); ok {
+		if s, ok := colSelMap.TryGet(col); ok {
 			res[i] = s
 		}
 	}
@@ -958,7 +884,7 @@ func (sc *sqlContext) calCombinedColumnSelectivity(td *tableInfo, columns [][]st
 
 func (sc *sqlContext) calColumnSelectivity(td *tableDefInfo, columns []string) ([]float32, error) {
 
-	sels := make([]interface{}, 0, len(columns))
+	sels := make([]any, 0, len(columns))
 	distCol := []string{}
 	for _, col := range columns {
 		sels = append(sels, new(float32))
@@ -995,7 +921,7 @@ func (sc *sqlContext) calColumnSelectivity(td *tableDefInfo, columns []string) (
 
 func (sc *sqlContext) calColumnCardinality(td *tableDefInfo, columns []string, limit int) ([]int64, int64, error) {
 
-	sels := make([]interface{}, 0, len(columns))
+	sels := make([]any, 0, len(columns))
 	distCol := []string{}
 	for _, col := range columns {
 		sels = append(sels, new(int64))
@@ -1037,7 +963,7 @@ const sqlCtxKVMySQLVersionKey = "mysql_version"
 
 func (sc *sqlContext) getMySQLVersion() *util.MySQLVersion {
 
-	if mv, ok := sc.kvCache.Get(sqlCtxKVMySQLVersionKey); ok && mv != nil {
+	if mv, ok := sc.kvCache.TryGet(sqlCtxKVMySQLVersionKey); ok && mv != nil {
 		return mv.(*util.MySQLVersion)
 	}
 
@@ -1075,7 +1001,7 @@ func (sc *sqlContext) setExplainRows(rows []ExplainRow) {
 }
 
 func (sc *sqlContext) getExplainRows() []ExplainRow {
-	if rows, ok := sc.kvCache.Get(sqlCtxKVExplainKey); ok && rows != nil {
+	if rows, ok := sc.kvCache.TryGet(sqlCtxKVExplainKey); ok && rows != nil {
 		return rows.([]ExplainRow)
 	}
 	return nil
