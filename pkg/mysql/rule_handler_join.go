@@ -1,6 +1,8 @@
 package mysql
 
 import (
+	"fmt"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/pingcap/tidb/pkg/parser/ast"
@@ -172,13 +174,13 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 					for _, col := range colVisitor.Columns {
 						table := tables.GetTableByCol(col)
 						if table != nil {
-							index := table.Table.GetIndexCol(col.Name.O)
-							if len(index) == 0 {
+							indexes := table.GetIndexByCol(col.Name.O)
+							if len(indexes) == 0 {
 								ctx.AddResults(&SQLAuditRuleResult{
 									Rule: onNotIndexRule,
 									Pos:  col.OriginTextPosition(),
 									Msg: locale.Localize(ctx.GetLanguage(), onNotIndexRule.Message, map[string]interface{}{
-										"Table":  table.Table.TableNameO,
+										"Table":  table.Name,
 										"Column": col.Name.O}),
 								})
 							}
@@ -189,13 +191,13 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 						for _, using := range node.From.TableRefs.Using {
 							tables := tables.FindTablesHaveCol(using)
 							for _, table := range tables {
-								index := table.Table.GetIndexCol(using.Name.O)
+								index := table.GetIndexByCol(using.Name.O)
 								if len(index) == 0 {
 									ctx.AddResults(&SQLAuditRuleResult{
 										Rule: onNotIndexRule,
 										Pos:  using.OriginTextPosition(),
 										Msg: locale.Localize(ctx.GetLanguage(), onNotIndexRule.Message, map[string]interface{}{
-											"Table":  table.Table.TableNameO,
+											"Table":  table.Name,
 											"Column": using.Name.O}),
 									})
 								}
@@ -224,7 +226,7 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 						}
 
 						if onColTypeRule != nil {
-							if leftCol.Tp.GetType() != rightCol.Tp.GetType() {
+							if leftCol.ColumnType != rightCol.ColumnType {
 								ctx.AddResults(&SQLAuditRuleResult{
 									Rule: onColTypeRule,
 									Pos:  left.OriginTextPosition(),
@@ -234,23 +236,15 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 						}
 
 						if onColCharsetRule != nil {
-							lTable := tables.GetTableByCol(left.Name)
-							rTable := tables.GetTableByCol(right.Name)
-							lCharset := lTable.Table.GetCharset()
-							rCharset := rTable.Table.GetCharset()
-
-							if leftCol.Tp.GetCharset() != "" {
-								lCharset = leftCol.Tp.GetCharset()
-							}
-							if rightCol.Tp.GetCharset() != "" {
-								rCharset = rightCol.Tp.GetCharset()
-							}
-
-							if lCharset != rCharset {
+							leftCol := tables.GetColumn(left.Name)
+							rightCol := tables.GetColumn(right.Name)
+							if leftCol.CharacterSetName != rightCol.CharacterSetName {
 								ctx.AddResults(&SQLAuditRuleResult{
 									Rule: onColCharsetRule,
 									Pos:  left.OriginTextPosition(),
-									Msg:  locale.Localize(ctx.GetLanguage(), onColCharsetRule.Message, nil),
+									Msg: locale.Localize(ctx.GetLanguage(), onColCharsetRule.Message, map[string]interface{}{
+										"Columns": fmt.Sprintf("%s and %s", leftCol.Name, rightCol.Name),
+									}),
 								})
 							}
 						}
@@ -271,13 +265,14 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 					if len(node.From.TableRefs.Using) > 0 {
 						for _, using := range node.From.TableRefs.Using {
 							usingTables := tables.FindTablesHaveCol(using)
-							tp := byte(0)
+							tp := ""
 							charset := ""
+							charsetCol := ""
 							for _, table := range usingTables {
-								col := table.GetColumn(using)
+								col := table.GetColumn(using.Name.O)
 								if col != nil {
 									if onColTypeRule != nil {
-										if tp != 0 && tp != col.Tp.GetType() {
+										if tp != "" && tp != col.ColumnType {
 											ctx.AddResults(&SQLAuditRuleResult{
 												Rule: onColTypeRule,
 												Pos:  using.OriginTextPosition(),
@@ -285,22 +280,22 @@ func sqlJoinOnNotIndexHandler(ctx *RuleHandlerCtx) {
 											})
 											break
 										}
-										tp = col.Tp.GetType()
+										tp = col.ColumnType
 									}
 									if onColCharsetRule != nil {
-										curCharset := table.Table.GetCharset()
-										if col.Tp.GetCharset() != "" {
-											curCharset = col.Tp.GetCharset()
-										}
+										curCharset := col.CharacterSetName
 										if charset != "" && charset != curCharset {
 											ctx.AddResults(&SQLAuditRuleResult{
 												Rule: onColCharsetRule,
 												Pos:  using.OriginTextPosition(),
-												Msg:  locale.Localize(ctx.GetLanguage(), onColCharsetRule.Message, nil),
+												Msg: locale.Localize(ctx.GetLanguage(), onColCharsetRule.Message, map[string]interface{}{
+													"Columns": fmt.Sprintf("%s and %s", col.Name, charsetCol),
+												}),
 											})
 											break
 										}
 										charset = curCharset
+										charsetCol = col.Name
 									}
 								}
 							}

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 	"github.com/pingcap/tidb/pkg/parser/model"
 	"github.com/pingcap/tidb/pkg/parser/types"
@@ -405,6 +407,200 @@ const (
 	tableCompressionZstd
 )
 
+func astCreateTableStmtToDBTableInfo(ctx *db.DBContext, schemaName string, createStmt *ast.CreateTableStmt) *db.TableInfo {
+	// ctx.db 不存在，所以不考虑stats信息
+
+	tableName := createStmt.Table.Name.O
+
+	// 创建 TableMeta
+	tableMeta := &db.TableMeta{
+		Schema:    schemaName,
+		Name:      tableName,
+		Type:      "BASE TABLE",
+		ColumnMap: collections.NewMap[string, *db.TableColumnMeta](),
+		Indexes:   collections.NewMap[string, *db.TableIndexMeta](),
+	}
+
+	// 解析表选项
+	for _, option := range createStmt.Options {
+		switch option.Tp {
+		case ast.TableOptionEngine:
+			tableMeta.Engine = option.StrValue
+		case ast.TableOptionCollate:
+			tableMeta.Collation = option.StrValue
+		case ast.TableOptionAutoIncrement:
+			tableMeta.AutoIncrement = int64(option.UintValue)
+		case ast.TableOptionComment:
+			tableMeta.Comment = option.StrValue
+		case ast.TableOptionRowFormat:
+			tableMeta.RowFormat = option.StrValue
+		}
+	}
+
+	// 解析列信息
+	tableInfo := &db.TableInfo{
+		Meta:               tableMeta,
+		Columns:            make([]*db.ColumnInfo, 0, len(createStmt.Cols)),
+		ColIndexes:         make(map[string][]*db.TableIndexInfo),
+		CompositeIndexCols: make(map[string][]*db.TableIndexInfo),
+		Indexes:            make([]*db.TableIndexInfo, 0),
+	}
+
+	for i, col := range createStmt.Cols {
+		colMeta := &db.TableColumnMeta{
+			TableSchema:     schemaName,
+			TableName:       tableName,
+			Name:            col.Name.Name.O,
+			OrdinalPosition: uint64(i + 1),
+			DataType:        strings.ToLower(col.Tp.String()),
+			ColumnType:      col.Tp.String(),
+			IsNullable:      true, // 默认可空
+		}
+
+		// 解析列类型
+		tp := getColumnDataTypeFromFieldType(col.Tp)
+		switch tp {
+		case "tinyint", "smallint", "mediumint", "int", "bigint", "integer":
+			colMeta.DataTypeClass = db.ColumnDataTypeInt
+		case "float", "double", "decimal", "numeric":
+			colMeta.DataTypeClass = db.ColumnDataTypeFloat
+		case "char", "varchar", "text", "tinytext", "mediumtext", "longtext":
+			colMeta.DataTypeClass = db.ColumnDataTypeString
+		default:
+			colMeta.DataTypeClass = db.ColumnDataTypeOther
+		}
+
+		// 解析列选项
+		for _, option := range col.Options {
+			switch option.Tp {
+			case ast.ColumnOptionPrimaryKey:
+				colMeta.PrimaryKey = true
+				colMeta.ColumnKey = "PRI"
+			case ast.ColumnOptionNotNull:
+				colMeta.IsNullable = false
+			case ast.ColumnOptionAutoIncrement:
+				colMeta.AutoIncrement = true
+				colMeta.Extra = "auto_increment"
+			case ast.ColumnOptionUniqKey:
+				colMeta.UniqueKey = true
+				colMeta.ColumnKey = "UNI"
+			case ast.ColumnOptionNull:
+				colMeta.IsNullable = true
+			case ast.ColumnOptionComment:
+				colMeta.ColumnComment = option.StrValue
+			case ast.ColumnOptionCollate:
+				colMeta.CollationName = option.StrValue
+			}
+		}
+
+		tableMeta.Columns = append(tableMeta.Columns, colMeta)
+		tableMeta.ColumnMap.Set(colMeta.Name, colMeta)
+
+		tableInfo.Columns = append(tableInfo.Columns, &db.ColumnInfo{
+			Meta: colMeta,
+		})
+	}
+
+	// 解析约束/索引
+	hasPrimary := false
+	for _, cons := range createStmt.Constraints {
+		if cons.Tp == ast.ConstraintPrimaryKey ||
+			cons.Tp == ast.ConstraintIndex ||
+			cons.Tp == ast.ConstraintKey ||
+			cons.Tp == ast.ConstraintUniqIndex ||
+			cons.Tp == ast.ConstraintUniq ||
+			cons.Tp == ast.ConstraintUniqKey {
+
+			indexName := cons.Name
+			if cons.Tp == ast.ConstraintPrimaryKey {
+				hasPrimary = true
+				if indexName == "" {
+					indexName = "PRIMARY"
+				}
+			}
+
+			isPrimary := cons.Tp == ast.ConstraintPrimaryKey
+			isUnique := isPrimary || cons.Tp == ast.ConstraintUniqIndex || cons.Tp == ast.ConstraintUniq || cons.Tp == ast.ConstraintUniqKey
+
+			indexMeta := &db.TableIndexMeta{
+				Name:    indexName,
+				Columns: make([]*db.IndexColMeta, 0, len(cons.Keys)),
+			}
+
+			for i, key := range cons.Keys {
+				indexMeta.Columns = append(indexMeta.Columns, &db.IndexColMeta{
+					IndexName:  indexName,
+					ColumnName: key.Column.Name.O,
+					IsUnique:   isUnique,
+					IsPrimary:  isPrimary,
+					SeqInIndex: i + 1,
+				})
+			}
+
+			tableMeta.Indexes.Set(indexName, indexMeta)
+			indexInfo := &db.TableIndexInfo{
+				Meta: indexMeta,
+			}
+			tableInfo.Indexes = append(tableInfo.Indexes, indexInfo)
+		}
+	}
+
+	// 检查列级主键定义
+	if !hasPrimary {
+		for _, col := range createStmt.Cols {
+			for _, option := range col.Options {
+				if option.Tp == ast.ColumnOptionPrimaryKey {
+					indexName := "PRIMARY"
+					indexMeta := &db.TableIndexMeta{
+						Name: indexName,
+						Columns: []*db.IndexColMeta{
+							{
+								IndexName:  indexName,
+								ColumnName: col.Name.Name.O,
+								IsUnique:   true,
+								IsPrimary:  true,
+								SeqInIndex: 1,
+							},
+						},
+					}
+					tableMeta.Indexes.Set(indexName, indexMeta)
+					tableInfo.Indexes = append(tableInfo.Indexes, &db.TableIndexInfo{
+						Meta: indexMeta,
+					})
+					break
+				}
+			}
+		}
+	}
+
+	// 构建 ColIndexes 和 CompositeIndexCols
+	for _, indexInfo := range tableInfo.Indexes {
+		if len(indexInfo.Meta.Columns) > 0 {
+			firstCol := indexInfo.Meta.Columns[0].ColumnName
+			tableInfo.ColIndexes[firstCol] = append(tableInfo.ColIndexes[firstCol], indexInfo)
+		}
+		if len(indexInfo.Meta.Columns) > 1 {
+			for _, colMeta := range indexInfo.Meta.Columns {
+				tableInfo.CompositeIndexCols[colMeta.ColumnName] =
+					append(tableInfo.CompositeIndexCols[colMeta.ColumnName], indexInfo)
+			}
+		}
+	}
+
+	return tableInfo
+}
+
+// getColumnDataTypeFromFieldType extracts base data type from FieldType
+func getColumnDataTypeFromFieldType(tp *types.FieldType) string {
+	typeStr := tp.String()
+	for i, c := range typeStr {
+		if c == '(' || c == ' ' {
+			return strings.ToLower(typeStr[:i])
+		}
+	}
+	return strings.ToLower(typeStr)
+}
+
 func astCreateTableStmtToTableInfo(sc *sqlContext, schemaName string, createStmt *ast.CreateTableStmt) *tableInfo {
 	tableInfo := &tableInfo{
 		Schema:             schemaName,
@@ -606,8 +802,8 @@ func astCreateTableStmtToTableInfo(sc *sqlContext, schemaName string, createStmt
 		if len(index.cons.Keys) > 1 {
 			for i, key := range index.cons.Keys {
 				index.CompositeIndexPos = i
-				tableInfo.CompositeIndexCols[key.Column.Name.O] = append(tableInfo.CompositeIndexCols[key.Column.Name.O],
-					index)
+				tableInfo.CompositeIndexCols[key.Column.Name.O] =
+					append(tableInfo.CompositeIndexCols[key.Column.Name.O], index)
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package explain
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
@@ -22,7 +23,7 @@ type tableExpr interface {
 // For deeply nested expressions containing OR, all paths should be traversed to calculate cost and select the optimal index.
 // Also, a table may be queried in multiple places in one SQL statement with different column conditions, so conditions cannot simply be pushed down entirely.
 
-func (table *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) tableExpr {
+func (table *SQLAbstractTable) parseWhereExpr(whereExpr ast.Node) tableExpr {
 	if whereExpr == nil {
 		return nil
 	}
@@ -112,7 +113,7 @@ func (table *sqlAbstractTable) parseWhereExpr(whereExpr ast.Node) tableExpr {
 	return nil
 }
 
-func (table *sqlAbstractTable) pushdown() {
+func (table *SQLAbstractTable) pushdown() {
 	/*
 	   	             or
 	   	            / \
@@ -267,12 +268,12 @@ func (table *sqlAbstractTable) pushdown() {
 	}
 }
 
-func (table *sqlAbstractTable) projection() {
+func (table *SQLAbstractTable) projection() {
 	// @TODO
 	// Trim projection to facilitate subsequent covering index calculation
 }
 
-func (table *sqlAbstractTable) pullFields() {
+func (table *SQLAbstractTable) pullFields() {
 
 	for _, sub := range table.subTables {
 		sub.pullFields()
@@ -320,6 +321,53 @@ func (table *sqlAbstractTable) pullFields() {
 			}
 		}
 	}
+}
+
+func (table *SQLAbstractTable) isTable(schema string, tableName string, exact bool) bool {
+	if schema != "" && table.astTableName != nil && table.astTableName.Schema.O != schema {
+		return false
+	}
+
+	if !exact {
+		return (table.asName != "" && table.isSameTableName(table.asName, tableName)) ||
+			(table.astTableName != nil && table.isSameTableName(table.astTableName.Name.O, tableName))
+	}
+	if table.asName != "" {
+		return table.isSameTableName(table.asName, tableName)
+	}
+	if table.astTableName != nil {
+		return table.isSameTableName(table.astTableName.Name.O, tableName)
+	}
+	return false
+}
+
+func (table *SQLAbstractTable) isSameTableName(a, b string) bool {
+	if !table.lowerTableName {
+		return a == b
+	}
+	return strings.EqualFold(a, b)
+}
+
+func (table *SQLAbstractTable) tableName() string {
+	if table.asName != "" {
+		return table.asName
+	}
+	if table.astTableName != nil {
+		return table.astTableName.Name.O
+	}
+	return ""
+}
+
+func (tc *SQLAbstractTable) newTableExprCol(col *ast.ColumnName, tp tableExprColOpType) *tableExprColExpr {
+	tn := col.Table.O
+	if tc.lowerTableName {
+		tn = strings.ToLower(tn)
+	}
+	return &tableExprColExpr{Column: col,
+		Schema: col.Schema.O,
+		Table:  tn,
+		tp:     tp,
+		Col:    col.Name.O}
 }
 
 type tableExprColOpType int

@@ -3,9 +3,12 @@ package db
 import (
 	"context"
 	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"gorm.io/gorm"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 type DBContext struct {
@@ -17,9 +20,103 @@ type DBContext struct {
 
 	db *gorm.DB
 
-	//schemaCache map[string]*schemaDefInfo
+	schemaCache *collections.Map[string, *schemaCachedInfo]
 	sysVarCache *collections.Map[string, string]
 	kvCache     *collections.Map[string, any]
+	Version     util.MySQLVersion
+}
+
+func NewDBContext(ctx context.Context, db *gorm.DB) *DBContext {
+	return &DBContext{
+		Context:     ctx,
+		db:          db,
+		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+		sysVarCache: collections.NewMap[string, string](),
+		kvCache:     collections.NewMap[string, any](),
+		Version:     *GetMySQLVersion(ctx, db),
+	}
+}
+
+type schemaCachedInfo struct {
+	meta   *SchemaMeta
+	tables *collections.Map[string, *tableCachedInfo]
+}
+
+type tableCachedInfo struct {
+	info    *TableInfo
+	updated time.Time
+}
+
+func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, error) {
+	scm := ctx.schemaCache.Get(schemaName)
+	if scm != nil {
+		info := scm.tables.Get(tableName)
+		if info != nil {
+			if info.updated.Add(time.Hour).After(time.Now()) {
+				return info.info.Meta, nil
+			}
+		}
+	}
+	if scm == nil {
+		schemeMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
+		if err != nil {
+			return nil, err
+		}
+		scm = &schemaCachedInfo{
+			meta:   schemeMeta,
+			tables: collections.NewMap[string, *tableCachedInfo](),
+		}
+		ctx.schemaCache.Set(schemaName, scm)
+	}
+
+	meta, err := GetTableMeta(ctx.Context, ctx.db, schemaName, tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	scm.tables.Set(tableName, &tableCachedInfo{
+		info: &TableInfo{
+			Meta: meta,
+		},
+		updated: time.Now(),
+	})
+
+	return meta, nil
+}
+
+func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, error) {
+	scm := ctx.schemaCache.Get(schemaName)
+	if scm != nil {
+		info := scm.tables.Get(tableName)
+		if info != nil {
+			if info.updated.Add(time.Hour).After(time.Now()) && info.info.Stats != nil {
+				return info.info, nil
+			}
+		}
+	}
+
+	if scm == nil {
+		schemeMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
+		if err != nil {
+			return nil, err
+		}
+		scm = &schemaCachedInfo{
+			meta:   schemeMeta,
+			tables: collections.NewMap[string, *tableCachedInfo](),
+		}
+		ctx.schemaCache.Set(schemaName, scm)
+	}
+
+	// fetch schema
+	ti, err := CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
+	if err != nil {
+		return nil, err
+	}
+	scm.tables.Set(tableName, &tableCachedInfo{
+		info:    ti,
+		updated: time.Now(),
+	})
+	return ti, nil
 }
 
 func (ctx *DBContext) GetCtx() context.Context {

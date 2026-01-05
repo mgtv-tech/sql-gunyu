@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -303,11 +304,11 @@ func TestGetColumnDataType(t *testing.T) {
 
 func TestTableMeta_GetColumn(t *testing.T) {
 	meta := &TableMeta{
-		ColumnMap: map[string]*TableColumnMeta{
-			"id":   {Name: "id"},
-			"name": {Name: "name"},
-		},
+		ColumnMap: collections.NewMap[string, *TableColumnMeta](),
 	}
+
+	meta.ColumnMap.Set("id", &TableColumnMeta{Name: "id"})
+	meta.ColumnMap.Set("name", &TableColumnMeta{Name: "name"})
 
 	// Test case insensitive lookup (GetColumn converts to lowercase)
 	col := meta.GetColumn("ID")
@@ -330,7 +331,7 @@ func TestTableMeta_GetColumn(t *testing.T) {
 func TestColumnDataType_GetType(t *testing.T) {
 	tests := []struct {
 		columnType string
-		expected   ColumnDataType
+		expected   ColumnDataTypeClass
 	}{
 		{"int(11)", ColumnDataTypeInt},
 		{"bigint(20)", ColumnDataTypeInt},
@@ -352,13 +353,13 @@ func TestColumnDataType_GetType(t *testing.T) {
 			tp := getColumnDataType(tt.columnType)
 			switch tp {
 			case "tinyint", "smallint", "mediumint", "int", "bigint":
-				col.DataType = ColumnDataTypeInt
+				col.DataTypeClass = ColumnDataTypeInt
 			case "float", "double", "decimal", "numeric":
-				col.DataType = ColumnDataTypeFloat
+				col.DataTypeClass = ColumnDataTypeFloat
 			case "char", "varchar", "text", "tinytext", "mediumtext", "longtext":
-				col.DataType = ColumnDataTypeString
+				col.DataTypeClass = ColumnDataTypeString
 			default:
-				col.DataType = ColumnDataTypeOther
+				col.DataTypeClass = ColumnDataTypeOther
 			}
 			assert.Equal(t, tt.expected, col.GetType())
 		})

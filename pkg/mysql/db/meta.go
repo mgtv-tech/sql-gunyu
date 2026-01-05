@@ -3,12 +3,58 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"gorm.io/gorm"
+)
+
+const (
+	// "tinyint", "smallint", "mediumint", "int", "bigint", "integer"
+	// 混用 signed 和 unsigned :  有隐式转换风险
+	ColDataTypeTinyint   string = "tinyint"
+	ColDataTypeSmallint  string = "smallint"
+	ColDataTypeMediumint string = "mediumint"
+	ColDataTypeInt       string = "int"
+	ColDataTypeBigint    string = "bigint"
+	ColDataTypeInteger   string = "integer"
+
+	// "decimal",  "numeric"
+	ColDataTypeDecimal string = "decimal"
+	ColDataTypeNumeric string = "numeric"
+
+	// "float", "double", "real"
+	ColDataTypeFloat  string = "float"
+	ColDataTypeDouble string = "double"
+	ColDataTypeReal   string = "real"
+
+	// "char", "varchar", "text", "tinytext", "mediumtext", "longtext", "enum", "set"
+	// CHARACTER_SET_NAME 和COLLATION_NAME要相同
+	ColDataTypeChar       string = "char"
+	ColDataTypeVarchar    string = "varchar"
+	ColDataTypeText       string = "text"
+	ColDataTypeTinytext   string = "tinytext"
+	ColDataTypeMediumtext string = "mediumtext"
+	ColDataTypeLongtext   string = "longtext"
+	ColDataTypeEnum       string = "enum"
+	ColDataTypeSet        string = "set"
+
+	// datetime
+	ColDataTypeDatetime  string = "datetime"
+	ColDataTypeTimestamp string = "timestamp"
+	ColDataTypeDate      string = "date"
+	ColDataTypeTime      string = "time"
+	ColDataTypeYear      string = "year"
+
+	// BINARY ：
+	ColDataTypeVarbinary  string = "varbinary"
+	ColDataTypeTinyblob   string = "tinyblob"
+	ColDataTypeBlob       string = "blob"
+	ColDataTypeMediumblob string = "mediumblob"
+	ColDataTypeLONGBLOB   string = "longblob"
 )
 
 func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) ([]*TableColumnMeta, error) {
@@ -57,7 +103,7 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 			OrdinalPosition:        dbCol.OrdinalPosition,
 			ColumnDefault:          dbCol.ColumnDefault.String,
 			IsNullable:             dbCol.IsNullable,
-			DataTypeRaw:            dbCol.DataType,
+			DataType:               dbCol.DataType,
 			CharacterMaximumLength: dbCol.CharacterMaximumLength.Int64,
 			CharacterOctetLength:   dbCol.CharacterOctetLength.Int64,
 			NumericPrecision:       dbCol.NumericPrecision.Int64,
@@ -76,13 +122,13 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 		tp := getColumnDataType(dbCol.ColumnType)
 		switch tp {
 		case "tinyint", "smallint", "mediumint", "int", "bigint":
-			col.DataType = ColumnDataTypeInt
+			col.DataTypeClass = ColumnDataTypeInt
 		case "float", "double", "decimal", "numeric":
-			col.DataType = ColumnDataTypeFloat
+			col.DataTypeClass = ColumnDataTypeFloat
 		case "char", "varchar", "text", "tinytext", "mediumtext", "longtext":
-			col.DataType = ColumnDataTypeString
+			col.DataTypeClass = ColumnDataTypeString
 		default:
-			col.DataType = ColumnDataTypeOther
+			col.DataTypeClass = ColumnDataTypeOther
 		}
 		switch col.ColumnKey {
 		case "PRI":
@@ -171,7 +217,7 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		Comment:        metadata.TableComment,
 		MaxIndexLength: metadata.MaxIndexLength.Int64,
 		Temporary:      metadata.Temporary.String,
-		ColumnMap:      make(map[string]*TableColumnMeta),
+		ColumnMap:      collections.NewMap[string, *TableColumnMeta](),
 	}
 
 	meta.Columns, err = GetTableColumnMeta(ctx, db, schema, table)
@@ -179,8 +225,14 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		return nil, err
 	}
 	for _, col := range meta.Columns {
-		meta.ColumnMap[col.Name] = col
+		meta.ColumnMap.Set(col.Name, col)
 	}
+
+	indexMetaMap, err := GetIndexMeta(ctx, db, schema, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get index metadata: %w", err)
+	}
+	meta.Indexes = indexMetaMap
 
 	return meta, nil
 }

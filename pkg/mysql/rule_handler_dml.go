@@ -3,6 +3,7 @@ package mysql
 import (
 	"github.com/pingcap/tidb/pkg/parser/ast"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
@@ -53,7 +54,7 @@ func dmlNotAllowInsertAutoincrementHandler(ctx *RuleHandlerCtx) {
 	if !ok || source == nil {
 		return
 	}
-	tableInfo, err := ctx.ctx.GetSchemaTableSourceInfo(source)
+	tableInfo, err := GetSchemaTableMeta(ctx.dbCtx, source)
 	if err != nil {
 		ctx.AddError(err, true)
 		return
@@ -68,29 +69,31 @@ func dmlNotAllowInsertAutoincrementHandler(ctx *RuleHandlerCtx) {
 		return
 	}
 
-	var incrCol *columnInfo
-	tableInfo.VisitColumns(func(col *columnInfo) {
-		if col.AutoIncrement {
-			incrCol = col // a table can have only one auto increment column
+	var incrCol *db.TableColumnMeta
+	for _, col := range tableInfo.Columns {
+		if col.AutoIncrement { // a table can have only one auto increment column
+			incrCol = col
+			break
 		}
-	})
+	}
+
 	if incrCol == nil {
 		return
 	}
 
 	// is insert stmt and no columns specified
 	if isInsertStmt && len(checkCols) == 0 {
-		tableInfo.VisitColumns(func(col *columnInfo) {
-			checkCols[col.ColumnName()] = 0
-		})
+		for _, col := range tableInfo.Columns {
+			checkCols[col.Name] = 0
+		}
 	}
 
-	if offset, ok := checkCols[incrCol.ColumnName()]; ok {
+	if offset, ok := checkCols[incrCol.Name]; ok {
 		ctx.AddResults(&SQLAuditRuleResult{
 			Rule: incrColRule,
 			Pos:  offset,
 			Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleDMLNotAllowInsertAutoincrementMessage, map[string]interface{}{
-				"Column": incrCol.ColumnName(),
+				"Column": incrCol.Name,
 			}),
 		})
 	}

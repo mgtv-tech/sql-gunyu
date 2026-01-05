@@ -14,6 +14,7 @@ import (
 	"github.com/pingcap/tidb/pkg/parser/test_driver"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
@@ -102,7 +103,7 @@ func (mg *MysqlGroup) suggestIndexByTable(ctx *sqlContext, tables []string) (*SQ
 	return suggestions, nil
 }
 
-func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExplainResult) (*SQLIndexSuggestion, error) {
+func (mg *MysqlGroup) suggestIndexByExplain(ctx *db.DBContext, astNode ast.StmtNode, explainRes *SQLExplainResult) (*SQLIndexSuggestion, error) {
 	fullScanTableRows := []*ExplainRow{}
 	noUseIndexRows := []*ExplainRow{}
 	fullScanIndexRows := []*ExplainRow{}
@@ -123,7 +124,7 @@ func (mg *MysqlGroup) suggestIndexByExplain(ctx *sqlContext, explainRes *SQLExpl
 	suggestions := &SQLIndexSuggestion{}
 
 	// abstract table
-	table := mg.parseAbstractTable(ctx)
+	table := mg.parseAbstractTable(ctx, astNode)
 	if table == nil {
 		return suggestions, nil
 	}
@@ -237,18 +238,18 @@ WHERE user_order_count > sub2.avg_order_count;
 |    2 | DERIVED     | orders     | ALL    | NULL          | NULL    | NULL    | NULL             | 1000 | Using temporary; Using filesort              |
 +------+-------------+------------+--------+---------------+---------+---------+------------------+------+----------------------------------------------+
 */
-func (mg *MysqlGroup) parseAbstractTable(ctx *sqlContext) *sqlAbstractTable {
-	if ctx.astNode == nil {
+func (mg *MysqlGroup) parseAbstractTable(ctx *db.DBContext, astNode ast.StmtNode) *sqlAbstractTable {
+	if astNode == nil {
 		return nil
 	}
 
 	tc := &sqlAbstractTable{
 		ctx:            ctx,
-		lowerTableName: ctx.allowCmpLowerTableName(),
+		lowerTableName: ctx.LowerCaseTableName(),
 	}
 	tc.top = tc
 
-	switch stmt := ctx.astNode.(type) {
+	switch stmt := astNode.(type) {
 	case *ast.SelectStmt:
 		tc.addSubTable(tc.parseAstNode(stmt))
 	case *ast.UpdateStmt:
@@ -405,12 +406,12 @@ func (tc *sqlAbstractTable) parseAstNode(node ast.Node) *sqlAbstractTable {
 		return tc2
 	case *ast.TableName:
 		tc.astTableName = stmt
-		ti, err := tc.ctx.GetSchemaTable(stmt.Schema.O, stmt.Name.O)
+		ti, err := tc.ctx.GetTableInfo(stmt.Schema.O, stmt.Name.O)
 		if err != nil {
 			slog.Error("GetSchemaTable failed", "error", err, "schema", stmt.Schema.O, "table", stmt.Name.O)
 		}
 		if ti != nil {
-			tc.tableInfo = ti.Table
+			tc.tableInfo = ti
 		}
 		if len(stmt.IndexHints) > 0 {
 			tc.indexHint = stmt.IndexHints
@@ -693,10 +694,10 @@ func (tc *sqlAbstractTable) projection() {
 
 type sqlAbstractTable struct {
 	top            *sqlAbstractTable
-	ctx            *sqlContext
+	ctx            *db.DBContext
 	lowerTableName bool
 	astTableName   *ast.TableName
-	tableInfo      *tableInfo
+	tableInfo      *db.TableInfo
 	indexHint      []*ast.IndexHint
 	checkHint      bool
 	asName         string
@@ -767,21 +768,21 @@ func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, e
 		return
 	}
 
-	if err := tc.ctx.UpdateStats(tableInfo.Table.Schema.O, tableInfo.Table.Name.O); err != nil {
-		slog.Error(
-			"UpdateStats failed",
-			"schema", tableInfo.Table.Schema.O,
-			"table", tableInfo.Table.Name.O,
-			"error", err.Error(),
-		)
-		return
-	}
+	// if err := tc.ctx.UpdateStats(tableInfo.Table.Schema.O, tableInfo.Table.Name.O); err != nil {
+	// 	slog.Error(
+	// 		"UpdateStats failed",
+	// 		"schema", tableInfo.Table.Schema.O,
+	// 		"table", tableInfo.Table.Name.O,
+	// 		"error", err.Error(),
+	// 	)
+	// 	return
+	// }
 
-	suggestion.Schema = tableInfo.Table.Schema.O
+	suggestion.Schema = tableInfo.Meta.Schema
 	if suggestion.Schema == "" {
 		suggestion.Schema = tc.ctx.Schema
 	}
-	suggestion.RawTable = tableInfo.Table.Name.O
+	suggestion.RawTable = tableInfo.Meta.Name
 
 	for i := 0; i < len(matchTables); i++ {
 		matchTables[i].Second = matchTables[i].First.possibleIndexes(tc.ctx, mg.config.MinColumnSelectivityForIndex)
@@ -806,8 +807,8 @@ func (mg *MysqlGroup) suggestionTableIndex(tc *sqlAbstractTable, table string, e
 
 type indexSuggestionDecisionStrategy struct {
 	mg              *MysqlGroup
-	table           *tableInfo
-	ctx             *sqlContext
+	table           *db.TableInfo
+	ctx             *db.DBContext
 	explainRow      *ExplainRow
 	possibleIndexes *sqlAbstractIndexSetExpr
 	suggestion      *IndexSuggestion
@@ -2413,7 +2414,7 @@ func (tc *sqlAbstractTable) matchAbstractTable(table string) []*sqlAbstractTable
 	return matchTables
 }
 
-func (tc *sqlAbstractTable) possibleIndexes(ctx *sqlContext, minSelectivity float32) *sqlAbstractIndexSetExpr {
+func (tc *sqlAbstractTable) possibleIndexes(ctx *db.DBContext, minSelectivity float32) *sqlAbstractIndexSetExpr {
 	indexes := tc.whereExpr.toIndexSetExpr()
 	tableInfo := tc.tableInfo
 	if indexes == nil {
@@ -2949,7 +2950,7 @@ func (s *sqlAbstractTableColExprCnf) selectivity(ctx *sqlContext, table *tableIn
 	return index.selectivity
 }
 
-func statsCombinedIndexesSelectivity(ctx *sqlContext, table *tableInfo, indexes []*sqlAbstractIndexColExpr, statsByDB bool) {
+func statsCombinedIndexesSelectivity(ctx *db.DBContext, table *db.TableInfo, indexes []*sqlAbstractIndexColExpr, statsByDB bool) {
 
 	if len(indexes) == 0 {
 		return
@@ -2958,14 +2959,24 @@ func statsCombinedIndexesSelectivity(ctx *sqlContext, table *tableInfo, indexes 
 	idxes := []*sqlAbstractIndexColExpr{}
 	idxesCols := [][]string{}
 
-	tableStats := table.GetStats()
-	if tableStats != nil && tableStats.GetTableRows() > 0 {
+	tableStats := table.Stats
+	if tableStats != nil && tableStats.TotalRows > 0 {
 		for _, idx := range indexes {
 			idxCol := idx.getColNamesByTpMask(tableColOpTypeScanMask)
-			joinCol := strings.Join(idxCol, ",")
-			card := tableStats.GetJoinColsCardinality(joinCol)
-			if card > 0 {
-				idx.selectivity = float32(card) / float32(tableStats.GetTableRows())
+			distinctCount := int64(0)
+			for _, col := range idxCol {
+				colStat := tableStats.GetColumnStats(col)
+				if colStat != nil {
+					distinctCount += colStat.DistinctCount
+				}
+			}
+			//joinCol := strings.Join(idxCol, ",")
+			//card := tableStats.GetJoinColsCardinality(joinCol)
+			if distinctCount > tableStats.TotalRows {
+				distinctCount = tableStats.TotalRows
+			}
+			if distinctCount > 0 {
+				idx.selectivity = float32(distinctCount) / float32(tableStats.TotalRows)
 			} else {
 				idxes = append(idxes, idx)
 				idxesCols = append(idxesCols, idxCol)

@@ -45,9 +45,8 @@ func (r *testIndexTestCase) TestIndexPushdown() {
 	}
 
 	for _, testcase := range testData {
-		node, err := ctx.sqlParser.ParseOneStmt(testcase.sql, ctx.GetCharset(), ctx.GetCollation())
+		node, err := parseOneStmtWithCharset(testcase.sql, ctx.Charset, ctx.Collation)
 		r.Nil(err)
-		ctx.astNode = node
 
 		suggest, err := mg.suggestIndexByTable(ctx, []string{tableName})
 		r.Nil(err)

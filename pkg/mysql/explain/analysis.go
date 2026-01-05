@@ -1,6 +1,6 @@
 package explain
 
-func Analyze(table *sqlAbstractTable) {
+func Analyze(table *SQLAbstractTable) {
 
 }
 

@@ -114,7 +114,8 @@ func sqlSubqueryNotInNullHandler(ctx *RuleHandlerCtx) {
 		if schemaName == "" {
 			continue
 		}
-		tableName, err := ctx.ctx.GetSchemaTable(schemaName, fromTable.Name.O)
+
+		tableMeta, err := GetSchemaTableMeta(ctx.dbCtx, selectStmt.From.TableRefs.Left.(*ast.TableSource))
 		if err != nil {
 			continue
 		}
@@ -124,9 +125,9 @@ func sqlSubqueryNotInNullHandler(ctx *RuleHandlerCtx) {
 			continue
 		}
 
-		for _, col := range tableName.Table.Columns {
-			if colField.Name.Name.O == "*" || col.Name.Name.O == colField.Name.Name.O {
-				if !col.NotNull {
+		for _, col := range tableMeta.Columns {
+			if colField.Name.Name.O == "*" || col.Name == colField.Name.Name.O {
+				if col.IsNullable {
 					ctx.AddResults(&SQLAuditRuleResult{
 						Rule: ctx.GetCurrentRule(),
 						Pos:  colField.OriginTextPosition(),

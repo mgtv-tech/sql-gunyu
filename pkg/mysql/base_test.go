@@ -2,37 +2,33 @@ package mysql
 
 import (
 	"context"
-	"strings"
-	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 	"github.com/stretchr/testify/suite"
 )
 
 type auditRuleBaseTest struct {
 	suite.Suite
-	schemas map[string]*schemaDefInfo
-	ctx     *sqlContext
+	tables map[string]*db.TableInfo
+	ctx    *db.DBContext
 }
 
 func (r *auditRuleBaseTest) parseSQL(sql string) ast.StmtNode {
-	node, err := parseOneSQL(sql)
+	node, err := parseOneStmt(sql)
 	r.Require().NoError(err)
 	r.Require().NotNil(node)
 	return node
 }
 
 func (r *auditRuleBaseTest) newCtx(ids []string) *RuleHandlerCtx {
+
+	dbCtx := db.NewDBContext(context.Background(), nil)
+	dbCtx.Charset = "utf8mb4"
+	dbCtx.Collation = "utf8mb4_general_ci"
+
 	ctx := &RuleHandlerCtx{
-		ctx: &sqlContext{
-			charset:     "utf8mb4",
-			collation:   "utf8mb4_general_ci",
-			Context:     context.Background(),
-			schemaCache: r.schemas,
-			sysVarCache: map[string]string{
-				sysVarLowerCaseTableNames: "0",
-			},
-		},
+		dbCtx: dbCtx,
 		rules: map[string]*AuditRuleItem{},
 	}
 
@@ -50,7 +46,7 @@ func (r *auditRuleBaseTest) newCtx(ids []string) *RuleHandlerCtx {
 func (r *auditRuleBaseTest) checkNode(ctx *RuleHandlerCtx, node ast.StmtNode) (skip bool) {
 	useStmt, ok := node.(*ast.UseStmt)
 	if ok {
-		ctx.ctx.Schema = useStmt.DBName
+		ctx.dbCtx.Schema = useStmt.DBName
 		return true
 	}
 	return false
@@ -147,25 +143,18 @@ func (r *auditRuleBaseTest) SetupTest() {
 	`,
 	}
 
-	r.schemas = map[string]*schemaDefInfo{}
+	// to db.TableInfo
+
+	r.tables = map[string]*db.TableInfo{}
 	for _, sql := range sqls {
 		node := r.parseSQL(sql)
-		ti := astCreateTableStmtToTableInfo(r.ctx, "test1", node.(*ast.CreateTableStmt))
+		ti := astCreateTableStmtToDBTableInfo(r.ctx, "test1", node.(*ast.CreateTableStmt))
 		r.Require().NotNil(ti)
 
-		schema, ok := r.schemas[ti.Table.Schema.String()]
+		schema, ok := r.tables[ti.Meta.Schema]
 		if !ok {
-			schema = &schemaDefInfo{
-				Tables: make(map[string]*tableDefInfo),
-			}
-			r.schemas[ti.Table.Schema.String()] = schema
-		}
-
-		schema.Tables[ti.Table.Name.String()] = &tableDefInfo{
-			Table:      ti,
-			TableNameO: ti.Table.Name.String(),
-			TableNameL: strings.ToLower(ti.Table.Name.String()),
-			CachedTime: time.Now().Add(1 * time.Hour),
+			schema = db.NewTableInfo(ti.Meta)
+			r.tables[ti.Meta.Schema] = schema
 		}
 	}
 
@@ -183,10 +172,10 @@ func (r *auditRuleBaseTest) RunTestCases(ruleIDs []string, testCases []ruleTestC
 		ctx := r.newCtx(ruleIDs)
 		ctx.node = r.parseSQL(checkCase.sql)
 		if r.checkNode(ctx, ctx.node) {
-			schema = ctx.ctx.Schema
+			schema = ctx.dbCtx.Schema
 			continue
 		}
-		ctx.ctx.Schema = schema
+		ctx.dbCtx.Schema = schema
 		ctx.GetCurrentRule().RunHandler(ctx)
 		r.Require().Equal(len(checkCase.expected), len(ctx.res.Result), checkCase.sql)
 		for i, result := range ctx.res.Result {

@@ -341,7 +341,7 @@ var ruleLists = []*AuditRuleItem{
 		RequiredDB: true,
 		Params: map[string]*AuditRuleParam{
 			SQLRuleOrderbyCheckColumnLengthParamMaxColumn: {
-				Value: 2000,
+				Value: int64(2000),
 			},
 		},
 	},

@@ -5,7 +5,6 @@ import (
 	"math/rand"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"gorm.io/gorm"
 )
 
@@ -35,7 +34,7 @@ type SamplingIndex struct {
 	Priority    int // Lower is better
 }
 
-func (si *SamplingIndex) LeadingColType() ColumnDataType {
+func (si *SamplingIndex) LeadingColType() ColumnDataTypeClass {
 	return si.Column1.GetType()
 }
 
@@ -57,12 +56,12 @@ const (
 // 1. Primary key (preferably integer)
 // 2. Unique index (preferably integer)
 // 3. Any index with good cardinality
-func selectBestIndex(tableMeta *TableMeta, indexMeta *collections.Map[string, *TableIndexMeta]) *SamplingIndex {
+func selectBestIndex(tableMeta *TableMeta, indexMeta []*TableIndexMeta) *SamplingIndex {
 	var bestIndex *SamplingIndex
 
-	indexMeta.Each(func(indexName string, index *TableIndexMeta) {
+	for _, index := range indexMeta {
 		if len(index.Columns) == 0 {
-			return
+			continue
 		}
 
 		samplingIdx := &SamplingIndex{
@@ -86,7 +85,7 @@ func selectBestIndex(tableMeta *TableMeta, indexMeta *collections.Map[string, *T
 		}
 
 		if firstColInfo == nil {
-			return
+			continue
 		}
 
 		// Assign priority (lower is better)
@@ -127,7 +126,7 @@ func selectBestIndex(tableMeta *TableMeta, indexMeta *collections.Map[string, *T
 		if bestIndex == nil || samplingIdx.Priority < bestIndex.Priority {
 			bestIndex = samplingIdx
 		}
-	})
+	}
 
 	// If no index found, use first column
 	if bestIndex == nil && len(tableMeta.Columns) > 0 {

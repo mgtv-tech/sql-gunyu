@@ -20,7 +20,6 @@ import (
 )
 
 type RuleHandlerCtx struct {
-	ctx       *sqlContext
 	dbCtx     *db.DBContext
 	sql       string
 	node      ast.StmtNode
@@ -101,9 +100,9 @@ func (rh *RuleHandlerCtx) GetSchemaName(table *ast.TableName) string {
 	return rh.dbCtx.Schema
 }
 
-func (rh *RuleHandlerCtx) GetSchemaTableInfo(table *ast.TableName) (*tableDefInfo, error) {
-	return rh.ctx.GetSchemaTableInfo(table)
-}
+// func (rh *RuleHandlerCtx) GetSchemaTableInfo(table *ast.TableName) (*tableDefInfo, error) {
+// 	return rh.ctx.GetSchemaTableInfo(table)
+// }
 
 type sqlContext struct {
 	Context  context.Context
@@ -123,34 +122,12 @@ type sqlContext struct {
 	estimateSelectivity bool
 }
 
-func (ctx *sqlContext) SetContextKV(key string, value any) {
-	ctx.kvCache.Set(key, value)
-}
-
-func (ctx *sqlContext) GetContextValue(key string) any {
-	v := ctx.kvCache.Get(key)
-	return v
-}
-
 func (ctx *sqlContext) GetContextValueString(key string) string {
 	v := ctx.kvCache.Get(key)
 	if str, ok := v.(string); ok {
 		return str
 	}
 	return ""
-}
-
-func (ctx *sqlContext) GetCharset() string {
-	return ctx.charset
-}
-
-func (ctx *sqlContext) GetCollation() string {
-	return ctx.collation
-}
-
-func (ctx *sqlContext) SetMysql(mysql *mysqlConnector) *sqlContext {
-	ctx.mysql = mysql
-	return ctx
 }
 
 func (ctx *sqlContext) GetLanguage() string {
@@ -190,7 +167,7 @@ func (ac *sqlContext) ShowSchema(schema string) (*ast.CreateDatabaseStmt, error)
 		return nil, err
 	}
 
-	stmt, err := parseOneSQL(showSQL)
+	stmt, err := parseOneStmt(showSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +222,7 @@ func (ac *sqlContext) GetSchemaTable(schema string, table string) (*tableDefInfo
 		return nil, nil
 	}
 
-	stmt, err := parseOneSQL(showSQL)
+	stmt, err := parseOneStmt(showSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -289,28 +266,28 @@ func (ac *sqlContext) GetSchemaTableInfo(table *ast.TableName) (*tableDefInfo, e
 	return tableInfo, nil
 }
 
-func (ac *sqlContext) GetSchemaTableSourceInfo(table *ast.TableSource) (*tableSourceDefInfo, error) {
-	if table == nil || table.Source == nil {
-		return nil, nil
-	}
+// func (ac *sqlContext) GetSchemaTableSourceInfo(table *ast.TableSource) (*tableSourceDefInfo, error) {
+// 	if table == nil || table.Source == nil {
+// 		return nil, nil
+// 	}
 
-	// @TODO: only support TableName
-	tn, ok := table.Source.(*ast.TableName)
-	if !ok {
-		return nil, nil
-	}
+// 	// @TODO: only support TableName
+// 	tn, ok := table.Source.(*ast.TableName)
+// 	if !ok {
+// 		return nil, nil
+// 	}
 
-	schemaName := ac.GetSchemaName(tn)
-	tableInfo, err := ac.GetSchemaTable(schemaName, tn.Name.O)
-	if err != nil {
-		return nil, err
-	}
-	return &tableSourceDefInfo{
-		Table:   tableInfo,
-		AsNameO: table.AsName.O,
-		AsNameL: ac.tableName(table.AsName.O),
-	}, nil
-}
+// 	schemaName := ac.GetSchemaName(tn)
+// 	tableInfo, err := ac.GetSchemaTable(schemaName, tn.Name.O)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	return &tableSourceDefInfo{
+// 		Table:   tableInfo,
+// 		AsNameO: table.AsName.O,
+// 		AsNameL: ac.tableName(table.AsName.O),
+// 	}, nil
+// }
 
 func (ac *sqlContext) CheckSchemaExist(schemaName string) bool {
 	si, err := ac.GetSchemaInfo(schemaName)

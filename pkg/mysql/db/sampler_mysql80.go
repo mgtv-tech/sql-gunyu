@@ -466,7 +466,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 	for _, col := range columns {
 		colStats := ColumnStats{
 			Name:     col.Name,
-			DataType: col.DataTypeRaw,
+			DataType: col.DataType,
 		}
 
 		// Build histogram for this column using the provided configuration
@@ -525,7 +525,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 				totalDistinct += bucket.DistinctCount
 			}
 			// Scale to full table
-			colStats.DistinctCount = int(math.Round(float64(totalDistinct) *
+			colStats.DistinctCount = int64(math.Round(float64(totalDistinct) *
 				float64(totalPages) / float64(sampledPages)))
 		} else {
 			// Fallback to 5.7 algorithm
@@ -536,16 +536,16 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 			if sampledPages > 0 {
 				avgDistinctPerPage := float64(sumDistinct) / float64(sampledPages)
 				estimatedDistinct := avgDistinctPerPage * float64(totalPages)
-				colStats.DistinctCount = int(math.Round(estimatedDistinct))
+				colStats.DistinctCount = int64(math.Round(estimatedDistinct))
 			}
 		}
 
 		// Bounds checking
-		if colStats.DistinctCount < len(globalDistinct) {
-			colStats.DistinctCount = len(globalDistinct)
+		if colStats.DistinctCount < int64(len(globalDistinct)) {
+			colStats.DistinctCount = int64(len(globalDistinct))
 		}
 		if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
-			colStats.DistinctCount = int(totalPages * rowsPerPage)
+			colStats.DistinctCount = (totalPages * rowsPerPage)
 		}
 
 		// Calculate null count

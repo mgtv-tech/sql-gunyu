@@ -4,8 +4,18 @@ import (
 	"strings"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
+
+type SchemaMeta struct {
+	Catalog   string
+	Name      string
+	Character string
+	Collation string
+	SQLPath   string
+	Comment   string
+}
 
 type TableInfo struct {
 	//Schema      string
@@ -24,6 +34,16 @@ type TableInfo struct {
 	ColIndexes         map[string][]*TableIndexInfo
 	CompositeIndexCols map[string][]*TableIndexInfo
 	Indexes            []*TableIndexInfo
+}
+
+func NewTableInfo(meta *TableMeta) *TableInfo {
+	return &TableInfo{
+		Meta:               meta,
+		Columns:            make([]*ColumnInfo, 0),
+		ColIndexes:         make(map[string][]*TableIndexInfo),
+		CompositeIndexCols: make(map[string][]*TableIndexInfo),
+		Indexes:            make([]*TableIndexInfo, 0),
+	}
 }
 
 type ColumnInfo struct {
@@ -60,15 +80,6 @@ type TableIndexMeta struct {
 	Columns []*IndexColMeta
 }
 
-type SchemaMeta struct {
-	Catalog   string
-	Name      string
-	Character string
-	Collation string
-	SQLPath   string
-	Comment   string
-}
-
 type TableMeta struct {
 	Catalog        string
 	Schema         string
@@ -95,11 +106,26 @@ type TableMeta struct {
 	Temporary      string
 
 	Columns   []*TableColumnMeta
-	ColumnMap map[string]*TableColumnMeta
+	ColumnMap *collections.Map[string, *TableColumnMeta]
+	Indexes   *collections.Map[string, *TableIndexMeta]
 }
 
 func (t *TableMeta) GetColumn(name string) *TableColumnMeta {
-	return t.ColumnMap[strings.ToLower(name)]
+	return t.ColumnMap.Get(strings.ToLower(name))
+}
+
+func (t *TableMeta) GetIndex(name string) *TableIndexMeta {
+	return t.Indexes.Get(strings.ToLower(name))
+}
+
+func (t *TableMeta) GetIndexByCol(colName string) []*TableIndexMeta {
+	var result []*TableIndexMeta
+	t.Indexes.Each(func(key string, value *TableIndexMeta) {
+		if value.Columns[0].ColumnName == colName {
+			result = append(result, value)
+		}
+	})
+	return result
 }
 
 type IndexColMeta struct {
@@ -119,7 +145,7 @@ type TableColumnMeta struct {
 	OrdinalPosition        uint64
 	ColumnDefault          string
 	IsNullable             bool
-	DataTypeRaw            string
+	DataType               string
 	CharacterMaximumLength int64
 	CharacterOctetLength   int64
 	NumericPrecision       int64
@@ -138,20 +164,20 @@ type TableColumnMeta struct {
 	PrimaryKey    bool
 	UniqueKey     bool
 	AutoIncrement bool
-	DataType      ColumnDataType
+	DataTypeClass ColumnDataTypeClass
 }
 
-type ColumnDataType int
+type ColumnDataTypeClass int
 
 const (
-	ColumnDataTypeInt    ColumnDataType = iota
-	ColumnDataTypeFloat  ColumnDataType = iota
-	ColumnDataTypeString ColumnDataType = iota
-	ColumnDataTypeOther  ColumnDataType = iota
+	ColumnDataTypeInt    ColumnDataTypeClass = iota
+	ColumnDataTypeFloat  ColumnDataTypeClass = iota
+	ColumnDataTypeString ColumnDataTypeClass = iota
+	ColumnDataTypeOther  ColumnDataTypeClass = iota
 )
 
-func (col *TableColumnMeta) GetType() ColumnDataType {
-	return col.DataType
+func (col *TableColumnMeta) GetType() ColumnDataTypeClass {
+	return col.DataTypeClass
 }
 
 // ColumnStats represents statistical information about a column
@@ -159,7 +185,7 @@ type ColumnStats struct {
 	Name          string
 	DataType      string
 	NullCount     int
-	DistinctCount int // Estimated using MySQL's algorithm
+	DistinctCount int64 // Estimated using MySQL's algorithm
 	MinValue      any
 	MaxValue      any
 	AvgLength     float64
@@ -219,10 +245,15 @@ type TableStats struct {
 	SamplingMethod    string
 	MySQLVersion      util.MySQLVersion
 	Columns           []*ColumnStats
+	columnsMap        *collections.Map[string, *ColumnStats]
 	Indexes           []*IndexStats         // Index information
 	Histograms        map[string]*Histogram // MySQL 8.0+ only
 	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation
 	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
+}
+
+func (ts *TableStats) GetColumnStats(colName string) *ColumnStats {
+	return ts.columnsMap.Get(colName)
 }
 
 // PageConfig holds InnoDB page configuration and calculated metrics

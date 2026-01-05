@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
@@ -92,7 +93,7 @@ type ExplainString struct {
 	Results  []*ExplainRuleResult `json:"results"`
 }
 
-func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSQL string) (*SQLExplainResult, error) {
+func (mg *MysqlGroup) queryExplain(ctx *db.DBContext, rawSQL string) (*SQLExplainResult, error) {
 
 	resRows, err := mg.instance.mysql.QueryContext(ctx.Context, "EXPLAIN "+rawSQL)
 	if err != nil {
@@ -139,7 +140,7 @@ func (mg *MysqlGroup) queryExplain(ctx *sqlContext, rawSQL string) (*SQLExplainR
 //
 // rows: Number of rows matched by the expression
 // filtered: Estimated filter rate after WHERE condition filtering on the data output by the storage engine
-func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) {
+func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows) ([]ExplainRow, error) {
 
 	// Different MySQL version has different columns define
 	var selectType, table, partitions, accessType, possibleKeys, key, keyLen, ref, extra, rows, filtered []byte
@@ -206,7 +207,7 @@ func parseExplainRows(ctx *sqlContext, resRows *sql.Rows) ([]ExplainRow, error) 
 	return analyzeExplainRows(ctx, explainRows), nil
 }
 
-func analyzeExplainRows(ctx *sqlContext, explainRows []ExplainRow) []ExplainRow {
+func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow) []ExplainRow {
 	// translate
 	// SelectType
 	for i := range explainRows {
@@ -296,7 +297,7 @@ func analyzeExplainRows(ctx *sqlContext, explainRows []ExplainRow) []ExplainRow 
 	return explainRows
 }
 
-func (mg *MysqlGroup) lastQueryCost(ctx *sqlContext) (float64, error) {
+func (mg *MysqlGroup) lastQueryCost(ctx *db.DBContext) (float64, error) {
 	row, err := mg.instance.mysql.QueryContext(ctx.Context, "SHOW SESSION STATUS LIKE 'last_query_cost'")
 	if err != nil {
 		return 0, err

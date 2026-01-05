@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/helper"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/pingcap/tidb/pkg/parser/ast"
@@ -102,7 +104,7 @@ func sqlWhereIndexInvalidHandler(ctx *RuleHandlerCtx) {
 
 	addResultIfIsIndexColumn := func(rule *AuditRuleItem, tables []*tableSourceDefInfo, col *ast.ColumnNameExpr, parentExpr ast.ExprNode) bool {
 		for _, table := range tables {
-			idxCol := table.Table.GetIndexCol(col.Name.Name.O)
+			idxCol := table.Meta.GetIndexByCol(col.Name.Name.O)
 			if len(idxCol) != 0 {
 				ctx.AddResults(&SQLAuditRuleResult{
 					Rule: rule,
@@ -216,7 +218,7 @@ func sqlWhereOpColumnHandler(ctx *RuleHandlerCtx) {
 	}
 
 	// operator or function on index column
-	sqlWhereCheckOpColumnHandler := func(ctx *RuleHandlerCtx, checkFun func(table *tableDefInfo, col *ast.ColumnNameExpr, parentExpr ast.ExprNode) bool) {
+	sqlWhereCheckOpColumnHandler := func(ctx *RuleHandlerCtx, checkFun func(table *db.TableMeta, col *ast.ColumnNameExpr, parentExpr ast.ExprNode) bool) {
 		walkSQLTableNameWhere(ctx, func(tableWhereInfo *helper.TableWhereInfo, tables []*tableSourceDefInfo) {
 			colOpVisitor := &helper.ColumnOpVisitor{}
 			tableWhereInfo.WhereExpr.Accept(colOpVisitor)
@@ -228,7 +230,7 @@ func sqlWhereOpColumnHandler(ctx *RuleHandlerCtx) {
 					if col.Name.Table.O != "" && !table.IsTable(col.Name.Table.O) {
 						continue
 					}
-					if checkFun(table.Table, col, colOpVisitor.ParentExpr[i]) {
+					if checkFun(table.Meta, col, colOpVisitor.ParentExpr[i]) {
 						return
 					}
 				}
@@ -236,7 +238,7 @@ func sqlWhereOpColumnHandler(ctx *RuleHandlerCtx) {
 		})
 	}
 
-	sqlWhereCheckOpColumnHandler(ctx, func(table *tableDefInfo, col *ast.ColumnNameExpr, parentExpr ast.ExprNode) bool {
+	sqlWhereCheckOpColumnHandler(ctx, func(table *db.TableMeta, col *ast.ColumnNameExpr, parentExpr ast.ExprNode) bool {
 		ctx.AddResults(&SQLAuditRuleResult{
 			Rule: rule,
 			Pos:  col.OriginTextPosition(),
@@ -260,7 +262,7 @@ func walkSQLTableNameWhere(ctx *RuleHandlerCtx, walk func(tableWhereInfo *helper
 	for _, tableWhereInfo := range tableWhereVisitor.Tables {
 		tableInfo := []*tableSourceDefInfo{}
 		for _, table := range tableWhereInfo.Tables {
-			ti, err := ctx.ctx.GetSchemaTableSourceInfo(table)
+			ti, err := GetSchemaTableDefInfo(ctx.dbCtx, table)
 			if err != nil {
 				slog.Error("GetSchemaTableInfo error", "error", err, "table", table.OriginalText())
 				continue
@@ -386,6 +388,289 @@ func sqlWhereCompareNullHandler(ctx *RuleHandlerCtx) {
 	}
 }
 
+// colType is columnType MySQL
+func indexColDTCmpValue(colDataType string, value *test_driver.ValueExpr) bool {
+	valueType := value.GetType()
+	// 失效：
+	// - 字符串类型索引列 vs 数值类型值
+	// - DECIMAL / NUMERIC 索引列 vs FLOAT / DOUBLE 值
+	// - 时间类型索引列 vs 不同时间类型值
+	//   - DATE      vs DATETIME
+	//   - DATE      vs TIMESTAMP
+	//   - DATETIME  vs DATE
+	//   - TIMESTAMP vs DATE
+	//   - TIME      vs DATETIME
+	//   - YEAR      vs DATE
+	// - 数值类型索引列 vs 字符串值（非法或非标准）
+	// - 二进制索引列 vs 非二进制值
+	// - JSON 索引列 vs 任意值
+
+	// 安全：
+	// - 数值索引列 vs 字符串常量
+	// - 字符串索引列 vs 字符串
+	// - 时间索引列 vs 同类型字面量
+	switch colDataType {
+	// 字符串类型索引列 vs 数值类型值
+	case db.ColDataTypeVarchar, db.ColDataTypeChar, db.ColDataTypeText, db.ColDataTypeTinytext, db.ColDataTypeMediumtext, db.ColDataTypeLongtext, db.ColDataTypeSet, db.ColDataTypeEnum:
+		switch valueType.GetType() {
+		case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny:
+			return false
+		case mysql_type.TypeFloat, mysql_type.TypeDouble, mysql_type.TypeNewDecimal:
+			return false
+		}
+	case db.ColDataTypeNumeric, db.ColDataTypeDecimal:
+		switch valueType.GetType() {
+		case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
+			val := value.Datum.GetString()
+			_, err := strconv.ParseInt(val, 10, 64)
+			if err != nil {
+				return false
+			}
+			return true
+		case mysql_type.TypeGeometry,
+			mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet,
+			mysql_type.TypeDate, mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeYear, mysql_type.TypeNewDate, mysql_type.TypeDuration,
+			mysql_type.TypeNull:
+			return false
+		}
+	case db.ColDataTypeDate:
+		switch valueType.GetType() {
+		case mysql_type.TypeTiny, mysql_type.TypeShort, mysql_type.TypeLong, mysql_type.TypeLonglong, mysql_type.TypeInt24,
+			mysql_type.TypeFloat, mysql_type.TypeDouble, mysql_type.TypeNewDecimal,
+			mysql_type.TypeString, mysql_type.TypeVarString,
+			mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob,
+			mysql_type.TypeGeometry, mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet,
+			mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeDuration,
+			mysql_type.TypeNull:
+			return false
+		}
+	case db.ColDataTypeDatetime:
+		switch valueType.GetType() {
+		case mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob, mysql_type.TypeGeometry,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet, mysql_type.TypeNull:
+			return false
+		case mysql_type.TypeTiny, mysql_type.TypeShort, mysql_type.TypeLong, mysql_type.TypeLonglong, mysql_type.TypeInt24,
+			mysql_type.TypeFloat, mysql_type.TypeDouble, mysql_type.TypeNewDecimal, mysql_type.TypeString, mysql_type.TypeVarString:
+			// 可能失效
+		case mysql_type.TypeDate, mysql_type.TypeNewDate, mysql_type.TypeYear, mysql_type.TypeDuration, mysql_type.TypeTimestamp:
+			// 可能失效
+		}
+	case db.ColDataTypeTimestamp:
+		switch valueType.GetType() {
+		case mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob, mysql_type.TypeGeometry,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet, mysql_type.TypeNull:
+			return false
+		case mysql_type.TypeDate, mysql_type.TypeYear, mysql_type.TypeDuration, mysql_type.TypeNewDate:
+			return false
+		case mysql_type.TypeTiny, mysql_type.TypeShort, mysql_type.TypeLong, mysql_type.TypeLonglong, mysql_type.TypeInt24,
+			mysql_type.TypeFloat, mysql_type.TypeDouble, mysql_type.TypeNewDecimal:
+			// 可能失效
+		case mysql_type.TypeString, mysql_type.TypeVarString:
+			// 可能失效
+		}
+	case db.ColDataTypeTime:
+		switch valueType.GetType() {
+		case mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob, mysql_type.TypeGeometry,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet, mysql_type.TypeNull,
+			mysql_type.TypeDate, mysql_type.TypeNewDate, mysql_type.TypeYear, mysql_type.TypeDatetime, mysql_type.TypeTimestamp:
+			return false
+		case mysql_type.TypeTiny, mysql_type.TypeShort, mysql_type.TypeLong, mysql_type.TypeLonglong, mysql_type.TypeInt24,
+			mysql_type.TypeFloat, mysql_type.TypeDouble, mysql_type.TypeNewDecimal:
+			// 可能失效
+		case mysql_type.TypeString, mysql_type.TypeVarString:
+			// 可能失效
+		}
+	case db.ColDataTypeYear:
+		switch valueType.GetType() {
+		case mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob, mysql_type.TypeGeometry,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet, mysql_type.TypeNull:
+			return false
+		case mysql_type.TypeDuration:
+			return false
+		case mysql_type.TypeString, mysql_type.TypeVarString:
+			_, err := strconv.ParseInt(value.GetDatumString(), 10, 64)
+			if err != nil {
+				return false
+			}
+		}
+	case db.ColDataTypeInt, db.ColDataTypeInteger, db.ColDataTypeSmallint, db.ColDataTypeTinyint, db.ColDataTypeBigint, db.ColDataTypeMediumint:
+		switch valueType.GetType() {
+		case mysql_type.TypeTinyBlob, mysql_type.TypeMediumBlob, mysql_type.TypeLongBlob, mysql_type.TypeBlob, mysql_type.TypeGeometry,
+			mysql_type.TypeJSON, mysql_type.TypeEnum, mysql_type.TypeSet, mysql_type.TypeNull, mysql_type.TypeDate, mysql_type.TypeNewDate,
+			mysql_type.TypeYear, mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeDuration:
+			return false
+		case mysql_type.TypeString, mysql_type.TypeVarString:
+			_, err := strconv.ParseInt(value.GetDatumString(), 10, 64)
+			if err != nil {
+				return false
+			}
+			// 可能失效
+		}
+	}
+	return true
+}
+
+// indexColDTCmpColDT compares two column data types to determine if index will be invalidated
+// colA is the index column data type, colB is the compared column data type
+// Returns false if the comparison may cause index invalidation
+func indexColDTCmpColDT(colA string, colB string) bool {
+	// 同类型比较，索引有效
+	if colA == colB {
+		return true
+	}
+
+	// 定义类型分组
+	isStringType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeVarchar, db.ColDataTypeChar, db.ColDataTypeText,
+			db.ColDataTypeTinytext, db.ColDataTypeMediumtext, db.ColDataTypeLongtext:
+			return true
+		}
+		return false
+	}
+
+	isIntegerType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeInt, db.ColDataTypeInteger, db.ColDataTypeSmallint,
+			db.ColDataTypeTinyint, db.ColDataTypeBigint, db.ColDataTypeMediumint:
+			return true
+		}
+		return false
+	}
+
+	isFloatType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeFloat, db.ColDataTypeDouble, db.ColDataTypeReal:
+			return true
+		}
+		return false
+	}
+
+	isDecimalType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeDecimal, db.ColDataTypeNumeric:
+			return true
+		}
+		return false
+	}
+
+	isBinaryType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeVarbinary, db.ColDataTypeTinyblob, db.ColDataTypeBlob,
+			db.ColDataTypeMediumblob, db.ColDataTypeLONGBLOB:
+			return true
+		}
+		return false
+	}
+
+	isDateTimeType := func(dt string) bool {
+		switch dt {
+		case db.ColDataTypeDatetime, db.ColDataTypeTimestamp, db.ColDataTypeDate,
+			db.ColDataTypeTime, db.ColDataTypeYear:
+			return true
+		}
+		return false
+	}
+
+	// 失效：字符串类型索引列 vs 数值类型列
+	if isStringType(colA) {
+		if isIntegerType(colB) || isFloatType(colB) || isDecimalType(colB) {
+			return false
+		}
+	}
+
+	// 失效：DECIMAL / NUMERIC 索引列 vs FLOAT / DOUBLE 列
+	if isDecimalType(colA) {
+		if isFloatType(colB) {
+			return false
+		}
+		if isBinaryType(colB) || isDateTimeType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet {
+			return false
+		}
+	}
+
+	// 失效：时间类型索引列 vs 不同时间类型列
+	switch colA {
+	case db.ColDataTypeDate:
+		switch colB {
+		case db.ColDataTypeDatetime, db.ColDataTypeTimestamp, db.ColDataTypeTime:
+			return false
+		}
+		if isIntegerType(colB) || isFloatType(colB) || isDecimalType(colB) || isStringType(colB) || isBinaryType(colB) {
+			return false
+		}
+	case db.ColDataTypeDatetime:
+		if isBinaryType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet {
+			return false
+		}
+	case db.ColDataTypeTimestamp:
+		switch colB {
+		case db.ColDataTypeDate, db.ColDataTypeYear, db.ColDataTypeTime:
+			return false
+		}
+		if isBinaryType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet {
+			return false
+		}
+	case db.ColDataTypeTime:
+		switch colB {
+		case db.ColDataTypeDate, db.ColDataTypeYear, db.ColDataTypeDatetime, db.ColDataTypeTimestamp:
+			return false
+		}
+		if isBinaryType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet {
+			return false
+		}
+	case db.ColDataTypeYear:
+		if isBinaryType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet || colB == db.ColDataTypeTime {
+			return false
+		}
+	}
+
+	// 失效：整数类型索引列 vs 不兼容类型
+	if isIntegerType(colA) {
+		if isBinaryType(colB) || isDateTimeType(colB) {
+			return false
+		}
+		if colB == db.ColDataTypeEnum || colB == db.ColDataTypeSet {
+			return false
+		}
+	}
+
+	// 失效：二进制类型索引列 vs 非二进制类型
+	if isBinaryType(colA) {
+		if !isBinaryType(colB) {
+			return false
+		}
+	}
+
+	// 失效：ENUM/SET 索引列 vs 数值/时间/二进制类型
+	if colA == db.ColDataTypeEnum || colA == db.ColDataTypeSet {
+		if isIntegerType(colB) || isFloatType(colB) || isDecimalType(colB) {
+			return false
+		}
+		if isDateTimeType(colB) || isBinaryType(colB) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 
 	// A and ((B or C) and (D or (E and F)))
@@ -423,12 +708,12 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 	visitor := &helper.TableNameWhereVisitor{}
 	ctx.node.Accept(visitor)
 
-	getTables := func(col *ast.ColumnNameExpr, tables []*tableSourceDefInfo) *tableSourceDefInfo {
+	getTables := func(col *ast.ColumnNameExpr, tables []*db.TableMeta) *db.TableMeta {
 		for _, table := range tables {
-			if col.Name.Schema.O != "" && col.Name.Schema.O == table.SchemaName() {
+			if col.Name.Schema.O != "" && col.Name.Schema.O == table.Schema {
 				continue
 			}
-			if col.Name.Table.O != "" && !table.IsTable(col.Name.Table.O) {
+			if col.Name.Table.O != "" && col.Name.Table.O != table.Name {
 				continue
 			}
 			return table
@@ -436,7 +721,7 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 		return nil
 	}
 
-	checkColValType := func(colExpr *ast.ColumnNameExpr, value ast.ExprNode, tables []*tableSourceDefInfo) {
+	checkColValType := func(colExpr *ast.ColumnNameExpr, value ast.ExprNode, tables []*db.TableMeta) {
 		if colExpr == nil || value == nil {
 			return
 		}
@@ -445,7 +730,7 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 		if table == nil {
 			return
 		}
-		col := table.Table.GetColumn(colExpr.Name.Name.O)
+		col := table.GetColumn(colExpr.Name.Name.O)
 		if col == nil {
 			return
 		}
@@ -457,6 +742,16 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 			valueFieldTp = v.GetType()
 			valueDatum = v.Datum
 			valueName = fmt.Sprintf("%v", valueDatum.GetValue())
+			if !indexColDTCmpValue(col.DataType, v) {
+				ctx.AddResults(&SQLAuditRuleResult{
+					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
+						"ColumnName": col.Name,
+						"ColumnType": col.DataType,
+						"ValueName":  valueName,
+						"ValueType":  v.GetType().String(),
+					}),
+				})
+			}
 		} else {
 			colB, ok := value.(*ast.ColumnNameExpr)
 			if !ok {
@@ -466,90 +761,25 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 			if table == nil {
 				return
 			}
-			tableCol := table.Table.GetColumn(col.Name.Name.O)
+			tableCol := table.GetColumn(col.Name)
 			if tableCol == nil {
 				return
 			}
-			valueName = colB.Name.String()
-			valueFieldTp = tableCol.Tp
-		}
-		colTp := col.Tp.GetType()
-		if valueFieldTp == nil || colTp == valueFieldTp.GetType() {
-			return
-		}
-
-		switch colTp {
-		case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny,
-			mysql_type.TypeFloat, mysql_type.TypeDouble:
-
-		case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
-			switch valueFieldTp.GetType() {
-			/* String column vs number → full table scan */
-			case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny,
-				mysql_type.TypeFloat, mysql_type.TypeDouble:
+			if !indexColDTCmpColDT(col.DataType, tableCol.DataType) {
 				ctx.AddResults(&SQLAuditRuleResult{
 					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
-						"ColumnName": col.Name.String(),
-						"ColumnType": col.Tp.String(),
+						"ColumnName": col.Name,
+						"ColumnType": col.DataType,
 						"ValueName":  valueName,
 						"ValueType":  valueFieldTp.String(),
 					}),
 				})
 			}
-		case mysql_type.TypeDate, mysql_type.TypeDatetime, mysql_type.TypeTimestamp, mysql_type.TypeYear, mysql_type.TypeNewDate:
-			/* Date/time column vs float → index invalidation */
-			switch valueFieldTp.GetType() {
-			case mysql_type.TypeFloat, mysql_type.TypeDouble:
-				ctx.AddResults(&SQLAuditRuleResult{
-					Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
-						"ColumnName": col.Name.String(),
-						"ColumnType": col.Tp.String(),
-						"ValueName":  valueName,
-						"ValueType":  valueFieldTp.String(),
-					}),
-				})
-			case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
-
-			}
-		case mysql_type.TypeNewDecimal:
-		case mysql_type.TypeEnum:
-			if valueDatum.Kind() == test_driver.KindNull {
-				return
-			}
-			elems := col.Tp.GetElems()
-			if len(elems) == 0 {
-				return
-			}
-
-			switch valueFieldTp.GetType() {
-			case mysql_type.TypeInt24, mysql_type.TypeLonglong, mysql_type.TypeLong, mysql_type.TypeShort, mysql_type.TypeTiny:
-				if valueDatum.GetInt64() <= int64(len(elems)) {
-					return
-				}
-			case mysql_type.TypeString, mysql_type.TypeVarString, mysql_type.TypeVarchar:
-				key := valueDatum.GetString()
-				for _, elem := range elems {
-					if key == elem {
-						return
-					}
-				}
-			}
-			ctx.AddResults(&SQLAuditRuleResult{
-				Msg: locale.Localize(ctx.GetLanguage(), locale.SQLRuleWhereCheckIndexColValTypeMessage, map[string]interface{}{
-					"ColumnName": col.Name.String(),
-					"ColumnType": col.Tp.String(),
-					"ValueName":  valueName,
-					"ValueType":  valueFieldTp.String(),
-				}),
-			})
-		case mysql_type.TypeSet:
-		case mysql_type.TypeBit:
 		}
-
 	}
 
-	var checkTypes func(node ast.ExprNode, tables []*tableSourceDefInfo) bool
-	checkTypes = func(node ast.ExprNode, tables []*tableSourceDefInfo) bool {
+	var checkTypes func(node ast.ExprNode, tables []*db.TableMeta) bool
+	checkTypes = func(node ast.ExprNode, tables []*db.TableMeta) bool {
 		if node == nil || len(tables) == 0 {
 			return true
 		}
@@ -575,8 +805,8 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 		return true
 	}
 
-	var checkIndex func(node ast.ExprNode, tables []*tableSourceDefInfo) bool
-	checkIndex = func(node ast.ExprNode, tables []*tableSourceDefInfo) bool {
+	var checkIndex func(node ast.ExprNode, tables []*db.TableMeta) bool
+	checkIndex = func(node ast.ExprNode, tables []*db.TableMeta) bool {
 		if node == nil {
 			return true
 		}
@@ -601,7 +831,7 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 					for _, col := range cols {
 						table := getTables(col, tables)
 						if table != nil {
-							idxCol := table.Table.GetIndexCol(col.Name.Name.O)
+							idxCol := table.GetIndexByCol(col.Name.Name.O)
 							return len(idxCol) > 0
 						}
 					}
@@ -615,14 +845,14 @@ func sqlWhereCheckIndexHandler(ctx *RuleHandlerCtx) {
 	}
 
 	for _, whereInfo := range visitor.Tables {
-		tables := []*tableSourceDefInfo{}
+		tables := []*db.TableMeta{}
 		for _, table := range whereInfo.Tables {
-			tableInfo, err := ctx.ctx.GetSchemaTableSourceInfo(table)
+			tableMeta, err := GetSchemaTableMeta(ctx.dbCtx, table)
 			if err != nil {
 				slog.Error("GetSchemaTableInfo error", "error", err, "table", table.OriginalText())
 				continue
 			}
-			tables = append(tables, tableInfo)
+			tables = append(tables, tableMeta)
 		}
 
 		if hasIndexColRule != nil {
@@ -819,7 +1049,7 @@ func sqlWhereCombineIndexHandler(ctx *RuleHandlerCtx) {
 	for _, whereInfo := range visitor.Tables {
 		tables := []*tableSourceDefInfo{}
 		for _, table := range whereInfo.Tables {
-			tableInfo, err := ctx.ctx.GetSchemaTableSourceInfo(table)
+			tableInfo, err := GetSchemaTableDefInfo(ctx.dbCtx, table)
 			if err != nil {
 				slog.Error("GetSchemaTableInfo error", "error", err, "table", table.OriginalText())
 				continue

@@ -204,7 +204,7 @@ var (
 	SQLRuleJoinOnColTypeAnnotation = &i18n.Message{ID: "SQLRuleJoinOnColTypeAnnotation", Other: "Different column types in ON condition of table join"}
 	SQLRuleJoinOnColTypeMessage    = &i18n.Message{ID: "SQLRuleJoinOnColTypeMessage", Other: "Different column types exist in ON condition of table join"}
 
-	SQLRuleJoinOnColCharsetDesc       = &i18n.Message{ID: "SQLRuleJoinOnColCharsetDesc", Other: "Different charset in join condition columns may cause index invalidation"}
+	SQLRuleJoinOnColCharsetDesc       = &i18n.Message{ID: "SQLRuleJoinOnColCharsetDesc", Other: "Different charset in join condition columns may cause index invalidation : columns({{.Columns}})"}
 	SQLRuleJoinOnColCharsetAnnotation = &i18n.Message{ID: "SQLRuleJoinOnColCharsetAnnotation", Other: "Different charset in join condition columns may cause index invalidation"}
 	SQLRuleJoinOnColCharsetMessage    = &i18n.Message{ID: "SQLRuleJoinOnColCharsetMessage", Other: "Different charsets in table join cause implicit type conversion, which may invalidate indexes or produce unexpected join results"}
 )

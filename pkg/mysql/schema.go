@@ -3,6 +3,7 @@ package mysql
 import (
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/pingcap/tidb/pkg/parser/ast"
 )
 
@@ -86,34 +87,35 @@ func (t *tableDefInfo) GetCompositeIndexCol(name string) []*tableIndexInfo {
 }
 
 type tableSourceDefInfo struct {
-	Table   *tableDefInfo
+	//Table   *tableDefInfo
+	Meta    *db.TableMeta
 	AsNameO string
 	AsNameL string
 }
 
-func (t *tableSourceDefInfo) GetColumn(col *ast.ColumnName) *columnInfo {
-	return t.Table.GetColumn(col.Name.O)
+func (t *tableSourceDefInfo) GetColumn(col *ast.ColumnName) *db.TableColumnMeta {
+	return t.Meta.GetColumn(col.Name.O)
 }
 
-func (t *tableSourceDefInfo) VisitColumns(f func(col *columnInfo)) {
-	for _, col := range t.Table.Table.Columns {
+func (t *tableSourceDefInfo) VisitColumns(f func(col *db.TableColumnMeta)) {
+	for _, col := range t.Meta.Columns {
 		f(col)
 	}
 }
 
 func (t *tableSourceDefInfo) SchemaName() string {
-	return t.Table.SchemaName
+	return t.Meta.Schema
 }
 
 func (t *tableSourceDefInfo) IsSchemaName(name string) bool {
-	return name == t.Table.SchemaName
+	return name == t.Meta.Schema
 }
 
 func (t *tableSourceDefInfo) IsTable(name string) bool {
 	if t.AsNameO != "" {
 		return name == t.AsNameO || name == t.AsNameL
 	}
-	return name == t.Table.TableNameO || name == t.Table.TableNameL
+	return name == t.Meta.Name
 }
 
 func (t *tableDefInfo) FullName() string {
@@ -125,23 +127,23 @@ func (t *tableDefInfo) IsExpired() bool {
 }
 
 type tableSourceDefInfos struct {
-	tableSourceDefInfos []*tableSourceDefInfo
+	tableSourceDefInfos []*db.TableMeta
 }
 
 func (t *tableSourceDefInfos) Len() int {
 	return len(t.tableSourceDefInfos)
 }
 
-func (t *tableSourceDefInfos) AddTable(tableSourceDefInfo *tableSourceDefInfo) {
+func (t *tableSourceDefInfos) AddTable(tableSourceDefInfo *db.TableMeta) {
 	t.tableSourceDefInfos = append(t.tableSourceDefInfos, tableSourceDefInfo)
 }
 
-func (t *tableSourceDefInfos) GetTableByCol(col *ast.ColumnName) *tableSourceDefInfo {
+func (t *tableSourceDefInfos) GetTableByCol(col *ast.ColumnName) *db.TableMeta {
 	for _, table := range t.tableSourceDefInfos {
-		if col.Schema.O != "" && !table.IsSchemaName(col.Schema.O) {
+		if col.Schema.O != "" && col.Schema.O != table.Schema {
 			continue
 		}
-		if col.Table.O != "" && !table.IsTable(col.Table.O) {
+		if col.Table.O != "" && col.Table.O != table.Name {
 			continue
 		}
 		return table
@@ -149,13 +151,13 @@ func (t *tableSourceDefInfos) GetTableByCol(col *ast.ColumnName) *tableSourceDef
 	return nil
 }
 
-func (t *tableSourceDefInfos) FindTablesHaveCol(col *ast.ColumnName) []*tableSourceDefInfo {
-	var tables []*tableSourceDefInfo
+func (t *tableSourceDefInfos) FindTablesHaveCol(col *ast.ColumnName) []*db.TableMeta {
+	var tables []*db.TableMeta
 	for _, table := range t.tableSourceDefInfos {
-		if col.Schema.O != "" && !table.IsSchemaName(col.Schema.O) {
+		if col.Schema.O != "" && col.Schema.O != table.Schema {
 			continue
 		}
-		if col.Table.O != "" && !table.IsTable(col.Table.O) {
+		if col.Table.O != "" && col.Table.O != table.Name {
 			continue
 		}
 		tables = append(tables, table)
@@ -163,10 +165,10 @@ func (t *tableSourceDefInfos) FindTablesHaveCol(col *ast.ColumnName) []*tableSou
 	return tables
 }
 
-func (t *tableSourceDefInfos) GetColumn(col *ast.ColumnName) *columnInfo {
+func (t *tableSourceDefInfos) GetColumn(col *ast.ColumnName) *db.TableColumnMeta {
 	table := t.GetTableByCol(col)
 	if table == nil {
 		return nil
 	}
-	return table.Table.GetColumn(col.Name.O)
+	return table.GetColumn(col.OrigColName())
 }

@@ -11,6 +11,7 @@ import (
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
@@ -33,7 +34,6 @@ type SQLIndexSuggestion struct {
 	SuggestionText string             `json:"suggestion_text"`
 	Explain        *SQLExplainResult  `json:"explain"`
 }
-
 
 func (is *SQLIndexSuggestion) FormatMarkdownText(lang string) string {
 
@@ -74,8 +74,8 @@ type Context struct {
 
 // Audit SQL audits the given SQL statement and returns the audit result
 func (mg *MysqlGroup) Audit(ctx *Context, sql string) (*SQLAuditResult, error) {
-	sqlCtx := mg.newSQLContext(ctx)
-	return mg.auditSQL(sqlCtx, sql)
+	dbCtx := mg.newDBContext(ctx)
+	return mg.auditSQL(dbCtx, sql)
 }
 
 type SuggestIndexOption func(*indexSuggestOptions)
@@ -99,19 +99,18 @@ func (mg *MysqlGroup) SuggestIndex(ctx *Context, sql string, options ...SuggestI
 		option(opts)
 	}
 
-	sqlCtx := mg.newSQLContext(ctx)
-	expRes, err := mg.queryExplain(sqlCtx, sql)
+	dbCtx := mg.newDBContext(ctx)
+	expRes, err := mg.queryExplain(dbCtx, sql)
 	if err != nil {
 		return nil, err
 	}
 
-	node, err := sqlCtx.sqlParser.ParseOneStmt(sql, sqlCtx.GetCharset(), sqlCtx.GetCollation())
+	node, err := parseOneStmtWithCharset(sql, dbCtx.Charset, dbCtx.Collation)
 	if err != nil {
 		return nil, err
 	}
-	sqlCtx.astNode = node
 
-	suggestion, err := mg.suggestIndexByExplain(sqlCtx, expRes)
+	suggestion, err := mg.suggestIndexByExplain(dbCtx, node, expRes)
 	if err != nil {
 		return nil, err
 	}
@@ -136,10 +135,12 @@ func (mg *MysqlGroup) ExplainSQL(ctx *Context, sql string) (*SQLExplainResult, e
 // 	}
 // }
 
-func (mg *MysqlGroup) auditSQL(ctx *sqlContext, sql string) (*SQLAuditResult, error) {
-	handlerCtx := newRuleHandlerCtx(ctx, mg.config.AuditRules, sql)
+func (mg *MysqlGroup) auditSQL(ctx *db.DBContext, sql string) (*SQLAuditResult, error) {
+	handlerCtx, err := newRuleHandlerCtx(ctx, mg.config.AuditRules, sql)
+	if err != nil {
+		return nil, err
+	}
 	handlerCtx.Execute()
-
 	return &handlerCtx.res, nil
 }
 
@@ -158,17 +159,31 @@ func (mg *MysqlGroup) newSQLContext(ctx *Context) *sqlContext {
 	}
 }
 
-func newRuleHandlerCtx(ctx *sqlContext, rules map[string]*AuditRuleItem, sql string) *RuleHandlerCtx {
+func (mg *MysqlGroup) newDBContext(ctx *Context) *db.DBContext {
+	dbCtx := db.NewDBContext(ctx.Context, mg.getMysqlInstance().db)
+	dbCtx.Language = ctx.Language
+	dbCtx.Schema = ctx.Schema
+	dbCtx.Charset = mg.getMysqlCharset()
+	dbCtx.Collation = mg.getMysqlCollation()
+	return dbCtx
+}
+
+func newRuleHandlerCtx(ctx *db.DBContext, rules map[string]*AuditRuleItem, sql string) (*RuleHandlerCtx, error) {
+	node, err := parseOneStmt(sql)
+	if err != nil {
+		return nil, err
+	}
+
 	handlerCtx := &RuleHandlerCtx{
-		ctx:  ctx,
-		node: ctx.astNode,
-		sql:  sql,
+		dbCtx: ctx,
+		node:  node,
+		sql:   sql,
 		res: SQLAuditResult{
 			Result: []*SQLAuditRuleResult{},
 		},
 		rules: rules,
 	}
-	return handlerCtx
+	return handlerCtx, nil
 }
 
 // MysqlInstanceConfig represents the configuration for a MySQL instance

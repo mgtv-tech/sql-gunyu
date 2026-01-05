@@ -99,9 +99,9 @@ func sqlOrderbyHandler(ctx *RuleHandlerCtx) {
 		return
 	}
 
-	var orderbyMaxColumnLength int
+	var orderbyMaxColumnLength int64
 	if ckColumnLengthRule != nil {
-		orderbyMaxColumnLength = ckColumnLengthRule.GetParam(SQLRuleOrderbyCheckColumnLengthParamMaxColumn).Value.(int)
+		orderbyMaxColumnLength = ckColumnLengthRule.GetParam(SQLRuleOrderbyCheckColumnLengthParamMaxColumn).Value.(int64)
 	}
 
 	if _, ok := ctx.node.(*ast.SelectStmt); !ok {
@@ -136,7 +136,7 @@ func sqlOrderbyHandler(ctx *RuleHandlerCtx) {
 					case *ast.ColumnNameExpr:
 						col := tables.GetColumn(x.Name)
 						if col != nil {
-							if col.Tp.GetFlen() > orderbyMaxColumnLength {
+							if col.CharacterMaximumLength > orderbyMaxColumnLength {
 								ctx.AddResults(&SQLAuditRuleResult{
 									Rule: ckColumnLengthRule,
 									Pos:  x.OriginTextPosition(),
