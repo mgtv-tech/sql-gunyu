@@ -187,25 +187,16 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 }
 
 // extractIndexNames extracts index names from strings like:
-// "idx_age" or "union(idx_age,idx_city)"
+// "idx_age" or "union(idx_age,idx_city)" or sort_union(idx_age,idx_city_age)
 func extractIndexNames(key string) []string {
 	if key == "" {
 		return nil
 	}
 
-	// union(idx_a,idx_b)
-	if strings.HasPrefix(key, "union(") && strings.HasSuffix(key, ")") {
-		inner := strings.TrimSuffix(strings.TrimPrefix(key, "union("), ")")
-		parts := strings.Split(inner, ",")
-
-		indexes := make([]string, 0, len(parts))
-		for _, p := range parts {
-			p = strings.TrimSpace(p)
-			if p != "" {
-				indexes = append(indexes, p)
-			}
-		}
-		return indexes
+	left := strings.Index(key, "(")
+	right := strings.Index(key, ")")
+	if left != -1 && right != -1 {
+		key = key[left+1 : right]
 	}
 	parts := strings.Split(key, ",")
 	indexes := make([]string, 0, len(parts))

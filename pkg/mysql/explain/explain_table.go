@@ -48,30 +48,32 @@ func newTableFromNode(parent *SQLAbstractTable, node ast.StmtNode) *SQLAbstractT
 		//top:       parent,
 		subTables: make([]*SQLAbstractTable, 0),
 		whereSubs: make([]*SQLAbstractTable, 0),
-		node:      node,
+		Ast: SQLAbstractTableAst{
+			node: node,
+		},
 	}
 	if parent != nil {
 		table.lowerTableName = parent.lowerTableName
 	}
 	switch stmt := node.(type) {
 	case *ast.SelectStmt:
-		table.fields = stmt.Fields
-		table.ords = stmt.OrderBy
-		table.group = stmt.GroupBy
-		table.whereExpr = stmt.Where
-		table.limit = stmt.Limit
+		table.Ast.fields = stmt.Fields
+		table.Ast.ords = stmt.OrderBy
+		table.Ast.group = stmt.GroupBy
+		table.Ast.whereExpr = stmt.Where
+		table.Ast.limit = stmt.Limit
 	case *ast.DeleteStmt:
-		table.whereExpr = stmt.Where
-		table.limit = stmt.Limit
-		table.ords = stmt.Order
+		table.Ast.whereExpr = stmt.Where
+		table.Ast.limit = stmt.Limit
+		table.Ast.ords = stmt.Order
 	case *ast.UpdateStmt:
-		table.whereExpr = stmt.Where
-		table.limit = stmt.Limit
-		table.ords = stmt.Order
+		table.Ast.whereExpr = stmt.Where
+		table.Ast.limit = stmt.Limit
+		table.Ast.ords = stmt.Order
 	case *ast.InsertStmt:
 	case *ast.SetOprStmt:
-		table.ords = stmt.OrderBy
-		table.limit = stmt.Limit
+		table.Ast.ords = stmt.OrderBy
+		table.Ast.limit = stmt.Limit
 	}
 
 	return table
@@ -926,7 +928,7 @@ func analyzeResultSetNode(node ast.ResultSetNode, parent *SQLAbstractTable, tabl
 			// 处理右边
 			rightTable := newTable(parent, nil)
 			analyzeResultSetNode(n.Right, rightTable, tableAccessMap)
-			parent.joinOn = n.On
+			parent.Ast.joinOn = n.On
 
 			// 将左右子表添加到父节点
 			if leftTable.astTableName != nil || len(leftTable.subTables) > 0 {
@@ -936,7 +938,7 @@ func analyzeResultSetNode(node ast.ResultSetNode, parent *SQLAbstractTable, tabl
 				parent.subTables = append(parent.subTables, rightTable)
 			}
 			if n.Using != nil {
-				parent.using = n.Using
+				parent.Ast.using = n.Using
 			}
 		} else {
 			// 只有左边，没有JOIN

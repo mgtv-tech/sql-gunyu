@@ -10,11 +10,13 @@ import (
 )
 
 func parseExplainJSON(t *testing.T, explainJson string) ExplainResult {
-	var result ExplainResult
+	result := ExplainJsonResult{}
 	if err := json.Unmarshal([]byte(explainJson), &result); err != nil {
 		t.Fatalf("Failed to parse EXPLAIN JSON: %v\nJSON: %s", err, explainJson)
 	}
-	return result
+
+	result2 := convertToQueryBlock(result.QueryBlock)
+	return ExplainResult{QueryBlock: result2}
 }
 
 // testParseSQLToNode 解析 SQL 语句
@@ -87,8 +89,8 @@ func TestExplain_SimpleSelect(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
 	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, "1.00", result.cost.QueryCost)
-	assert.Equal(t, "0.10", result.cost.EvalCost)
+	assert.Equal(t, 1.00, result.cost.QueryCost)
+	assert.Equal(t, 0.10, result.cost.EvalCost)
 }
 
 func TestExplain_SelectWithIndex(t *testing.T) {
@@ -141,8 +143,8 @@ func TestExplain_SelectWithIndex(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
 	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, "388.50", result.cost.QueryCost)
-	assert.Equal(t, "111.00", result.cost.EvalCost)
+	assert.Equal(t, 388.50, result.cost.QueryCost)
+	assert.Equal(t, 111.00, result.cost.EvalCost)
 
 }
 
@@ -229,7 +231,7 @@ func TestExplain_JoinQuery(t *testing.T) {
 	assert.Equal(t, "62636.14", result.cost.QueryCost)
 
 	// subTables
-	assert.NotNil(t, result.joinOn)
+	assert.NotNil(t, result.Ast.joinOn)
 	assert.Len(t, result.subTables, 2)
 	assert.Equal(t, "u", result.subTables[0].asName)
 	assert.NotNil(t, result.subTables[0].tableAccess)
@@ -238,8 +240,8 @@ func TestExplain_JoinQuery(t *testing.T) {
 	assert.Equal(t, "o", result.subTables[1].asName)
 	assert.NotNil(t, result.subTables[1].tableAccess)
 	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
-	assert.Equal(t, "17469.81", result.subTables[0].cost.ReadCost)
-	assert.Equal(t, "28696.45", result.subTables[1].cost.ReadCost)
+	assert.Equal(t, 17469.81, result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 28696.45, result.subTables[1].cost.ReadCost)
 
 }
 
@@ -325,8 +327,8 @@ func TestExplain_SubqueryInWhere(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "46630.77", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
+	assert.Equal(t, 46630.77, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
 	assert.Equal(t, "users", result.astTableName.Name.O)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
@@ -334,8 +336,8 @@ func TestExplain_SubqueryInWhere(t *testing.T) {
 	// whereSubs
 	assert.Len(t, result.whereSubs, 1)
 	assert.Equal(t, "orders", result.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "13373.18", result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "6593.47", result.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 13373.18, result.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 6593.47, result.whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.whereSubs[0].tableAccess)
 	assert.Equal(t, "orders", result.whereSubs[0].tableAccess.TableName)
 
@@ -417,8 +419,8 @@ func TestExplain_ExistsSubquery(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "58068.38", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
+	assert.Equal(t, 58068.38, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
 	assert.Equal(t, "users", result.astTableName.Name.O)
 	assert.Equal(t, "u", result.asName)
 	assert.NotNil(t, result.tableAccess)
@@ -430,8 +432,8 @@ func TestExplain_ExistsSubquery(t *testing.T) {
 	assert.Equal(t, "o", result.whereSubs[0].asName)
 	assert.NotNil(t, result.whereSubs[0].tableAccess)
 	assert.Equal(t, "o", result.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, "25024.05", result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "9982.70", result.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 25024.05, result.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 9982.70, result.whereSubs[0].cost.EvalCost)
 
 }
 
@@ -481,8 +483,8 @@ func TestExplain_OrderBy(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "10086.95", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
+	assert.Equal(t, 10086.95, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
 	assert.Equal(t, "users", result.astTableName.Name.O)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
@@ -535,12 +537,12 @@ func TestExplain_GroupByWithHaving(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "10086.95", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
+	assert.Equal(t, 10086.95, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
 	assert.Equal(t, "users", result.astTableName.Name.O)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
-	assert.NotNil(t, result.group)
+	assert.NotNil(t, result.Ast.group)
 
 }
 
@@ -590,8 +592,8 @@ func TestExplain_Distinct(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "3.25", result.cost.QueryCost)
-	assert.Equal(t, "2.75", result.cost.ReadCost)
+	assert.Equal(t, 3.25, result.cost.QueryCost)
+	assert.Equal(t, 2.75, result.cost.ReadCost)
 	assert.Equal(t, "users", result.astTableName.Name.O)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
@@ -686,17 +688,17 @@ func TestExplain_UnionQuery(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(setOprStmt, explainResult)
 
 	// subTables
-	assert.Equal(t, "10086.95", result.subTables[0].cost.QueryCost)
-	assert.Equal(t, "5373.95", result.subTables[0].cost.ReadCost)
-	assert.Equal(t, "4713.00", result.subTables[0].cost.EvalCost)
+	assert.Equal(t, 10086.95, result.subTables[0].cost.QueryCost)
+	assert.Equal(t, 5373.95, result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 4713.00, result.subTables[0].cost.EvalCost)
 	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "users", result.subTables[0].tableAccess.TableName)
-	assert.Equal(t, "5373.95", result.subTables[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 5373.95, result.subTables[0].tableAccess.CostInfo.ReadCost)
 
-	assert.Equal(t, "10086.95", result.subTables[1].cost.QueryCost)
-	assert.Equal(t, "5095.65", result.subTables[1].cost.ReadCost)
-	assert.Equal(t, "4991.30", result.subTables[1].cost.EvalCost)
+	assert.Equal(t, 10086.95, result.subTables[1].cost.QueryCost)
+	assert.Equal(t, 5095.65, result.subTables[1].cost.ReadCost)
+	assert.Equal(t, 4991.30, result.subTables[1].cost.EvalCost)
 	assert.Equal(t, "users", result.subTables[1].astTableName.Name.O)
 	assert.NotNil(t, result.subTables[1].tableAccess)
 	assert.Equal(t, "users", result.subTables[1].tableAccess.TableName)
@@ -879,39 +881,38 @@ func TestExplain_UnionQueryWithSubquery(t *testing.T) {
 	// 第一个 SELECT：带 EXISTS 子查询
 	firstSelect := result.subTables[0]
 	assert.Equal(t, "users", firstSelect.astTableName.Name.O)
-	assert.Equal(t, "46630.77", firstSelect.cost.QueryCost)
-	assert.Equal(t, "104.25", firstSelect.cost.ReadCost)
+	assert.Equal(t, 46630.77, firstSelect.cost.QueryCost)
+	assert.Equal(t, 104.25, firstSelect.cost.ReadCost)
 	assert.NotNil(t, firstSelect.tableAccess)
 	assert.Equal(t, "users", firstSelect.tableAccess.TableName)
-	assert.Equal(t, "104.25", firstSelect.tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 104.25, firstSelect.tableAccess.CostInfo.ReadCost)
 
 	// 第一个 SELECT 的 EXISTS 子查询（semi-join 优化为 first_match）
 	assert.Len(t, firstSelect.whereSubs, 1)
 	assert.Equal(t, "orders", firstSelect.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "13373.18", firstSelect.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "6593.47", firstSelect.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 13373.18, firstSelect.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 6593.47, firstSelect.whereSubs[0].cost.EvalCost)
 	assert.Equal(t, "orders", firstSelect.whereSubs[0].tableAccess.TableName)
 	assert.NotNil(t, firstSelect.whereSubs[0].tableAccess)
 	assert.Equal(t, "orders", firstSelect.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, "13373.18", firstSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 13373.18, firstSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
 
 	// 第二个 SELECT：带 IN 子查询
 	secondSelect := result.subTables[1]
 	assert.Equal(t, "users", secondSelect.astTableName.Name.O)
-	assert.Equal(t, "30847.97", secondSelect.cost.QueryCost)
-	assert.Equal(t, "4945.60", secondSelect.cost.ReadCost)
+	assert.Equal(t, 30847.97, secondSelect.cost.QueryCost)
+	assert.Equal(t, 4945.60, secondSelect.cost.ReadCost)
 	assert.NotNil(t, secondSelect.tableAccess)
 	assert.Equal(t, "users", secondSelect.tableAccess.TableName)
 
 	// 第二个 SELECT 的 IN 子查询（物化子查询）
 	assert.Len(t, secondSelect.whereSubs, 1)
 	assert.Equal(t, "orders", secondSelect.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "", secondSelect.whereSubs[0].cost.QueryCost)
-	assert.Equal(t, "17988.41", secondSelect.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "1978.24", secondSelect.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 17988.41, secondSelect.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 1978.24, secondSelect.whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, secondSelect.whereSubs[0].tableAccess)
 	assert.Equal(t, "orders", secondSelect.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, "17988.41", secondSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 17988.41, secondSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
 }
 
 // 解析带 JOIN 的 UNION SQL
@@ -1087,7 +1088,7 @@ func TestExplain_UnionQueryWithJoin(t *testing.T) {
 
 	// 第一个 SELECT：JOIN 查询 (u.age > 30)
 	firstSelect := result.subTables[0]
-	assert.NotNil(t, firstSelect.joinOn)
+	assert.NotNil(t, firstSelect.Ast.joinOn)
 	assert.Len(t, firstSelect.subTables, 2)
 	// 第一个 UNION 子查询的 cost
 	assert.Equal(t, "62636.14", firstSelect.cost.QueryCost)
@@ -1105,23 +1106,23 @@ func TestExplain_UnionQueryWithJoin(t *testing.T) {
 	// 验证第一个 SELECT 中表的 cost 信息
 	for _, subTable := range firstSelect.subTables {
 		if subTable.asName == "u" {
-			assert.Equal(t, "17469.81", subTable.cost.ReadCost)
-			assert.Equal(t, "4991.30", subTable.cost.EvalCost)
+			assert.Equal(t, 17469.81, subTable.cost.ReadCost)
+			assert.Equal(t, 4991.30, subTable.cost.EvalCost)
 			assert.NotNil(t, subTable.tableAccess)
 			assert.Equal(t, "u", subTable.tableAccess.TableName)
-			assert.Equal(t, "17469.81", subTable.tableAccess.CostInfo.ReadCost)
+			assert.Equal(t, 17469.81, subTable.tableAccess.CostInfo.ReadCost)
 		} else if subTable.asName == "o" {
-			assert.Equal(t, "28696.45", subTable.cost.ReadCost)
-			assert.Equal(t, "11478.58", subTable.cost.EvalCost)
+			assert.Equal(t, 28696.45, subTable.cost.ReadCost)
+			assert.Equal(t, 11478.58, subTable.cost.EvalCost)
 			assert.NotNil(t, subTable.tableAccess)
 			assert.Equal(t, "o", subTable.tableAccess.TableName)
-			assert.Equal(t, "28696.45", subTable.tableAccess.CostInfo.ReadCost)
+			assert.Equal(t, 28696.45, subTable.tableAccess.CostInfo.ReadCost)
 		}
 	}
 
 	// 第二个 SELECT：JOIN 查询 (o.amount > 500)
 	secondSelect := result.subTables[1]
-	assert.NotNil(t, secondSelect.joinOn)
+	assert.NotNil(t, secondSelect.Ast.joinOn)
 	assert.Len(t, secondSelect.subTables, 2)
 	// 第二个 UNION 子查询的 cost
 	assert.Equal(t, "43043.81", secondSelect.cost.QueryCost)
@@ -1137,17 +1138,17 @@ func TestExplain_UnionQueryWithJoin(t *testing.T) {
 	// 验证第二个 SELECT 中表的 cost 信息
 	for _, subTable := range secondSelect.subTables {
 		if subTable.asName == "o" {
-			assert.Equal(t, "13373.18", subTable.cost.ReadCost)
-			assert.Equal(t, "6593.47", subTable.cost.EvalCost)
+			assert.Equal(t, 13373.18, subTable.cost.ReadCost)
+			assert.Equal(t, 6593.47, subTable.cost.EvalCost)
 			assert.NotNil(t, subTable.tableAccess)
 			assert.Equal(t, "o", subTable.tableAccess.TableName)
-			assert.Equal(t, "13373.18", subTable.tableAccess.CostInfo.ReadCost)
+			assert.Equal(t, 13373.18, subTable.tableAccess.CostInfo.ReadCost)
 		} else if subTable.asName == "u" {
-			assert.Equal(t, "16483.68", subTable.cost.ReadCost)
-			assert.Equal(t, "6593.47", subTable.cost.EvalCost)
+			assert.Equal(t, 16483.68, subTable.cost.ReadCost)
+			assert.Equal(t, 6593.47, subTable.cost.EvalCost)
 			assert.NotNil(t, subTable.tableAccess)
 			assert.Equal(t, "u", subTable.tableAccess.TableName)
-			assert.Equal(t, "16483.68", subTable.tableAccess.CostInfo.ReadCost)
+			assert.Equal(t, 16483.68, subTable.tableAccess.CostInfo.ReadCost)
 		}
 	}
 }
@@ -1278,8 +1279,8 @@ func TestExplain_SubqueryInSelectList(t *testing.T) {
 	assert.NotNil(t, result.astTableName)
 	assert.Equal(t, "u", result.tableAccess.TableName)
 	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, "10086.95", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
+	assert.Equal(t, 10086.95, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
 }
 
 // 测试 UNION 子查询作为派生表
@@ -1419,31 +1420,31 @@ LIMIT 20;`
 	stmt := testParseSQLToNode(t, query)
 	result := AnalyzeExplainToAbstractTable(stmt, explainResult)
 
-	assert.Equal(t, "1983.62", result.cost.QueryCost)
-	assert.NotNil(t, result.ords)
+	assert.Equal(t, 1983.62, result.cost.QueryCost)
+	assert.NotNil(t, result.Ast.ords)
 
 	assert.Len(t, result.subTables, 1)
 	assert.Equal(t, "u", result.subTables[0].asName)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
-	assert.Equal(t, "222.62", result.subTables[0].tableAccess.CostInfo.ReadCost)
-	assert.Equal(t, "222.62", result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 222.62, result.subTables[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 222.62, result.subTables[0].cost.ReadCost)
 
 	uSubs := result.subTables[0].subTables
 	assert.Len(t, uSubs, 2)
 	assert.Equal(t, "orders", uSubs[0].astTableName.Name.O)
-	assert.Equal(t, "19966.65", uSubs[0].cost.QueryCost)
-	assert.Equal(t, "19307.30", uSubs[0].cost.ReadCost)
+	assert.Equal(t, 19966.65, uSubs[0].cost.QueryCost)
+	assert.Equal(t, 19307.30, uSubs[0].cost.ReadCost)
 	assert.NotNil(t, uSubs[0].tableAccess)
 	assert.Equal(t, "orders", uSubs[0].tableAccess.TableName)
-	assert.Equal(t, "19307.30", uSubs[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 19307.30, uSubs[0].tableAccess.CostInfo.ReadCost)
 
 	assert.Equal(t, "logs", uSubs[1].astTableName.Name.O)
-	assert.Equal(t, "30225.80", uSubs[1].cost.QueryCost)
-	assert.Equal(t, "29124.06", uSubs[1].cost.ReadCost)
+	assert.Equal(t, 30225.80, uSubs[1].cost.QueryCost)
+	assert.Equal(t, 29124.06, uSubs[1].cost.ReadCost)
 	assert.NotNil(t, uSubs[1].tableAccess)
 	assert.Equal(t, "logs", uSubs[1].tableAccess.TableName)
-	assert.Equal(t, "29124.06", uSubs[1].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 29124.06, uSubs[1].tableAccess.CostInfo.ReadCost)
 
 }
 
@@ -1485,7 +1486,7 @@ func TestExplain_DeleteStatement(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(deleteStmt, explainResult)
 
 	assert.Equal(t, "logs", result.astTableName.Name.O)
-	assert.NotNil(t, result.whereExpr)
+	assert.NotNil(t, result.Ast.whereExpr)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "logs", result.tableAccess.TableName)
 }
@@ -1528,7 +1529,7 @@ func TestExplain_UpdateStatement(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(updateStmt, explainResult)
 
 	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.whereExpr)
+	assert.NotNil(t, result.Ast.whereExpr)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
 }
@@ -1648,21 +1649,78 @@ func TestExplain_Join(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
 	// cost
-	assert.Equal(t, "43043.81", result.cost.QueryCost)
+	assert.Equal(t, 43043.81, result.cost.QueryCost)
 	assert.Equal(t, "", result.cost.PrefixCost)
 
 	// subTables
-	assert.NotNil(t, result.ords)
-	assert.NotNil(t, result.joinOn)
+	assert.NotNil(t, result.Ast.ords)
+	assert.NotNil(t, result.Ast.joinOn)
 	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, "16483.68", result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 16483.68, result.subTables[0].cost.ReadCost)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
 
 	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, "13373.18", result.subTables[1].cost.ReadCost)
+	assert.Equal(t, 13373.18, result.subTables[1].cost.ReadCost)
 	assert.NotNil(t, result.subTables[1].tableAccess)
 	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
+
+}
+
+func TestExplain_IndexMerge(t *testing.T) {
+
+	query := "SELECT * FROM users FORCE INDEX (idx_age, idx_city) WHERE age = 25 OR city = 'Beijing';"
+	explainJson := `{
+  "query_block": {
+    "select_id": 1,
+    "cost_info": {
+      "query_cost": "40296.53"
+    },
+    "table": {
+      "table_name": "users",
+      "access_type": "index_merge",
+      "possible_keys": [
+        "idx_age",
+        "idx_city_age"
+      ],
+      "key": "sort_union(idx_age,idx_city_age)",
+      "key_length": "5,203",
+      "rows_examined_per_scan": 42060,
+      "rows_produced_per_join": 42060,
+      "filtered": "100.00",
+      "cost_info": {
+        "read_cost": "36090.53",
+        "eval_cost": "4206.00",
+        "prefix_cost": "40296.53",
+        "data_read_per_join": "17M"
+      },
+      "used_columns": [
+        "id",
+        "name",
+        "age",
+        "city",
+        "created_at"
+      ],
+      "attached_condition": "((test2.users.age = 25) or (test2.users.city = 'Beijing'))"
+    }
+  }
+}`
+	explainResult := parseExplainJSON(t, explainJson)
+	stmt := testParseSQLToNode(t, query)
+	selectStmt := stmt.(*ast.SelectStmt)
+
+	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+
+	//cost
+	assert.Equal(t, "40296.53", result.cost.QueryCost)
+	assert.Equal(t, "", result.cost.PrefixCost)
+
+	// subTables
+	assert.Len(t, result.subTables, 1)
+
+	assert.Equal(t, "users", result.astTableName.Name.O)
+	assert.Equal(t, 40296.53, result.cost.QueryCost)
+	assert.Equal(t, 36090.53, result.cost.ReadCost)
 
 }
 
@@ -1706,7 +1764,7 @@ func TestExplain_DerivedTable(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
 	//cost
-	assert.Equal(t, "10086.95", result.cost.QueryCost)
+	assert.Equal(t, 10086.95, result.cost.QueryCost)
 	assert.Equal(t, "", result.cost.PrefixCost)
 
 	// subTables
@@ -1714,7 +1772,7 @@ func TestExplain_DerivedTable(t *testing.T) {
 
 	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
 	assert.Equal(t, "", result.subTables[0].cost.QueryCost)
-	assert.Equal(t, "6494.55", result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 6494.55, result.subTables[0].cost.ReadCost)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "users", result.subTables[0].tableAccess.TableName)
 
@@ -1771,13 +1829,13 @@ func TestExplain_AggregateFunction(t *testing.T) {
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
 	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, "10086.95", result.cost.QueryCost)
-	assert.Equal(t, "104.25", result.cost.ReadCost)
-	assert.Equal(t, "10086.95", result.cost.PrefixCost)
+	assert.Equal(t, 10086.95, result.cost.QueryCost)
+	assert.Equal(t, 104.25, result.cost.ReadCost)
+	assert.Equal(t, 10086.95, result.cost.PrefixCost)
 	assert.NotNil(t, result.tableAccess)
 	assert.Equal(t, "users", result.tableAccess.TableName)
-	assert.NotNil(t, result.ords)
-	assert.NotNil(t, result.group)
+	assert.NotNil(t, result.Ast.ords)
+	assert.NotNil(t, result.Ast.group)
 
 }
 
@@ -1876,20 +1934,20 @@ func TestExplain_LargeJoin(t *testing.T) {
 
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "50261.98", result.cost.QueryCost)
-	assert.NotNil(t, result.joinOn)
-	assert.NotNil(t, result.group)
-	assert.NotNil(t, result.ords)
+	assert.Equal(t, 50261.98, result.cost.QueryCost)
+	assert.NotNil(t, result.Ast.joinOn)
+	assert.NotNil(t, result.Ast.group)
+	assert.NotNil(t, result.Ast.ords)
 
 	// subTables
 	assert.Len(t, result.subTables, 2)
 	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, "5095.65", result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 5095.65, result.subTables[0].cost.ReadCost)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
 
 	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, "28696.45", result.subTables[1].cost.ReadCost)
+	assert.Equal(t, 28696.45, result.subTables[1].cost.ReadCost)
 	assert.NotNil(t, result.subTables[1].tableAccess)
 	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
 
@@ -2299,51 +2357,51 @@ func TestExplain_MultiLevelNestedSubquery(t *testing.T) {
 	// 验证主查询结构
 	// ============================================
 	assert.Len(t, result.subTables, 1)
-	assert.Equal(t, "1732616661.98", result.cost.QueryCost)
-	assert.Equal(t, "32967.00", result.cost.SortCost)
+	assert.Equal(t, 1732616661.98, result.cost.QueryCost)
+	assert.Equal(t, 32967.00, result.cost.SortCost)
 
 	derived := result.subTables[0]
 	assert.Equal(t, "derived", derived.asName)
 	assert.NotNil(t, derived.tableAccess)
 	assert.Equal(t, "derived", derived.tableAccess.TableName)
-	assert.NotNil(t, derived.joinOn)
-	assert.NotNil(t, derived.whereExpr)
-	assert.NotNil(t, derived.group)
-	assert.Equal(t, "13774.61", derived.cost.ReadCost)
-	assert.Equal(t, "54860.55", derived.cost.PrefixCost)
+	assert.NotNil(t, derived.Ast.joinOn)
+	assert.NotNil(t, derived.Ast.whereExpr)
+	assert.NotNil(t, derived.Ast.group)
+	assert.Equal(t, 13774.61, derived.cost.ReadCost)
+	assert.Equal(t, 54860.55, derived.cost.PrefixCost)
 	assert.Len(t, derived.subTables, 2)
 	assert.Equal(t, "u", derived.subTables[0].asName)
-	assert.Equal(t, "16483.68", derived.subTables[0].cost.ReadCost)
-	assert.Equal(t, "3296.70", derived.subTables[0].cost.EvalCost)
+	assert.Equal(t, 16483.68, derived.subTables[0].cost.ReadCost)
+	assert.Equal(t, 3296.70, derived.subTables[0].cost.EvalCost)
 	assert.NotNil(t, derived.subTables[0].tableAccess)
 	assert.Equal(t, "u", derived.subTables[0].tableAccess.TableName)
 	assert.Equal(t, "o", derived.subTables[1].asName)
-	assert.Equal(t, "13373.18", derived.subTables[1].cost.ReadCost)
-	assert.Equal(t, "6593.47", derived.subTables[1].cost.EvalCost)
+	assert.Equal(t, 13373.18, derived.subTables[1].cost.ReadCost)
+	assert.Equal(t, 6593.47, derived.subTables[1].cost.EvalCost)
 	assert.NotNil(t, derived.subTables[1].tableAccess)
 	assert.Equal(t, "o", derived.subTables[1].tableAccess.TableName)
 
 	// whereSubs
 	assert.Len(t, result.whereSubs, 1)
 	assert.Equal(t, "l", result.whereSubs[0].asName)
-	assert.Equal(t, "1732583694.98", result.whereSubs[0].cost.PrefixCost)
-	assert.Equal(t, "821793846.15", result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "3296.70", result.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 1732583694.98, result.whereSubs[0].cost.PrefixCost)
+	assert.Equal(t, 821793846.15, result.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 3296.70, result.whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.whereSubs[0].tableAccess)
 	assert.Equal(t, "l", result.whereSubs[0].tableAccess.TableName)
 
 	assert.Len(t, result.whereSubs[0].whereSubs, 1)
 	assert.Equal(t, "o3", result.whereSubs[0].whereSubs[0].asName)
-	assert.Equal(t, "35576.09", result.whereSubs[0].whereSubs[0].cost.PrefixCost)
-	assert.Equal(t, "4131.92", result.whereSubs[0].whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 35576.09, result.whereSubs[0].whereSubs[0].cost.PrefixCost)
+	assert.Equal(t, 4131.92, result.whereSubs[0].whereSubs[0].cost.ReadCost)
 	assert.NotNil(t, result.whereSubs[0].whereSubs[0].tableAccess)
 	assert.Equal(t, "o3", result.whereSubs[0].whereSubs[0].tableAccess.TableName)
 
 	// logs
 	assert.Len(t, result.whereSubs[0].whereSubs[0].whereSubs, 1)
 	assert.Equal(t, "logs", result.whereSubs[0].whereSubs[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "28138.64", result.whereSubs[0].whereSubs[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "29791.41", result.whereSubs[0].whereSubs[0].whereSubs[0].cost.PrefixCost)
+	assert.Equal(t, 28138.64, result.whereSubs[0].whereSubs[0].whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 29791.41, result.whereSubs[0].whereSubs[0].whereSubs[0].cost.PrefixCost)
 	assert.NotNil(t, result.whereSubs[0].whereSubs[0].whereSubs[0].tableAccess)
 	assert.Equal(t, "logs", result.whereSubs[0].whereSubs[0].whereSubs[0].tableAccess.TableName)
 
@@ -2532,35 +2590,35 @@ func TestExplain_DeepNestedSubqueryWithJoin(t *testing.T) {
 	// 调用 AnalyzeExplainToAbstractTable
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "103686325.99", result.cost.QueryCost)
+	assert.Equal(t, 103686325.99, result.cost.QueryCost)
 	assert.Len(t, result.subTables, 2)
 	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, "1648.37", result.subTables[0].cost.ReadCost)
-	assert.Equal(t, "329.67", result.subTables[0].cost.EvalCost)
+	assert.Equal(t, 1648.37, result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 329.67, result.subTables[0].cost.EvalCost)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
 	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, "826.40", result.subTables[1].cost.ReadCost)
-	assert.Equal(t, "758.15", result.subTables[1].cost.EvalCost)
+	assert.Equal(t, 826.40, result.subTables[1].cost.ReadCost)
+	assert.Equal(t, 758.15, result.subTables[1].cost.EvalCost)
 	assert.NotNil(t, result.subTables[1].tableAccess)
 	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
 
-	assert.NotNil(t, result.joinOn)
-	assert.NotNil(t, result.ords)
-	assert.NotNil(t, result.group)
-	assert.NotNil(t, result.whereExpr)
+	assert.NotNil(t, result.Ast.joinOn)
+	assert.NotNil(t, result.Ast.ords)
+	assert.NotNil(t, result.Ast.group)
+	assert.NotNil(t, result.Ast.whereExpr)
 
 	assert.Len(t, result.whereSubs, 1)
 	assert.Equal(t, "l", result.whereSubs[0].asName)
-	assert.Equal(t, "49170360.82", result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "329.67", result.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 49170360.82, result.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 329.67, result.whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.whereSubs[0].tableAccess)
 	assert.Equal(t, "l", result.whereSubs[0].tableAccess.TableName)
 
 	assert.Len(t, result.whereSubs[0].whereSubs, 1)
 	assert.Equal(t, "orders", result.whereSubs[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "19307.30", result.whereSubs[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "659.35", result.whereSubs[0].whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 19307.30, result.whereSubs[0].whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 659.35, result.whereSubs[0].whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.whereSubs[0].whereSubs[0].tableAccess)
 	assert.Equal(t, "orders", result.whereSubs[0].whereSubs[0].tableAccess.TableName)
 
@@ -2708,30 +2766,30 @@ func TestExplain_MixedNestedSubquery(t *testing.T) {
 	// 调用 AnalyzeExplainToAbstractTable
 	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
 
-	assert.Equal(t, "59040.18", result.cost.QueryCost)
+	assert.Equal(t, 59040.18, result.cost.QueryCost)
 
 	// subTables
 	assert.Len(t, result.subTables, 1)
 	assert.Equal(t, "u", result.subTables[0].asName)
 	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
-	assert.Equal(t, "16483.68", result.subTables[0].cost.ReadCost)
-	assert.Equal(t, "0.10", result.subTables[0].cost.EvalCost)
+	assert.Equal(t, 16483.68, result.subTables[0].cost.ReadCost)
+	assert.Equal(t, 0.10, result.subTables[0].cost.EvalCost)
 	assert.NotNil(t, result.subTables[0].tableAccess)
 	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
 
 	// subTables[0].whereSubs[0]
 	assert.Len(t, result.subTables[0].whereSubs, 1)
 	assert.Equal(t, "orders", result.subTables[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "13373.18", result.subTables[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "6593.47", result.subTables[0].whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 13373.18, result.subTables[0].whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 6593.47, result.subTables[0].whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.subTables[0].whereSubs[0].tableAccess)
 	assert.Equal(t, "orders", result.subTables[0].whereSubs[0].tableAccess.TableName)
 
 	// whereSubs[0]
 	assert.Len(t, result.whereSubs, 1)
 	assert.Equal(t, "users", result.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "312.75", result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, "0.10", result.whereSubs[0].cost.EvalCost)
+	assert.Equal(t, 312.75, result.whereSubs[0].cost.ReadCost)
+	assert.Equal(t, 0.10, result.whereSubs[0].cost.EvalCost)
 	assert.NotNil(t, result.whereSubs[0].tableAccess)
 	assert.Equal(t, "users", result.whereSubs[0].tableAccess.TableName)
 

@@ -14,15 +14,7 @@ type SQLAbstractTable struct {
 
 	astTableName *ast.TableName
 	asName       string
-
-	node      ast.StmtNode
-	limit     *ast.Limit
-	fields    *ast.FieldList
-	joinOn    *ast.OnCondition
-	using     []*ast.ColumnName
-	ords      *ast.OrderByClause
-	group     *ast.GroupByClause
-	whereExpr ast.ExprNode
+	Ast          SQLAbstractTableAst
 
 	subTables       []*SQLAbstractTable // 存放虚拟子表，可能是join或者union的子节点
 	fieldsSubTables []*SQLAbstractTable
@@ -44,6 +36,57 @@ type SQLAbstractTable struct {
 	pushdownExpr   bool
 }
 
+type SQLAbstractTableAst struct {
+	node      ast.StmtNode
+	limit     *ast.Limit
+	fields    *ast.FieldList
+	joinOn    *ast.OnCondition
+	using     []*ast.ColumnName
+	ords      *ast.OrderByClause
+	group     *ast.GroupByClause
+	whereExpr ast.ExprNode
+}
+
+func (table *SQLAbstractTable) GetNode() ast.StmtNode {
+	return table.Ast.node
+}
+
+func (table *SQLAbstractTable) GetLimit() *ast.Limit {
+	return table.Ast.limit
+}
+
+func (table *SQLAbstractTable) GetFields() *ast.FieldList {
+	return table.Ast.fields
+}
+
+func (table *SQLAbstractTable) GetJoinOn() *ast.OnCondition {
+	return table.Ast.joinOn
+}
+
+func (table *SQLAbstractTable) GetUsing() []*ast.ColumnName {
+	return table.Ast.using
+}
+
+func (table *SQLAbstractTable) GetOrds() *ast.OrderByClause {
+	return table.Ast.ords
+}
+
+func (table *SQLAbstractTable) GetGroup() *ast.GroupByClause {
+	return table.Ast.group
+}
+
+func (table *SQLAbstractTable) GetWhereExpr() ast.ExprNode {
+	return table.Ast.whereExpr
+}
+
+func (table *SQLAbstractTable) GetTableName() *ast.TableName {
+	return table.astTableName
+}
+
+func (table *SQLAbstractTable) GetAsName() string {
+	return table.asName
+}
+
 func (table *SQLAbstractTable) process() {
 	table.parse()
 	table.pullFields()
@@ -52,29 +95,33 @@ func (table *SQLAbstractTable) process() {
 }
 
 func (table *SQLAbstractTable) parse() {
-	table.whereExprDNF = tableExprColExprToDNF(table.parseWhereExpr(table.whereExpr))
+	table.whereExprDNF = tableExprColExprToDNF(table.parseWhereExpr(table.Ast.whereExpr))
 
 	// group by
-	for _, item := range table.group.Items {
-		col := helper.ToColumnName(item.Expr)
-		if col != nil {
-			table.groupCols.add(table.newTableExprCol(col, tableExprColOpTypeGroup))
+	if table.Ast.group != nil {
+		for _, item := range table.Ast.group.Items {
+			col := helper.ToColumnName(item.Expr)
+			if col != nil {
+				table.groupCols.add(table.newTableExprCol(col, tableExprColOpTypeGroup))
+			}
 		}
 	}
 
 	// orders
-	for _, item := range table.ords.Items {
-		col := helper.ToColumnName(item.Expr)
-		if col != nil {
-			tp := util.Ternary(item.Desc, tableExprColOpTypeOrderDesc, tableExprColOpTypeOrder)
-			table.ordsCols.add(table.newTableExprCol(col, tp))
+	if table.Ast.ords != nil {
+		for _, item := range table.Ast.ords.Items {
+			col := helper.ToColumnName(item.Expr)
+			if col != nil {
+				tp := util.Ternary(item.Desc, tableExprColOpTypeOrderDesc, tableExprColOpTypeOrder)
+				table.ordsCols.add(table.newTableExprCol(col, tp))
+			}
 		}
 	}
 
 	// JOIN ON
-	if table.joinOn != nil {
+	if table.Ast.joinOn != nil {
 		visit := &helper.ColumnVisitor{}
-		table.joinOn.Accept(visit)
+		table.Ast.joinOn.Accept(visit)
 		for _, col := range visit.Columns {
 			tableCol := table.newTableExprCol(col, tableExprColOpTypeEqual)
 			if tableCol != nil {
@@ -84,7 +131,7 @@ func (table *SQLAbstractTable) parse() {
 	}
 
 	// JOIN USING
-	for _, using := range table.using {
+	for _, using := range table.Ast.using {
 		tableCol := table.newTableExprCol(using, tableExprColOpTypeJoin)
 		if tableCol != nil {
 			table.usingCols.add(tableCol)
@@ -93,20 +140,20 @@ func (table *SQLAbstractTable) parse() {
 
 	// fields
 	// can't be pushed down if there is window function
-	if table.fields != nil {
-		for _, field := range table.fields.Fields {
+	if table.Ast.fields != nil {
+		for _, field := range table.Ast.fields.Fields {
 			table.fieldCols.addField(field)
 			if table.pushdownExpr {
 				v := &helper.WindowFuncVisitor{Handle: func(winFunc *ast.WindowFuncExpr) bool {
 					table.pushdownExpr = false
 					return true
 				}}
-				table.fields.Accept(v)
+				table.Ast.fields.Accept(v)
 			}
 		}
 	}
 
-	switch stmt := table.node.(type) {
+	switch stmt := table.Ast.node.(type) {
 	case *ast.SelectStmt:
 		if stmt.Distinct {
 			table.pushdownExpr = false
@@ -124,7 +171,7 @@ func (table *SQLAbstractTable) parse() {
 	// having
 	// having is post-aggregation filtering, can't be pushed down
 
-	if table.limit != nil || table.ords != nil || table.group != nil {
+	if table.Ast.limit != nil || table.Ast.ords != nil || table.Ast.group != nil {
 		table.pushdownExpr = false
 	}
 
