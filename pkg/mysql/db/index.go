@@ -8,6 +8,7 @@ import (
 
 // VirtualIndex represents a hypothetical index that doesn't exist yet
 type VirtualIndex struct {
+	Table      string
 	Name       string
 	Columns    []string
 	IsUnique   bool

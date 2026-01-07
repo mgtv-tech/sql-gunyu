@@ -87,6 +87,18 @@ func (table *SQLAbstractTable) GetAsName() string {
 	return table.asName
 }
 
+func (table *SQLAbstractTable) GetWhereSubs() []*SQLAbstractTable {
+	return table.whereSubs
+}
+
+func (table *SQLAbstractTable) GetFieldsSubs() []*SQLAbstractTable {
+	return table.fieldsSubTables
+}
+
+func (table *SQLAbstractTable) GetSubTables() []*SQLAbstractTable {
+	return table.subTables
+}
+
 func (table *SQLAbstractTable) process() {
 	table.parse()
 	table.pullFields()

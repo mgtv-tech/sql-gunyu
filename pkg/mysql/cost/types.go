@@ -31,6 +31,48 @@ type JoinCost struct {
 	Details    string
 }
 
+// SubqueryType represents different types of subqueries
+type SubqueryType string
+
+const (
+	SubqueryTypeScalar     SubqueryType = "SCALAR"      // 标量子查询，返回单一值
+	SubqueryTypeIn         SubqueryType = "IN"          // IN子查询
+	SubqueryTypeExists     SubqueryType = "EXISTS"      // EXISTS子查询
+	SubqueryTypeNotExists  SubqueryType = "NOT_EXISTS"  // NOT EXISTS子查询
+	SubqueryTypeCorrelated SubqueryType = "CORRELATED"  // 相关子查询
+	SubqueryTypeDerived    SubqueryType = "DERIVED"     // 派生表（FROM子句中的子查询）
+	SubqueryTypeCompare    SubqueryType = "COMPARE"     // 比较子查询（如 col > ANY/ALL (subquery)）
+)
+
+// SubqueryStrategy represents the execution strategy for a subquery
+type SubqueryStrategy string
+
+const (
+	SubqueryStrategyMaterialization SubqueryStrategy = "MATERIALIZATION" // 物化：子查询结果被缓存
+	SubqueryStrategySemiJoin        SubqueryStrategy = "SEMI_JOIN"       // 半连接优化
+	SubqueryStrategyRowByRow        SubqueryStrategy = "ROW_BY_ROW"      // 逐行执行（相关子查询）
+	SubqueryStrategyLooseScan       SubqueryStrategy = "LOOSE_SCAN"      // 松散扫描
+	SubqueryStrategyFirstMatch      SubqueryStrategy = "FIRST_MATCH"     // 首次匹配
+	SubqueryStrategyDuplicateWeedout SubqueryStrategy = "DUPLICATE_WEEDOUT" // 去重优化
+)
+
+// SubqueryCost represents the cost of a subquery execution
+type SubqueryCost struct {
+	SubqueryType     SubqueryType     // 子查询类型
+	Strategy         SubqueryStrategy // 执行策略
+	IsCorrelated     bool             // 是否为相关子查询
+	OuterRows        int64            // 外层查询的行数（用于计算相关子查询成本）
+	SubqueryRows     int64            // 子查询结果行数
+	ExecutionCount   int64            // 预计执行次数
+	MaterializeCost  float64          // 物化成本
+	LookupCost       float64          // 查找成本（对于物化的子查询）
+	IOCost           float64          // IO成本
+	CPUCost          float64          // CPU成本
+	TotalCost        float64          // 总成本
+	InnerQueryCost   *QueryCost       // 内层查询的成本
+	Details          string           // 详细说明
+}
+
 // QueryCost represents the estimated cost for executing a query
 type QueryCost struct {
 	TotalCost          float64
@@ -49,6 +91,10 @@ type QueryCost struct {
 	Details            string
 	TableInMemEstimate float64 // Fraction of table in memory (0.0-1.0), from MySQL WL#7168
 	IndexInMemEstimate float64 // Fraction of index in memory (0.0-1.0), from MySQL WL#7168
+
+	// Subquery costs
+	SubqueryCosts    []SubqueryCost // 子查询成本列表
+	TotalSubqueryCost float64        // 所有子查询的总成本
 
 	// MySQL EXPLAIN FORMAT=JSON compatible fields
 	QueryCost           float64 // query_cost: Total query cost (same as TotalCost)

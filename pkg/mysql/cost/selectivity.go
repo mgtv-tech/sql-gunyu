@@ -24,12 +24,6 @@ const (
 	IN_MAX_FILTER = 0.5
 )
 
-// EstimateExprTreeSelectivityWithVirtualIndex80 estimates selectivity for an expression tree (MySQL 8.0)
-// index is a virtual index
-func EstimateExprTreeSelectivityWithVirtualIndex80(exprTree ast.ExprNode, tableStats *db.TableStats, index *db.VirtualIndex) float64 {
-	return 0
-}
-
 // EstimateExprTreeSelectivity80 estimates selectivity for an expression tree (MySQL 8.0)
 // This function traverses the expression tree from bottom to top and correctly
 // handles AND, OR, XOR, and NOT logic
