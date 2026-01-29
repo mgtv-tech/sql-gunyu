@@ -139,19 +139,24 @@ func convertUnaryOperationExpr(tidbExpr *ast.UnaryOperationExpr) *UnaryOperation
 }
 
 func convertColumnNameExpr(tidbExpr *ast.ColumnNameExpr) *ColumnNameExpr {
+	// Create ColumnName with original names (as written in SQL).
+	// The Resolved* fields will be populated later by FieldResolver.FixFields().
+	// This mirrors MySQL's behavior where Item_ident stores m_orig_* during parsing,
+	// and the resolved names are set during fix_fields().
 	return &ColumnNameExpr{
 		Name: &ColumnName{
+			// Original names (corresponding to MySQL's m_orig_*)
 			Schema: NewCIStr(tidbExpr.Name.Schema.O),
 			Table:  NewCIStr(tidbExpr.Name.Table.O),
 			Name:   NewCIStr(tidbExpr.Name.Name.O),
+			// Resolved* fields are left empty, to be filled by fix_fields
+			// Fixed is false by default, indicating fix_fields hasn't been called
 		},
 	}
 }
 
 func convertValueExpr(tidbExpr ast.ValueExpr) *ValueExpr {
-	return &ValueExpr{
-		Datum: tidbExpr.GetValue(),
-	}
+	return NewValueExpr(tidbExpr.GetValue())
 }
 
 func convertFuncCallExpr(tidbExpr *ast.FuncCallExpr) *FuncCallExpr {
@@ -245,7 +250,7 @@ func convertWhenClause(tidbExpr *ast.WhenClause) *WhenClause {
 
 func convertSubqueryExpr(tidbExpr *ast.SubqueryExpr) *SubqueryExpr {
 	return &SubqueryExpr{
-		Query:      nil, // ResultSetNode conversion is complex
+		Query:      convertResultSetNode(tidbExpr.Query),
 		Evaluated:  tidbExpr.Evaluated,
 		Correlated: tidbExpr.Correlated,
 		MultiRows:  tidbExpr.MultiRows,
@@ -511,7 +516,7 @@ func convertSelectStmt(stmt *ast.SelectStmt) *SelectStmt {
 		if stmt.LockInfo.Tables != nil {
 			result.LockInfo.Tables = make([]*TableName, len(stmt.LockInfo.Tables))
 			for i, t := range stmt.LockInfo.Tables {
-				result.LockInfo.Tables[i] = convertTableName(t)
+				result.LockInfo.Tables[i] = ConvertTableName(t)
 			}
 		}
 	}
@@ -549,7 +554,7 @@ func convertInsertStmt(stmt *ast.InsertStmt) *InsertStmt {
 	if stmt.Columns != nil {
 		result.Columns = make([]*ColumnName, len(stmt.Columns))
 		for i, col := range stmt.Columns {
-			result.Columns[i] = convertColumnName(col)
+			result.Columns[i] = ConvertColumnName(col)
 		}
 	}
 
@@ -643,7 +648,7 @@ func convertDeleteStmt(stmt *ast.DeleteStmt) *DeleteStmt {
 			Tables: make([]*TableName, len(stmt.Tables.Tables)),
 		}
 		for i, t := range stmt.Tables.Tables {
-			result.Tables.Tables[i] = convertTableName(t)
+			result.Tables.Tables[i] = ConvertTableName(t)
 		}
 	}
 
@@ -726,11 +731,11 @@ func convertCreateTableStmt(stmt *ast.CreateTableStmt) *CreateTableStmt {
 	}
 
 	if stmt.Table != nil {
-		result.Table = convertTableName(stmt.Table)
+		result.Table = ConvertTableName(stmt.Table)
 	}
 
 	if stmt.ReferTable != nil {
-		result.ReferTable = convertTableName(stmt.ReferTable)
+		result.ReferTable = ConvertTableName(stmt.ReferTable)
 	}
 
 	if stmt.Cols != nil {
@@ -775,7 +780,7 @@ func convertDropTableStmt(stmt *ast.DropTableStmt) *DropTableStmt {
 	if stmt.Tables != nil {
 		result.Tables = make([]*TableName, len(stmt.Tables))
 		for i, t := range stmt.Tables {
-			result.Tables[i] = convertTableName(t)
+			result.Tables[i] = ConvertTableName(t)
 		}
 	}
 
@@ -786,7 +791,7 @@ func convertAlterTableStmt(stmt *ast.AlterTableStmt) *AlterTableStmt {
 	result := &AlterTableStmt{}
 
 	if stmt.Table != nil {
-		result.Table = convertTableName(stmt.Table)
+		result.Table = ConvertTableName(stmt.Table)
 	}
 
 	if stmt.Specs != nil {
@@ -833,7 +838,7 @@ func convertCreateIndexStmt(stmt *ast.CreateIndexStmt) *CreateIndexStmt {
 	}
 
 	if stmt.Table != nil {
-		result.Table = convertTableName(stmt.Table)
+		result.Table = ConvertTableName(stmt.Table)
 	}
 
 	if stmt.IndexPartSpecifications != nil {
@@ -864,7 +869,7 @@ func convertDropIndexStmt(stmt *ast.DropIndexStmt) *DropIndexStmt {
 	}
 
 	if stmt.Table != nil {
-		result.Table = convertTableName(stmt.Table)
+		result.Table = ConvertTableName(stmt.Table)
 	}
 
 	if stmt.LockAlg != nil {
@@ -891,11 +896,11 @@ func convertShowStmt(stmt *ast.ShowStmt) *ShowStmt {
 	}
 
 	if stmt.Table != nil {
-		result.Table = convertTableName(stmt.Table)
+		result.Table = ConvertTableName(stmt.Table)
 	}
 
 	if stmt.Column != nil {
-		result.Column = convertColumnName(stmt.Column)
+		result.Column = ConvertColumnName(stmt.Column)
 	}
 
 	result.IndexName = NewCIStr(stmt.IndexName.O)
@@ -1010,10 +1015,11 @@ func convertRollbackStmt(stmt *ast.RollbackStmt) *RollbackStmt {
 
 // ======================== Helper Converters ========================
 
-func convertTableName(t *ast.TableName) *TableName {
+func ConvertTableName(t *ast.TableName) *TableName {
 	result := &TableName{
-		Schema: NewCIStr(t.Schema.O),
-		Name:   NewCIStr(t.Name.O),
+		Schema:  NewCIStr(t.Schema.O),
+		Name:    NewCIStr(t.Name.O),
+		IsAlias: t.IsAlias,
 	}
 
 	if t.IndexHints != nil {
@@ -1033,7 +1039,8 @@ func convertTableName(t *ast.TableName) *TableName {
 	return result
 }
 
-func convertColumnName(col *ast.ColumnName) *ColumnName {
+// ConvertColumnName converts a TiDB ColumnName to a custom parser ColumnName
+func ConvertColumnName(col *ast.ColumnName) *ColumnName {
 	return &ColumnName{
 		Schema: NewCIStr(col.Schema.O),
 		Table:  NewCIStr(col.Table.O),
@@ -1076,7 +1083,7 @@ func convertJoin(join *ast.Join) *Join {
 	if join.Using != nil {
 		result.Using = make([]*ColumnName, len(join.Using))
 		for i, col := range join.Using {
-			result.Using[i] = convertColumnName(col)
+			result.Using[i] = ConvertColumnName(col)
 		}
 	}
 
@@ -1090,7 +1097,7 @@ func convertResultSetNode(node ast.ResultSetNode) ResultSetNode {
 
 	switch n := node.(type) {
 	case *ast.TableName:
-		return convertTableName(n)
+		return ConvertTableName(n)
 	case *ast.TableSource:
 		return convertTableSource(n)
 	case *ast.Join:
@@ -1113,6 +1120,19 @@ func convertTableSource(src *ast.TableSource) *TableSource {
 
 	if src.Source != nil {
 		result.Source = convertResultSetNode(src.Source)
+
+		// Extract actual table name and schema from source.
+		// This mirrors MySQL's Table_ref which stores both alias and actual table name.
+		switch s := src.Source.(type) {
+		case *ast.TableName:
+			result.ActualTableName = NewCIStr(s.Name.O)
+			result.DBName = NewCIStr(s.Schema.O)
+		case *ast.SelectStmt, *ast.SetOprStmt:
+			// Derived table (subquery in FROM clause)
+			result.IsDerivedTable = true
+			// Note: FieldTranslation will be built by FieldResolver.buildFieldTranslation()
+			// during fix_fields phase, similar to MySQL's Table_ref::create_field_translation()
+		}
 	}
 
 	return result
@@ -1249,7 +1269,7 @@ func convertAssignment(assign *ast.Assignment) *Assignment {
 	result := &Assignment{}
 
 	if assign.Column != nil {
-		result.Column = convertColumnName(assign.Column)
+		result.Column = ConvertColumnName(assign.Column)
 	}
 
 	if assign.Expr != nil {
@@ -1279,7 +1299,7 @@ func convertColumnDef(col *ast.ColumnDef) *ColumnDef {
 	result := &ColumnDef{}
 
 	if col.Name != nil {
-		result.Name = convertColumnName(col.Name)
+		result.Name = ConvertColumnName(col.Name)
 	}
 
 	if col.Tp != nil {
@@ -1328,7 +1348,7 @@ func convertReferenceDef(ref *ast.ReferenceDef) *ReferenceDef {
 	}
 
 	if ref.Table != nil {
-		result.Table = convertTableName(ref.Table)
+		result.Table = ConvertTableName(ref.Table)
 	}
 
 	if ref.IndexPartSpecifications != nil {
@@ -1360,7 +1380,7 @@ func convertIndexPartSpecification(spec *ast.IndexPartSpecification) *IndexPartS
 	}
 
 	if spec.Column != nil {
-		result.Column = convertColumnName(spec.Column)
+		result.Column = ConvertColumnName(spec.Column)
 	}
 
 	if spec.Expr != nil {
@@ -1437,7 +1457,7 @@ func convertPartitionOptions(opts *ast.PartitionOptions) *PartitionOptions {
 	if opts.ColumnNames != nil {
 		result.ColumnNames = make([]*ColumnName, len(opts.ColumnNames))
 		for i, col := range opts.ColumnNames {
-			result.ColumnNames[i] = convertColumnName(col)
+			result.ColumnNames[i] = ConvertColumnName(col)
 		}
 	}
 
@@ -1470,7 +1490,7 @@ func convertPartitionMethod(method *ast.PartitionMethod) *PartitionOptions {
 	if method.ColumnNames != nil {
 		result.ColumnNames = make([]*ColumnName, len(method.ColumnNames))
 		for i, col := range method.ColumnNames {
-			result.ColumnNames[i] = convertColumnName(col)
+			result.ColumnNames[i] = ConvertColumnName(col)
 		}
 	}
 
@@ -1554,7 +1574,7 @@ func convertAlterTableSpec(spec *ast.AlterTableSpec) *AlterTableSpec {
 	}
 
 	if spec.NewTable != nil {
-		result.NewTable = convertTableName(spec.NewTable)
+		result.NewTable = ConvertTableName(spec.NewTable)
 	}
 
 	if spec.NewColumns != nil {
@@ -1572,11 +1592,11 @@ func convertAlterTableSpec(spec *ast.AlterTableSpec) *AlterTableSpec {
 	}
 
 	if spec.OldColumnName != nil {
-		result.OldColumnName = convertColumnName(spec.OldColumnName)
+		result.OldColumnName = ConvertColumnName(spec.OldColumnName)
 	}
 
 	if spec.NewColumnName != nil {
-		result.NewColumnName = convertColumnName(spec.NewColumnName)
+		result.NewColumnName = ConvertColumnName(spec.NewColumnName)
 	}
 
 	if spec.Position != nil {
@@ -1584,7 +1604,7 @@ func convertAlterTableSpec(spec *ast.AlterTableSpec) *AlterTableSpec {
 			Tp: ColumnPositionType(spec.Position.Tp),
 		}
 		if spec.Position.RelativeColumn != nil {
-			result.Position.RelativeColumn = convertColumnName(spec.Position.RelativeColumn)
+			result.Position.RelativeColumn = ConvertColumnName(spec.Position.RelativeColumn)
 		}
 	}
 

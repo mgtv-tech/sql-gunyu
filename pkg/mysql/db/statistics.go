@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"unsafe"
 
 	"gorm.io/gorm"
@@ -96,14 +97,14 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		histograms = nil
 	}
 
-	// Convert metadata indexes to IndexStats
-	indexes := convertToIndexStats(indexMeta)
-
 	// Get dynamic rows per page
 	rowsPerPage := int64(DefaultRowsPerPage)
 	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 		rowsPerPage = pageConfig.RowsPerPage
 	}
+
+	// Get InnoDB buffer pool size for memory estimation
+	bufferPoolSize := getBufferPoolSize(ctx, db)
 
 	// Build result
 	stats := &TableStats{
@@ -114,38 +115,41 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		RowsPerPage:  rowsPerPage,
 		SampledPages: len(pageSamples),
 		//SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
-		MySQLVersion: version,
-		Columns:      columnStats,
-		columnsMap:   collections.NewMap[string, *ColumnStats](),
-		Indexes:      indexes,
-		Histograms:   histograms,
-		PageSamples:  pageSamples, // Save raw samples for composite index cardinality calculation
+		MySQLVersion:   version,
+		BufferPoolSize: bufferPoolSize,
+		Columns:        columnStats,
+		columnsMap:     collections.NewMap[string, *ColumnStats](),
+		Histograms:     histograms,
+		PageSamples:    pageSamples, // Save raw samples for composite index cardinality calculation
 	}
 	for _, col := range columnStats {
-		stats.columnsMap.Set(col.Name, col)
+		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
+
+	// Convert metadata indexes to IndexStats
+	stats.Indexes = convertToIndexStats(indexMeta, stats)
 
 	tableInfo := &TableInfo{
 		Meta:               tableMeta,
 		Stats:              stats,
 		PageConfig:         pageConfig,
-		Columns:            make([]*ColumnInfo, 0),
+		Columns:            make([]*TableColumnInfo, 0),
 		Indexes:            make([]*TableIndexInfo, 0),
 		ColIndexes:         make(map[string][]*TableIndexInfo),
 		CompositeIndexCols: make(map[string][]*TableIndexInfo),
 	}
 
-	// ColumnInfo
+	// TableColumnInfo
 	for _, col := range columnStats {
 		colMeta := tableMeta.GetColumn(col.Name)
-		tableInfo.Columns = append(tableInfo.Columns, &ColumnInfo{
+		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,
 		})
 	}
 
 	// TableIndexInfo
-	for _, index := range indexes {
+	for _, index := range stats.Indexes {
 		meta := indexMetaMap.Get(index.Name)
 		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
 			Meta:  meta,
@@ -154,9 +158,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	}
 	for _, index := range tableInfo.Indexes {
 		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
+			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
 			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnName] = append(tableInfo.CompositeIndexCols[col.ColumnName], index)
+				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
 			}
 		}
 	}
@@ -179,15 +183,15 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 
 	tableInfo := &TableInfo{
 		Meta:               tableMeta,
-		Columns:            make([]*ColumnInfo, 0),
+		Columns:            make([]*TableColumnInfo, 0),
 		Indexes:            make([]*TableIndexInfo, 0),
 		ColIndexes:         make(map[string][]*TableIndexInfo),
 		CompositeIndexCols: make(map[string][]*TableIndexInfo),
 	}
 
-	// ColumnInfo
+	// TableColumnInfo
 	for _, col := range tableMeta.Columns {
-		tableInfo.Columns = append(tableInfo.Columns, &ColumnInfo{
+		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
 			Meta: col,
 		})
 	}
@@ -200,9 +204,9 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 
 	for _, index := range tableInfo.Indexes {
 		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
+			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
 			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnName] = append(tableInfo.CompositeIndexCols[col.ColumnName], index)
+				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
 			}
 		}
 	}
@@ -279,16 +283,11 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		histograms = nil
 	}
 
-	// Convert metadata indexes to IndexStats
-	indexes := convertToIndexStats(indexMeta)
-
 	// Get dynamic rows per page
 	rowsPerPage := int64(DefaultRowsPerPage)
 	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 		rowsPerPage = pageConfig.RowsPerPage
 	}
-
-	// Build result
 	stats := &TableStats{
 		Database:     meta.Meta.Schema,
 		Table:        meta.Meta.Name,
@@ -300,35 +299,40 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		MySQLVersion: version,
 		Columns:      columnStats,
 		columnsMap:   collections.NewMap[string, *ColumnStats](),
-		Indexes:      indexes,
 		Histograms:   histograms,
 		PageSamples:  pageSamples, // Save raw samples for composite index cardinality calculation
 	}
+
+	// Convert metadata indexes to IndexStats
+	stats.Indexes = convertToIndexStats(indexMeta, stats)
+
+	// Build result
+
 	for _, col := range columnStats {
-		stats.columnsMap.Set(col.Name, col)
+		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
 
 	tableInfo := &TableInfo{
 		Meta:               tableMeta,
 		Stats:              stats,
 		PageConfig:         pageConfig,
-		Columns:            make([]*ColumnInfo, 0),
+		Columns:            make([]*TableColumnInfo, 0),
 		Indexes:            make([]*TableIndexInfo, 0),
 		ColIndexes:         make(map[string][]*TableIndexInfo),
 		CompositeIndexCols: make(map[string][]*TableIndexInfo),
 	}
 
-	// ColumnInfo
+	// TableColumnInfo
 	for _, col := range columnStats {
 		colMeta := tableMeta.GetColumn(col.Name)
-		tableInfo.Columns = append(tableInfo.Columns, &ColumnInfo{
+		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,
 		})
 	}
 
 	// TableIndexInfo
-	for _, index := range indexes {
+	for _, index := range stats.Indexes {
 		meta := indexMetaMap.Get(index.Name)
 		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
 			Meta:  meta,
@@ -338,9 +342,9 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 
 	for _, index := range tableInfo.Indexes {
 		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnName] = append(tableInfo.ColIndexes[col.ColumnName], index)
+			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
 			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnName] = append(tableInfo.CompositeIndexCols[col.ColumnName], index)
+				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
 			}
 		}
 	}
@@ -490,8 +494,8 @@ func compareValues(a, b any) int {
 	}
 
 	// Fallback to string compare
-	aStr := toString(a)
-	bStr := toString(b)
+	aStr := ToStringForceUnsafe(a)
+	bStr := ToStringForceUnsafe(b)
 
 	if aStr < bStr {
 		return -1
@@ -517,7 +521,19 @@ func toFloat(v any) (float64, bool) {
 	}
 }
 
-func toString(v any) string {
+// toString2 将值转换为字符串
+func ToStringUnsafe(v any) (string, bool) {
+	switch s := v.(type) {
+	case string:
+		return s, true
+	case []byte:
+		return unsafeBytesToString(s), true
+	default:
+		return "", false
+	}
+}
+
+func ToStringForceUnsafe(v any) string {
 	switch s := v.(type) {
 	case string:
 		return s
@@ -578,47 +594,41 @@ func describeSamplingMethod(samplingIndex *SamplingIndex, version util.MySQLVers
 }
 
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
-func convertToIndexStats(metadataIndexes []*TableIndexMeta) []*IndexStats {
+func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableStats) []*IndexStats {
 	indexes := make([]*IndexStats, 0, len(metadataIndexes))
 
 	for _, indexCols := range metadataIndexes {
-
 		if len(indexCols.Columns) == 0 {
 			continue
 		}
 
-		// Build IndexStats
-		indexStats := &IndexStats{
-			Name:      indexCols.Name,
-			Columns:   make([]*IndexColumn, len(indexCols.Columns)),
-			IsUnique:  indexCols.Columns[0].IsUnique,
-			IsPrimary: indexCols.Columns[0].IsPrimary,
-		}
-
-		// Add columns in order and collect prefix cardinalities
-		// For composite index (a,b,c), MySQL stores:
-		// - indexCols[0].Cardinality = cardinality of (a)
-		// - indexCols[1].Cardinality = cardinality of (a,b)
-		// - indexCols[2].Cardinality = cardinality of (a,b,c)
-		indexStats.PrefixCardinalities = make([]int64, len(indexCols.Columns))
-
+		columns := make([]string, len(indexCols.Columns))
 		for i, col := range indexCols.Columns {
-			indexStats.Columns[i] = &IndexColumn{
-				Name:     col.ColumnName,
-				Position: col.SeqInIndex,
-			}
-			// Store the cardinality for this prefix
-			indexStats.PrefixCardinalities[i] = col.Cardinality
+			columns[i] = col.ColumnName
 		}
 
-		// The overall cardinality is the last prefix (full index)
-		if len(indexCols.Columns) > 0 {
-			indexStats.Cardinality = indexCols.Columns[len(indexCols.Columns)-1].Cardinality
-		}
-		indexes = append(indexes, indexStats)
-
+		indexStats := calculateIndexStatistics(indexCols.Name, columns, tableStats, indexCols.Columns[0].IsUnique)
+		indexes = append(indexes, &indexStats)
 	}
 	return indexes
+}
+
+// getBufferPoolSize 获取 InnoDB buffer pool size（字节数）
+// MySQL 使用此值来估算表/索引在内存中的缓存比例
+// Reference: handler.cc:5993-5994
+func getBufferPoolSize(ctx context.Context, db *gorm.DB) int64 {
+	const defaultBufferPoolSize = 100 * 1024 * 1024 // 100MB default
+
+	if db == nil {
+		return defaultBufferPoolSize
+	}
+
+	var bufferPoolSize int64
+	err := db.WithContext(ctx).Raw("SELECT @@innodb_buffer_pool_size").Row().Scan(&bufferPoolSize)
+	if err != nil || bufferPoolSize <= 0 {
+		return defaultBufferPoolSize
+	}
+	return bufferPoolSize
 }
 
 // DefaultOptimizerSwitches returns the default optimizer switch settings

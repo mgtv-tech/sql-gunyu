@@ -1,5 +1,270 @@
 package parser
 
+import (
+	"math"
+	"strconv"
+)
+
+// Kind constants for Datum.
+const (
+	KindNull          byte = 0
+	KindInt64         byte = 1
+	KindUint64        byte = 2
+	KindFloat32       byte = 3
+	KindFloat64       byte = 4
+	KindString        byte = 5
+	KindBytes         byte = 6
+	KindBinaryLiteral byte = 7
+	KindMysqlDecimal  byte = 8
+	KindMysqlDuration byte = 9
+	KindMysqlEnum     byte = 10
+	KindMysqlBit      byte = 11
+	KindMysqlSet      byte = 12
+	KindMysqlTime     byte = 13
+	KindInterface     byte = 14
+	KindMinNotNull    byte = 15
+	KindMaxValue      byte = 16
+	KindRaw           byte = 17
+	KindMysqlJSON     byte = 18
+)
+
+// Datum is a data box holds a basic value in SQL.
+// Similar to TiDB's types.Datum.
+type Datum struct {
+	k byte    // datum kind
+	i int64   // holds int64, uint64, float64 (bit pattern)
+	b []byte  // string or []byte values
+	x any     // other types (decimal, time, etc.)
+}
+
+// Kind returns the kind of datum.
+func (d *Datum) Kind() byte {
+	return d.k
+}
+
+// SetKind sets the kind of datum.
+func (d *Datum) SetKind(k byte) {
+	d.k = k
+}
+
+// IsNull checks if datum is null.
+func (d *Datum) IsNull() bool {
+	return d.k == KindNull
+}
+
+// SetNull sets datum to null.
+func (d *Datum) SetNull() {
+	d.k = KindNull
+	d.i = 0
+	d.b = nil
+	d.x = nil
+}
+
+// GetInt64 gets int64 value.
+func (d *Datum) GetInt64() int64 {
+	return d.i
+}
+
+// SetInt64 sets int64 value.
+func (d *Datum) SetInt64(i int64) {
+	d.k = KindInt64
+	d.i = i
+}
+
+// GetUint64 gets uint64 value.
+func (d *Datum) GetUint64() uint64 {
+	return uint64(d.i)
+}
+
+// SetUint64 sets uint64 value.
+func (d *Datum) SetUint64(u uint64) {
+	d.k = KindUint64
+	d.i = int64(u)
+}
+
+// GetFloat64 gets float64 value.
+func (d *Datum) GetFloat64() float64 {
+	return math.Float64frombits(uint64(d.i))
+}
+
+// SetFloat64 sets float64 value.
+func (d *Datum) SetFloat64(f float64) {
+	d.k = KindFloat64
+	d.i = int64(math.Float64bits(f))
+}
+
+// GetFloat32 gets float32 value.
+func (d *Datum) GetFloat32() float32 {
+	return math.Float32frombits(uint32(d.i))
+}
+
+// SetFloat32 sets float32 value.
+func (d *Datum) SetFloat32(f float32) {
+	d.k = KindFloat32
+	d.i = int64(math.Float32bits(f))
+}
+
+// GetString gets string value.
+func (d *Datum) GetString() string {
+	return string(d.b)
+}
+
+// SetString sets string value.
+func (d *Datum) SetString(s string) {
+	d.k = KindString
+	d.b = []byte(s)
+}
+
+// GetBytes gets []byte value.
+func (d *Datum) GetBytes() []byte {
+	return d.b
+}
+
+// SetBytes sets []byte value.
+func (d *Datum) SetBytes(b []byte) {
+	d.k = KindBytes
+	d.b = b
+}
+
+// SetBytesAsString sets []byte value but kind as string.
+func (d *Datum) SetBytesAsString(b []byte) {
+	d.k = KindString
+	d.b = b
+}
+
+// GetInterface gets interface{} value.
+func (d *Datum) GetInterface() any {
+	return d.x
+}
+
+// SetInterface sets interface{} value.
+func (d *Datum) SetInterface(x any) {
+	d.k = KindInterface
+	d.x = x
+}
+
+// GetValue returns the value based on the kind.
+func (d *Datum) GetValue() any {
+	switch d.k {
+	case KindNull:
+		return nil
+	case KindInt64:
+		return d.GetInt64()
+	case KindUint64:
+		return d.GetUint64()
+	case KindFloat32:
+		return d.GetFloat32()
+	case KindFloat64:
+		return d.GetFloat64()
+	case KindString:
+		return d.GetString()
+	case KindBytes, KindBinaryLiteral:
+		return d.GetBytes()
+	default:
+		return d.x
+	}
+}
+
+// SetValue sets the value and auto-determines the kind.
+func (d *Datum) SetValue(val any) {
+	switch v := val.(type) {
+	case nil:
+		d.SetNull()
+	case bool:
+		if v {
+			d.SetInt64(1)
+		} else {
+			d.SetInt64(0)
+		}
+	case int:
+		d.SetInt64(int64(v))
+	case int8:
+		d.SetInt64(int64(v))
+	case int16:
+		d.SetInt64(int64(v))
+	case int32:
+		d.SetInt64(int64(v))
+	case int64:
+		d.SetInt64(v)
+	case uint:
+		d.SetUint64(uint64(v))
+	case uint8:
+		d.SetUint64(uint64(v))
+	case uint16:
+		d.SetUint64(uint64(v))
+	case uint32:
+		d.SetUint64(uint64(v))
+	case uint64:
+		d.SetUint64(v)
+	case float32:
+		d.SetFloat32(v)
+	case float64:
+		d.SetFloat64(v)
+	case string:
+		d.SetString(v)
+	case []byte:
+		d.SetBytes(v)
+	default:
+		d.SetInterface(v)
+	}
+}
+
+// Clone creates a copy of datum.
+func (d *Datum) Clone() *Datum {
+	ret := &Datum{
+		k: d.k,
+		i: d.i,
+		x: d.x,
+	}
+	if d.b != nil {
+		ret.b = make([]byte, len(d.b))
+		copy(ret.b, d.b)
+	}
+	return ret
+}
+
+// Copy copies datum to target.
+func (d *Datum) Copy(dst *Datum) {
+	dst.k = d.k
+	dst.i = d.i
+	dst.x = d.x
+	if d.b != nil {
+		dst.b = make([]byte, len(d.b))
+		copy(dst.b, d.b)
+	} else {
+		dst.b = nil
+	}
+}
+
+// String returns string representation for debugging.
+func (d *Datum) String() string {
+	switch d.k {
+	case KindNull:
+		return "NULL"
+	case KindInt64:
+		return strconv.FormatInt(d.i, 10)
+	case KindUint64:
+		return strconv.FormatUint(uint64(d.i), 10)
+	case KindFloat32:
+		return strconv.FormatFloat(float64(d.GetFloat32()), 'g', -1, 32)
+	case KindFloat64:
+		return strconv.FormatFloat(d.GetFloat64(), 'g', -1, 64)
+	case KindString:
+		return d.GetString()
+	case KindBytes, KindBinaryLiteral:
+		return string(d.b)
+	default:
+		return "<interface>"
+	}
+}
+
+// NewDatum creates a Datum from value.
+func NewDatum(val any) Datum {
+	var d Datum
+	d.SetValue(val)
+	return d
+}
+
 // FieldType represents field type information.
 type FieldType struct {
 	Tp      byte

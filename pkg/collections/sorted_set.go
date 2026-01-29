@@ -146,3 +146,15 @@ func (sm *SortedMap[K, V]) Len() int {
 	}
 	return len(sm.keys)
 }
+
+// Range : break when fn return false
+func (sm *SortedMap[K, V]) Range(fn func(key K, value V) bool) {
+	if sm == nil {
+		return
+	}
+	for _, k := range sm.keys {
+		if !fn(k, sm.values[k]) {
+			break
+		}
+	}
+}

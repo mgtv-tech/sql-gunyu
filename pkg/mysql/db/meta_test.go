@@ -202,7 +202,7 @@ func TestGetTableMeta(t *testing.T) {
 		"avg_row_length", "data_length", "max_data_length", "index_length",
 		"data_free", "auto_increment", "create_time", "update_time",
 		"check_time", "table_collation", "checksum", "create_options",
-		"table_comment", "max_index_length", "temporary",
+		"table_comment", "temporary",
 	}).AddRow("def", "test_db", "users", "BASE TABLE",
 		"InnoDB", 10, "Dynamic", 10000,
 		100, 1000000, 0, 500000,

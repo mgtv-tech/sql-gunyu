@@ -1,0 +1,482 @@
+package explain
+
+import (
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+)
+
+// VirtualTableType 虚拟表类型
+type VirtualTableType uint8
+
+const (
+	VTablePhysical VirtualTableType = iota // 物理表
+	VTableSubquery                         // 子查询
+	VTableJoin                             // JOIN（作为一个虚拟表）
+	VTableUnion                            // UNION/INTERSECT/EXCEPT
+)
+
+// VirtualBlockFlag 阻止下推的标志
+type VirtualBlockFlag uint16
+
+const (
+	VBlockNone      VirtualBlockFlag = 0
+	VBlockDistinct  VirtualBlockFlag = 1 << iota // DISTINCT
+	VBlockAggregate                              // 有聚合函数
+	VBlockGroupBy                                // GROUP BY
+	VBlockHaving                                 // HAVING
+	VBlockLimit                                  // LIMIT
+	VBlockUnion                                  // UNION/INTERSECT/EXCEPT
+	VBlockWindow                                 // 窗口函数
+	VBlockOrderBy                                // ORDER BY (某些情况)
+)
+
+// String 返回阻止标志的字符串表示
+func (f VirtualBlockFlag) String() string {
+	if f == VBlockNone {
+		return "NONE"
+	}
+	result := ""
+	if f&VBlockDistinct != 0 {
+		result += "DISTINCT,"
+	}
+	if f&VBlockAggregate != 0 {
+		result += "AGGREGATE,"
+	}
+	if f&VBlockGroupBy != 0 {
+		result += "GROUP_BY,"
+	}
+	if f&VBlockHaving != 0 {
+		result += "HAVING,"
+	}
+	if f&VBlockLimit != 0 {
+		result += "LIMIT,"
+	}
+	if f&VBlockUnion != 0 {
+		result += "UNION,"
+	}
+	if f&VBlockWindow != 0 {
+		result += "WINDOW,"
+	}
+	if f&VBlockOrderBy != 0 {
+		result += "ORDER_BY,"
+	}
+	if len(result) > 0 {
+		result = result[:len(result)-1] // 去掉最后的逗号
+	}
+	return result
+}
+
+// HasFlag 检查是否有指定标志
+func (f VirtualBlockFlag) HasFlag(flag VirtualBlockFlag) bool {
+	return f&flag != 0
+}
+
+// VirtualJoinInfo JOIN 信息
+type VirtualJoinInfo struct {
+	JoinType     parser.JoinType      // LEFT/RIGHT/INNER/CROSS
+	OnCondition  *parser.OnCondition  // ON 条件
+	UsingColumns []*parser.ColumnName // USING 列
+	IsNatural    bool
+	IsStraight   bool
+}
+
+// VirtualTable 虚拟表 - 每个 SQL 子查询/表对应一个
+type VirtualTable struct {
+	Schema parser.CIStr // 数据库名
+
+	// 如：SELECT * FROM (SELECT * FROM users t) AS derived_alias
+	// 	物理表 users 的 RealName = "users"，Name = "t"（别名）
+	//  派生表，RealName = "derived_alias"
+
+	Name     parser.CIStr // 虚拟表名
+	RealName parser.CIStr // 真实表名（物理表为表名， 若是子查询则是别名）
+
+	Type VirtualTableType // 虚拟表类型
+
+	// AST 引用
+	StmtNode  parser.StmtNode   // 原始语句节点
+	TableName *parser.TableName // 原始表名节点（如有）
+
+	// 子虚拟表（树形结构）
+	Children   []*VirtualTable // 子表（FROM 中的表、JOIN 两侧、UNION 各分支）
+	SelectSubs []*VirtualTable // SELECT 字段中的子查询
+	WhereSubs  []*VirtualTable // WHERE 条件中的子查询
+
+	// 字段集合（已展开 SELECT *，已执行 FieldResolver）
+	SelectFields *VirtualFieldSet // SELECT 输出字段
+	JoinFields   *VirtualFieldSet // JOIN ON/USING 字段
+	OrderFields  *VirtualFieldSet // ORDER BY 字段
+	GroupFields  *VirtualFieldSet // GROUP BY 字段
+	WhereFields  *VirtualFieldSet // WHERE 引用的字段
+
+	// 物理表的所有可用列（用于 SELECT * 展开）
+	AvailableColumns *VirtualFieldSet
+
+	// 阻止下推的标志
+	BlockPushdown VirtualBlockFlag
+
+	// WHERE DNF
+	WhereDNF *DNFResult
+
+	WhereExpr parser.ExprNode
+
+	// JOIN 信息（Type == VTableJoin 时有效）
+	JoinInfo *VirtualJoinInfo
+
+	// 其他 AST 信息
+	Limit    *parser.Limit
+	Having   parser.ExprNode
+	Distinct bool
+
+	TableAccess *ExplainTableAccess
+
+	Expr parser.Node
+}
+
+func (vt *VirtualTable) addToSelectFields(fields *VirtualFieldSet) {
+	for _, fed := range fields.All() {
+		if fed.Column != nil {
+			if vt.AvailableColumns.Contains(fed.Column.Table.L, fed.Column.Name.L) &&
+				!vt.SelectFields.Contains(fed.Column.Table.L, fed.Column.Name.L) {
+				vf := NewVirtualField(fed.Column, VFieldSelect)
+				vt.SelectFields.Add(vf)
+			}
+		} else if len(fed.Columns) > 0 {
+			for _, col := range fed.Columns {
+				if vt.AvailableColumns.Contains(fed.Column.Table.L, fed.Column.Name.L) &&
+					!vt.SelectFields.Contains(col.Table.L, col.Name.L) {
+					vf := NewVirtualField(col, VFieldSelect)
+					vt.SelectFields.Add(vf)
+				}
+			}
+		}
+	}
+}
+
+func (vt *VirtualTable) OrderGroupSameColumns() bool {
+	if vt.OrderFields.Len() == 0 || vt.GroupFields.Len() == 0 || vt.OrderFields.Len() != vt.GroupFields.Len() {
+		return false
+	}
+	match := true
+	ords := vt.OrderFields.All()
+	grps := vt.GroupFields.All()
+	for i, ord := range ords {
+		// @TODO 检查order by 方向
+		if i >= len(grps) ||
+			ord.Table() != grps[i].Table() || ord.Name() != grps[i].Name() ||
+			ord.Column == nil || grps[i].Column == nil {
+			match = false
+			break
+		}
+	}
+	return match
+}
+
+func (vt *VirtualTable) MapToExplain(explainJson ExplainResult) {
+	virtualTableMappingExplain(vt, explainJson)
+}
+
+func (vt *VirtualTable) GetSchemaL() string {
+	return vt.Schema.L
+}
+
+// GetCostInfo 获取 CostInfo，从 TableAccess.CostInfo 获取
+func (vt *VirtualTable) GetCostInfo() *ExplainCostInfo {
+	if vt.TableAccess != nil {
+		return vt.TableAccess.CostInfo
+	}
+	return nil
+}
+
+// NewVirtualTable 创建新的虚拟表
+func NewVirtualTable(name parser.CIStr, tableType VirtualTableType, expr parser.Node) *VirtualTable {
+	return &VirtualTable{
+		Name:             name,
+		Type:             tableType,
+		Expr:             expr,
+		Children:         make([]*VirtualTable, 0),
+		SelectSubs:       make([]*VirtualTable, 0),
+		WhereSubs:        make([]*VirtualTable, 0),
+		SelectFields:     NewVirtualFieldSet(),
+		JoinFields:       NewVirtualFieldSet(),
+		OrderFields:      NewVirtualFieldSet(),
+		GroupFields:      NewVirtualFieldSet(),
+		WhereFields:      NewVirtualFieldSet(),
+		AvailableColumns: NewVirtualFieldSet(),
+	}
+}
+
+func (vt *VirtualTable) HasGroupBy() bool {
+	return vt.GroupFields != nil && !vt.GroupFields.IsEmpty()
+}
+
+func (vt *VirtualTable) HasHaving() bool {
+	return vt.Having != nil
+}
+
+func (vt *VirtualTable) HasOrderBy() bool {
+	return vt.OrderFields != nil && !vt.OrderFields.IsEmpty()
+}
+
+// AddChild 添加子虚拟表
+func (vt *VirtualTable) AddChild(child *VirtualTable) {
+	if child != nil {
+		vt.Children = append(vt.Children, child)
+	}
+}
+
+// AddSelectSub 添加 SELECT 子查询
+func (vt *VirtualTable) AddSelectSub(sub *VirtualTable) {
+	if sub != nil {
+		vt.SelectSubs = append(vt.SelectSubs, sub)
+	}
+}
+
+// AddWhereSub 添加 WHERE 子查询
+func (vt *VirtualTable) AddWhereSub(sub *VirtualTable) {
+	if sub != nil {
+		vt.WhereSubs = append(vt.WhereSubs, sub)
+	}
+}
+
+// SetBlockFlag 设置阻止下推标志
+func (vt *VirtualTable) SetBlockFlag(flag VirtualBlockFlag) {
+	vt.BlockPushdown |= flag
+}
+
+// ClearBlockFlag 清除阻止下推标志
+func (vt *VirtualTable) ClearBlockFlag(flag VirtualBlockFlag) {
+	vt.BlockPushdown &^= flag
+}
+
+// CanPushdown 检查是否可以下推
+func (vt *VirtualTable) CanPushdown() bool {
+	return vt.BlockPushdown == VBlockNone
+}
+
+// IsPhysical 是否是物理表
+func (vt *VirtualTable) IsPhysical() bool {
+	return vt.Type == VTablePhysical
+}
+
+// IsSubquery 是否是子查询
+func (vt *VirtualTable) IsSubquery() bool {
+	return vt.Type == VTableSubquery
+}
+
+// IsJoin 是否是 JOIN
+func (vt *VirtualTable) IsJoin() bool {
+	return vt.Type == VTableJoin
+}
+
+// IsUnion 是否是 UNION
+func (vt *VirtualTable) IsUnion() bool {
+	return vt.Type == VTableUnion
+}
+
+// GetTableName 获取表名（优先别名）
+func (vt *VirtualTable) GetNameL() string {
+	if vt.Name.L != "" {
+		return vt.Name.L
+	}
+	return vt.RealName.L
+}
+
+func (vt *VirtualTable) GetNameO() string {
+	if vt.Name.O != "" {
+		return vt.Name.O
+	}
+	return vt.RealName.O
+}
+
+func (vt *VirtualTable) IsTable(tableName string) bool {
+	return strings.EqualFold(vt.Name.L, tableName) || strings.EqualFold(vt.RealName.L, tableName)
+}
+
+func (vt *VirtualTable) GetAsNameL() string {
+	return vt.Name.L
+}
+
+func (vt *VirtualTable) GetRealNameL() string {
+	return vt.RealName.L
+}
+
+func (vt *VirtualTable) GetRealNameO() string {
+	return vt.RealName.O
+}
+
+func (vt *VirtualTable) GetTable() *parser.TableName {
+	return vt.TableName
+}
+
+func (vt *VirtualTable) GetWhereExpr() parser.ExprNode {
+	return vt.WhereExpr
+}
+
+// GetWhereDNF 获取 WHERE DNF 结果
+func (vt *VirtualTable) GetWhereDNF() *DNFResult {
+	return vt.WhereDNF
+}
+
+// AllFields 获取所有字段（合并所有类型）
+func (vt *VirtualTable) AllFields() *VirtualFieldSet {
+	result := NewVirtualFieldSet()
+	result.Merge(vt.SelectFields)
+	result.Merge(vt.JoinFields)
+	result.Merge(vt.OrderFields)
+	result.Merge(vt.GroupFields)
+	result.Merge(vt.WhereFields)
+	return result
+}
+
+// FindField 查找字段
+func (vt *VirtualTable) FindField(table, col string) *VirtualField {
+	// 先在 SelectFields 中查找
+	if f := vt.SelectFields.FindByTableCol(table, col); f != nil {
+		return f
+	}
+	// 再在其他字段集合中查找
+	if f := vt.JoinFields.FindByTableCol(table, col); f != nil {
+		return f
+	}
+	if f := vt.WhereFields.FindByTableCol(table, col); f != nil {
+		return f
+	}
+	return nil
+}
+
+// FindFieldByName 按列名查找字段（不考虑表名）
+func (vt *VirtualTable) FindFieldByName(col string) *VirtualField {
+	if f := vt.SelectFields.FindFirstByColName(col); f != nil {
+		return f
+	}
+	if f := vt.JoinFields.FindFirstByColName(col); f != nil {
+		return f
+	}
+	if f := vt.WhereFields.FindFirstByColName(col); f != nil {
+		return f
+	}
+	return nil
+}
+
+// Walk 遍历虚拟表树
+// fn 返回 false 时停止遍历
+func (vt *VirtualTable) Walk(fn func(*VirtualTable) bool) {
+	if !fn(vt) {
+		return
+	}
+	for _, child := range vt.Children {
+		child.Walk(fn)
+	}
+	for _, sub := range vt.SelectSubs {
+		sub.Walk(fn)
+	}
+	for _, sub := range vt.WhereSubs {
+		sub.Walk(fn)
+	}
+}
+
+// WalkChildren 只遍历子虚拟表（不包括自身）
+func (vt *VirtualTable) WalkChildren(fn func(*VirtualTable) bool) {
+	for _, child := range vt.Children {
+		if !fn(child) {
+			return
+		}
+	}
+}
+
+// FindChildByName 按名称查找子虚拟表
+func (vt *VirtualTable) FindChildByName(name string) *VirtualTable {
+	for _, child := range vt.Children {
+		if child.IsTable(name) {
+			return child
+		}
+	}
+	return nil
+}
+
+// GetLeftChild 获取 JOIN 的左子表
+func (vt *VirtualTable) GetLeftChild() *VirtualTable {
+	if len(vt.Children) > 0 {
+		return vt.Children[0]
+	}
+	return nil
+}
+
+// GetRightChild 获取 JOIN 的右子表
+func (vt *VirtualTable) GetRightChild() *VirtualTable {
+	if len(vt.Children) > 1 {
+		return vt.Children[1]
+	}
+	return nil
+}
+
+// IsLeftChild 检查 child 是否是左子表
+func (vt *VirtualTable) IsLeftChild(child *VirtualTable) bool {
+	return len(vt.Children) > 0 && vt.Children[0] == child
+}
+
+// IsRightChild 检查 child 是否是右子表
+func (vt *VirtualTable) IsRightChild(child *VirtualTable) bool {
+	return len(vt.Children) > 1 && vt.Children[1] == child
+}
+
+// HasChildren 是否有子表
+func (vt *VirtualTable) HasChildren() bool {
+	return len(vt.Children) > 0
+}
+
+// ChildCount 子表数量
+func (vt *VirtualTable) ChildCount() int {
+	return len(vt.Children)
+}
+
+// Depth 计算虚拟表树的深度
+func (vt *VirtualTable) Depth() int {
+	maxDepth := 0
+	for _, child := range vt.Children {
+		d := child.Depth()
+		if d > maxDepth {
+			maxDepth = d
+		}
+	}
+	return maxDepth + 1
+}
+
+// AllPhysicalTables 获取所有物理表
+func (vt *VirtualTable) AllPhysicalTables() []*VirtualTable {
+	var result []*VirtualTable
+	vt.Walk(func(t *VirtualTable) bool {
+		if t.IsPhysical() {
+			result = append(result, t)
+		}
+		return true
+	})
+	return result
+}
+
+// GetJoinType 获取 JOIN 类型
+func (vt *VirtualTable) GetJoinType() parser.JoinType {
+	if vt.JoinInfo != nil {
+		return vt.JoinInfo.JoinType
+	}
+	return 0
+}
+
+// IsOuterJoin 是否是外连接（LEFT/RIGHT）
+func (vt *VirtualTable) IsOuterJoin() bool {
+	if vt.JoinInfo == nil {
+		return false
+	}
+	return vt.JoinInfo.JoinType == parser.LeftJoin || vt.JoinInfo.JoinType == parser.RightJoin
+}
+
+// IsInnerJoin 是否是内连接
+func (vt *VirtualTable) IsInnerJoin() bool {
+	if vt.JoinInfo == nil {
+		return false
+	}
+	// CrossJoin 和无条件的 JOIN 视为内连接
+	return vt.JoinInfo.JoinType == parser.CrossJoin || vt.JoinInfo.JoinType == 0
+}

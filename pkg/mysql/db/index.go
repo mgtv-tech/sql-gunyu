@@ -4,73 +4,94 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 )
 
 // VirtualIndex represents a hypothetical index that doesn't exist yet
 type VirtualIndex struct {
-	Table      string
+	TableO     string
+	TableL     string
 	Name       string
-	Columns    []string
+	ColumnsL   []string // lower column name
+	ColumnsO   []string
+	columnSet  *collections.Set[string]
 	IsUnique   bool
 	IsPrimary  bool
-	Statistics IndexStatistics
+	Statistics *IndexStats
+	Exist      bool
 }
 
-// IndexStatistics contains statistical information about an index
-type IndexStatistics struct {
-	Cardinality         int64   // Estimated number of distinct values (full index)
-	PrefixCardinalities []int64 // Cardinality for each prefix: (a), (a,b), (a,b,c), etc.
-	AvgRowsPerKey       float64 // Average number of rows per distinct key value
-	IndexPages          int64   // Estimated number of index pages
-	LeafPages           int64   // Estimated number of leaf pages
-	TreeHeight          int     // Estimated B-tree height
-	Selectivity         float64 // Selectivity ratio (0-1, lower means more selective)
+func (vi *VirtualIndex) ContainsColumn(columnL string) bool {
+	return vi.columnSet.Exists(columnL)
+}
+
+func NewVirtualIndex(table, name string, columnO []string, stats *IndexStats) *VirtualIndex {
+	columnL := make([]string, len(columnO))
+	for i, col := range columnO {
+		columnL[i] = strings.ToLower(col)
+	}
+	tableL := strings.ToLower(table)
+	columnSet := collections.NewSetFromSlice(columnL)
+	return &VirtualIndex{
+		TableO:     table,
+		TableL:     tableL,
+		Name:       name,
+		ColumnsL:   columnL,
+		ColumnsO:   columnO,
+		columnSet:  columnSet,
+		IsUnique:   stats.IsUnique,
+		IsPrimary:  stats.IsPrimary,
+		Statistics: stats,
+	}
+}
+
+func (index *VirtualIndex) GetStatistics() *IndexStats {
+	if index.Statistics == nil {
+		return nil
+	}
+	return index.Statistics
 }
 
 // CreateVirtualIndex creates a virtual index based on column statistics and sampled data
-func CreateVirtualIndex(name string, columns []string, tableStats *TableStats, isUnique bool) (*VirtualIndex, error) {
+func CreateVirtualIndex(tableName string, columns []string, tableStats *TableStats, isUnique bool) (*VirtualIndex, error) {
 	if len(columns) == 0 {
 		return nil, fmt.Errorf("virtual index must have at least one column")
 	}
-	if len(name) == 0 {
-		name = fmt.Sprintf("idx_%s", strings.Join(columns, "_"))
+
+	// Generate index name from table and columns
+	indexName := fmt.Sprintf("idx_%s_%s", tableName, strings.Join(columns, "_"))
+
+	// Normalize column names to lowercase for case-insensitive matching
+	normalizedColumns := make([]string, len(columns))
+	for i, col := range columns {
+		normalizedColumns[i] = strings.ToLower(col)
 	}
 
-	// Find column statistics for the indexed columns (for validation)
-	var columnStats []*ColumnStats
-	for _, colName := range columns {
-		found := false
-		for _, colStat := range tableStats.Columns {
-			if colStat.Name == colName {
-				columnStats = append(columnStats, colStat)
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("column %s not found in table statistics", colName)
-		}
-	}
-
-	var indexStats IndexStatistics
+	var indexStats IndexStats
 
 	// Prefer sample-based calculation for composite indexes
 	// This is the MySQL-accurate approach: extract prefix combinations and deduplicate
-	if len(tableStats.PageSamples) > 0 && len(columns) > 0 {
-		indexStats = calculateIndexStatisticsFromSamples(columns, tableStats.PageSamples,
+	if tableStats != nil && len(tableStats.PageSamples) > 0 {
+		indexStats = calculateIndexStatisticsFromSamples(columns, tableStats,
 			tableStats.TotalRows, tableStats.TotalPages, isUnique,
 		)
-	} else {
+	} else if tableStats != nil {
 		// Fallback to column-based estimation if no sample data available
-		indexStats = calculateIndexStatistics(columnStats, tableStats, isUnique)
+		indexStats = calculateIndexStatistics(indexName, columns, tableStats, isUnique)
 	}
+	columnSet := collections.NewSetFromSlice(normalizedColumns)
 
 	return &VirtualIndex{
-		Name:       name,
-		Columns:    columns,
+		TableO:     tableName,
+		TableL:     strings.ToLower(tableName),
+		Name:       indexName,
+		ColumnsO:   columns,
+		ColumnsL:   normalizedColumns,
+		columnSet:  columnSet,
 		IsUnique:   isUnique,
 		IsPrimary:  false,
-		Statistics: indexStats,
+		Statistics: &indexStats,
 	}, nil
 }
 
@@ -84,18 +105,39 @@ func CreateVirtualIndex(name string, columns []string, tableStats *TableStats, i
 // Without sample data, we estimate using multiplicative principle with constraints:
 // - Each additional column can add at most (totalRows / previous_prefix_cardinality) new combinations
 // - We apply a correlation factor to account for typical column dependencies
-func calculateIndexStatistics(columnStats []*ColumnStats, tableStats *TableStats, isUnique bool) IndexStatistics {
-	indexStats := IndexStatistics{}
+func calculateIndexStatistics(indexName string, columns []string, tableStats *TableStats, isUnique bool) IndexStats {
+
+	indexStats := IndexStats{
+		Name:      indexName,
+		IsUnique:  isUnique,
+		IsPrimary: false,
+	}
+
+	// Find column statistics for the indexed columns (for validation)
+	for i, colName := range columns {
+		colStat := tableStats.GetColumnStats(colName)
+		if colStat != nil {
+			indexStats.columnStats = append(indexStats.columnStats, colStat)
+			indexStats.Columns = append(indexStats.Columns, &IndexColumn{
+				Name:     colName,
+				NameL:    strings.ToLower(colName),
+				Position: i + 1,
+			})
+		} else {
+			// panic  @TODO
+		}
+	}
+
 	totalRows := tableStats.TotalRows
 
-	if len(columnStats) == 0 || totalRows == 0 {
+	if len(indexStats.columnStats) == 0 || totalRows == 0 {
 		return indexStats
 	}
 
 	// Calculate prefix cardinalities using MySQL's n_diff_pfx approach
-	indexStats.PrefixCardinalities = make([]int64, len(columnStats))
+	indexStats.PrefixCardinalities = make([]int64, len(indexStats.columnStats))
 
-	for i, colStat := range columnStats {
+	for i, colStat := range indexStats.columnStats {
 		if i == 0 {
 			// First column: n_diff_pfx[0] = distinct(a)
 			indexStats.PrefixCardinalities[0] = int64(colStat.DistinctCount)
@@ -188,7 +230,7 @@ func calculateIndexStatistics(columnStats []*ColumnStats, tableStats *TableStats
 	avgNonLeafFanout := 100.0
 
 	// Estimate index pages using calculated entries per page based on index column sizes
-	avgEntriesPerPage := estimateIndexEntriesPerPageFromColumnStats(columnStats)
+	avgEntriesPerPage := estimateIndexEntriesPerPageFromColumnStats(indexStats.columnStats)
 	indexStats.LeafPages = int64(math.Ceil(float64(totalRows) / avgEntriesPerPage))
 	nonLeafPages := int64(math.Ceil(float64(indexStats.LeafPages) / avgNonLeafFanout))
 	indexStats.IndexPages = indexStats.LeafPages + nonLeafPages
@@ -220,10 +262,14 @@ func calculateIndexStatistics(columnStats []*ColumnStats, tableStats *TableStats
 // - n_diff_pfx[0] = distinct count of (a)
 // - n_diff_pfx[1] = distinct count of (a, b) combinations
 // - n_diff_pfx[2] = distinct count of (a, b, c) combinations
-func calculateIndexStatisticsFromSamples(columns []string, pageSamples []*PageSample,
-	totalRows, totalPages int64, isUnique bool) IndexStatistics {
-	indexStats := IndexStatistics{}
+//
+// Enhancement: For single-column prefixes, prefer histogram data when available
+// (especially singleton histograms) as they provide exact cardinality.
+func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStats,
+	totalRows, totalPages int64, isUnique bool) IndexStats {
+	indexStats := IndexStats{}
 
+	pageSamples := tableStats.PageSamples
 	if len(columns) == 0 || totalRows == 0 || len(pageSamples) == 0 {
 		return indexStats
 	}
@@ -233,12 +279,42 @@ func calculateIndexStatisticsFromSamples(columns []string, pageSamples []*PageSa
 		sampledPages = 1
 	}
 
+	// Build column cardinality lookup for accurate single-column cardinality
+	// Priority: 1. Singleton histogram (exact), 2. Column DistinctCount
+	columnCard := make(map[string]int64)
+	for _, col := range tableStats.Columns {
+		colL := strings.ToLower(col.Name)
+		// First check histogram for this column
+		if hist, ok := tableStats.Histograms[col.Name]; ok && hist != nil {
+			if hist.HistogramType == "singleton" {
+				// Singleton histogram bucket count is exact cardinality
+				columnCard[colL] = int64(len(hist.Buckets))
+				continue
+			}
+		}
+		// Fallback to column's DistinctCount
+		if col.DistinctCount > 0 {
+			columnCard[colL] = col.DistinctCount
+		}
+	}
+
 	// Calculate cardinality for each prefix: (a), (a,b), (a,b,c)
 	// Use Set (map) to deduplicate combinations from unordered sample data
 	indexStats.PrefixCardinalities = make([]int64, len(columns))
 
-	// @TODO @Optimization
 	for prefixLen := 1; prefixLen <= len(columns); prefixLen++ {
+		var estimatedCard int64
+
+		// For single-column prefix, prefer histogram/column stats if available
+		if prefixLen == 1 {
+			colL := strings.ToLower(columns[0])
+			if card, ok := columnCard[colL]; ok && card > 0 {
+				estimatedCard = card
+				indexStats.PrefixCardinalities[0] = estimatedCard
+				continue
+			}
+		}
+
 		// Create a set to store distinct prefix combinations
 		distinctSet := make(map[string]struct{})
 
@@ -271,9 +347,44 @@ func calculateIndexStatisticsFromSamples(columns []string, pageSamples []*PageSa
 		// Observed distinct count in sampled data
 		observedDistinct := int64(len(distinctSet))
 
+		// Calculate theoretical maximum cardinality for this prefix
+		// by multiplying individual column cardinalities
+		theoreticalMax := int64(1)
+		for i := 0; i < prefixLen; i++ {
+			colL := strings.ToLower(columns[i])
+			if card, ok := columnCard[colL]; ok && card > 0 {
+				theoreticalMax *= card
+			} else {
+				// Unknown cardinality, can't determine saturation
+				theoreticalMax = totalRows
+				break
+			}
+		}
+		if theoreticalMax > totalRows {
+			theoreticalMax = totalRows
+		}
+
 		// Apply MySQL's extrapolation formula:
 		// estimated_cardinality = observed_distinct * (total_pages / sampled_pages)
-		estimatedCard := observedDistinct * totalPages / sampledPages
+		//
+		// IMPORTANT: When sampledPages >= totalPages, we have sampled the entire table
+		// (or more), so the observed distinct count is the actual count.
+		// Only extrapolate when sampledPages < totalPages.
+		//
+		// SATURATION CHECK: If observedDistinct is close to theoreticalMax (>= 80%),
+		// the sample has likely seen all possible combinations. Don't extrapolate.
+		isSaturated := float64(observedDistinct) >= float64(theoreticalMax)*0.8
+		if sampledPages >= totalPages || isSaturated {
+			// Full or over-sampling, or saturated: use observed count directly
+			// but cap at theoretical maximum
+			estimatedCard = observedDistinct
+			if estimatedCard > theoreticalMax {
+				estimatedCard = theoreticalMax
+			}
+		} else {
+			// Partial sampling: extrapolate to full table
+			estimatedCard = observedDistinct * totalPages / sampledPages
+		}
 
 		// Cap at total rows (can't have more distinct values than rows)
 		if estimatedCard > totalRows {

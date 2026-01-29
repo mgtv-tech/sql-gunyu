@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -64,11 +65,6 @@ func NewHistogramConfigFromDB(db *gorm.DB, schema, table string) *HistogramConfi
 	}
 
 	return config
-}
-
-// sampleTablePages80 implements MySQL 8.0+ sampling algorithm (uses Random by default)
-func sampleTablePages80(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex) ([]*PageSample, error) {
-	return sampleTablePages80WithMethod(db, metadata, samplingIndex, SamplingMethodRandom)
 }
 
 func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int64, float64, float64, error) {
@@ -139,10 +135,12 @@ func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMeta, samplingInde
 
 // buildHistogram creates a histogram from sampled data (MySQL 8.0 feature)
 // Automatically chooses between singleton and equi-height based on cardinality
-func buildHistogram(columnName string, pageSamples []*PageSample, config *HistogramConfig) *Histogram {
+func buildHistogram(colMeta *TableColumnMeta, pageSamples []*PageSample, config *HistogramConfig) *Histogram {
 	if config == nil {
 		config = DefaultHistogramConfig()
 	}
+
+	columnName := colMeta.Name
 
 	// Collect all values
 	var values []interface{}
@@ -167,15 +165,85 @@ func buildHistogram(columnName string, pageSamples []*PageSample, config *Histog
 		}
 	}
 
+	// Infer histogram data type from MySQL column type
+	dataType := inferHistogramDataType(colMeta.DataType)
+
 	/*
 	   If the number of buckets specified is greater or equal to the number
 	   of distinct values, we create a Singleton histogram. Otherwise we create
 	   an equi-height histogram.
 	*/
+	var histogram *Histogram
 	if len(distinctValues) <= config.NumBuckets {
-		return buildSingletonHistogram(columnName, values, distinctValues)
+		histogram = buildSingletonHistogram(columnName, values, distinctValues)
+	} else {
+		histogram = buildEquiHeightHistogram(columnName, values, config.NumBuckets)
 	}
-	return buildEquiHeightHistogram(columnName, values, config.NumBuckets)
+
+	// Set type and collation info
+	if histogram != nil {
+		histogram.DataType = dataType
+		histogram.CharsetName = colMeta.CharacterSetName
+		histogram.CollationName = colMeta.CollationName
+	}
+
+	return histogram
+}
+
+// inferHistogramDataType infers the histogram data type from MySQL column type
+func inferHistogramDataType(mysqlType string) string {
+	mysqlType = strings.ToLower(mysqlType)
+
+	switch {
+	// Integer types
+	case strings.HasPrefix(mysqlType, "tinyint"),
+		strings.HasPrefix(mysqlType, "smallint"),
+		strings.HasPrefix(mysqlType, "mediumint"),
+		strings.HasPrefix(mysqlType, "int"),
+		strings.HasPrefix(mysqlType, "bigint"),
+		strings.HasPrefix(mysqlType, "decimal"),
+		strings.HasPrefix(mysqlType, "numeric"),
+		strings.HasPrefix(mysqlType, "float"),
+		strings.HasPrefix(mysqlType, "double"),
+		strings.HasPrefix(mysqlType, "real"),
+		mysqlType == "bit":
+		return "numeric"
+
+	// String types
+	case strings.HasPrefix(mysqlType, "char"),
+		strings.HasPrefix(mysqlType, "varchar"),
+		strings.HasPrefix(mysqlType, "tinytext"),
+		strings.HasPrefix(mysqlType, "text"),
+		strings.HasPrefix(mysqlType, "mediumtext"),
+		strings.HasPrefix(mysqlType, "longtext"),
+		strings.HasPrefix(mysqlType, "enum"),
+		strings.HasPrefix(mysqlType, "set"):
+		return "string"
+
+	// Binary types
+	case strings.HasPrefix(mysqlType, "binary"),
+		strings.HasPrefix(mysqlType, "varbinary"),
+		strings.HasPrefix(mysqlType, "tinyblob"),
+		strings.HasPrefix(mysqlType, "blob"),
+		strings.HasPrefix(mysqlType, "mediumblob"),
+		strings.HasPrefix(mysqlType, "longblob"):
+		return "binary"
+
+	// Datetime types
+	case strings.HasPrefix(mysqlType, "date"),
+		strings.HasPrefix(mysqlType, "datetime"),
+		strings.HasPrefix(mysqlType, "timestamp"),
+		strings.HasPrefix(mysqlType, "time"),
+		strings.HasPrefix(mysqlType, "year"):
+		return "datetime"
+
+	// JSON type - treat as string for comparison
+	case mysqlType == "json":
+		return "string"
+
+	default:
+		return "numeric"
+	}
 }
 
 // buildSingletonHistogram creates a singleton histogram (one bucket per distinct value)
@@ -470,12 +538,9 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 		}
 
 		// Build histogram for this column using the provided configuration
-		histogram := buildHistogram(col.Name, pageSamples, histogramConfig)
+		histogram := buildHistogram(col, pageSamples, histogramConfig)
 		if histogram != nil {
-			histograms[col.Name] = histogram
-		}
-		if histogram != nil {
-			histograms[col.Name] = histogram
+			histograms[col.NameL] = histogram
 		}
 
 		// Calculate statistics (similar to 5.7 but with histogram enhancement)

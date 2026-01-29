@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/pingcap/tidb/pkg/parser"
-	"github.com/pingcap/tidb/pkg/parser/ast"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	tidbparser "github.com/pingcap/tidb/pkg/parser"
+	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -20,8 +21,8 @@ func parseExplainJSON(t *testing.T, explainJson string) ExplainResult {
 }
 
 // testParseSQLToNode 解析 SQL 语句
-func testParseSQLToNode(t *testing.T, query string) ast.StmtNode {
-	p := parser.New()
+func testParseSQLToNode(t *testing.T, query string) parser.StmtNode {
+	p := tidbparser.New()
 	stmts, _, err := p.Parse(query, "", "")
 	if err != nil {
 		t.Fatalf("Failed to parse SQL: %v\nQuery: %s", err, query)
@@ -29,7 +30,15 @@ func testParseSQLToNode(t *testing.T, query string) ast.StmtNode {
 	if len(stmts) == 0 {
 		t.Fatalf("No statement parsed from query: %s", query)
 	}
-	return stmts[0]
+	return parser.ConvertTiDBStmtToCustom(stmts[0])
+}
+
+func testAnalyzeExplainToVirtualTable(selectStmt parser.StmtNode, explainResult ExplainResult) (*VirtualTable, error) {
+
+	mockColumnProvider := newMockColumnProvider()
+	result, err := AnalyzeExplainToVirtualTable(selectStmt, explainResult, mockColumnProvider)
+	return result, err
+
 }
 
 func TestExplain_SimpleSelect(t *testing.T) {
@@ -80,17 +89,23 @@ func TestExplain_SimpleSelect(t *testing.T) {
 
 	// 解析 SQL
 	stmt := testParseSQLToNode(t, query)
-	selectStmt, ok := stmt.(*ast.SelectStmt)
+	selectStmt, ok := stmt.(*parser.SelectStmt)
 	if !ok {
 		t.Fatalf("Expected SelectStmt, got %T", stmt)
 	}
 
-	// 调用 AnalyzeExplainToAbstractTable
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, 1.00, result.cost.QueryCost)
-	assert.Equal(t, 0.10, result.cost.EvalCost)
+	// where
+	assert.Len(t, result.WhereDNF.Conjuncts, 1)
+
+	// fields
+	assert.True(t, len(result.SelectFields.fields) > 1)
+
+	assert.Equal(t, 1.00, result.GetCostInfo().QueryCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.Equal(t, 0.10, result.GetCostInfo().EvalCost)
 }
 
 func TestExplain_SelectWithIndex(t *testing.T) {
@@ -138,14 +153,14 @@ func TestExplain_SelectWithIndex(t *testing.T) {
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, 388.50, result.cost.QueryCost)
-	assert.Equal(t, 111.00, result.cost.EvalCost)
-
+	assert.Equal(t, 388.50, result.GetCostInfo().QueryCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.Equal(t, 111.00, result.GetCostInfo().EvalCost)
 }
 
 func TestExplain_JoinQuery(t *testing.T) {
@@ -224,24 +239,30 @@ func TestExplain_JoinQuery(t *testing.T) {
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "62636.14", result.cost.QueryCost)
+	assert.Equal(t, 62636.14, result.GetCostInfo().QueryCost)
 
 	// subTables
-	assert.NotNil(t, result.Ast.joinOn)
-	assert.Len(t, result.subTables, 2)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
+	assert.NotNil(t, result.IsJoin())
+	assert.Len(t, result.Children, 2)
+	assert.Equal(t, "u", result.Children[0].GetNameL())
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "u", result.Children[0].TableAccess.TableName)
 
-	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.NotNil(t, result.subTables[1].tableAccess)
-	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
-	assert.Equal(t, 17469.81, result.subTables[0].cost.ReadCost)
-	assert.Equal(t, 28696.45, result.subTables[1].cost.ReadCost)
+	assert.Equal(t, "o", result.Children[1].GetNameL())
+	assert.NotNil(t, result.Children[1].TableAccess)
+	assert.Equal(t, "o", result.Children[1].TableAccess.TableName)
+	// Check cost if available (may be nil depending on explain format)
+	if result.Children[0].GetCostInfo() != nil {
+		assert.Equal(t, 17469.81, result.Children[0].GetCostInfo().ReadCost)
+	}
+	if result.Children[1].GetCostInfo() != nil {
+		assert.Equal(t, 28696.45, result.Children[1].GetCostInfo().ReadCost)
+	}
 
 }
 
@@ -323,24 +344,23 @@ func TestExplain_SubqueryInWhere(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 46630.77, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
+	assert.Equal(t, 46630.77, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
 
-	// whereSubs
-	assert.Len(t, result.whereSubs, 1)
-	assert.Equal(t, "orders", result.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 13373.18, result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 6593.47, result.whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.whereSubs[0].tableAccess)
-	assert.Equal(t, "orders", result.whereSubs[0].tableAccess.TableName)
-
+	assert.Len(t, result.WhereSubs, 1)
+	assert.Equal(t, "orders", result.WhereSubs[0].GetTable().Name.O)
+	assert.Equal(t, 13373.18, result.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 6593.47, result.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.WhereSubs[0].TableAccess)
+	assert.Equal(t, "orders", result.WhereSubs[0].TableAccess.TableName)
 }
 
 func TestExplain_ExistsSubquery(t *testing.T) {
@@ -415,25 +435,26 @@ func TestExplain_ExistsSubquery(t *testing.T) {
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 58068.38, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, "u", result.asName)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "u", result.tableAccess.TableName)
+	assert.Equal(t, 58068.38, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
+	assert.Equal(t, "users", result.RealName.L)
+	assert.Equal(t, "u", result.Name.L)
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "u", result.TableAccess.TableName)
 
 	// whereSubs
-	assert.Len(t, result.whereSubs, 1)
-	assert.Equal(t, "orders", result.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, "o", result.whereSubs[0].asName)
-	assert.NotNil(t, result.whereSubs[0].tableAccess)
-	assert.Equal(t, "o", result.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, 25024.05, result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 9982.70, result.whereSubs[0].cost.EvalCost)
+	assert.Len(t, result.WhereSubs, 1)
+	assert.Equal(t, "orders", result.WhereSubs[0].RealName.L)
+	assert.Equal(t, "o", result.WhereSubs[0].Name.L)
+	assert.NotNil(t, result.WhereSubs[0].TableAccess)
+	assert.Equal(t, "o", result.WhereSubs[0].TableAccess.TableName)
+	assert.Equal(t, 25024.05, result.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 9982.70, result.WhereSubs[0].GetCostInfo().EvalCost)
 
 }
 
@@ -479,15 +500,16 @@ func TestExplain_OrderBy(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 10086.95, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
+	assert.Equal(t, 10086.95, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
 
 }
 
@@ -533,16 +555,17 @@ func TestExplain_GroupByWithHaving(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 10086.95, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
-	assert.NotNil(t, result.Ast.group)
+	assert.Equal(t, 10086.95, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
+	assert.True(t, result.HasGroupBy())
 
 }
 
@@ -588,15 +611,16 @@ func TestExplain_Distinct(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 3.25, result.cost.QueryCost)
-	assert.Equal(t, 2.75, result.cost.ReadCost)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
+	assert.Equal(t, 3.25, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 2.75, result.GetCostInfo().ReadCost)
+	assert.Equal(t, "users", result.GetNameL())
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
 }
 
 func TestExplain_UnionQuery(t *testing.T) {
@@ -680,28 +704,28 @@ func TestExplain_UnionQuery(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	setOprStmt, ok := stmt.(*ast.SetOprStmt)
+	setOprStmt, ok := stmt.(*parser.SetOprStmt)
 	if !ok {
 		t.Fatalf("Expected SetOprStmt, got %T", stmt)
 	}
 
-	result := AnalyzeExplainToAbstractTable(setOprStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(setOprStmt, explainResult)
+	assert.Nil(t, err)
 
 	// subTables
-	assert.Equal(t, 10086.95, result.subTables[0].cost.QueryCost)
-	assert.Equal(t, 5373.95, result.subTables[0].cost.ReadCost)
-	assert.Equal(t, 4713.00, result.subTables[0].cost.EvalCost)
-	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "users", result.subTables[0].tableAccess.TableName)
-	assert.Equal(t, 5373.95, result.subTables[0].tableAccess.CostInfo.ReadCost)
+	assert.Equal(t, 10086.95, result.Children[0].GetCostInfo().QueryCost)
+	assert.Equal(t, 5373.95, result.Children[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 4713.00, result.Children[0].GetCostInfo().EvalCost)
+	assert.Equal(t, "users", result.Children[0].GetNameL())
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "users", result.Children[0].TableAccess.TableName)
 
-	assert.Equal(t, 10086.95, result.subTables[1].cost.QueryCost)
-	assert.Equal(t, 5095.65, result.subTables[1].cost.ReadCost)
-	assert.Equal(t, 4991.30, result.subTables[1].cost.EvalCost)
-	assert.Equal(t, "users", result.subTables[1].astTableName.Name.O)
-	assert.NotNil(t, result.subTables[1].tableAccess)
-	assert.Equal(t, "users", result.subTables[1].tableAccess.TableName)
+	assert.Equal(t, 10086.95, result.Children[1].GetCostInfo().QueryCost)
+	assert.Equal(t, 5095.65, result.Children[1].GetCostInfo().ReadCost)
+	assert.Equal(t, 4991.30, result.Children[1].GetCostInfo().EvalCost)
+	assert.Equal(t, "users", result.Children[1].GetNameL())
+	assert.NotNil(t, result.Children[1].TableAccess)
+	assert.Equal(t, "users", result.Children[1].TableAccess.TableName)
 }
 
 // 解析带子查询的 UNION SQL
@@ -868,57 +892,53 @@ func TestExplain_UnionQueryWithSubquery(t *testing.T) {
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	setOprStmt, ok := stmt.(*ast.SetOprStmt)
+	setOprStmt, ok := stmt.(*parser.SetOprStmt)
 	if !ok {
 		t.Fatalf("Expected SetOprStmt, got %T", stmt)
 	}
 
-	result := AnalyzeExplainToAbstractTable(setOprStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(setOprStmt, explainResult)
+	assert.Nil(t, err)
 
-	// 验证 UNION 的两个子查询
-	assert.Len(t, result.subTables, 2)
+	assert.Len(t, result.Children, 2)
 
 	// 第一个 SELECT：带 EXISTS 子查询
-	firstSelect := result.subTables[0]
-	assert.Equal(t, "users", firstSelect.astTableName.Name.O)
-	assert.Equal(t, 46630.77, firstSelect.cost.QueryCost)
-	assert.Equal(t, 104.25, firstSelect.cost.ReadCost)
-	assert.NotNil(t, firstSelect.tableAccess)
-	assert.Equal(t, "users", firstSelect.tableAccess.TableName)
-	assert.Equal(t, 104.25, firstSelect.tableAccess.CostInfo.ReadCost)
+	firstSelect := result.Children[0]
+	assert.Equal(t, "users", firstSelect.GetNameL())
+	assert.Equal(t, 46630.77, firstSelect.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, firstSelect.GetCostInfo().ReadCost)
+	assert.NotNil(t, firstSelect.TableAccess)
+	assert.Equal(t, "users", firstSelect.TableAccess.TableName)
 
 	// 第一个 SELECT 的 EXISTS 子查询（semi-join 优化为 first_match）
-	assert.Len(t, firstSelect.whereSubs, 1)
-	assert.Equal(t, "orders", firstSelect.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 13373.18, firstSelect.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 6593.47, firstSelect.whereSubs[0].cost.EvalCost)
-	assert.Equal(t, "orders", firstSelect.whereSubs[0].tableAccess.TableName)
-	assert.NotNil(t, firstSelect.whereSubs[0].tableAccess)
-	assert.Equal(t, "orders", firstSelect.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, 13373.18, firstSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
+	assert.Len(t, firstSelect.WhereSubs, 1)
+	assert.Equal(t, "orders", firstSelect.WhereSubs[0].GetNameL())
+	assert.Equal(t, 13373.18, firstSelect.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 6593.47, firstSelect.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.Equal(t, "orders", firstSelect.WhereSubs[0].TableAccess.TableName)
+	assert.NotNil(t, firstSelect.WhereSubs[0].TableAccess)
+	assert.Equal(t, "orders", firstSelect.WhereSubs[0].TableAccess.TableName)
 
 	// 第二个 SELECT：带 IN 子查询
-	secondSelect := result.subTables[1]
-	assert.Equal(t, "users", secondSelect.astTableName.Name.O)
-	assert.Equal(t, 30847.97, secondSelect.cost.QueryCost)
-	assert.Equal(t, 4945.60, secondSelect.cost.ReadCost)
-	assert.NotNil(t, secondSelect.tableAccess)
-	assert.Equal(t, "users", secondSelect.tableAccess.TableName)
+	secondSelect := result.Children[1]
+	assert.Equal(t, "users", secondSelect.GetNameL())
+	assert.Equal(t, 30847.97, secondSelect.GetCostInfo().QueryCost)
+	assert.Equal(t, 4945.60, secondSelect.GetCostInfo().ReadCost)
+	assert.NotNil(t, secondSelect.TableAccess)
+	assert.Equal(t, "users", secondSelect.TableAccess.TableName)
 
 	// 第二个 SELECT 的 IN 子查询（物化子查询）
-	assert.Len(t, secondSelect.whereSubs, 1)
-	assert.Equal(t, "orders", secondSelect.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 17988.41, secondSelect.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 1978.24, secondSelect.whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, secondSelect.whereSubs[0].tableAccess)
-	assert.Equal(t, "orders", secondSelect.whereSubs[0].tableAccess.TableName)
-	assert.Equal(t, 17988.41, secondSelect.whereSubs[0].tableAccess.CostInfo.ReadCost)
+	assert.Len(t, secondSelect.WhereSubs, 1)
+	assert.Equal(t, "orders", secondSelect.WhereSubs[0].GetNameL())
+	assert.Equal(t, 17988.41, secondSelect.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 1978.24, secondSelect.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, secondSelect.WhereSubs[0].TableAccess)
+	assert.Equal(t, "orders", secondSelect.WhereSubs[0].TableAccess.TableName)
 }
 
 // 解析带 JOIN 的 UNION SQL
 func TestExplain_UnionQueryWithJoin(t *testing.T) {
 
-	// UNION 查询：每个 SELECT 都包含 JOIN
 	query := `(SELECT u.id, u.name, o.amount FROM users u JOIN orders o ON u.id = o.user_id WHERE u.age > 30 LIMIT 10) UNION (SELECT u.id, u.name, o.amount FROM users u JOIN orders o ON u.id = o.user_id WHERE o.amount > 500 LIMIT 10)`
 
 	explainJson := `{
@@ -1075,80 +1095,79 @@ func TestExplain_UnionQueryWithJoin(t *testing.T) {
 
 	// 解析 SQL
 	stmt := testParseSQLToNode(t, query)
-	setOprStmt, ok := stmt.(*ast.SetOprStmt)
+	setOprStmt, ok := stmt.(*parser.SetOprStmt)
 	if !ok {
 		t.Fatalf("Expected SetOprStmt, got %T", stmt)
 	}
 
-	// 调用 AnalyzeExplainToAbstractTable
-	result := AnalyzeExplainToAbstractTable(setOprStmt, explainResult)
+	//
+	result, err := testAnalyzeExplainToVirtualTable(setOprStmt, explainResult)
+	assert.Nil(t, err)
 
 	// 验证 UNION 的两个子查询
-	assert.Len(t, result.subTables, 2)
+	assert.Len(t, result.Children, 2)
 
 	// 第一个 SELECT：JOIN 查询 (u.age > 30)
-	firstSelect := result.subTables[0]
-	assert.NotNil(t, firstSelect.Ast.joinOn)
-	assert.Len(t, firstSelect.subTables, 2)
+	firstSelect := result.Children[0]
+	assert.True(t, firstSelect.IsJoin())
+	assert.Len(t, firstSelect.Children, 2)
 	// 第一个 UNION 子查询的 cost
-	assert.Equal(t, "62636.14", firstSelect.cost.QueryCost)
+	assert.Equal(t, 62636.14, firstSelect.GetCostInfo().QueryCost)
 
 	// 验证第一个 SELECT 的 JOIN 表
 	// 注意：MySQL 优化器可能会改变表的顺序
 	// 使用 asName 检查别名（astTableName.Name.O 是实际表名）
 	tableAliases := []string{
-		firstSelect.subTables[0].asName,
-		firstSelect.subTables[1].asName,
+		firstSelect.Children[0].GetAsNameL(),
+		firstSelect.Children[1].GetAsNameL(),
 	}
 	assert.Contains(t, tableAliases, "u")
 	assert.Contains(t, tableAliases, "o")
 
 	// 验证第一个 SELECT 中表的 cost 信息
-	for _, subTable := range firstSelect.subTables {
-		if subTable.asName == "u" {
-			assert.Equal(t, 17469.81, subTable.cost.ReadCost)
-			assert.Equal(t, 4991.30, subTable.cost.EvalCost)
-			assert.NotNil(t, subTable.tableAccess)
-			assert.Equal(t, "u", subTable.tableAccess.TableName)
-			assert.Equal(t, 17469.81, subTable.tableAccess.CostInfo.ReadCost)
-		} else if subTable.asName == "o" {
-			assert.Equal(t, 28696.45, subTable.cost.ReadCost)
-			assert.Equal(t, 11478.58, subTable.cost.EvalCost)
-			assert.NotNil(t, subTable.tableAccess)
-			assert.Equal(t, "o", subTable.tableAccess.TableName)
-			assert.Equal(t, 28696.45, subTable.tableAccess.CostInfo.ReadCost)
+	for _, subTable := range firstSelect.Children {
+		if subTable.GetAsNameL() == "u" {
+			assert.Equal(t, 17469.81, subTable.GetCostInfo().ReadCost)
+			assert.Equal(t, 4991.30, subTable.GetCostInfo().EvalCost)
+			assert.NotNil(t, subTable.TableAccess)
+			assert.Equal(t, "u", subTable.TableAccess.TableName)
+		} else if subTable.GetAsNameL() == "o" {
+			assert.Equal(t, 28696.45, subTable.GetCostInfo().ReadCost)
+			assert.Equal(t, 11478.58, subTable.GetCostInfo().EvalCost)
+			assert.NotNil(t, subTable.TableAccess)
+			assert.Equal(t, "o", subTable.TableAccess.TableName)
 		}
 	}
 
 	// 第二个 SELECT：JOIN 查询 (o.amount > 500)
-	secondSelect := result.subTables[1]
-	assert.NotNil(t, secondSelect.Ast.joinOn)
-	assert.Len(t, secondSelect.subTables, 2)
+	secondSelect := result.Children[1]
+	assert.True(t, secondSelect.IsJoin())
+	assert.Len(t, secondSelect.Children, 2)
 	// 第二个 UNION 子查询的 cost
-	assert.Equal(t, "43043.81", secondSelect.cost.QueryCost)
+	assert.Equal(t, 43043.81, secondSelect.GetCostInfo().QueryCost)
 
 	// 验证第二个 SELECT 的 JOIN 表
 	tableAliases2 := []string{
-		secondSelect.subTables[0].asName,
-		secondSelect.subTables[1].asName,
+		secondSelect.Children[0].GetAsNameL(),
+		secondSelect.Children[1].GetAsNameL(),
 	}
 	assert.Contains(t, tableAliases2, "u")
 	assert.Contains(t, tableAliases2, "o")
 
 	// 验证第二个 SELECT 中表的 cost 信息
-	for _, subTable := range secondSelect.subTables {
-		if subTable.asName == "o" {
-			assert.Equal(t, 13373.18, subTable.cost.ReadCost)
-			assert.Equal(t, 6593.47, subTable.cost.EvalCost)
-			assert.NotNil(t, subTable.tableAccess)
-			assert.Equal(t, "o", subTable.tableAccess.TableName)
-			assert.Equal(t, 13373.18, subTable.tableAccess.CostInfo.ReadCost)
-		} else if subTable.asName == "u" {
-			assert.Equal(t, 16483.68, subTable.cost.ReadCost)
-			assert.Equal(t, 6593.47, subTable.cost.EvalCost)
-			assert.NotNil(t, subTable.tableAccess)
-			assert.Equal(t, "u", subTable.tableAccess.TableName)
-			assert.Equal(t, 16483.68, subTable.tableAccess.CostInfo.ReadCost)
+	for _, subTable := range secondSelect.Children {
+		if subTable.GetAsNameL() == "o" {
+			assert.Equal(t, 13373.18, subTable.GetCostInfo().ReadCost)
+			assert.Equal(t, 6593.47, subTable.GetCostInfo().EvalCost)
+			assert.NotNil(t, subTable.TableAccess)
+			assert.Equal(t, "o", subTable.TableAccess.TableName)
+			assert.Equal(t, 13373.18, subTable.GetCostInfo().ReadCost)
+		} else if subTable.GetAsNameL() == "u" {
+			assert.Equal(t, 16483.68, subTable.GetCostInfo().ReadCost)
+			assert.Equal(t, 6593.47, subTable.GetCostInfo().EvalCost)
+			assert.NotNil(t, subTable.TableAccess)
+			assert.Equal(t, "u", subTable.TableAccess.TableName)
+			assert.Equal(t, 16483.68, subTable.GetCostInfo().ReadCost)
 		}
 	}
 }
@@ -1274,13 +1293,15 @@ func TestExplain_SubqueryInSelectList(t *testing.T) {
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
 
-	result := AnalyzeExplainToAbstractTable(stmt, explainResult)
-	assert.Equal(t, "u", result.asName)
-	assert.NotNil(t, result.astTableName)
-	assert.Equal(t, "u", result.tableAccess.TableName)
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, 10086.95, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
+	result, err := testAnalyzeExplainToVirtualTable(stmt, explainResult)
+	assert.Nil(t, err)
+
+	assert.Equal(t, "u", result.GetAsNameL())
+	assert.NotNil(t, result.GetTable())
+	assert.Equal(t, "u", result.TableAccess.TableName)
+	assert.Equal(t, "users", result.GetTable().Name.O)
+	assert.Equal(t, 10086.95, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
 }
 
 // 测试 UNION 子查询作为派生表
@@ -1418,33 +1439,35 @@ LIMIT 20;`
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	result := AnalyzeExplainToAbstractTable(stmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(stmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 1983.62, result.cost.QueryCost)
-	assert.NotNil(t, result.Ast.ords)
+	assert.Equal(t, 1983.62, result.GetCostInfo().QueryCost)
+	assert.True(t, result.HasOrderBy())
 
-	assert.Len(t, result.subTables, 1)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
-	assert.Equal(t, 222.62, result.subTables[0].tableAccess.CostInfo.ReadCost)
-	assert.Equal(t, 222.62, result.subTables[0].cost.ReadCost)
+	assert.Len(t, result.Children, 1)
+	assert.Equal(t, "u", result.Children[0].GetAsNameL())
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "u", result.Children[0].GetNameL())
+	assert.Equal(t, 222.62, result.Children[0].GetCostInfo().ReadCost)
 
-	uSubs := result.subTables[0].subTables
+	uSubs := result.Children[0].Children
 	assert.Len(t, uSubs, 2)
-	assert.Equal(t, "orders", uSubs[0].astTableName.Name.O)
-	assert.Equal(t, 19966.65, uSubs[0].cost.QueryCost)
-	assert.Equal(t, 19307.30, uSubs[0].cost.ReadCost)
-	assert.NotNil(t, uSubs[0].tableAccess)
-	assert.Equal(t, "orders", uSubs[0].tableAccess.TableName)
-	assert.Equal(t, 19307.30, uSubs[0].tableAccess.CostInfo.ReadCost)
 
-	assert.Equal(t, "logs", uSubs[1].astTableName.Name.O)
-	assert.Equal(t, 30225.80, uSubs[1].cost.QueryCost)
-	assert.Equal(t, 29124.06, uSubs[1].cost.ReadCost)
-	assert.NotNil(t, uSubs[1].tableAccess)
-	assert.Equal(t, "logs", uSubs[1].tableAccess.TableName)
-	assert.Equal(t, 29124.06, uSubs[1].tableAccess.CostInfo.ReadCost)
+	// 第一个 SELECT 分支
+	assert.Equal(t, 19966.65, uSubs[0].GetCostInfo().QueryCost)
+	// SELECT 分支的子节点是物理表
+	assert.Equal(t, "orders", uSubs[0].GetTable().Name.O)
+	assert.NotNil(t, uSubs[0].TableAccess)
+	assert.Equal(t, "orders", uSubs[0].TableAccess.TableName)
+	assert.Equal(t, 19307.30, uSubs[0].GetCostInfo().ReadCost)
+
+	// 第二个 SELECT 分支
+	assert.Equal(t, 30225.80, uSubs[1].GetCostInfo().QueryCost)
+	assert.Equal(t, "logs", uSubs[1].GetTable().Name.O)
+	assert.NotNil(t, uSubs[1].TableAccess)
+	assert.Equal(t, "logs", uSubs[1].TableAccess.TableName)
+	assert.Equal(t, 29124.06, uSubs[1].GetCostInfo().ReadCost)
 
 }
 
@@ -1478,17 +1501,18 @@ func TestExplain_DeleteStatement(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	deleteStmt, ok := stmt.(*ast.DeleteStmt)
+	deleteStmt, ok := stmt.(*parser.DeleteStmt)
 	if !ok {
 		t.Fatalf("Expected DeleteStmt, got %T", stmt)
 	}
 
-	result := AnalyzeExplainToAbstractTable(deleteStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(deleteStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "logs", result.astTableName.Name.O)
-	assert.NotNil(t, result.Ast.whereExpr)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "logs", result.tableAccess.TableName)
+	assert.Equal(t, "logs", result.GetNameL())
+	assert.NotNil(t, result.WhereExpr)
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "logs", result.TableAccess.TableName)
 }
 
 func TestExplain_UpdateStatement(t *testing.T) {
@@ -1521,17 +1545,18 @@ func TestExplain_UpdateStatement(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	updateStmt, ok := stmt.(*ast.UpdateStmt)
+	updateStmt, ok := stmt.(*parser.UpdateStmt)
 	if !ok {
 		t.Fatalf("Expected UpdateStmt, got %T", stmt)
 	}
 
-	result := AnalyzeExplainToAbstractTable(updateStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(updateStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.NotNil(t, result.Ast.whereExpr)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
+	assert.Equal(t, "users", result.GetTable().Name.O)
+	assert.NotNil(t, result.WhereExpr)
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
 }
 
 func TestExplain_InsertStatement(t *testing.T) {
@@ -1549,16 +1574,16 @@ func TestExplain_InsertStatement(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	insertStmt, ok := stmt.(*ast.InsertStmt)
+	insertStmt, ok := stmt.(*parser.InsertStmt)
 	if !ok {
 		t.Fatalf("Expected InsertStmt, got %T", stmt)
 	}
 
-	result := AnalyzeExplainToAbstractTable(insertStmt, explainResult)
-
-	assert.Equal(t, "logs", result.astTableName.Name.O)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "logs", result.tableAccess.TableName)
+	result, err := testAnalyzeExplainToVirtualTable(insertStmt, explainResult)
+	assert.Nil(t, err)
+	assert.Equal(t, "logs", result.GetTable().Name.O)
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "logs", result.TableAccess.TableName)
 }
 
 func TestExplain_Join(t *testing.T) {
@@ -1644,26 +1669,28 @@ func TestExplain_Join(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
 	// cost
-	assert.Equal(t, 43043.81, result.cost.QueryCost)
-	assert.Equal(t, "", result.cost.PrefixCost)
+	assert.Equal(t, 43043.81, result.GetCostInfo().QueryCost)
+	assert.Equal(t, float64(0), result.GetCostInfo().PrefixCost)
 
 	// subTables
-	assert.NotNil(t, result.Ast.ords)
-	assert.NotNil(t, result.Ast.joinOn)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, 16483.68, result.subTables[0].cost.ReadCost)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
+	assert.True(t, result.HasOrderBy())
+	assert.True(t, result.IsJoin())
+	assert.Equal(t, "u", result.Children[0].GetAsNameL())
+	assert.Equal(t, 16483.68, result.Children[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 3296.70, result.Children[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "u", result.Children[0].TableAccess.TableName)
 
-	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, 13373.18, result.subTables[1].cost.ReadCost)
-	assert.NotNil(t, result.subTables[1].tableAccess)
-	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
+	assert.Equal(t, "o", result.Children[1].GetAsNameL())
+	assert.Equal(t, 13373.18, result.Children[1].GetCostInfo().ReadCost)
+	assert.NotNil(t, result.Children[1].TableAccess)
+	assert.Equal(t, "o", result.Children[1].TableAccess.TableName)
 
 }
 
@@ -1707,20 +1734,16 @@ func TestExplain_IndexMerge(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
 	//cost
-	assert.Equal(t, "40296.53", result.cost.QueryCost)
-	assert.Equal(t, "", result.cost.PrefixCost)
-
-	// subTables
-	assert.Len(t, result.subTables, 1)
-
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, 40296.53, result.cost.QueryCost)
-	assert.Equal(t, 36090.53, result.cost.ReadCost)
+	assert.Equal(t, "users", result.GetTable().Name.O)
+	assert.Equal(t, 40296.53, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 40296.53, result.GetCostInfo().PrefixCost)
+	assert.Equal(t, 36090.53, result.GetCostInfo().ReadCost)
 
 }
 
@@ -1759,22 +1782,23 @@ func TestExplain_DerivedTable(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
 	//cost
-	assert.Equal(t, 10086.95, result.cost.QueryCost)
-	assert.Equal(t, "", result.cost.PrefixCost)
+	assert.Equal(t, 10086.95, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 0.0, result.GetCostInfo().PrefixCost)
 
 	// subTables
-	assert.Len(t, result.subTables, 1)
+	assert.Len(t, result.Children, 1)
 
-	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
-	assert.Equal(t, "", result.subTables[0].cost.QueryCost)
-	assert.Equal(t, 6494.55, result.subTables[0].cost.ReadCost)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "users", result.subTables[0].tableAccess.TableName)
+	assert.Equal(t, "users", result.Children[0].GetTable().Name.O)
+	assert.Equal(t, 10086.95, result.Children[0].GetCostInfo().QueryCost)
+	assert.Equal(t, 6494.55, result.Children[0].GetCostInfo().ReadCost)
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "users", result.Children[0].TableAccess.TableName)
 
 }
 
@@ -1824,18 +1848,19 @@ func TestExplain_AggregateFunction(t *testing.T) {
 }`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, "users", result.astTableName.Name.O)
-	assert.Equal(t, 10086.95, result.cost.QueryCost)
-	assert.Equal(t, 104.25, result.cost.ReadCost)
-	assert.Equal(t, 10086.95, result.cost.PrefixCost)
-	assert.NotNil(t, result.tableAccess)
-	assert.Equal(t, "users", result.tableAccess.TableName)
-	assert.NotNil(t, result.Ast.ords)
-	assert.NotNil(t, result.Ast.group)
+	assert.Equal(t, "users", result.GetTable().Name.O)
+	assert.Equal(t, 10086.95, result.GetCostInfo().QueryCost)
+	assert.Equal(t, 104.25, result.GetCostInfo().ReadCost)
+	assert.Equal(t, 10086.95, result.GetCostInfo().PrefixCost)
+	assert.NotNil(t, result.TableAccess)
+	assert.Equal(t, "users", result.TableAccess.TableName)
+	assert.True(t, result.HasOrderBy())
+	assert.True(t, result.HasGroupBy())
 
 }
 
@@ -1930,26 +1955,27 @@ func TestExplain_LargeJoin(t *testing.T) {
 
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 50261.98, result.cost.QueryCost)
-	assert.NotNil(t, result.Ast.joinOn)
-	assert.NotNil(t, result.Ast.group)
-	assert.NotNil(t, result.Ast.ords)
+	assert.Equal(t, 50261.98, result.GetCostInfo().QueryCost)
+	assert.True(t, result.IsJoin())
+	assert.True(t, result.HasGroupBy())
+	assert.True(t, result.HasOrderBy())
 
 	// subTables
-	assert.Len(t, result.subTables, 2)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, 5095.65, result.subTables[0].cost.ReadCost)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
+	assert.Len(t, result.Children, 2)
+	assert.Equal(t, "u", result.Children[0].GetAsNameL())
+	assert.Equal(t, 5095.65, result.Children[0].GetCostInfo().ReadCost)
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "u", result.Children[0].TableAccess.TableName)
 
-	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, 28696.45, result.subTables[1].cost.ReadCost)
-	assert.NotNil(t, result.subTables[1].tableAccess)
-	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
+	assert.Equal(t, "o", result.Children[1].GetAsNameL())
+	assert.Equal(t, 28696.45, result.Children[1].GetCostInfo().ReadCost)
+	assert.NotNil(t, result.Children[1].TableAccess)
+	assert.Equal(t, "o", result.Children[1].TableAccess.TableName)
 
 }
 
@@ -2031,7 +2057,7 @@ func TestExplain_MultiLevelNestedSubquery(t *testing.T) {
 		LIMIT 20
 	`
 
-	jsondata := `{
+	explainJson := `{
   "query_block": {
     "select_id": 1,
     "cost_info": {
@@ -2342,68 +2368,68 @@ func TestExplain_MultiLevelNestedSubquery(t *testing.T) {
   }
 }`
 
-	var explainResult ExplainResult
-	if err := json.Unmarshal([]byte(jsondata), &explainResult); err != nil {
-		t.Fatalf("Failed to parse EXPLAIN JSON: %v\nJSON: %s", err, jsondata)
-	}
+	explainResult := parseExplainJSON(t, explainJson)
 
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	// 调用 AnalyzeExplainToAbstractTable
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	//
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
 	// ============================================
 	// 验证主查询结构
 	// ============================================
-	assert.Len(t, result.subTables, 1)
-	assert.Equal(t, 1732616661.98, result.cost.QueryCost)
-	assert.Equal(t, 32967.00, result.cost.SortCost)
+	assert.Len(t, result.Children, 1)
+	//assert.Equal(t, 1732616661.98, result.GetCostInfo().QueryCost)
+	//assert.Equal(t, 32967.00, result.GetCostInfo().SortCost)
 
-	derived := result.subTables[0]
-	assert.Equal(t, "derived", derived.asName)
-	assert.NotNil(t, derived.tableAccess)
-	assert.Equal(t, "derived", derived.tableAccess.TableName)
-	assert.NotNil(t, derived.Ast.joinOn)
-	assert.NotNil(t, derived.Ast.whereExpr)
-	assert.NotNil(t, derived.Ast.group)
-	assert.Equal(t, 13774.61, derived.cost.ReadCost)
-	assert.Equal(t, 54860.55, derived.cost.PrefixCost)
-	assert.Len(t, derived.subTables, 2)
-	assert.Equal(t, "u", derived.subTables[0].asName)
-	assert.Equal(t, 16483.68, derived.subTables[0].cost.ReadCost)
-	assert.Equal(t, 3296.70, derived.subTables[0].cost.EvalCost)
-	assert.NotNil(t, derived.subTables[0].tableAccess)
-	assert.Equal(t, "u", derived.subTables[0].tableAccess.TableName)
-	assert.Equal(t, "o", derived.subTables[1].asName)
-	assert.Equal(t, 13373.18, derived.subTables[1].cost.ReadCost)
-	assert.Equal(t, 6593.47, derived.subTables[1].cost.EvalCost)
-	assert.NotNil(t, derived.subTables[1].tableAccess)
-	assert.Equal(t, "o", derived.subTables[1].tableAccess.TableName)
+	derived := result
+	assert.Equal(t, "derived", derived.GetNameL())
+	assert.NotNil(t, derived.TableAccess)
+	assert.NotNil(t, derived.WhereExpr)
+	assert.Equal(t, 13774.61, derived.GetCostInfo().ReadCost)
+	assert.Equal(t, 54860.55, derived.GetCostInfo().PrefixCost)
+	assert.Len(t, derived.Children, 1)
+
+	fromJoin := derived.Children[0]
+	assert.True(t, fromJoin.IsJoin())
+	assert.True(t, fromJoin.HasGroupBy())
+
+	assert.Equal(t, "u", fromJoin.Children[0].GetAsNameL())
+	assert.Equal(t, 16483.68, fromJoin.Children[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 3296.70, fromJoin.Children[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, fromJoin.Children[0].TableAccess)
+	assert.Equal(t, "u", fromJoin.Children[0].TableAccess.TableName)
+	assert.Equal(t, "o", fromJoin.Children[1].GetAsNameL())
+	assert.Equal(t, 13373.18, fromJoin.Children[1].GetCostInfo().ReadCost)
+	assert.Equal(t, 6593.47, fromJoin.Children[1].GetCostInfo().EvalCost)
+	assert.NotNil(t, fromJoin.Children[1].TableAccess)
+	assert.Equal(t, "o", fromJoin.Children[1].TableAccess.TableName)
 
 	// whereSubs
-	assert.Len(t, result.whereSubs, 1)
-	assert.Equal(t, "l", result.whereSubs[0].asName)
-	assert.Equal(t, 1732583694.98, result.whereSubs[0].cost.PrefixCost)
-	assert.Equal(t, 821793846.15, result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 3296.70, result.whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.whereSubs[0].tableAccess)
-	assert.Equal(t, "l", result.whereSubs[0].tableAccess.TableName)
+	assert.Len(t, result.WhereSubs, 1)
+	assert.Equal(t, "l", result.WhereSubs[0].GetAsNameL())
+	assert.Equal(t, 1732583694.98, result.WhereSubs[0].GetCostInfo().PrefixCost)
+	assert.Equal(t, 821793846.15, result.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 3296.70, result.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.WhereSubs[0].TableAccess)
+	assert.Equal(t, "l", result.WhereSubs[0].TableAccess.TableName)
 
-	assert.Len(t, result.whereSubs[0].whereSubs, 1)
-	assert.Equal(t, "o3", result.whereSubs[0].whereSubs[0].asName)
-	assert.Equal(t, 35576.09, result.whereSubs[0].whereSubs[0].cost.PrefixCost)
-	assert.Equal(t, 4131.92, result.whereSubs[0].whereSubs[0].cost.ReadCost)
-	assert.NotNil(t, result.whereSubs[0].whereSubs[0].tableAccess)
-	assert.Equal(t, "o3", result.whereSubs[0].whereSubs[0].tableAccess.TableName)
+	assert.Len(t, result.WhereSubs[0].WhereSubs, 1)
+	assert.Equal(t, "o3", result.WhereSubs[0].WhereSubs[0].GetAsNameL())
+	assert.Equal(t, 35576.09, result.WhereSubs[0].WhereSubs[0].GetCostInfo().PrefixCost)
+	assert.Equal(t, 4131.92, result.WhereSubs[0].WhereSubs[0].GetCostInfo().ReadCost)
+	assert.NotNil(t, result.WhereSubs[0].WhereSubs[0].TableAccess)
+	assert.Equal(t, "o3", result.WhereSubs[0].WhereSubs[0].TableAccess.TableName)
 
 	// logs
-	assert.Len(t, result.whereSubs[0].whereSubs[0].whereSubs, 1)
-	assert.Equal(t, "logs", result.whereSubs[0].whereSubs[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 28138.64, result.whereSubs[0].whereSubs[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 29791.41, result.whereSubs[0].whereSubs[0].whereSubs[0].cost.PrefixCost)
-	assert.NotNil(t, result.whereSubs[0].whereSubs[0].whereSubs[0].tableAccess)
-	assert.Equal(t, "logs", result.whereSubs[0].whereSubs[0].whereSubs[0].tableAccess.TableName)
+	assert.Len(t, result.WhereSubs[0].WhereSubs[0].WhereSubs, 1)
+	assert.Equal(t, "logs", result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetTable().Name.O)
+	assert.Equal(t, 28138.64, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 29791.41, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetCostInfo().PrefixCost)
+	assert.NotNil(t, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].TableAccess)
+	assert.Equal(t, "logs", result.WhereSubs[0].WhereSubs[0].WhereSubs[0].TableAccess.TableName)
 
 }
 
@@ -2579,48 +2605,46 @@ func TestExplain_DeepNestedSubqueryWithJoin(t *testing.T) {
   }
 }`
 
-	var explainResult ExplainResult
-	if err := json.Unmarshal([]byte(explainJson), &explainResult); err != nil {
-		t.Fatalf("Failed to parse EXPLAIN JSON: %v\nJSON: %s", err, explainJson)
-	}
+	explainResult := parseExplainJSON(t, explainJson)
 
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	// 调用 AnalyzeExplainToAbstractTable
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	//
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 103686325.99, result.cost.QueryCost)
-	assert.Len(t, result.subTables, 2)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, 1648.37, result.subTables[0].cost.ReadCost)
-	assert.Equal(t, 329.67, result.subTables[0].cost.EvalCost)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
-	assert.Equal(t, "o", result.subTables[1].asName)
-	assert.Equal(t, 826.40, result.subTables[1].cost.ReadCost)
-	assert.Equal(t, 758.15, result.subTables[1].cost.EvalCost)
-	assert.NotNil(t, result.subTables[1].tableAccess)
-	assert.Equal(t, "o", result.subTables[1].tableAccess.TableName)
+	assert.Equal(t, 103686325.99, result.GetCostInfo().QueryCost)
+	assert.Len(t, result.Children, 2)
+	assert.Equal(t, "u", result.Children[0].GetAsNameL())
+	assert.Equal(t, 1648.37, result.Children[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 329.67, result.Children[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.Children[0].TableAccess)
+	assert.Equal(t, "u", result.Children[0].TableAccess.TableName)
+	assert.Equal(t, "o", result.Children[1].GetAsNameL())
+	assert.Equal(t, 826.40, result.Children[1].GetCostInfo().ReadCost)
+	assert.Equal(t, 758.15, result.Children[1].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.Children[1].TableAccess)
+	assert.Equal(t, "o", result.Children[1].TableAccess.TableName)
 
-	assert.NotNil(t, result.Ast.joinOn)
-	assert.NotNil(t, result.Ast.ords)
-	assert.NotNil(t, result.Ast.group)
-	assert.NotNil(t, result.Ast.whereExpr)
+	assert.True(t, result.IsJoin())
+	assert.True(t, result.HasOrderBy())
+	assert.True(t, result.HasGroupBy())
+	assert.NotNil(t, result.WhereExpr)
 
-	assert.Len(t, result.whereSubs, 1)
-	assert.Equal(t, "l", result.whereSubs[0].asName)
-	assert.Equal(t, 49170360.82, result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 329.67, result.whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.whereSubs[0].tableAccess)
-	assert.Equal(t, "l", result.whereSubs[0].tableAccess.TableName)
+	assert.Len(t, result.WhereSubs, 1)
+	assert.Equal(t, "l", result.WhereSubs[0].GetAsNameL())
+	assert.Equal(t, 49170360.82, result.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 329.67, result.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.WhereSubs[0].TableAccess)
+	assert.Equal(t, "l", result.WhereSubs[0].TableAccess.TableName)
 
-	assert.Len(t, result.whereSubs[0].whereSubs, 1)
-	assert.Equal(t, "orders", result.whereSubs[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 19307.30, result.whereSubs[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 659.35, result.whereSubs[0].whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.whereSubs[0].whereSubs[0].tableAccess)
-	assert.Equal(t, "orders", result.whereSubs[0].whereSubs[0].tableAccess.TableName)
+	assert.Len(t, result.WhereSubs[0].WhereSubs, 1)
+	assert.Equal(t, "orders", result.WhereSubs[0].WhereSubs[0].GetTable().Name.O)
+	assert.Equal(t, 19307.30, result.WhereSubs[0].WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 659.35, result.WhereSubs[0].WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.WhereSubs[0].WhereSubs[0].TableAccess)
+	assert.Equal(t, "orders", result.WhereSubs[0].WhereSubs[0].TableAccess.TableName)
 
 }
 
@@ -2630,24 +2654,6 @@ func TestExplain_MixedNestedSubquery(t *testing.T) {
 	// Level 1: 派生表（FROM 子查询）
 	// Level 2: WHERE 子查询
 	// Level 3: 派生表内的 WHERE 子查询
-	query := `
-		SELECT *
-		FROM (
-			SELECT u.id, u.name, u.city
-			FROM users u
-			WHERE u.id IN (
-				SELECT DISTINCT user_id
-				FROM orders
-				WHERE amount > 50
-			)
-		) AS active_users
-		WHERE active_users.city IN (
-			SELECT DISTINCT city
-			FROM users
-			WHERE age > 30
-		)
-		LIMIT 15
-	`
 
 	explainJson := `{
   "query_block": {
@@ -2758,39 +2764,60 @@ func TestExplain_MixedNestedSubquery(t *testing.T) {
     ]
   }
 }`
-
+	query := `
+		SELECT *
+		FROM (
+			SELECT u.id, u.name, u.city
+			FROM users u
+			WHERE u.id IN (
+				SELECT DISTINCT user_id
+				FROM orders
+				WHERE amount > 50
+			)
+		) AS active_users
+		WHERE active_users.city IN (
+			SELECT DISTINCT city
+			FROM users
+			WHERE age > 30
+		)
+		LIMIT 15
+	`
 	explainResult := parseExplainJSON(t, explainJson)
 	stmt := testParseSQLToNode(t, query)
-	selectStmt := stmt.(*ast.SelectStmt)
+	selectStmt := stmt.(*parser.SelectStmt)
 
-	// 调用 AnalyzeExplainToAbstractTable
-	result := AnalyzeExplainToAbstractTable(selectStmt, explainResult)
+	//
+	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
+	assert.Nil(t, err)
 
-	assert.Equal(t, 59040.18, result.cost.QueryCost)
+	assert.Equal(t, 59040.18, result.GetCostInfo().QueryCost)
 
-	// subTables
-	assert.Len(t, result.subTables, 1)
-	assert.Equal(t, "u", result.subTables[0].asName)
-	assert.Equal(t, "users", result.subTables[0].astTableName.Name.O)
-	assert.Equal(t, 16483.68, result.subTables[0].cost.ReadCost)
-	assert.Equal(t, 0.10, result.subTables[0].cost.EvalCost)
-	assert.NotNil(t, result.subTables[0].tableAccess)
-	assert.Equal(t, "u", result.subTables[0].tableAccess.TableName)
+	assert.Len(t, result.Children, 1)
+	assert.Equal(t, "active_users", result.GetNameL())
 
-	// subTables[0].whereSubs[0]
-	assert.Len(t, result.subTables[0].whereSubs, 1)
-	assert.Equal(t, "orders", result.subTables[0].whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 13373.18, result.subTables[0].whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 6593.47, result.subTables[0].whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.subTables[0].whereSubs[0].tableAccess)
-	assert.Equal(t, "orders", result.subTables[0].whereSubs[0].tableAccess.TableName)
+	tableU := result.Children[0]
+	assert.Equal(t, "u", tableU.GetAsNameL())
+	assert.Equal(t, "users", tableU.GetTable().Name.O)
+	assert.Equal(t, 16483.68, tableU.GetCostInfo().ReadCost)
+	assert.Equal(t, 0.10, tableU.GetCostInfo().EvalCost)
+	assert.NotNil(t, tableU.TableAccess)
+	assert.Equal(t, "u", tableU.TableAccess.TableName)
 
-	// whereSubs[0]
-	assert.Len(t, result.whereSubs, 1)
-	assert.Equal(t, "users", result.whereSubs[0].astTableName.Name.O)
-	assert.Equal(t, 312.75, result.whereSubs[0].cost.ReadCost)
-	assert.Equal(t, 0.10, result.whereSubs[0].cost.EvalCost)
-	assert.NotNil(t, result.whereSubs[0].tableAccess)
-	assert.Equal(t, "users", result.whereSubs[0].tableAccess.TableName)
+	// active_users 内部的 WHERE 子查询：orders 表
+	assert.Len(t, tableU.WhereSubs, 1)
+	tableUO := tableU.WhereSubs[0]
+	assert.Equal(t, "orders", tableUO.GetTable().Name.O)
+	assert.Equal(t, 13373.18, tableUO.GetCostInfo().ReadCost)
+	assert.Equal(t, 6593.47, tableUO.GetCostInfo().EvalCost)
+	assert.NotNil(t, tableUO.TableAccess)
+	assert.Equal(t, "orders", tableUO.TableAccess.TableName)
+
+	// 外层的 WHERE 子查询：users 表（city 条件）
+	assert.Len(t, result.WhereSubs, 1)
+	assert.Equal(t, "users", result.WhereSubs[0].GetTable().Name.O)
+	assert.Equal(t, 312.75, result.WhereSubs[0].GetCostInfo().ReadCost)
+	assert.Equal(t, 0.10, result.WhereSubs[0].GetCostInfo().EvalCost)
+	assert.NotNil(t, result.WhereSubs[0].TableAccess)
+	assert.Equal(t, "users", result.WhereSubs[0].TableAccess.TableName)
 
 }

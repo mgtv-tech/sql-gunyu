@@ -46,12 +46,32 @@ func (s *Slice[T]) Each(f func(index int, value T)) {
 	}
 }
 
+// For each element, if f returns false, stop iteration
+func (s *Slice[T]) For(f func(index int, value T) bool) {
+	if s == nil {
+		return
+	}
+	for index, value := range s.data {
+		if !f(index, value) {
+			return
+		}
+	}
+}
+
 func (s *Slice[T]) Get(index int) T {
 	if s == nil || index < 0 || index >= len(s.data) {
 		var t T
 		return t
 	}
 	return s.data[index]
+}
+
+func (s *Slice[T]) RemoveAt(index int) {
+	if index < 0 || index >= len(s.data) {
+		return
+	}
+
+	s.data = append(s.data[:index], s.data[index+1:]...)
 }
 
 func (s *Slice[T]) At(index int) *T {

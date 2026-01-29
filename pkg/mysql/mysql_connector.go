@@ -99,8 +99,8 @@ type tableRo struct {
 	Checksum       sql.NullInt64  `db:"CHECKSUM"`
 	CreateOptions  sql.NullString `db:"CREATE_OPTIONS"`
 	TableComment   string         `db:"TABLE_COMMENT"`
-	MaxIndexLength sql.NullInt64  `db:"MAX_INDEX_LENGTH"`
-	Temporary      sql.NullString `db:"TEMPORARY"`
+	//MaxIndexLength sql.NullInt64  `db:"MAX_INDEX_LENGTH"`
+	Temporary sql.NullString `db:"TEMPORARY"`
 }
 
 type tableColumnRo struct {
@@ -130,7 +130,7 @@ type tableColumnRo struct {
 
 func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tableRo, error) {
 	tbls := []*tableRo{}
-	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE table_schema = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, TEMPORARY FROM information_schema.tables WHERE table_schema = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
 	rows, err := mc.db.WithContext(ctx).Raw(query, schema).Rows()
 	if err != nil {
@@ -140,7 +140,7 @@ func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tabl
 
 	for rows.Next() {
 		res := tableRo{}
-		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.Temporary)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +150,7 @@ func (mc *mysqlConnector) GetTables(ctx context.Context, schema string) ([]*tabl
 }
 
 func (mc *mysqlConnector) GetTable(ctx context.Context, schema, table string) (*tableRo, error) {
-	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VIEW')"
 
 	rows, err := mc.db.WithContext(ctx).Raw(query, schema, table).Rows()
 	if err != nil {
@@ -160,7 +160,7 @@ func (mc *mysqlConnector) GetTable(ctx context.Context, schema, table string) (*
 	//
 	if rows.Next() {
 		res := tableRo{}
-		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.MaxIndexLength, &res.Temporary)
+		err = rows.Scan(&res.TableCatalog, &res.TableSchema, &res.TableName, &res.mysqlTableType, &res.Engine, &res.Version, &res.tableRowFormat, &res.TableRows, &res.AvgRowLength, &res.DataLength, &res.MaxDataLength, &res.IndexLength, &res.DataFree, &res.AutoIncrement, &res.CreateTime, &res.UpdateTime, &res.CheckTime, &res.TableCollation, &res.Checksum, &res.CreateOptions, &res.TableComment, &res.Temporary)
 		if err != nil {
 			return nil, err
 		}

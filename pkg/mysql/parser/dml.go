@@ -22,7 +22,8 @@ type Join struct {
 	// Tp represents join type.
 	Tp JoinType
 	// On represents join on condition.
-	On *OnCondition
+	On     *OnCondition
+	OnCols []*ColumnName
 	// Using represents join using clause.
 	Using []*ColumnName
 	// NaturalJoin represents join is natural join.
@@ -93,16 +94,63 @@ func (n *OnCondition) Accept(v Visitor) (Node, bool) {
 }
 
 // TableSource represents table source with a name.
+// Mirrors MySQL's Table_ref structure.
 type TableSource struct {
 	node
 	// Source is the source of the data, can be a TableName,
 	// a SelectStmt, a SetOprStmt, or a JoinNode.
 	Source ResultSetNode
 	// AsName is the alias name of the table source.
+	// Corresponds to MySQL's Table_ref::alias.
 	AsName CIStr
+
+	// ========== MySQL Table_ref corresponding fields ==========
+
+	// DBName is the database/schema name.
+	// Corresponds to MySQL's Table_ref::db.
+	DBName CIStr
+
+	// ActualTableName is the actual table name (not alias).
+	// Corresponds to MySQL's Table_ref::table_name.
+	ActualTableName CIStr
+
+	// NextNameResolutionTable is used for name resolution traversal.
+	// Corresponds to MySQL's Table_ref::next_name_resolution_table.
+	NextNameResolutionTable *TableSource
+
+	// FieldTranslation stores column mappings for derived tables/views.
+	// Corresponds to MySQL's Table_ref::field_translation.
+	// Maps column alias -> underlying expression.
+	FieldTranslation []*FieldTranslator
+
+	// IsDerivedTable indicates if this is a derived table (subquery in FROM).
+	IsDerivedTable bool
+}
+
+// FieldTranslator stores the mapping from derived table column to underlying expression.
+// Corresponds to MySQL's Field_translator structure.
+type FieldTranslator struct {
+	// Name is the column name (may be alias).
+	Name CIStr
+	// Item is the underlying expression.
+	Item ExprNode
 }
 
 func (*TableSource) resultSet() {}
+
+// Alias returns the alias or actual table name.
+// Corresponds to MySQL's Table_ref::alias behavior.
+func (n *TableSource) Alias() CIStr {
+	if n.AsName.L != "" {
+		return n.AsName
+	}
+	return n.ActualTableName
+}
+
+// IsAliased returns true if this table has an alias different from actual name.
+func (n *TableSource) IsAliased() bool {
+	return n.AsName.L != "" && n.AsName.L != n.ActualTableName.L
+}
 
 // Accept implements Node Accept interface.
 func (n *TableSource) Accept(v Visitor) (Node, bool) {
@@ -145,6 +193,60 @@ type WildCardField struct {
 	node
 	Table  CIStr
 	Schema CIStr
+}
+
+// ResolvedField represents a resolved field in SELECT list after wildcard expansion.
+// When SELECT * is expanded, each expanded column creates a ResolvedField.
+// This structure preserves the original SelectField information while providing
+// the resolved column details.
+//
+// For example, given:
+//
+//	SELECT * FROM users
+//
+// If users has columns (id, name, email), this produces three ResolvedField entries:
+//   - ResolvedField{Column: &ColumnName{Name: "id"}, OriginField: <the * field>}
+//   - ResolvedField{Column: &ColumnName{Name: "name"}, OriginField: <the * field>}
+//   - ResolvedField{Column: &ColumnName{Name: "email"}, OriginField: <the * field>}
+type ResolvedField struct {
+	// OriginField is the original SelectField from the AST.
+	// If this field was expanded from a wildcard (*), this points to
+	// the SelectField containing the WildCardField.
+	// If this is a regular field, it points to itself.
+	OriginField *SelectField
+
+	// Column contains resolved column information.
+	// For wildcard-expanded fields, this has the actual column name.
+	// For column expressions, this is the resolved ColumnName.
+	// For other expressions (functions, constants), this is nil.
+	Column *ColumnName
+
+	// Expr is the actual expression for this field.
+	// For wildcard-expanded fields, this is a ColumnNameExpr.
+	// For regular fields, this is the original expression from SelectField.
+	Expr ExprNode
+
+	// AsName is the alias for this field (if any).
+	// For wildcard-expanded fields, this is typically empty.
+	// For aliased fields like "SELECT id AS user_id", this is "user_id".
+	AsName CIStr
+
+	// TableSource indicates which table this field came from.
+	// For wildcard expansion, this identifies the source table.
+	// For derived tables, this links to the derived table's TableSource.
+	TableSource *TableSource
+
+	// IsFromWildcard indicates if this field was expanded from a wildcard (*).
+	IsFromWildcard bool
+}
+
+// ResolvedFieldList holds the list of resolved fields after wildcard expansion.
+type ResolvedFieldList struct {
+	// Fields contains all resolved fields, with wildcards expanded.
+	Fields []*ResolvedField
+
+	// OriginalFields points to the original FieldList for reference.
+	OriginalFields *FieldList
 }
 
 // Accept implements Node Accept interface.

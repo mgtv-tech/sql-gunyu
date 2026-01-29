@@ -80,12 +80,11 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 		Extra                  string         `db:"EXTRA"`
 		Privileges             string         `db:"PRIVILEGES"`
 		ColumnComment          string         `db:"COLUMN_COMMENT"`
-		IsGenerated            string         `db:"IS_GENERATED"`
 		GenerationExpression   sql.NullString `db:"GENERATION_EXPRESSION"`
 	}
 
 	dbCols := []*tableColumnMeta{}
-	query := `SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, IS_GENERATED, GENERATION_EXPRESSION 
+	query := `SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, GENERATION_EXPRESSION 
 				FROM information_schema.columns 
 				WHERE table_schema = ? AND table_name = ? 
 				ORDER BY ORDINAL_POSITION`
@@ -100,6 +99,7 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 			TableSchema:            dbCol.TableSchema,
 			TableName:              dbCol.TableName,
 			Name:                   dbCol.ColumnName,
+			NameL:                  strings.ToLower(dbCol.ColumnName),
 			OrdinalPosition:        dbCol.OrdinalPosition,
 			ColumnDefault:          dbCol.ColumnDefault.String,
 			IsNullable:             dbCol.IsNullable,
@@ -116,7 +116,6 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 			Extra:                  dbCol.Extra,
 			Privileges:             dbCol.Privileges,
 			ColumnComment:          dbCol.ColumnComment,
-			IsGenerated:            dbCol.IsGenerated,
 			GenerationExpression:   dbCol.GenerationExpression.String,
 		}
 		tp := getColumnDataType(dbCol.ColumnType)
@@ -182,42 +181,40 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		Checksum       sql.NullInt64  `db:"CHECKSUM"`
 		CreateOptions  sql.NullString `db:"CREATE_OPTIONS"`
 		TableComment   string         `db:"TABLE_COMMENT"`
-		MaxIndexLength sql.NullInt64  `db:"MAX_INDEX_LENGTH"`
-		Temporary      sql.NullString `db:"TEMPORARY"`
+		//MaxIndexLength sql.NullInt64  `db:"MAX_INDEX_LENGTH"`
+		//Temporary sql.NullString `db:"TEMPORARY"`
 	}
 
 	metadata := &tableMeta{}
-	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT, MAX_INDEX_LENGTH, TEMPORARY FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
+	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
 	err := db.WithContext(ctx).Raw(query, schema, table).Scan(&metadata).Error
 	if err != nil {
 		return nil, err
 	}
 
 	meta := &TableMeta{
-		Catalog:        metadata.TableCatalog,
-		Schema:         metadata.TableSchema,
-		Name:           metadata.TableName,
-		Type:           metadata.TableType,
-		Engine:         metadata.Engine.String,
-		Version:        metadata.Version.Int64,
-		RowFormat:      metadata.TableRowFormat.String,
-		Rows:           metadata.TableRows.Int64,
-		AvgRowLength:   metadata.AvgRowLength.Int64,
-		DataLength:     metadata.DataLength.Int64,
-		MaxDataLength:  metadata.MaxDataLength.Int64,
-		IndexLength:    metadata.IndexLength.Int64,
-		DataFree:       metadata.DataFree.Int64,
-		AutoIncrement:  metadata.AutoIncrement.Int64,
-		CreateTime:     metadata.CreateTime.Time,
-		UpdateTime:     metadata.UpdateTime.Time,
-		CheckTime:      metadata.CheckTime.Time,
-		Collation:      metadata.TableCollation.String,
-		Checksum:       metadata.Checksum.Int64,
-		CreateOptions:  metadata.CreateOptions.String,
-		Comment:        metadata.TableComment,
-		MaxIndexLength: metadata.MaxIndexLength.Int64,
-		Temporary:      metadata.Temporary.String,
-		ColumnMap:      collections.NewMap[string, *TableColumnMeta](),
+		Catalog:       metadata.TableCatalog,
+		Schema:        metadata.TableSchema,
+		Name:          metadata.TableName,
+		Type:          metadata.TableType,
+		Engine:        metadata.Engine.String,
+		Version:       metadata.Version.Int64,
+		RowFormat:     metadata.TableRowFormat.String,
+		Rows:          metadata.TableRows.Int64,
+		AvgRowLength:  metadata.AvgRowLength.Int64,
+		DataLength:    metadata.DataLength.Int64,
+		MaxDataLength: metadata.MaxDataLength.Int64,
+		IndexLength:   metadata.IndexLength.Int64,
+		DataFree:      metadata.DataFree.Int64,
+		AutoIncrement: metadata.AutoIncrement.Int64,
+		CreateTime:    metadata.CreateTime.Time,
+		UpdateTime:    metadata.UpdateTime.Time,
+		CheckTime:     metadata.CheckTime.Time,
+		Collation:     metadata.TableCollation.String,
+		Checksum:      metadata.Checksum.Int64,
+		CreateOptions: metadata.CreateOptions.String,
+		Comment:       metadata.TableComment,
+		ColumnMap:     collections.NewMap[string, *TableColumnMeta](),
 	}
 
 	meta.Columns, err = GetTableColumnMeta(ctx, db, schema, table)
@@ -270,7 +267,10 @@ func GetIndexMeta(ctx context.Context, db *gorm.DB, database, table string) (*co
 	}
 
 	if persist {
-		return getIndexMetaFromInnonDB(ctx, db, database, table)
+		idxMap, err := getIndexMetaFromInnonDB(ctx, db, database, table)
+		if err != nil && idxMap != nil && idxMap.Len() > 0 {
+			return idxMap, nil
+		}
 	}
 
 	return getIndexMetaFromStatistics(ctx, db, database, table)
@@ -300,10 +300,11 @@ func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, tabl
 
 	// Group indexes by name
 	for _, idx := range indexList {
+		idx.ColumnNameL = strings.ToLower(idx.ColumnName)
 		if meta, ok := indexes.TryGet(idx.IndexName); ok {
 			meta.Columns = append(meta.Columns, idx)
 		} else {
-			indexes.Set(idx.IndexName, &TableIndexMeta{Name: idx.IndexName, Columns: []*IndexColMeta{idx}})
+			indexes.Set(idx.IndexName, &TableIndexMeta{Table: table, Name: idx.IndexName, Columns: []*IndexColMeta{idx}})
 		}
 	}
 
@@ -361,12 +362,18 @@ func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table s
 
 	indexPrefixStats := make(map[string][]*PrefixStats)
 	for _, row := range rows {
+		// 校验信息
+		if row.StatName == "" || row.StatDesc == "" {
+			return nil, fmt.Errorf("invalid stat name or stat desc: %s, %s", row.StatName, row.StatDesc)
+		}
+
 		if strings.HasPrefix(row.StatName, "n_diff_pfx") {
 			no, _ := strings.CutPrefix(row.StatName, "n_diff_pfx")
 			idx, err := strconv.Atoi(no)
 			if err != nil {
 				continue
 			}
+
 			columns := strings.Split(row.StatDesc, ",")
 			ps := &PrefixStats{
 				prefixIdx: idx,
@@ -387,6 +394,7 @@ func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table s
 		isPrimary := indexName == "PRIMARY"
 		isUnique := indexUniqueMap[indexName]
 		meta := &TableIndexMeta{
+			Table:   table,
 			Name:    indexName,
 			Columns: make([]*IndexColMeta, 0),
 		}
@@ -399,6 +407,7 @@ func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table s
 			meta.Columns = append(meta.Columns, &IndexColMeta{
 				IndexName:   indexName,
 				ColumnName:  colName,
+				ColumnNameL: strings.ToLower(colName),
 				IsUnique:    isUnique,
 				IsPrimary:   isPrimary,
 				SeqInIndex:  i + 1,

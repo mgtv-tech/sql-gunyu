@@ -2,223 +2,166 @@ package cost
 
 import (
 	"math"
-	"strconv"
-
-	"github.com/pingcap/tidb/pkg/parser/ast"
-	"github.com/pingcap/tidb/pkg/parser/opcode"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
-// MySQL 8.0 default filtering constants (from sql/item.h)
-const (
-	// COND_FILTER_ALLPASS - For predicates that are always satisfied
-	COND_FILTER_ALLPASS = 1.0
-	// COND_FILTER_EQUALITY - Filtering effect for equalities: col1 = col2
-	COND_FILTER_EQUALITY = 0.1
-	// COND_FILTER_INEQUALITY - Filtering effect for inequalities: col1 > col2
-	COND_FILTER_INEQUALITY = 0.3333
-	// COND_FILTER_BETWEEN - Filtering effect for between: col1 BETWEEN a AND b
-	COND_FILTER_BETWEEN = 0.1111
-	// IN_MAX_FILTER - MySQL's cap for IN predicates
-	IN_MAX_FILTER = 0.5
-)
+// 选择性估算（表达式树、直方图、索引统计）
 
-// EstimateExprTreeSelectivity80 estimates selectivity for an expression tree (MySQL 8.0)
-// This function traverses the expression tree from bottom to top and correctly
-// handles AND, OR, XOR, and NOT logic
-func EstimateExprTreeSelectivity80(exprTree ast.ExprNode, tableStats *db.TableStats) float64 {
+// estimateExprTreeSelectivity estimates selectivity for an expression tree
+func estimateExprTreeSelectivity(exprTree parser.ExprNode, tableInfo *db.TableInfo) float64 {
 	if exprTree == nil {
 		return 1.0 // No conditions = all rows match
 	}
 
 	switch expr := exprTree.(type) {
-	case *ast.BinaryOperationExpr:
-		return estimateBinaryOpSelectivity80(expr, tableStats)
+	case *parser.BinaryOperationExpr:
+		return estimateBinaryOpSelectivity(expr, tableInfo)
 
-	case *ast.ParenthesesExpr:
-		// Unwrap parentheses and recurse
-		return EstimateExprTreeSelectivity80(expr.Expr, tableStats)
+	case *parser.ParenthesesExpr:
+		return estimateExprTreeSelectivity(expr.Expr, tableInfo)
 
-	case *ast.PatternInExpr:
-		return estimateInSelectivity80(expr, tableStats)
+	case *parser.PatternInExpr:
+		return estimateInSelectivity(expr, tableInfo)
 
-	case *ast.BetweenExpr:
-		return estimateBetweenSelectivity80(expr, tableStats)
+	case *parser.BetweenExpr:
+		return estimateBetweenSelectivity(expr, tableInfo)
 
-	case *ast.PatternLikeOrIlikeExpr:
-		return estimateLikeSelectivity80(expr, tableStats)
+	case *parser.PatternLikeOrIlikeExpr:
+		return estimateLikeSelectivity(expr, tableInfo)
 
-	case *ast.IsNullExpr:
-		return estimateIsNullSelectivity80(expr, tableStats)
+	case *parser.IsNullExpr:
+		return estimateIsNullSelectivity(expr, tableInfo)
 
-	case *ast.UnaryOperationExpr:
-		return estimateUnaryOpSelectivity80(expr, tableStats)
+	case *parser.UnaryOperationExpr:
+		return estimateUnaryOpSelectivity(expr, tableInfo)
 
-	case *ast.ColumnNameExpr:
+	case *parser.ColumnNameExpr:
 		return COND_FILTER_ALLPASS
 
-	case ast.ValueExpr:
-		// A literal value - typically COND_FILTER_ALLPASS
+	case *parser.ValueExpr:
 		return COND_FILTER_ALLPASS
 
-	case *ast.FuncCallExpr:
-		// Function calls without comparison are ALLPASS
+	case *parser.FuncCallExpr:
 		return COND_FILTER_ALLPASS
 
 	default:
-		// Unknown expression type - MySQL uses COND_FILTER_ALLPASS for unrecognized predicates
 		return COND_FILTER_ALLPASS
 	}
 }
 
-// estimateBinaryOpSelectivity80 handles binary operations (=, <, >, AND, OR, XOR, etc.)
-func estimateBinaryOpSelectivity80(expr *ast.BinaryOperationExpr, tableStats *db.TableStats) float64 {
+// ==============================================================================
+// Binary Operation Selectivity
+// ==============================================================================
+
+// estimateBinaryOpSelectivity handles binary operations (=, <, >, AND, OR, XOR, etc.)
+func estimateBinaryOpSelectivity(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo) float64 {
 	switch expr.Op {
 	// Logical operators
-	case opcode.LogicAnd:
-		leftSel := EstimateExprTreeSelectivity80(expr.L, tableStats)
-		rightSel := EstimateExprTreeSelectivity80(expr.R, tableStats)
+	case parser.OpLogicAnd:
+		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
+		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
 		return estimateAndSelectivity(leftSel, rightSel)
 
-	case opcode.LogicOr:
-		leftSel := EstimateExprTreeSelectivity80(expr.L, tableStats)
-		rightSel := EstimateExprTreeSelectivity80(expr.R, tableStats)
+	case parser.OpLogicOr:
+		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
+		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
 		return estimateOrSelectivity(leftSel, rightSel, false)
 
-	case opcode.LogicXor:
-		leftSel := EstimateExprTreeSelectivity80(expr.L, tableStats)
-		rightSel := EstimateExprTreeSelectivity80(expr.R, tableStats)
+	case parser.OpLogicXor:
+		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
+		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
 		return estimateXorSelectivity(leftSel, rightSel)
 
 	// Comparison operators
-	case opcode.EQ:
-		return estimateComparisonSelectivity80(expr, opcode.EQ, tableStats)
+	case parser.OpEQ:
+		return estimateComparisonSelectivity(expr, parser.OpEQ, tableInfo)
 
-	case opcode.NE:
-		// NOT equal: selectivity = 1 - equality selectivity
-		// Note: NE doesn't benefit from index statistics, use histogram/column stats directly
+	case parser.OpNE:
 		columnName, value, ok := extractColumnAndValue(expr)
 		if !ok {
 			return 1.0 - COND_FILTER_EQUALITY
 		}
-		var histogram *db.Histogram
-		if tableStats != nil && tableStats.Histograms != nil {
-			histogram = tableStats.Histograms[columnName]
-		}
-		eqSel := estimateEqualitySelectivity80(columnName, value, histogram, tableStats)
+		eqSel := estimateEqualitySelectivity80(columnName, value, tableInfo)
 		return 1.0 - eqSel
 
-	case opcode.LT:
-		return estimateComparisonSelectivity80(expr, opcode.LT, tableStats)
+	case parser.OpLT:
+		return estimateComparisonSelectivity(expr, parser.OpLT, tableInfo)
 
-	case opcode.LE:
-		return estimateComparisonSelectivity80(expr, opcode.LE, tableStats)
+	case parser.OpLE:
+		return estimateComparisonSelectivity(expr, parser.OpLE, tableInfo)
 
-	case opcode.GT:
-		return estimateComparisonSelectivity80(expr, opcode.GT, tableStats)
+	case parser.OpGT:
+		return estimateComparisonSelectivity(expr, parser.OpGT, tableInfo)
 
-	case opcode.GE:
-		return estimateComparisonSelectivity80(expr, opcode.GE, tableStats)
+	case parser.OpGE:
+		return estimateComparisonSelectivity(expr, parser.OpGE, tableInfo)
 
-	case opcode.NullEQ:
-		// NULL-safe equal operator <=>
-		// Unlike regular =, this operator handles NULL comparisons:
-		// - NULL <=> NULL returns 1 (true)
-		// - NULL <=> value returns 0 (false)
-		// - value <=> value behaves like =
-		return estimateNullSafeEqualSelectivity80(expr, tableStats)
+	case parser.OpNullEQ:
+		return estimateNullSafeEqualSelectivity(expr, tableInfo)
 
 	default:
-		// Unknown binary operator - MySQL uses COND_FILTER_ALLPASS
 		return COND_FILTER_ALLPASS
 	}
 }
 
-// estimateUnaryOpSelectivity80 handles unary operations (NOT, -, etc.)
-func estimateUnaryOpSelectivity80(expr *ast.UnaryOperationExpr, tableStats *db.TableStats) float64 {
+// estimateUnaryOpSelectivity handles unary operations (NOT, -, etc.)
+func estimateUnaryOpSelectivity(expr *parser.UnaryOperationExpr, tableInfo *db.TableInfo) float64 {
 	switch expr.Op {
-	case opcode.Not:
-		childSel := EstimateExprTreeSelectivity80(expr.V, tableStats)
+	case parser.OpNot:
+		childSel := estimateExprTreeSelectivity(expr.V, tableInfo)
 		return estimateNotSelectivity(childSel)
 
 	default:
-		// Other unary operators (-, +, ~) are ALLPASS
 		return COND_FILTER_ALLPASS
 	}
 }
 
-// estimateNullSafeEqualSelectivity80 estimates selectivity for NULL-safe equal operator <=>
-// This operator differs from regular = in NULL handling:
-// - NULL <=> NULL returns 1 (true)
-// - NULL <=> value returns 0 (false)
-// - col <=> NULL is equivalent to col IS NULL
-// - col <=> value (non-NULL) behaves like col = value
-func estimateNullSafeEqualSelectivity80(expr *ast.BinaryOperationExpr, tableStats *db.TableStats) float64 {
-	// Check if either side is a NULL literal
+// estimateNullSafeEqualSelectivity estimates selectivity for NULL-safe equal operator <=>
+func estimateNullSafeEqualSelectivity(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo) float64 {
 	leftIsNull := isNullValue(expr.L)
 	rightIsNull := isNullValue(expr.R)
 
-	// Case 1: NULL <=> NULL - always true
 	if leftIsNull && rightIsNull {
 		return COND_FILTER_ALLPASS
 	}
 
-	// Case 2: col <=> NULL or NULL <=> col - equivalent to IS NULL
 	if leftIsNull || rightIsNull {
-		var columnExpr ast.ExprNode
+		var columnExpr parser.ExprNode
 		if leftIsNull {
 			columnExpr = expr.R
 		} else {
 			columnExpr = expr.L
 		}
 
-		columnName := extractColumnName(columnExpr)
-		if columnName == "" || tableStats == nil {
-			return 0.05 // Default NULL ratio
+		columnNameL := extractColumnNameL(columnExpr)
+		if columnNameL == "" || tableInfo == nil {
+			return 0.05
 		}
 
-		colStats := tableStats.GetColumnStats(columnName)
-		if colStats == nil || tableStats.TotalRows == 0 {
-			return 0.05 // Default NULL ratio
+		colStats := tableInfo.GetColumnStats(columnNameL)
+		if colStats == nil || tableInfo.GetTableRows() == 0 {
+			return 0.05
 		}
 
-		return float64(colStats.NullCount) / float64(tableStats.TotalRows)
+		return float64(colStats.NullCount) / float64(tableInfo.GetTableRows())
 	}
 
-	// Case 3: col <=> value (non-NULL) - use equality selectivity
-	return estimateComparisonSelectivity80(expr, opcode.EQ, tableStats)
+	return estimateComparisonSelectivity(expr, parser.OpEQ, tableInfo)
 }
 
-// isNullValue checks if an expression is a NULL literal
-func isNullValue(expr ast.ExprNode) bool {
-	switch e := expr.(type) {
-	case ast.ValueExpr:
-		return e.GetValue() == nil
-	case *ast.ParenthesesExpr:
-		return isNullValue(e.Expr)
-	default:
-		return false
-	}
-}
-
-// estimateComparisonSelectivity80 estimates selectivity for comparison operators
-// Priority order (matching MySQL):
-// 1. Index statistics (records_per_key) - for equality on indexed columns
-// 2. Histogram - for columns with histogram data
-// 3. Column statistics - NDV-based estimation
-// 4. Default heuristics
-func estimateComparisonSelectivity80(expr *ast.BinaryOperationExpr, op opcode.Op, tableStats *db.TableStats) float64 {
-	// Extract column name and value from the expression
-	columnName, value, ok := extractColumnAndValue(expr)
+// estimateComparisonSelectivity estimates selectivity for comparison operators
+func estimateComparisonSelectivity(expr *parser.BinaryOperationExpr, op parser.Op, tableInfo *db.TableInfo) float64 {
+	columnNameL, value, ok := extractColumnAndValue(expr)
 	if !ok {
-		// Cannot extract column/value, use default
 		switch op {
-		case opcode.EQ:
+		case parser.OpEQ:
 			return COND_FILTER_EQUALITY
-		case opcode.GT, opcode.LT:
+		case parser.OpGT, parser.OpLT:
 			return COND_FILTER_INEQUALITY
-		case opcode.GE, opcode.LE:
+		case parser.OpGE, parser.OpLE:
 			return COND_FILTER_INEQUALITY + COND_FILTER_EQUALITY
 		default:
 			return COND_FILTER_EQUALITY
@@ -226,28 +169,141 @@ func estimateComparisonSelectivity80(expr *ast.BinaryOperationExpr, op opcode.Op
 	}
 
 	switch op {
-	case opcode.EQ:
-		// For equality conditions, use index statistics first (MySQL priority)
-		return EstimateEqualitySelectivityWithIndex(columnName, value, tableStats)
+	case parser.OpEQ:
+		return estimateEqualitySelectivityWithIndex(columnNameL, value, tableInfo)
 
-	case opcode.GT, opcode.LT, opcode.GE, opcode.LE:
-		return estimateRangeSelectivity80(columnName, op, value, tableStats)
+	case parser.OpGT, parser.OpLT, parser.OpGE, parser.OpLE:
+		return estimateRangeSelectivity(columnNameL, op, value, tableInfo)
 
 	default:
 		return COND_FILTER_EQUALITY
 	}
 }
 
+// ==============================================================================
+// Equality Selectivity
+// ==============================================================================
+
+// estimateEqualitySelectivityWithIndex estimates equality selectivity
+//
+// MySQL's priority order for equality selectivity estimation:
+// 1. Index dive (when eq_range_index_dive_limit not exceeded) - most accurate
+// 2. Index statistics (records_per_key)
+// 3. Histogram - MySQL 8.0+
+// 4. Column NDV - distinct count based
+// 5. Default heuristics
+//
+// 参考 MySQL 源码：
+// - sql/handler.cc: handler::records_in_range()
+// - sql/range_optimizer/range_scan_plan.cc
+func estimateEqualitySelectivityWithIndex(columnNameL string, value any, tableInfo *db.TableInfo) float64 {
+	if tableInfo == nil {
+		return COND_FILTER_EQUALITY
+	}
+
+	// 1. 首先尝试 index dive（模拟 MySQL 的行为）
+	// MySQL 对单个等值条件总是使用 index dive（1 < eq_range_index_dive_limit）
+	estimator := db.NewIndexDiveEstimator(tableInfo)
+	if estimator.ShouldUseIndexDive(1) {
+		result := estimator.EstimateEqualityRows(columnNameL, value)
+		if result.UsedIndexDive && result.TotalSampled > 0 {
+			// Index dive 成功，使用其结果
+			return result.Selectivity
+		}
+	}
+
+	// 2. Try index statistics (records_per_key)
+	if selectivity, found := estimateSelectivityFromIndexStats(columnNameL, tableInfo); found {
+		return selectivity
+	}
+
+	// 3. Try histogram (MySQL 8.0)
+	if histogram := tableInfo.GetColumnHistogram(columnNameL); histogram != nil {
+		return estimateEqualitySelectivity80(columnNameL, value, tableInfo)
+	}
+
+	// 4. Fall back to column statistics (MySQL 5.7 method)
+	return estimateEqualitySelectivity57(columnNameL, value, tableInfo)
+}
+
+// estimateSelectivityFromIndexStats estimates selectivity using index statistics (records_per_key)
+func estimateSelectivityFromIndexStats(columnNameL string, tableInfo *db.TableInfo) (float64, bool) {
+	indexes := tableInfo.GetStats().GetIndexes()
+	if len(indexes) == 0 {
+		return 0.0, false
+	}
+
+	var bestSelectivity float64 = -1.0
+	var found bool
+
+	for _, idx := range indexes {
+		// Check if this column is used in the index
+		colPosition := -1
+		for i, col := range idx.Columns {
+			if col.NameL == columnNameL {
+				colPosition = i
+				break
+			}
+		}
+
+		if colPosition == -1 {
+			continue
+		}
+
+		// For non-leading columns, we can only use them if all preceding columns
+		// have equality conditions - but since this function only checks one column,
+		// we can only use this index if the column is the leading column
+		// For composite index usage with multiple columns, use matchCompositeIndex instead
+		if colPosition > 0 {
+			continue
+		}
+
+		var cardinality int64
+
+		// Use prefix cardinality if available
+		if len(idx.PrefixCardinalities) > 0 && idx.PrefixCardinalities[0] > 0 {
+			cardinality = idx.PrefixCardinalities[0]
+		} else if idx.Cardinality > 0 {
+			// Fallback to full index cardinality
+			cardinality = idx.Cardinality
+		}
+
+		if cardinality > 0 {
+			selectivity := 1.0 / float64(cardinality)
+
+			// Unique index: ensure selectivity doesn't exceed 1/cardinality
+			// For unique index, exactly one row per value (or 0)
+			// Keep the selectivity as is
+			if selectivity > 1.0 {
+				selectivity = 1.0
+			}
+
+			// Take the maximum selectivity among all candidate indexes
+			// (MySQL uses conservative approach - takes the least selective)
+			if !found || selectivity > bestSelectivity {
+				bestSelectivity = selectivity
+				found = true
+			}
+		}
+	}
+
+	if found {
+		return bestSelectivity, true
+	}
+
+	return 0.0, false
+}
+
 // estimateEqualitySelectivity57 estimates selectivity for equality conditions (MySQL 5.7)
 // Formula: selectivity = 1 / column_cardinality
 // For low-cardinality columns, applies a skew factor to account for non-uniform distribution
-func estimateEqualitySelectivity57(columnName string, value interface{}, tableStats *db.TableStats) float64 {
-	if tableStats == nil {
+func estimateEqualitySelectivity57(columnName string, value any, tableInfo *db.TableInfo) float64 {
+	if tableInfo == nil {
 		return COND_FILTER_EQUALITY
 	}
 
 	// Use column cardinality (distinct count)
-	colStats := tableStats.GetColumnStats(columnName)
+	colStats := tableInfo.GetColumnStats(columnName)
 	if colStats != nil && colStats.DistinctCount > 0 {
 		// Base selectivity = 1 / NDV (number of distinct values)
 		selectivity := 1.0 / float64(colStats.DistinctCount)
@@ -270,8 +326,6 @@ func estimateEqualitySelectivity57(columnName string, value interface{}, tableSt
 			selectivity *= 1.5
 		}
 		// For NDV > 10, keep the uniform assumption
-
-		// Cap at 1.0
 		if selectivity > 1.0 {
 			selectivity = 1.0
 		}
@@ -288,7 +342,12 @@ func estimateEqualitySelectivity57(columnName string, value interface{}, tableSt
 // 1. Find bucket containing the value
 // 2. Calculate bucket height = bucket.frequency - prev_bucket.frequency
 // 3. Selectivity = bucket_height / bucket.distinct_count
-func estimateEqualitySelectivity80(columnName string, value interface{}, histogram *db.Histogram, tableStats *db.TableStats) float64 {
+func estimateEqualitySelectivity80(columnNameL string, value any, tableInfo *db.TableInfo) float64 {
+	var histogram *db.Histogram
+	if tableInfo != nil {
+		histogram = tableInfo.GetColumnHistogram(columnNameL)
+	}
+
 	// Try histogram first if available
 	if histogram != nil && len(histogram.Buckets) > 0 && value != nil {
 		// Find bucket containing the value
@@ -324,55 +383,47 @@ func estimateEqualitySelectivity80(columnName string, value interface{}, histogr
 	}
 
 	// Fall back to MySQL 5.7 method (uses column statistics)
-	return estimateEqualitySelectivity57(columnName, value, tableStats)
+	return estimateEqualitySelectivity57(columnNameL, value, tableInfo)
 }
 
-// estimateRangeSelectivity80 estimates selectivity for range conditions
-// Handles: >, <, >=, <=
-func estimateRangeSelectivity80(columnName string, op opcode.Op, value interface{}, tableStats *db.TableStats) float64 {
-	// If value is nil, use default selectivity
-	// MySQL 8.0 default for range conditions without value: 33.33% (1/3)
+// ==============================================================================
+// Range Selectivity
+// ==============================================================================
+
+// estimateRangeSelectivity estimates selectivity for range conditions
+func estimateRangeSelectivity(columnNameL string, op parser.Op, value any, tableInfo *db.TableInfo) float64 {
 	if value == nil {
 		switch op {
-		case opcode.GT, opcode.LT:
+		case parser.OpGT, parser.OpLT:
 			return COND_FILTER_INEQUALITY
-		case opcode.GE, opcode.LE:
+		case parser.OpGE, parser.OpLE:
 			return COND_FILTER_INEQUALITY + COND_FILTER_EQUALITY
 		default:
 			return COND_FILTER_INEQUALITY
 		}
 	}
 
-	if tableStats == nil {
+	if tableInfo == nil {
 		return COND_FILTER_INEQUALITY
 	}
 
-	// Try to get histogram for this column
-	var histogram *db.Histogram
-	if tableStats.Histograms != nil {
-		histogram = tableStats.Histograms[columnName]
-	}
-
-	// If no histogram, fall back to MySQL 5.7 method
+	histogram := tableInfo.GetColumnHistogram(columnNameL)
 	if histogram == nil || len(histogram.Buckets) == 0 {
-		return estimateRangeSelectivity57(columnName, op, value, tableStats)
+		return estimateRangeSelectivity57(columnNameL, op, value, tableInfo)
 	}
 
-	// Use histogram for range estimation
 	switch op {
-	case opcode.GT:
+	case parser.OpGT:
 		return estimateGreaterThan80(value, histogram)
-	case opcode.LT:
+	case parser.OpLT:
 		return estimateLessThan80(value, histogram)
-	case opcode.GE:
-		// >= is > + =
+	case parser.OpGE:
 		gtSel := estimateGreaterThan80(value, histogram)
-		eqSel := estimateEqualitySelectivity80(columnName, value, histogram, tableStats)
+		eqSel := estimateEqualitySelectivity80(columnNameL, value, tableInfo)
 		return gtSel + eqSel
-	case opcode.LE:
-		// <= is < + =
+	case parser.OpLE:
 		ltSel := estimateLessThan80(value, histogram)
-		eqSel := estimateEqualitySelectivity80(columnName, value, histogram, tableStats)
+		eqSel := estimateEqualitySelectivity80(columnNameL, value, tableInfo)
 		return ltSel + eqSel
 	default:
 		return COND_FILTER_INEQUALITY
@@ -380,25 +431,20 @@ func estimateRangeSelectivity80(columnName string, op opcode.Op, value interface
 }
 
 // estimateRangeSelectivity57 estimates selectivity for range conditions (MySQL 5.7)
-// Uses column statistics (min/max) for estimation
-func estimateRangeSelectivity57(columnName string, op opcode.Op, value interface{}, tableStats *db.TableStats) float64 {
-	if value == nil || tableStats == nil {
+func estimateRangeSelectivity57(columnNameL string, op parser.Op, value any, tableInfo *db.TableInfo) float64 {
+	if value == nil || tableInfo == nil {
 		return COND_FILTER_INEQUALITY
 	}
 
-	// Use column statistics (min/max) if available
-	colStats := tableStats.GetColumnStats(columnName)
+	colStats := tableInfo.GetColumnStats(columnNameL)
 	if colStats == nil {
 		return COND_FILTER_INEQUALITY
 	}
 
-	// Check if all values are comparable (either all numeric or all string)
 	minNumeric, minVal := toFloat64WithType(colStats.MinValue)
 	maxNumeric, maxVal := toFloat64WithType(colStats.MaxValue)
 	valNumeric, val := toFloat64WithType(value)
 
-	// If types are inconsistent (mixing numeric and non-numeric strings),
-	// fall back to default selectivity
 	if minNumeric != maxNumeric || minNumeric != valNumeric {
 		return COND_FILTER_INEQUALITY
 	}
@@ -408,8 +454,7 @@ func estimateRangeSelectivity57(columnName string, op opcode.Op, value interface
 	}
 
 	switch op {
-	case opcode.GT:
-		// selectivity = (max - value) / (max - min)
+	case parser.OpGT:
 		if val >= maxVal {
 			return 0.0
 		}
@@ -418,8 +463,7 @@ func estimateRangeSelectivity57(columnName string, op opcode.Op, value interface
 		}
 		return (maxVal - val) / (maxVal - minVal)
 
-	case opcode.LT:
-		// selectivity = (value - min) / (max - min)
+	case parser.OpLT:
 		if val <= minVal {
 			return 0.0
 		}
@@ -428,16 +472,14 @@ func estimateRangeSelectivity57(columnName string, op opcode.Op, value interface
 		}
 		return (val - minVal) / (maxVal - minVal)
 
-	case opcode.GE:
-		// >= is equivalent to > + =
-		gtSel := estimateRangeSelectivity57(columnName, opcode.GT, value, tableStats)
-		eqSel := estimateEqualitySelectivity57(columnName, value, tableStats)
+	case parser.OpGE:
+		gtSel := estimateRangeSelectivity57(columnNameL, parser.OpGT, value, tableInfo)
+		eqSel := estimateEqualitySelectivity57(columnNameL, value, tableInfo)
 		return gtSel + eqSel
 
-	case opcode.LE:
-		// <= is equivalent to < + =
-		ltSel := estimateRangeSelectivity57(columnName, opcode.LT, value, tableStats)
-		eqSel := estimateEqualitySelectivity57(columnName, value, tableStats)
+	case parser.OpLE:
+		ltSel := estimateRangeSelectivity57(columnNameL, parser.OpLT, value, tableInfo)
+		eqSel := estimateEqualitySelectivity57(columnNameL, value, tableInfo)
 		return ltSel + eqSel
 
 	default:
@@ -446,16 +488,17 @@ func estimateRangeSelectivity57(columnName string, op opcode.Op, value interface
 }
 
 // estimateGreaterThan80 estimates selectivity for > operator using histogram
-func estimateGreaterThan80(value interface{}, histogram *db.Histogram) float64 {
+func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 	if value == nil || histogram == nil || len(histogram.Buckets) == 0 {
 		return COND_FILTER_INEQUALITY
 	}
 
+	comparator := NewHistogramComparator(histogram)
 	bucketIndex := -1
 	var prevFreq float64 = 0.0
 
 	for i := range histogram.Buckets {
-		if valueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
+		if comparator.ValueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
 			bucketIndex = i
 			if i > 0 {
 				prevFreq = histogram.Buckets[i-1].Frequency
@@ -465,7 +508,7 @@ func estimateGreaterThan80(value interface{}, histogram *db.Histogram) float64 {
 	}
 
 	if bucketIndex == -1 {
-		if lessThan(value, histogram.Buckets[0].LowerBound) {
+		if comparator.LT(value, histogram.Buckets[0].LowerBound) {
 			return 1.0 // All values are greater
 		}
 		return 0.0 // All values are less
@@ -473,17 +516,10 @@ func estimateGreaterThan80(value interface{}, histogram *db.Histogram) float64 {
 
 	bucket := &histogram.Buckets[bucketIndex]
 
-	// Check type consistency for intra-bucket estimation
-	lowerNumeric, lower := toFloat64WithType(bucket.LowerBound)
-	upperNumeric, upper := toFloat64WithType(bucket.UpperBound)
-	valNumeric, val := toFloat64WithType(value)
-
-	var intraBucketRatio float64
-	if lowerNumeric == upperNumeric && lowerNumeric == valNumeric && upper > lower {
-		intraBucketRatio = (upper - val) / (upper - lower)
-	} else {
-		intraBucketRatio = 0.5 // Default to middle of bucket if types mismatch
-	}
+	// Estimate position within bucket using comparator
+	// For greater than, we want the portion from value to upper bound
+	position := comparator.EstimatePosition(value, bucket.LowerBound, bucket.UpperBound)
+	intraBucketRatio := 1.0 - position
 
 	bucketHeight := bucket.Frequency - prevFreq
 	intraBucketSelectivity := intraBucketRatio * bucketHeight
@@ -493,16 +529,19 @@ func estimateGreaterThan80(value interface{}, histogram *db.Histogram) float64 {
 }
 
 // estimateLessThan80 estimates selectivity for < operator using histogram
-func estimateLessThan80(value interface{}, histogram *db.Histogram) float64 {
+func estimateLessThan80(value any, histogram *db.Histogram) float64 {
 	if value == nil || histogram == nil || len(histogram.Buckets) == 0 {
 		return COND_FILTER_INEQUALITY
 	}
+
+	// Create comparator based on histogram type info
+	comparator := NewHistogramComparator(histogram)
 
 	bucketIndex := -1
 	var prevFreq float64 = 0.0
 
 	for i := range histogram.Buckets {
-		if valueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
+		if comparator.ValueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
 			bucketIndex = i
 			if i > 0 {
 				prevFreq = histogram.Buckets[i-1].Frequency
@@ -512,7 +551,7 @@ func estimateLessThan80(value interface{}, histogram *db.Histogram) float64 {
 	}
 
 	if bucketIndex == -1 {
-		if lessThan(value, histogram.Buckets[0].LowerBound) {
+		if comparator.LT(value, histogram.Buckets[0].LowerBound) {
 			return 0.0 // No values are less
 		}
 		return 1.0 // All values are less
@@ -520,17 +559,9 @@ func estimateLessThan80(value interface{}, histogram *db.Histogram) float64 {
 
 	bucket := &histogram.Buckets[bucketIndex]
 
-	// Check type consistency for intra-bucket estimation
-	lowerNumeric, lower := toFloat64WithType(bucket.LowerBound)
-	upperNumeric, upper := toFloat64WithType(bucket.UpperBound)
-	valNumeric, val := toFloat64WithType(value)
-
-	var intraBucketRatio float64
-	if lowerNumeric == upperNumeric && lowerNumeric == valNumeric && upper > lower {
-		intraBucketRatio = (val - lower) / (upper - lower)
-	} else {
-		intraBucketRatio = 0.5 // Default to middle of bucket if types mismatch
-	}
+	// Estimate position within bucket using comparator
+	// For less than, we want the portion from lower bound to value
+	intraBucketRatio := comparator.EstimatePosition(value, bucket.LowerBound, bucket.UpperBound)
 
 	bucketHeight := bucket.Frequency - prevFreq
 	intraBucketSelectivity := intraBucketRatio * bucketHeight
@@ -539,49 +570,70 @@ func estimateLessThan80(value interface{}, histogram *db.Histogram) float64 {
 	return precedingSelectivity + intraBucketSelectivity
 }
 
-// estimateInSelectivity80 estimates selectivity for IN clause
-func estimateInSelectivity80(expr *ast.PatternInExpr, tableStats *db.TableStats) float64 {
-	// Handle NOT IN
-	if expr.Not {
-		inSel := estimateInSelectivityInternal80(expr, tableStats)
-		return 1.0 - inSel
-	}
-	return estimateInSelectivityInternal80(expr, tableStats)
+func estimateBetween80(leftValue, rightValue any, histogram *db.Histogram, columnNameL string, tableInfo *db.TableInfo) float64 {
+	// P(A ∪ B) = P(A) + P(B) - P(A ∩ B)
+	// => P(A ∩ B) = P(A) + P(B) - P(A ∪ B)
+	// => P(A ∩ B) = P(A) + P(B) - 1
+	gteSel := estimateGreaterThan80(leftValue, histogram) + estimateEqualitySelectivity80(columnNameL, leftValue, tableInfo)
+	lteSel := estimateLessThan80(rightValue, histogram) + estimateEqualitySelectivity80(columnNameL, rightValue, tableInfo)
+	selectivity := lteSel + gteSel - 1
+
+	return math.Max(math.Min(selectivity, 1.0), 0)
 }
 
-func estimateInSelectivityInternal80(expr *ast.PatternInExpr, tableStats *db.TableStats) float64 {
-	columnName := extractColumnName(expr.Expr)
-	if columnName == "" {
-		// Cannot determine column, use default
+// ==============================================================================
+// IN / BETWEEN / LIKE / IS NULL Selectivity
+// ==============================================================================
+
+// estimateInSelectivity estimates selectivity for IN clause
+func estimateInSelectivity(expr *parser.PatternInExpr, tableInfo *db.TableInfo) float64 {
+	inSel := estimateInSelectivityInternal(expr, tableInfo)
+	if expr.Not {
+		return 1.0 - inSel
+	}
+	return inSel
+}
+
+func estimateInSelectivityInternal(expr *parser.PatternInExpr, tableInfo *db.TableInfo) float64 {
+	columnNameL := extractColumnNameL(expr.Expr)
+	if columnNameL == "" {
 		numValues := len(expr.List)
 		selectivity := float64(numValues) * COND_FILTER_EQUALITY
 		return math.Min(selectivity, IN_MAX_FILTER)
 	}
 
-	// Extract values from IN list
-	values := make([]interface{}, 0, len(expr.List))
+	values := make([]any, 0, len(expr.List))
 	for _, item := range expr.List {
-		if val := extractValue(item); val != nil {
+		if val := extractValueFromExpr(item); val != nil {
 			values = append(values, val)
 		}
 	}
 
-	if tableStats == nil {
+	if tableInfo == nil {
 		selectivity := float64(len(values)) * COND_FILTER_EQUALITY
 		return math.Min(selectivity, IN_MAX_FILTER)
 	}
 
-	// Try histogram
-	var histogram *db.Histogram
-	if tableStats.Histograms != nil {
-		histogram = tableStats.Histograms[columnName]
+	// 1. 首先尝试 index dive（模拟 MySQL 的行为）
+	// MySQL 只有当 IN 列表元素数 < eq_range_index_dive_limit 时才使用 index dive
+	estimator := db.NewIndexDiveEstimator(tableInfo)
+	if estimator.ShouldUseIndexDive(len(values)) {
+		result := estimator.EstimateInListRows(columnNameL, values)
+		if result.UsedIndexDive && result.TotalSampled > 0 {
+			selectivity := result.Selectivity
+			if selectivity > 1.0 {
+				selectivity = 1.0
+			}
+			return selectivity
+		}
 	}
 
+	// 2. 使用 histogram
+	histogram := tableInfo.GetColumnHistogram(columnNameL)
 	if histogram != nil && len(histogram.Buckets) > 0 {
-		// Sum selectivity for each value using histogram
 		totalSelectivity := 0.0
 		for _, val := range values {
-			selectivity := estimateEqualitySelectivity80(columnName, val, histogram, tableStats)
+			selectivity := estimateEqualitySelectivity80(columnNameL, val, tableInfo)
 			totalSelectivity += selectivity
 		}
 		if totalSelectivity > 1.0 {
@@ -590,84 +642,72 @@ func estimateInSelectivityInternal80(expr *ast.PatternInExpr, tableStats *db.Tab
 		return totalSelectivity
 	}
 
-	// Fall back to column cardinality (MySQL 5.7 method)
-	colStats := tableStats.GetColumnStats(columnName)
+	// 3. 使用 column statistics
+	colStats := tableInfo.GetColumnStats(columnNameL)
 	if colStats != nil && colStats.DistinctCount > 0 {
 		selectivity := float64(len(values)) / float64(colStats.DistinctCount)
 		return math.Min(selectivity, IN_MAX_FILTER)
 	}
 
-	// Default: use MySQL's formula
+	// 4. 默认启发式
 	selectivity := float64(len(values)) * COND_FILTER_EQUALITY
 	return math.Min(selectivity, IN_MAX_FILTER)
 }
 
-// estimateBetweenSelectivity80 estimates selectivity for BETWEEN clause
-func estimateBetweenSelectivity80(expr *ast.BetweenExpr, tableStats *db.TableStats) float64 {
-	// Handle NOT BETWEEN
+// estimateBetweenSelectivity estimates selectivity for BETWEEN clause
+func estimateBetweenSelectivity(expr *parser.BetweenExpr, tableInfo *db.TableInfo) float64 {
+	betweenSel := estimateBetweenSelectivityInternal(expr, tableInfo)
 	if expr.Not {
-		betweenSel := estimateBetweenSelectivityInternal80(expr, tableStats)
 		return 1.0 - betweenSel
 	}
-	return estimateBetweenSelectivityInternal80(expr, tableStats)
+	return betweenSel
 }
 
-func estimateBetweenSelectivityInternal80(expr *ast.BetweenExpr, tableStats *db.TableStats) float64 {
-	columnName := extractColumnName(expr.Expr)
-	if columnName == "" {
+func estimateBetweenSelectivityInternal(expr *parser.BetweenExpr, tableInfo *db.TableInfo) float64 {
+	columnNameL := extractColumnNameL(expr.Expr)
+	if columnNameL == "" {
 		return COND_FILTER_BETWEEN
 	}
 
-	leftValue := extractValue(expr.Left)
-	rightValue := extractValue(expr.Right)
+	leftValue := extractValueFromExpr(expr.Left)
+	rightValue := extractValueFromExpr(expr.Right)
 
-	if leftValue == nil || rightValue == nil || tableStats == nil {
+	if leftValue == nil || rightValue == nil || tableInfo == nil {
 		return COND_FILTER_BETWEEN
 	}
 
-	// Try histogram
-	var histogram *db.Histogram
-	if tableStats.Histograms != nil {
-		histogram = tableStats.Histograms[columnName]
-	}
-
+	histogram := tableInfo.GetColumnHistogram(columnNameL)
 	if histogram != nil && len(histogram.Buckets) > 0 {
-		// BETWEEN is equivalent to >= left AND <= right
-		gteSel := estimateGreaterThan80(leftValue, histogram) + estimateEqualitySelectivity80(columnName, leftValue, histogram, tableStats)
-		lteSel := estimateLessThan80(rightValue, histogram) + estimateEqualitySelectivity80(columnName, rightValue, histogram, tableStats)
-
-		// Combine: selectivity = lteSel - (1 - gteSel) = lteSel + gteSel - 1
-		// More accurately: both conditions must be satisfied
-		selectivity := gteSel * lteSel
-		if selectivity > 1.0 {
-			selectivity = 1.0
-		}
-		return selectivity
+		return estimateBetween80(leftValue, rightValue, histogram, columnNameL, tableInfo)
 	}
 
-	// Use column statistics
-	colStats := tableStats.GetColumnStats(columnName)
+	colStats := tableInfo.GetColumnStats(columnNameL)
 	if colStats != nil {
-		// Check type consistency
+		dataType := string(InferHistogramDataType(colStats.DataType))
+		comparator := NewHistogramComparatorFromType(dataType, "", "")
+
+		if comparator.IsString() {
+			return estimateBetweenSelectivityForStrings(comparator, leftValue, rightValue, colStats)
+		}
+
+		// For numeric types, use numeric comparison
 		minNumeric, minVal := toFloat64WithType(colStats.MinValue)
 		maxNumeric, maxVal := toFloat64WithType(colStats.MaxValue)
 		leftNumeric, leftVal := toFloat64WithType(leftValue)
 		rightNumeric, rightVal := toFloat64WithType(rightValue)
 
-		// If types are inconsistent, fall back to default
 		if minNumeric != maxNumeric || minNumeric != leftNumeric || minNumeric != rightNumeric {
 			return COND_FILTER_BETWEEN
 		}
 
 		if maxVal > minVal {
-			// Calculate fraction of range covered
 			rangeStart := math.Max(leftVal, minVal)
 			rangeEnd := math.Min(rightVal, maxVal)
 
 			if rangeEnd >= rangeStart {
 				selectivity := (rangeEnd - rangeStart) / (maxVal - minVal)
-				// Add some for the endpoints
 				if colStats.DistinctCount > 0 {
+					// BETWEEN 有两个端点（左边界和右边界）的选择性：1/100 + 1/100 = 2%
 					selectivity += 2.0 / float64(colStats.DistinctCount)
 				}
 				if selectivity > 1.0 {
@@ -682,47 +722,150 @@ func estimateBetweenSelectivityInternal80(expr *ast.BetweenExpr, tableStats *db.
 	return COND_FILTER_BETWEEN
 }
 
-// estimateLikeSelectivity80 estimates selectivity for LIKE clause
-func estimateLikeSelectivity80(expr *ast.PatternLikeOrIlikeExpr, tableStats *db.TableStats) float64 {
-	// Handle NOT LIKE
-	if expr.Not {
-		likeSel := estimateLikeSelectivityInternal80(expr, tableStats)
-		return 1.0 - likeSel
+// estimateBetweenSelectivityForStrings estimates BETWEEN selectivity for string columns
+func estimateBetweenSelectivityForStrings(comparator *HistogramComparator, leftValue, rightValue any, colStats *db.ColumnStats) float64 {
+	// Check if range is valid (left <= right)
+	if comparator.GT(leftValue, rightValue) {
+		return 0.0
 	}
-	return estimateLikeSelectivityInternal80(expr, tableStats)
+
+	// Check if range is completely outside column range
+	if colStats.MinValue != nil && comparator.LT(rightValue, colStats.MinValue) {
+		return 0.0
+	}
+	if colStats.MaxValue != nil && comparator.GT(leftValue, colStats.MaxValue) {
+		return 0.0
+	}
+
+	// Use position estimation for string ranges
+	if colStats.MinValue != nil && colStats.MaxValue != nil {
+		leftPos := comparator.EstimatePosition(leftValue, colStats.MinValue, colStats.MaxValue)
+		rightPos := comparator.EstimatePosition(rightValue, colStats.MinValue, colStats.MaxValue)
+
+		selectivity := rightPos - leftPos
+		if selectivity < 0 {
+			selectivity = 0
+		}
+		if colStats.DistinctCount > 0 {
+			selectivity += 2.0 / float64(colStats.DistinctCount)
+		}
+
+		if selectivity > 1.0 {
+			selectivity = 1.0
+		}
+		return selectivity
+	}
+
+	// Fallback to default
+	return COND_FILTER_BETWEEN
 }
 
-func estimateLikeSelectivityInternal80(expr *ast.PatternLikeOrIlikeExpr, tableStats *db.TableStats) float64 {
-	columnName := extractColumnName(expr.Expr)
-	if columnName == "" || tableStats == nil {
+// estimateLikeSelectivity estimates selectivity for LIKE clause
+func estimateLikeSelectivity(expr *parser.PatternLikeOrIlikeExpr, tableInfo *db.TableInfo) float64 {
+	likeSel := estimateLikeSelectivityInternal(expr, tableInfo)
+	if expr.Not {
+		return 1.0 - likeSel
+	}
+	return likeSel
+}
+
+func estimateLikeSelectivityInternal(expr *parser.PatternLikeOrIlikeExpr, tableInfo *db.TableInfo) float64 {
+	columnNameL := extractColumnNameL(expr.Expr)
+	if columnNameL == "" || tableInfo == nil {
 		return COND_FILTER_BETWEEN
 	}
 
-	// MySQL's implementation doesn't analyze the pattern complexity.
-	// It always uses COND_FILTER_BETWEEN as the default_filter parameter
-	// and calls get_cond_filter_default_probability to compute the final value.
-	return GetDefaultFilteringProbability(columnName, tableStats, COND_FILTER_BETWEEN)
-}
-
-// estimateIsNullSelectivity80 estimates selectivity for IS NULL / IS NOT NULL
-func estimateIsNullSelectivity80(expr *ast.IsNullExpr, tableStats *db.TableStats) float64 {
-	columnName := extractColumnName(expr.Expr)
-	if columnName == "" || tableStats == nil {
-		if expr.Not {
-			return 0.95 // IS NOT NULL default
-		}
-		return 0.05 // IS NULL default
+	// 只处理 LIKE，ILIKE 使用默认选择性
+	if !expr.IsLike {
+		return getDefaultFilteringProbability(columnNameL, tableInfo, COND_FILTER_BETWEEN)
 	}
 
-	colStats := tableStats.GetColumnStats(columnName)
-	if colStats == nil || tableStats.TotalRows == 0 {
+	// 提取 pattern 值
+	patternVal := extractValueFromExpr(expr.Pattern)
+	if patternVal == nil {
+		return COND_FILTER_BETWEEN
+	}
+
+	pattern, ok := patternVal.(string)
+	if !ok || len(pattern) == 0 {
+		return COND_FILTER_BETWEEN
+	}
+
+	// 检查是否是前缀匹配（不以 % 或 _ 开头）
+	// MySQL 只有前缀匹配才能有效利用索引和直方图
+	if pattern[0] == '%' || pattern[0] == '_' {
+		// 非前缀匹配（如 '%abc%' 或 '_abc'），使用默认选择性
+		// MySQL 对这类 LIKE 无法使用索引，选择性较差
+		return COND_FILTER_BETWEEN
+	}
+
+	// 提取前缀（% 或 _ 之前的部分）
+	prefix := extractLikePrefix(pattern, expr.Escape)
+	if len(prefix) == 0 {
+		return COND_FILTER_BETWEEN
+	}
+
+	// MySQL 风格：将 LIKE 'abc%' 转换为范围查询 col >= 'abc' AND col < 'abd'
+	lowerBound := prefix
+	upperBound := likePrefixToUpperBound(prefix)
+
+	// 优先使用直方图估算范围选择性
+	if selectivity := getHistogramRangeSelectivity(columnNameL, lowerBound, upperBound,
+		true, false, tableInfo); selectivity >= 0 {
+		return selectivity
+	}
+
+	// 没有直方图时，使用 min/max 统计信息估算
+	colStats := tableInfo.GetColumnStats(columnNameL)
+	if colStats != nil && colStats.MinValue != nil && colStats.MaxValue != nil {
+		if selectivity := estimateLikePrefixWithMinMax(lowerBound, upperBound,
+			colStats.MinValue, colStats.MaxValue); selectivity >= 0 {
+			return selectivity
+		}
+	}
+
+	// 最后回退到基于 NDV 的估算
+	if colStats != nil && colStats.DistinctCount > 0 {
+		ndv := colStats.DistinctCount
+		prefixLen := len(prefix)
+		// 前缀越长，匹配的值越少
+		prefixFactor := math.Pow(2.0, float64(prefixLen-1))
+		selectivity := 1.0 / (float64(ndv) * prefixFactor)
+		if selectivity > 0.25 {
+			selectivity = 0.25
+		}
+		tableRows := tableInfo.GetTableRows()
+		if tableRows > 0 && selectivity < 1.0/float64(tableRows) {
+			selectivity = 1.0 / float64(tableRows)
+		}
+		return selectivity
+	}
+
+	// 无统计信息时的默认值
+	return COND_FILTER_BETWEEN
+}
+
+// estimateIsNullSelectivity estimates selectivity for IS NULL / IS NOT NULL
+func estimateIsNullSelectivity(expr *parser.IsNullExpr, tableInfo *db.TableInfo) float64 {
+	columnName := extractColumnNameL(expr.Expr)
+	if columnName == "" || tableInfo == nil {
 		if expr.Not {
 			return 0.95
 		}
 		return 0.05
 	}
 
-	nullRatio := float64(colStats.NullCount) / float64(tableStats.TotalRows)
+	tableRows := tableInfo.GetTableRows()
+
+	colStats := tableInfo.GetColumnStats(columnName)
+	if colStats == nil || tableRows == 0 {
+		if expr.Not {
+			return 0.95
+		}
+		return 0.05
+	}
+
+	nullRatio := float64(colStats.NullCount) / float64(tableRows)
 
 	if expr.Not {
 		return 1.0 - nullRatio
@@ -731,7 +874,7 @@ func estimateIsNullSelectivity80(expr *ast.IsNullExpr, tableStats *db.TableStats
 }
 
 // ==============================================================================
-// Complex Condition Handlers (AND, OR, NOT, XOR)
+// Logic Operation Selectivity (AND, OR, NOT, XOR)
 // ==============================================================================
 
 // estimateAndSelectivity estimates selectivity for AND conditions
@@ -771,13 +914,8 @@ func estimateNotSelectivity(selectivity float64) float64 {
 	}
 
 	result := 1.0 - selectivity
-	if result < 0.0 {
-		return 0.0
-	}
-	if result > 1.0 {
-		return 1.0
-	}
-	return result
+
+	return math.Max(math.Min(result, 1.0), 0)
 }
 
 // estimateXorSelectivity estimates selectivity for XOR conditions
@@ -789,176 +927,531 @@ func estimateXorSelectivity(selectivityA, selectivityB float64) float64 {
 	// P(A XOR B) = P(A) + P(B) - 2 * P(A) * P(B)
 	result := selectivityA + selectivityB - (2 * selectivityA * selectivityB)
 
-	if result < 0.0 {
-		return 0.0
-	}
-	if result > 1.0 {
-		return 1.0
-	}
-	return result
+	return math.Max(math.Min(result, 1.0), 0)
 }
 
 // ==============================================================================
-// Index Statistics-based Selectivity Estimation
+// Index Selectivity Calculation
 // ==============================================================================
 
-// EstimateSelectivityFromIndexStats estimates selectivity using index statistics (records_per_key)
-// This follows MySQL's approach of using index cardinality for equality conditions.
-// Priority order (as per MySQL):
-// 1. Index statistics (records_per_key) - most accurate for indexed columns
-// 2. Histogram - for non-indexed columns with histogram
-// 3. Column NDV - for columns with distinct count
-// 4. Default heuristics
+// calculateIndexSelectivity 计算索引的谓词选择性
 //
-// Parameters:
-// - columnName: the column to estimate selectivity for
-// - tableStats: table statistics containing index information
+// 选择性(selectivity)表示满足条件的行占总行数的比例，范围 [0, 1]
+// 选择性越小，说明索引过滤效果越好，能过滤掉更多不需要的行
 //
-// Returns: (selectivity, found) where found indicates if index stats were used
-func EstimateSelectivityFromIndexStats(columnName string, tableStats *db.TableStats) (float64, bool) {
-	if tableStats == nil || len(tableStats.Indexes) == 0 {
-		return 0.0, false
+// 计算优先级（按准确度从高到低）：
+//  1. 复合索引前缀匹配 - 使用正确的前缀基数
+//  2. 直方图 - 如果有列的直方图统计信息，使用直方图计算最准确
+//  3. NDV（Number of Distinct Values）- 使用索引的基数信息估算
+//  4. 启发式规则 - 根据条件类型使用经验值
+//
+// 复合索引处理（MySQL 规则）：
+// - 等值条件必须匹配连续的前缀列
+// - 范围条件可以用在等值前缀之后的下一列
+// - 使用 PrefixCardinalities[n-1] 作为 n 列前缀的基数
+//
+// 参数：
+//   - expr: WHERE 条件表达式
+//   - index: 待评估的索引
+//   - tableStats: 表的统计信息
+//
+// 返回值：选择性值 [0, 1]，1.0 表示无法使用索引或索引无效
+func calculateIndexSelectivity(expr parser.ExprNode, index *db.VirtualIndex,
+	tableInfo *db.TableInfo) float64 {
+
+	// 参数校验：索引或统计信息无效时返回 1.0（最差选择性）
+	if index == nil || len(index.ColumnsL) == 0 || tableInfo.GetTableRows() == 0 {
+		return 1.0
 	}
 
-	var bestSelectivity float64 = -1.0
-	var found bool
+	// 首先尝试复合索引匹配
+	match := matchCompositeIndex(expr, index, tableInfo)
+	if match != nil && match.MatchedPrefixLen > 0 {
+		// 使用复合索引的前缀基数计算选择性
+		return calculateCompositeIndexSelectivity(match, expr, tableInfo)
+	}
 
-	for _, idx := range tableStats.Indexes {
-		// Check if this column is the leading column of the index
-		if len(idx.Columns) > 0 && idx.Columns[0].Name == columnName {
-			var cardinality int64
+	// 获取索引的前导列（leading column）用于单列条件
+	leadingCol := index.ColumnsL[0]
 
-			// Use prefix cardinality if available
-			if len(idx.PrefixCardinalities) > 0 && idx.PrefixCardinalities[0] > 0 {
-				cardinality = idx.PrefixCardinalities[0]
-			} else if idx.Cardinality > 0 {
-				// Fallback to full index cardinality
-				cardinality = idx.Cardinality
+	// 等值条件 (col = value)
+	if val, ok := getEqualityValue(expr, leadingCol); ok {
+		// 优先使用直方图计算选择性（最准确）
+		// 直方图记录了列值的分布情况，可以精确计算某个值的占比
+		if selectivity := getHistogramEqualitySelectivity(leadingCol, val, tableInfo); selectivity >= 0 {
+			return selectivity
+		}
+
+		// 没有直方图时，使用索引基数（cardinality）估算
+		// NDV = Number of Distinct Values，列中不同值的数量
+		// 选择性 ≈ 1/NDV（假设值均匀分布）
+		if len(index.Statistics.PrefixCardinalities) > 0 && index.Statistics.PrefixCardinalities[0] > 0 {
+			ndv := index.Statistics.PrefixCardinalities[0]
+			selectivity := 1.0 / float64(ndv)
+
+			// 确保选择性不超过 1.0
+			if selectivity > 1.0 {
+				selectivity = 1.0
 			}
-
-			if cardinality > 0 {
-				selectivity := 1.0 / float64(cardinality)
-
-				// Unique index: ensure selectivity doesn't exceed 1/cardinality
-				// For unique index, exactly one row per value (or 0)
-				// Keep the selectivity as is
-
-				// Cap at 1.0
-				if selectivity > 1.0 {
-					selectivity = 1.0
-				}
-
-				// Take the maximum selectivity among all candidate indexes
-				// (MySQL uses conservative approach - takes the least selective)
-				if !found || selectivity > bestSelectivity {
-					bestSelectivity = selectivity
-					found = true
-				}
-			}
+			return selectivity
 		}
 	}
 
-	if found {
-		return bestSelectivity, true
+	// 范围条件 (col > val, col < val, col BETWEEN a AND b)
+	if hasRangeOnColumn(expr, leadingCol) {
+		return estimateRangeSelectivityExpr(expr, leadingCol, index, tableInfo)
 	}
 
-	return 0.0, false
+	// IN 列表条件 (col IN (v1, v2, v3, ...))
+	if inValues := getInListValues(expr, leadingCol); len(inValues) > 0 {
+		// 优先使用直方图计算 IN 列表的选择性
+		// 对 IN 列表中的每个值查询直方图并累加
+		if selectivity := getHistogramInSelectivity(leadingCol, inValues, tableInfo); selectivity >= 0 {
+			return selectivity
+		}
+
+		// 没有直方图时，使用 NDV 估算
+		// 选择性 ≈ IN列表元素数 / NDV
+		// 例如：IN 列表有 3 个值，NDV 为 100，选择性 ≈ 3/100 = 0.03
+		if len(index.Statistics.PrefixCardinalities) > 0 && index.Statistics.PrefixCardinalities[0] > 0 {
+			ndv := index.Statistics.PrefixCardinalities[0]
+			selectivity := float64(len(inValues)) / float64(ndv)
+			if selectivity > 1.0 {
+				selectivity = 1.0
+			}
+			return selectivity
+		}
+	}
+
+	// LIKE 前缀条件 (col LIKE 'prefix%')
+	// 只有前缀匹配才能有效利用索引
+	//
+	// MySQL 的做法：将 LIKE 'abc%' 转换为范围查询 col >= 'abc' AND col < 'abd'
+	// 然后复用范围查询的选择性估算逻辑（直方图或 min/max 统计）
+	// 参考：MySQL 源码 sql/range_optimizer/range_scan_plan.cc
+	if prefix, ok := explain.GetLikePrefixValue(expr, leadingCol); ok {
+		return estimateLikePrefixSelectivityExpr(prefix, leadingCol, tableInfo, index)
+	}
+
+	// 如果走到这里，说明调用方没有先使用 canUseIndexForExprCustom 检查
+	// 或者表达式不是可索引的条件类型，返回 1.0 表示索引无效
+	return 1.0
 }
 
-// EstimateEqualitySelectivityWithIndex estimates equality selectivity using index stats first
-// Falls back to histogram or column statistics if no index is available
-// This follows MySQL's priority order:
-// 1. Index statistics (records_per_key) - highest priority
-// 2. Histogram - MySQL 8.0+
-// 3. Column NDV - distinct count based
-// 4. Default heuristics
-func EstimateEqualitySelectivityWithIndex(columnName string, value interface{}, tableStats *db.TableStats) float64 {
-	if tableStats == nil {
-		return COND_FILTER_EQUALITY
-	}
+// estimateRangeSelectivityExpr estimates selectivity for range conditions
+func estimateRangeSelectivityExpr(expr parser.ExprNode, column string, index *db.VirtualIndex,
+	tableInfo *db.TableInfo) float64 {
 
-	// Try index statistics first (highest priority in MySQL)
-	if selectivity, found := EstimateSelectivityFromIndexStats(columnName, tableStats); found {
+	lower, upper, includeLower, includeUpper := getRangeBounds(expr, column)
+
+	if selectivity := getHistogramRangeSelectivity(column, lower, upper, includeLower, includeUpper, tableInfo); selectivity >= 0 {
 		return selectivity
 	}
 
-	// Try histogram (MySQL 8.0)
-	if tableStats.Histograms != nil {
-		if histogram, ok := tableStats.Histograms[columnName]; ok && histogram != nil {
-			return estimateEqualitySelectivity80(columnName, value, histogram, tableStats)
+	colStats := tableInfo.GetColumnStats(column)
+	if colStats != nil && colStats.MinValue != nil && colStats.MaxValue != nil {
+		selectivity := estimateRangeWithMinMax(lower, upper, colStats.MinValue, colStats.MaxValue)
+		if selectivity >= 0 {
+			return selectivity
 		}
 	}
 
-	// Fall back to column statistics (MySQL 5.7 method)
-	return estimateEqualitySelectivity57(columnName, value, tableStats)
+	if lower != nil && upper != nil {
+		return 0.15
+	} else if lower != nil || upper != nil {
+		return 0.33
+	}
+
+	return 0.33
+}
+
+// estimateLikePrefixSelectivityExpr estimates the selectivity of a LIKE prefix condition.
+//
+//	MySQL 的核心思想：
+//	LIKE 'abc%' => col >= 'abc' AND col < 'abd'
+//	这样就可以复用范围查询的选择性估算逻辑，利用直方图或索引统计信息来获得更准确的估算。
+func estimateLikePrefixSelectivityExpr(prefix string, leadingCol string,
+	tableInfo *db.TableInfo, index *db.VirtualIndex) float64 {
+	// 将 LIKE 前缀转换为范围边界
+	// 下界：prefix（包含）
+	// 上界：prefix 的 "下一个字符串"（不包含）
+	lowerBound := prefix
+	upperBound := likePrefixToUpperBound(prefix)
+	tableRows := tableInfo.GetTableRows()
+
+	// 优先使用直方图估算范围选择性
+	if selectivity := getHistogramRangeSelectivity(leadingCol, lowerBound, upperBound,
+		true, false, tableInfo); selectivity >= 0 {
+		return selectivity
+	}
+
+	// 没有直方图时，使用 min/max 统计信息估算
+	colStats := tableInfo.GetColumnStats(leadingCol)
+	if colStats != nil && colStats.MinValue != nil && colStats.MaxValue != nil {
+		if selectivity := estimateLikePrefixWithMinMax(lowerBound, upperBound,
+			colStats.MinValue, colStats.MaxValue); selectivity >= 0 {
+			return selectivity
+		}
+	}
+
+	// 最后回退到基于 NDV 的启发式估算
+	if tableRows > 0 && len(index.Statistics.PrefixCardinalities) > 0 && index.Statistics.PrefixCardinalities[0] > 0 {
+		ndv := index.Statistics.PrefixCardinalities[0]
+		// MySQL 的启发式：假设前缀匹配的行数与前缀长度成反比
+		// 选择性 ≈ 1 / ndv，但要考虑前缀长度的影响
+		prefixLen := len(prefix)
+		// 前缀越长，匹配的值越少
+		// 使用对数衰减：每增加一个字符，选择性减半
+		prefixFactor := math.Pow(2.0, float64(prefixLen-1))
+		selectivity := 1.0 / (float64(ndv) * prefixFactor)
+		if selectivity > 0.25 {
+			selectivity = 0.25 // LIKE 前缀匹配的选择性上限
+		}
+		if selectivity < 1.0/float64(tableRows) {
+			selectivity = 1.0 / float64(tableRows)
+		}
+		return selectivity
+	}
+
+	// 无统计信息时的默认值（MySQL 使用 COND_FILTER_BETWEEN = 0.1111）
+	return 0.1111
+}
+
+// estimateLikePrefixWithMinMax estimates LIKE prefix selectivity using min/max statistics
+//
+// 使用列的 min/max 值来估算 LIKE 前缀的选择性
+// 将 LIKE 前缀转换为范围查询后，使用线性插值估算
+//
+// 参数：
+//   - lowerBound: 前缀本身（范围下界）
+//   - upperBound: 前缀的上界（由 likePrefixToUpperBound 计算）
+//   - minValue: 列的最小值
+//   - maxValue: 列的最大值
+//
+// 返回：选择性 [0, 1]，如果无法估算则返回 -1
+func estimateLikePrefixWithMinMax(lowerBound, upperBound, minValue, maxValue interface{}) float64 {
+	if lowerBound == nil || minValue == nil || maxValue == nil {
+		return -1
+	}
+
+	// 尝试字符串比较
+	lowerStr, lowerOk := lowerBound.(string)
+	upperStr, _ := upperBound.(string)
+	minStr, minOk := minValue.(string)
+	maxStr, maxOk := maxValue.(string)
+
+	if lowerOk && minOk && maxOk {
+		return estimateLikePrefixSelectivityString(lowerStr, upperStr, minStr, maxStr)
+	}
+
+	// 如果不是字符串类型，返回 -1 表示无法估算
+	return -1
+}
+
+// estimateLikePrefixSelectivityString estimates selectivity for string LIKE prefix
+//
+// 对于字符串类型，使用字典序来估算选择性
+// 基于前缀在 [min, max] 范围内的位置进行线性插值
+func estimateLikePrefixSelectivityString(lower, upper, minVal, maxVal string) float64 {
+	// 检查前缀是否完全超出范围
+	if lower > maxVal {
+		return 0.0 // 前缀大于最大值，没有匹配
+	}
+	if upper != "" && upper < minVal {
+		return 0.0 // 上界小于最小值，没有匹配
+	}
+
+	// 计算有效范围
+	effectiveLower := lower
+	if effectiveLower < minVal {
+		effectiveLower = minVal
+	}
+
+	effectiveUpper := upper
+	if effectiveUpper == "" || effectiveUpper > maxVal {
+		effectiveUpper = maxVal
+	}
+
+	// 如果有效范围无效，返回最小选择性
+	if effectiveLower > effectiveUpper {
+		return 0.0
+	}
+
+	// 使用字符串的数值化表示来估算范围占比
+	// 将字符串转换为可比较的数值
+	totalRange := stringToComparableValue(maxVal) - stringToComparableValue(minVal)
+	if totalRange <= 0 {
+		// min == max，检查是否前缀匹配
+		if len(minVal) >= len(lower) && minVal[:len(lower)] == lower {
+			return 1.0
+		}
+		return 0.0
+	}
+
+	prefixRange := stringToComparableValue(effectiveUpper) - stringToComparableValue(effectiveLower)
+	selectivity := float64(prefixRange) / float64(totalRange)
+
+	selectivity = math.Max(math.Min(selectivity, 1.0), 0)
+
+	// 设置最小选择性，避免估算为 0
+	minSelectivity := 0.0001
+	if selectivity < minSelectivity {
+		selectivity = minSelectivity
+	}
+
+	return selectivity
 }
 
 // ==============================================================================
-// Helper Functions
+// Histogram Selectivity
 // ==============================================================================
 
-// extractColumnAndValue extracts column name and comparison value from binary expression
-func extractColumnAndValue(expr *ast.BinaryOperationExpr) (columnName string, value interface{}, ok bool) {
-	// Try left side as column, right side as value
-	columnName = extractColumnName(expr.L)
-	if columnName != "" {
-		value = extractValue(expr.R)
-		if value != nil {
-			return columnName, value, true
+// getHistogramEqualitySelectivity calculates selectivity for equality using histogram
+// Returns -1 if histogram is not available
+func getHistogramEqualitySelectivity(columnL string, value any, tableInfo *db.TableInfo) float64 {
+	hist := tableInfo.GetColumnHistogram(columnL)
+	if hist == nil || len(hist.Buckets) == 0 {
+		return -1
+	}
+
+	switch hist.HistogramType {
+	case "singleton":
+		// Singleton histogram: each bucket contains exactly one value
+		// Find the bucket containing this value
+		for i, bucket := range hist.Buckets {
+			if compareValues(bucket.LowerBound, value) == 0 {
+				// Found exact match
+				var prevFreq float64
+				if i > 0 {
+					prevFreq = hist.Buckets[i-1].Frequency
+				}
+				return bucket.Frequency - prevFreq
+			}
+		}
+		// Value not found in histogram - use minimum selectivity
+		// Formula: 1 / (2 * num_buckets)
+		// Rationale: MySQL uses this heuristic for values not present in histogram.
+		// The factor of 2.0 assumes that unseen values are rarer than the average bucket frequency.
+		// With 100 buckets (MySQL default), this gives ~0.5% selectivity for unknown values.
+		// Reference: MySQL source code sql/histograms/histogram.cc, "get_equal_to_selectivity_default"
+		return 1.0 / (2.0 * float64(len(hist.Buckets)))
+
+	case "equi-height":
+		// Equi-height histogram: each bucket contains a range of values
+		for i, bucket := range hist.Buckets {
+			if compareValues(value, bucket.LowerBound) >= 0 &&
+				compareValues(value, bucket.UpperBound) <= 0 {
+				// Value falls within this bucket
+				var prevFreq float64
+				if i > 0 {
+					prevFreq = hist.Buckets[i-1].Frequency
+				}
+				bucketFreq := bucket.Frequency - prevFreq
+
+				// Estimate within bucket using distinct count
+				if bucket.DistinctCount > 0 {
+					return bucketFreq / float64(bucket.DistinctCount)
+				}
+				return bucketFreq
+			}
+		}
+		// Value outside histogram range
+		// Same heuristic as singleton case: 1 / (2 * num_buckets)
+		return 1.0 / (2.0 * float64(len(hist.Buckets)))
+	}
+
+	return -1
+}
+
+// getHistogramInSelectivity calculates selectivity for IN list using histogram
+// Returns -1 if histogram is not available
+func getHistogramInSelectivity(columnL string, values []any, tableInfo *db.TableInfo) float64 {
+
+	hist := tableInfo.GetColumnHistogram(columnL)
+	if hist == nil || len(hist.Buckets) == 0 || len(values) == 0 {
+		return -1
+	}
+
+	// Sum selectivity for each value in the IN list
+	var totalSelectivity float64
+	for _, val := range values {
+		sel := getHistogramEqualitySelectivity(columnL, val, tableInfo)
+		if sel < 0 {
+			return -1 // Histogram lookup failed
+		}
+		totalSelectivity += sel
+	}
+
+	return math.Min(totalSelectivity, 1.0)
+}
+
+// getHistogramRangeSelectivity calculates selectivity for range using histogram
+// Returns -1 if histogram is not available
+func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
+	includeLower, includeUpper bool, tableInfo *db.TableInfo) float64 {
+
+	hist := tableInfo.GetColumnHistogram(column)
+	if hist == nil || len(hist.Buckets) == 0 {
+		return -1
+	}
+
+	var lowerFreq, upperFreq float64
+
+	// Find lower bound frequency
+	if lowerBound != nil {
+		for i, bucket := range hist.Buckets {
+			if compareValues(lowerBound, bucket.UpperBound) <= 0 {
+				var prevFreq float64
+				if i > 0 {
+					prevFreq = hist.Buckets[i-1].Frequency
+				}
+
+				// Interpolate within bucket
+				if compareValues(lowerBound, bucket.LowerBound) <= 0 {
+					lowerFreq = prevFreq
+				} else {
+					bucketFreq := bucket.Frequency - prevFreq
+					fraction := estimateFractionInBucket(lowerBound, bucket.LowerBound, bucket.UpperBound)
+					lowerFreq = prevFreq + bucketFreq*fraction
+				}
+				break
+			}
 		}
 	}
 
-	// Try right side as column, left side as value
-	columnName = extractColumnName(expr.R)
-	if columnName != "" {
-		value = extractValue(expr.L)
-		if value != nil {
-			return columnName, value, true
+	// Find upper bound frequency
+	if upperBound != nil {
+		for i, bucket := range hist.Buckets {
+			if compareValues(upperBound, bucket.UpperBound) <= 0 {
+				var prevFreq float64
+				if i > 0 {
+					prevFreq = hist.Buckets[i-1].Frequency
+				}
+
+				if compareValues(upperBound, bucket.LowerBound) < 0 {
+					upperFreq = prevFreq
+				} else {
+					bucketFreq := bucket.Frequency - prevFreq
+					fraction := estimateFractionInBucket(upperBound, bucket.LowerBound, bucket.UpperBound)
+					upperFreq = prevFreq + bucketFreq*fraction
+				}
+				break
+			}
 		}
+		if upperFreq == 0 && len(hist.Buckets) > 0 {
+			// Upper bound beyond histogram range
+			upperFreq = hist.Buckets[len(hist.Buckets)-1].Frequency
+		}
+	} else {
+		// No upper bound - use max frequency
+		upperFreq = hist.Buckets[len(hist.Buckets)-1].Frequency
 	}
 
-	// Could be column-to-column comparison or unknown
-	return "", nil, false
+	selectivity := upperFreq - lowerFreq
+
+	return math.Max(math.Min(selectivity, 1.0), 0)
 }
 
-// extractColumnName extracts column name from expression
-func extractColumnName(expr ast.ExprNode) string {
-	switch e := expr.(type) {
-	case *ast.ColumnNameExpr:
-		return e.Name.Name.L
-	case *ast.ParenthesesExpr:
-		return extractColumnName(e.Expr)
-	default:
-		return ""
+// estimateFractionInBucket estimates what fraction of a bucket the value represents
+func estimateFractionInBucket(value, lower, upper any) float64 {
+	// Try numeric comparison
+	valFloat, valOk := tryToFloat64(value)
+	lowerFloat, lowerOk := tryToFloat64(lower)
+	upperFloat, upperOk := tryToFloat64(upper)
+
+	if valOk && lowerOk && upperOk && upperFloat > lowerFloat {
+		fraction := (valFloat - lowerFloat) / (upperFloat - lowerFloat)
+		if fraction < 0 {
+			return 0
+		}
+		if fraction > 1 {
+			return 1
+		}
+		return fraction
 	}
+
+	// Default: assume uniform distribution, return 0.5 (50%)
+	// Rationale: When we cannot determine the exact position of a value within
+	// a histogram bucket (e.g., for non-numeric types or incomparable values),
+	// we assume the value is at the midpoint of the bucket.
+	// This is MySQL's standard approach for handling unknown distributions.
+	return 0.5
 }
 
-// extractValue extracts value from expression
-func extractValue(expr ast.ExprNode) interface{} {
-	switch e := expr.(type) {
-	case ast.ValueExpr:
-		return e.GetValue()
-	case *ast.ParenthesesExpr:
-		return extractValue(e.Expr)
-	default:
-		return nil
+// ==============================================================================
+// Min/Max Range Estimation
+// ==============================================================================
+
+// estimateRangeWithMinMax estimates range selectivity using column min/max values
+func estimateRangeWithMinMax(lower, upper, minVal, maxVal any) float64 {
+	minFloat, minOk := tryToFloat64(minVal)
+	maxFloat, maxOk := tryToFloat64(maxVal)
+
+	if !minOk || !maxOk || maxFloat <= minFloat {
+		return -1
 	}
+
+	totalRange := maxFloat - minFloat
+	var lowerFloat, upperFloat float64
+
+	if lower != nil {
+		if lf, ok := tryToFloat64(lower); ok {
+			lowerFloat = lf
+		} else {
+			return -1
+		}
+	} else {
+		lowerFloat = minFloat
+	}
+
+	if upper != nil {
+		if uf, ok := tryToFloat64(upper); ok {
+			upperFloat = uf
+		} else {
+			return -1
+		}
+	} else {
+		upperFloat = maxFloat
+	}
+
+	// Clamp to min/max
+	if lowerFloat < minFloat {
+		lowerFloat = minFloat
+	}
+	if upperFloat > maxFloat {
+		upperFloat = maxFloat
+	}
+
+	if upperFloat <= lowerFloat {
+		// Minimum selectivity: 0.001 (0.1%)
+		// Rationale: Even for upper <= lower, we return a small
+		// positive selectivity to avoid division by zero.
+		return 0.001
+	}
+
+	selectivity := (upperFloat - lowerFloat) / totalRange
+
+	return math.Min(selectivity, 1.0)
 }
 
-// GetDefaultFilteringProbability returns the default filtering probability for a field type
+// ==============================================================================
+// Default Filtering Probability
+// ==============================================================================
+
+// getDefaultFilteringProbability returns the default filtering probability for a field type
 // This mirrors MySQL's Item_field::get_cond_filter_default_probability()
-func GetDefaultFilteringProbability(columnName string, tableStats *db.TableStats, defaultFilter float64) float64 {
-	if tableStats == nil {
+func getDefaultFilteringProbability(columnNameL string, tableInfo *db.TableInfo, defaultFilter float64) float64 {
+	if tableInfo == nil {
 		return defaultFilter
 	}
 
-	colStats := tableStats.GetColumnStats(columnName)
+	colStats := tableInfo.GetColumnStats(columnNameL)
 	if colStats == nil {
 		return defaultFilter
 	}
 
 	// Calculate max distinct values based on column type and table rows
-	maxDistinct := float64(tableStats.TotalRows)
+	maxDistinct := float64(tableInfo.GetTableRows())
 
 	// Use the actual distinct count if available
 	if colStats.DistinctCount > 0 {
@@ -967,182 +1460,4 @@ func GetDefaultFilteringProbability(columnName string, tableStats *db.TableStats
 
 	// Return max(1/distinct_count, default_filter)
 	return math.Max(1.0/maxDistinct, defaultFilter)
-}
-
-// IsConditionFanoutFilterEnabled checks if the condition_fanout_filter optimizer switch is enabled
-// This affects whether selectivity estimation is performed or skipped (returning ALLPASS)
-// Default is true (enabled) if OptimizerSwitches is nil or not set
-func IsConditionFanoutFilterEnabled(tableStats *db.TableStats) bool {
-	if tableStats == nil {
-		return true // Default to enabled
-	}
-
-	if tableStats.OptimizerSwitches == nil {
-		return true // Default to enabled when not configured
-	}
-
-	return tableStats.OptimizerSwitches.ConditionFanoutFilter
-}
-
-// ApplySelectivityBounds applies MySQL's lower bound constraints to selectivity
-// MySQL applies these bounds to ensure reasonable estimates:
-// 1. At least one row matches: filter >= 1/total_rows
-// 2. Fan-out lower bound: filter * fanout >= 0.05 (for large tables)
-//
-// Parameters:
-// - selectivity: the calculated selectivity value
-// - totalRows: total rows in the table
-// - fanout: expected number of rows before filtering (usually = totalRows for single table)
-func ApplySelectivityBounds(selectivity float64, totalRows int64, fanout float64) float64 {
-	if totalRows <= 0 {
-		return selectivity
-	}
-
-	// Ensure at least one row matches
-	minSelectivity := 1.0 / float64(totalRows)
-	if selectivity < minSelectivity {
-		selectivity = minSelectivity
-	}
-
-	// For large tables, ensure fan-out has a lower bound
-	// This prevents overly optimistic estimates for complex AND conditions
-	if fanout > 0 && (selectivity*fanout) < 0.05 {
-		selectivity = 0.05 / fanout
-	}
-
-	// Cap at 1.0
-	if selectivity > 1.0 {
-		selectivity = 1.0
-	}
-
-	return selectivity
-}
-
-// toFloat64WithType converts a value to float64 and indicates if it was originally numeric.
-// Returns (isNumeric, float64Value) where isNumeric is true for numeric types
-// or strings that can be parsed as numbers.
-func toFloat64WithType(val interface{}) (isNumeric bool, result float64) {
-	switch v := val.(type) {
-	case int:
-		return true, float64(v)
-	case int8:
-		return true, float64(v)
-	case int16:
-		return true, float64(v)
-	case int32:
-		return true, float64(v)
-	case int64:
-		return true, float64(v)
-	case uint:
-		return true, float64(v)
-	case uint8:
-		return true, float64(v)
-	case uint16:
-		return true, float64(v)
-	case uint32:
-		return true, float64(v)
-	case uint64:
-		return true, float64(v)
-	case float32:
-		return true, float64(v)
-	case float64:
-		return true, v
-	case string:
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			return true, f
-		}
-		return false, stringToFloat64(v)
-	case []byte:
-		s := string(v)
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			return true, f
-		}
-		return false, stringToFloat64(s)
-	default:
-		return false, 0.0
-	}
-}
-
-// toFloat64 converts various numeric types to float64
-// For string values, it tries to parse as a number first.
-// If parsing fails, it uses a normalized representation based on the string's
-// lexicographic order to enable approximate range comparisons.
-func toFloat64(val interface{}) float64 {
-	switch v := val.(type) {
-	case int:
-		return float64(v)
-	case int8:
-		return float64(v)
-	case int16:
-		return float64(v)
-	case int32:
-		return float64(v)
-	case int64:
-		return float64(v)
-	case uint:
-		return float64(v)
-	case uint8:
-		return float64(v)
-	case uint16:
-		return float64(v)
-	case uint32:
-		return float64(v)
-	case uint64:
-		return float64(v)
-	case float32:
-		return float64(v)
-	case float64:
-		return v
-	case string:
-		// Try to parse as a number first
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			return f
-		}
-		// For non-numeric strings, compute a normalized value based on
-		// the first few characters for approximate range comparison.
-		// This allows rough selectivity estimation for string columns.
-		return stringToFloat64(v)
-	case []byte:
-		// Handle []byte the same as string
-		s := string(v)
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			return f
-		}
-		return stringToFloat64(s)
-	default:
-		return 0.0
-	}
-}
-
-// stringToFloat64 converts a string to a float64 value for comparison purposes.
-// It uses the first few bytes of the string to compute a normalized value
-// that preserves lexicographic ordering.
-func stringToFloat64(s string) float64 {
-	if len(s) == 0 {
-		return 0.0
-	}
-
-	// Use first 8 bytes to compute a normalized value
-	// This preserves lexicographic ordering for comparison purposes
-	var result float64
-	multiplier := 1.0
-	for i := 0; i < len(s) && i < 8; i++ {
-		multiplier /= 256.0
-		result += float64(s[i]) * multiplier
-	}
-	return result
-}
-
-// valueInRange checks if a value is within a range [lower, upper]
-func valueInRange(value, lower, upper interface{}) bool {
-	val := toFloat64(value)
-	lowerVal := toFloat64(lower)
-	upperVal := toFloat64(upper)
-
-	return val >= lowerVal && val <= upperVal
-}
-
-// lessThan checks if value1 < value2
-func lessThan(value1, value2 interface{}) bool {
-	return toFloat64(value1) < toFloat64(value2)
 }

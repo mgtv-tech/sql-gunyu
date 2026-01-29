@@ -6,7 +6,12 @@ import (
 )
 
 type ExplainResult struct {
-	QueryBlock *ExplainQueryBlock
+	QueryBlock *ExplainQueryBlock `json:"query_block"`
+}
+
+// ConvertToQueryBlock converts ExplainJsonQueryBlock to ExplainQueryBlock
+func ConvertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
+	return convertToQueryBlock(block)
 }
 
 func convertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
@@ -78,42 +83,41 @@ func convertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
 }
 
 type ExplainQueryBlock struct {
-	SelectID             int
-	CostInfo             *ExplainCostInfo
-	Table                *ExplainTableAccess
-	NestedLoop           []*ExplainNestedLoopItem
-	OrderingOperation    *ExplainOrderingOperation
-	GroupingOperation    *ExplainGroupingOperation
-	DuplicatesRemoval    *ExplainDuplicatesRemoval
-	SelectListSubqueries []*ExplainAttachedSubquery
-	Subqueries           []*ExplainSubquery
-	AttachedSubqueries   []*ExplainAttachedSubquery
-	UnionResult          *ExplainUnionResult
-	Message              string
+	SelectID             int                        `json:"select_id"`
+	CostInfo             *ExplainCostInfo           `json:"cost_info"`
+	Table                *ExplainTableAccess        `json:"table"`
+	NestedLoop           []*ExplainNestedLoopItem   `json:"nested_loop"`
+	OrderingOperation    *ExplainOrderingOperation  `json:"ordering_operation"`
+	GroupingOperation    *ExplainGroupingOperation  `json:"grouping_operation"`
+	DuplicatesRemoval    *ExplainDuplicatesRemoval  `json:"duplicates_removal"`
+	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries"`
+	Subqueries           []*ExplainSubquery         `json:"subqueries"`
+	AttachedSubqueries   []*ExplainAttachedSubquery `json:"attached_subqueries"`
+	UnionResult          *ExplainUnionResult        `json:"union_result"`
+	Message              string                     `json:"message"`
 }
-
 type ExplainTableAccess struct {
-	TableName                string
-	AccessType               string
-	PossibleKeys             []string
-	RawKey                   string
-	Keys                     []string
-	UsedKeyParts             []string
-	KeyLength                int
-	Ref                      []string
-	RowsExaminedPerScan      int64
-	RowsProducedPerJoin      int64
-	Filtered                 float64
-	CostInfo                 *ExplainCostInfo
-	UsedColumns              []string
-	AttachedCondition        string
-	UsingIndex               bool
-	UsingMRR                 bool
-	UsingJoinBuffer          string
-	UsingFilesort            bool
-	UsingTemporaryTable      bool
-	InsertMethod             string
-	FirstMatch               string
+	TableName                string                       `json:"table_name"`
+	AccessType               string                       `json:"access_type"`
+	PossibleKeys             []string                     `json:"possible_keys"`
+	RawKey                   string                       `json:"raw_key"`
+	Keys                     []string                     `json:"keys"`
+	UsedKeyParts             []string                     `json:"used_key_parts"`
+	KeyLength                int                          `json:"key_length"`
+	Ref                      []string                     `json:"ref"`
+	RowsExaminedPerScan      int64                        `json:"rows_examined_per_scan"`
+	RowsProducedPerJoin      int64                        `json:"rows_produced_per_join"`
+	Filtered                 float64                      `json:"filtered"`
+	CostInfo                 *ExplainCostInfo             `json:"cost_info"`
+	UsedColumns              []string                     `json:"used_columns"`
+	AttachedCondition        string                       `json:"attached_condition"`
+	UsingIndex               bool                         `json:"using_index"`
+	UsingMRR                 bool                         `json:"using_mrr"`
+	UsingJoinBuffer          string                       `json:"using_join_buffer"`
+	UsingFilesort            bool                         `json:"using_filesort"`
+	UsingTemporaryTable      bool                         `json:"using_temporary_table"`
+	InsertMethod             string                       `json:"insert_method"`
+	FirstMatch               string                       `json:"first_match"`
 	MaterializedFromSubquery *ExplainMaterializedSubquery `json:"materialized_from_subquery,omitempty"`
 }
 
@@ -183,7 +187,25 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 		ta.CostInfo = convertCostInfo(table.CostInfo)
 	}
 
+	// 转换 MaterializedFromSubquery 字段
+	if table.MaterializedFromSubquery != nil {
+		ta.MaterializedFromSubquery = convertMaterializedSubquery(table.MaterializedFromSubquery)
+	}
+
 	return ta
+}
+
+// convertMaterializedSubquery 将 ExplainJsonMaterializedSubquery 转换为 ExplainMaterializedSubquery
+func convertMaterializedSubquery(ms *ExplainJsonMaterializedSubquery) *ExplainMaterializedSubquery {
+	if ms == nil {
+		return nil
+	}
+	return &ExplainMaterializedSubquery{
+		UsingTemporaryTable: ms.UsingTemporaryTable,
+		Dependent:           ms.Dependent,
+		Cacheable:           ms.Cacheable,
+		Explain:             convertToQueryBlock(ms.Explain),
+	}
 }
 
 // extractIndexNames extracts index names from strings like:
@@ -257,23 +279,13 @@ func convertCostInfo(qbCost *ExplainJsonCostInfo) *ExplainCostInfo {
 	return cost
 }
 
-func mustParseFloat(val string) float64 {
-	if val == "" {
-		return 0
-	}
-	if f, err := strconv.ParseFloat(val, 64); err == nil {
-		return f
-	}
-	return 0
-}
-
 type ExplainCostInfo struct {
-	QueryCost       float64
-	ReadCost        float64
-	EvalCost        float64
-	PrefixCost      float64
-	DataReadPerJoin string
-	SortCost        float64
+	QueryCost       float64 `json:"query_cost"`
+	ReadCost        float64 `json:"read_cost"`
+	EvalCost        float64 `json:"eval_cost"`
+	PrefixCost      float64 `json:"prefix_cost"`
+	DataReadPerJoin string  `json:"data_read_per_join"`
+	SortCost        float64 `json:"sort_cost"`
 }
 
 type ExplainNestedLoopItem struct {

@@ -523,17 +523,19 @@ func astCreateTableStmtToDBTableInfo(ctx *db.DBContext, schemaName string, creat
 			isUnique := isPrimary || cons.Tp == ast.ConstraintUniqIndex || cons.Tp == ast.ConstraintUniq || cons.Tp == ast.ConstraintUniqKey
 
 			indexMeta := &db.TableIndexMeta{
+				Table:   tableName,
 				Name:    indexName,
 				Columns: make([]*db.IndexColMeta, 0, len(cons.Keys)),
 			}
 
 			for i, key := range cons.Keys {
 				indexMeta.Columns = append(indexMeta.Columns, &db.IndexColMeta{
-					IndexName:  indexName,
-					ColumnName: key.Column.Name.O,
-					IsUnique:   isUnique,
-					IsPrimary:  isPrimary,
-					SeqInIndex: i + 1,
+					IndexName:   indexName,
+					ColumnName:  key.Column.Name.O,
+					ColumnNameL: strings.ToLower(key.Column.Name.O),
+					IsUnique:    isUnique,
+					IsPrimary:   isPrimary,
+					SeqInIndex:  i + 1,
 				})
 			}
 
@@ -552,14 +554,16 @@ func astCreateTableStmtToDBTableInfo(ctx *db.DBContext, schemaName string, creat
 				if option.Tp == ast.ColumnOptionPrimaryKey {
 					indexName := "PRIMARY"
 					indexMeta := &db.TableIndexMeta{
-						Name: indexName,
+						Table: tableName,
+						Name:  indexName,
 						Columns: []*db.IndexColMeta{
 							{
-								IndexName:  indexName,
-								ColumnName: col.Name.Name.O,
-								IsUnique:   true,
-								IsPrimary:  true,
-								SeqInIndex: 1,
+								IndexName:   indexName,
+								ColumnName:  col.Name.Name.O,
+								ColumnNameL: strings.ToLower(col.Name.Name.O),
+								IsUnique:    true,
+								IsPrimary:   true,
+								SeqInIndex:  1,
 							},
 						},
 					}
@@ -576,13 +580,13 @@ func astCreateTableStmtToDBTableInfo(ctx *db.DBContext, schemaName string, creat
 	// 构建 ColIndexes 和 CompositeIndexCols
 	for _, indexInfo := range tableInfo.Indexes {
 		if len(indexInfo.Meta.Columns) > 0 {
-			firstCol := indexInfo.Meta.Columns[0].ColumnName
+			firstCol := indexInfo.Meta.Columns[0].ColumnNameL
 			tableInfo.ColIndexes[firstCol] = append(tableInfo.ColIndexes[firstCol], indexInfo)
 		}
 		if len(indexInfo.Meta.Columns) > 1 {
 			for _, colMeta := range indexInfo.Meta.Columns {
-				tableInfo.CompositeIndexCols[colMeta.ColumnName] =
-					append(tableInfo.CompositeIndexCols[colMeta.ColumnName], indexInfo)
+				tableInfo.CompositeIndexCols[colMeta.ColumnNameL] =
+					append(tableInfo.CompositeIndexCols[colMeta.ColumnNameL], indexInfo)
 			}
 		}
 	}

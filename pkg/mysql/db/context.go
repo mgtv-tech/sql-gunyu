@@ -171,9 +171,11 @@ func (ac *DBContext) SetCollation(collation string) *DBContext {
 }
 
 const (
-	SysVarMaxConnections      = "max_connections"
-	sysVarLowerCaseTableNames = "lower_case_table_names"
-	SysVarInnonDBStatsPersist = "innodb_stats_persistent"
+	SysVarMaxConnections       = "max_connections"
+	sysVarLowerCaseTableNames  = "lower_case_table_names"
+	SysVarInnonDBStatsPersist  = "innodb_stats_persistent"
+	SysVarSortBufferSize       = "sort_buffer_size"
+	SysVarInnoDBBufferPoolSize = "innodb_buffer_pool_size"
 )
 
 func (ac *DBContext) LowerCaseTableName() bool {
@@ -183,4 +185,8 @@ func (ac *DBContext) LowerCaseTableName() bool {
 		lowerCaseTableNames = "0"
 	}
 	return lowerCaseTableNames != "0"
+}
+
+func (ac *DBContext) GetSystemVariable(key string) (string, error) {
+	return GetSystemVariable(ac.Context, ac.db, key)
 }

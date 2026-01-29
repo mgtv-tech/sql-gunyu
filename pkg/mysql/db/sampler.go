@@ -69,16 +69,16 @@ func selectBestIndex(tableMeta *TableMeta, indexMeta []*TableIndexMeta) *Samplin
 			IsComposite: len(index.Columns) > 1,
 		}
 		for _, colName := range index.Columns {
-			samplingIdx.Columns = append(samplingIdx.Columns, colName.ColumnName)
+			samplingIdx.Columns = append(samplingIdx.Columns, colName.ColumnNameL)
 		}
 
-		col1 := tableMeta.GetColumn(index.Columns[0].ColumnName)
+		col1 := tableMeta.GetColumn(index.Columns[0].ColumnNameL)
 		samplingIdx.Column1 = col1
 
 		// Get column info for first column
 		var firstColInfo *TableColumnMeta
 		for _, col := range tableMeta.Columns {
-			if col.Name == index.Columns[0].ColumnName {
+			if col.Name == index.Columns[0].ColumnNameL || col.Name == index.Columns[0].ColumnName {
 				firstColInfo = col
 				break
 			}

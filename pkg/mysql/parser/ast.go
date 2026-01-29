@@ -291,12 +291,68 @@ func NewUnaryOperation(op Op, v ExprNode) *UnaryOperationExpr {
 	}
 }
 
-// ColumnName represents column name.
+// ColumnName represents column name with alias resolution support.
+// Mirrors MySQL's Item_ident which maintains both original and resolved names.
+//
+// MySQL's Item_ident structure:
+//   - m_orig_db_name, m_orig_table_name, m_orig_field_name: original names (as written in SQL)
+//   - db_name, table_name, field_name: resolved names (after alias resolution)
+//   - cached_table: cached reference to the resolved table
+//
+// In our implementation:
+//   - Schema, Table, Name: original names (as written in SQL, corresponding to m_orig_*)
+//   - Resolved*: resolved names (after fix_fields, corresponding to db_name/table_name/field_name)
 type ColumnName struct {
 	node
-	Schema CIStr
-	Table  CIStr
-	Name   CIStr
+	// ========== Original names (as written in SQL, corresponding to MySQL's m_orig_*) ==========
+	Schema CIStr // m_orig_db_name
+	Table  CIStr // m_orig_table_name
+	Name   CIStr // m_orig_field_name
+
+	// ========== Resolved names (after fix_fields, corresponding to MySQL's db_name/table_name/field_name) ==========
+	ResolvedSchema CIStr // Resolved schema name
+	ResolvedTable  CIStr // Resolved actual table name (after resolving table alias)
+	ResolvedName   CIStr // Resolved actual column name (after resolving column alias)
+
+	// ========== Resolution state (corresponding to MySQL's various flags) ==========
+	// AliasOfExpr corresponds to MySQL's m_alias_of_expr
+	// True if this column name is an alias reference to a SELECT expression
+	AliasOfExpr bool
+
+	// CachedTableRef corresponds to MySQL's Item_ident::cached_table
+	// Points to the resolved TableSource after fix_fields
+	CachedTableRef *TableSource
+
+	// RefItem corresponds to MySQL's Item_ref::m_ref_item
+	// For derived tables/views, points to the underlying expression
+	// Used to trace back to the base table through multiple layers
+	RefItem ExprNode
+
+	// Fixed corresponds to MySQL's Item::fixed
+	// Indicates whether fix_fields has been called
+	Fixed bool
+}
+
+func (n *ColumnName) GetTableNameL() string {
+	if n.ResolvedTable.L != "" {
+		return n.ResolvedTable.L
+	}
+	return n.Table.L
+}
+
+func (n *ColumnName) GetRealTableNameL() string {
+	return n.ResolvedTable.L
+}
+
+func (n *ColumnName) GetColumnNameL() string {
+	if n.ResolvedName.L != "" {
+		return n.ResolvedName.L
+	}
+	return n.Name.L
+}
+
+func (n *ColumnName) GetRealColumnNameL() string {
+	return n.ResolvedName.L
 }
 
 // Accept implements Node Accept interface.
@@ -345,6 +401,69 @@ func (n *ColumnName) Match(b *ColumnName) bool {
 	return false
 }
 
+// OriginalSchema returns the original schema name (as written in SQL).
+// Corresponds to MySQL's Item_ident::original_db_name().
+func (n *ColumnName) OriginalSchema() CIStr {
+	return n.Schema
+}
+
+// OriginalTable returns the original table name (as written in SQL).
+// Corresponds to MySQL's Item_ident::original_table_name().
+func (n *ColumnName) OriginalTable() CIStr {
+	return n.Table
+}
+
+// OriginalName returns the original column name (as written in SQL).
+// Corresponds to MySQL's Item_ident::original_field_name().
+func (n *ColumnName) OriginalName() CIStr {
+	return n.Name
+}
+
+// ActualSchema returns the actual schema name (resolved if available, otherwise original).
+func (n *ColumnName) ActualSchema() CIStr {
+	if n.Fixed && n.ResolvedSchema.L != "" {
+		return n.ResolvedSchema
+	}
+	return n.Schema
+}
+
+// ActualTable returns the actual table name (resolved if available, otherwise original).
+func (n *ColumnName) ActualTable() CIStr {
+	if n.Fixed && n.ResolvedTable.L != "" {
+		return n.ResolvedTable
+	}
+	return n.Table
+}
+
+// ActualName returns the actual column name (resolved if available, otherwise original).
+func (n *ColumnName) ActualName() CIStr {
+	if n.Fixed && n.ResolvedName.L != "" {
+		return n.ResolvedName
+	}
+	return n.Name
+}
+
+// RealItem returns the underlying item, tracing through view/derived table references.
+// Corresponds to MySQL's Item_ref::real_item().
+// For multi-layer derived tables, this recursively finds the base Item_field.
+func (n *ColumnName) RealItem() *ColumnName {
+	if n.RefItem == nil {
+		return n
+	}
+	// If RefItem is a ColumnNameExpr, recurse into it
+	if colExpr, ok := n.RefItem.(*ColumnNameExpr); ok && colExpr.Name != nil {
+		return colExpr.Name.RealItem()
+	}
+	return n
+}
+
+// GetBaseTableInfo returns the base table information by tracing through all references.
+// Returns (schema, table, column) of the underlying base table.
+func (n *ColumnName) GetBaseTableInfo() (schema, table, column CIStr) {
+	real := n.RealItem()
+	return real.ActualSchema(), real.ActualTable(), real.ActualName()
+}
+
 // TableName represents a table name.
 type TableName struct {
 	node
@@ -354,6 +473,20 @@ type TableName struct {
 	PartitionNames []CIStr
 	// IsAlias indicates whether this table name is an alias.
 	IsAlias bool
+}
+
+func (n *TableName) GetNameL() string {
+	if n == nil {
+		return ""
+	}
+	return n.Name.L
+}
+
+func (n *TableName) GetNameO() string {
+	if n == nil {
+		return ""
+	}
+	return n.Name.O
 }
 
 // Accept implements Node interface
@@ -369,10 +502,20 @@ func (n *TableName) Accept(v Visitor) (Node, bool) {
 func (*TableName) resultSet() {}
 
 // ColumnNameExpr represents a column name expression.
+// Corresponds to MySQL's Item_field.
 type ColumnNameExpr struct {
 	exprNode
 	// Name is the referenced column name.
 	Name *ColumnName
+
+	// Context is the name resolution context for this expression.
+	// Corresponds to MySQL's Item_ident::context.
+	Context *NameResolutionContext
+
+	// DependedFrom indicates the query block this reference depends on.
+	// Used for correlated subqueries (outer references).
+	// Corresponds to MySQL's Item_ident::depended_from.
+	DependedFrom *SelectStmt
 }
 
 // Accept implements Node interface
@@ -486,10 +629,11 @@ func NewExistsSubqueryExpr(sel ExprNode, not bool) *ExistsSubqueryExpr {
 	}
 }
 
-// ValueExpr represents a value expression
+// ValueExpr represents a value expression.
+// Similar to TiDB's ValueExpr which embeds types.Datum.
 type ValueExpr struct {
 	exprNode
-	Datum interface{}
+	Datum
 }
 
 // Accept implements Node interface
@@ -504,20 +648,20 @@ func (ve *ValueExpr) Accept(visitor Visitor) (Node, bool) {
 }
 
 // NewValueExpr creates a new ValueExpr
-func NewValueExpr(value interface{}) *ValueExpr {
-	return &ValueExpr{
-		Datum: value,
-	}
+func NewValueExpr(value any) *ValueExpr {
+	ve := &ValueExpr{}
+	ve.Datum.SetValue(value)
+	return ve
 }
 
 // SetValue implements ExprNode interface
-func (ve *ValueExpr) SetValue(val interface{}) {
-	ve.Datum = val
+func (ve *ValueExpr) SetValue(val any) {
+	ve.Datum.SetValue(val)
 }
 
 // GetValue implements ExprNode interface
-func (ve *ValueExpr) GetValue() interface{} {
-	return ve.Datum
+func (ve *ValueExpr) GetValue() any {
+	return ve.Datum.GetValue()
 }
 
 // FuncCallExprType is the type for function call expression.
