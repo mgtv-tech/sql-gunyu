@@ -31,7 +31,7 @@ type ConjunctCostResult struct {
 // 2. 对每个索引，检测 Conjunct 是否匹配
 // 3. 选择 selectivity 最低（过滤效果最好）的索引
 // 4. 计算该索引的访问成本
-func evaluateConjunctIndexAccess(ctx *costContext, conjunct *explain.Conjunct,
+func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 	indexes []*db.VirtualIndex, tableInfo *db.TableInfo) *ConjunctCostResult {
 	if conjunct == nil || len(indexes) == 0 || tableInfo == nil {
 		return &ConjunctCostResult{

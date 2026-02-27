@@ -3,53 +3,35 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
+	"log"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 )
 
 func main() {
+	dsn := "root:root@tcp(127.0.0.1:3306)/test2?charset=utf8mb4&parseTime=True&loc=Local"
 
-	instance, err := mysql.NewMysqlInstance(context.Background(), mysql.MysqlInstanceConfig{
-		Role: mysql.MysqlInstanceRoleMaster,
-		Dsn:  "root:root@tcp(127.0.0.1:3306)/test",
-	})
+	ctx := context.Background()
+	agent, err := mysql.NewAgent(ctx, dsn,
+		mysql.WithLanguage("zh"),
+	)
 	if err != nil {
-		slog.Error("init mysql instance failed", "error", err)
+		log.Fatalf("init mysql agent failed: %v", err)
 	}
+	defer agent.Close()
 
-	mg := mysql.NewMysqlGroup(mysql.DefaultMysqlGroupConfig()).AddInstance(instance)
-
-	sql := `select * from users where (id > 1000 and (age = 12 or age > 100))  or no_index_col_b=2`
-
-	ctx := &mysql.Context{
-		Context: context.Background(),
-		Schema:  "test",
-	}
-
-	fmt.Println("====== SQL explain =========")
-	explain, err := mg.ExplainSQL(ctx, sql)
+	sql := "select * from users where name>'ken'"
+	explain, err := agent.ExplainSQL(ctx, sql)
 	if err != nil {
-		panic(err)
+		log.Fatalf("explain sql failed: %v", err)
 	}
-	fmt.Printf("%+v\n", explain)
+	//fmt.Printf("Explain headers: %v\n", explain.ExplainRowHeaders)
+	fmt.Printf("Explain rows: %+v\n", explain.ExplainRows)
 
-	fmt.Println("====== SQL audit =========")
-	audit, err := mg.Audit(ctx, sql)
+	audit, err := agent.Audit(ctx, sql)
 	if err != nil {
-		panic(err)
+		log.Fatalf("audit sql failed: %v", err)
 	}
-	fmt.Printf("%+v\n", audit)
-
-	suggest, err := mg.SuggestIndex(ctx, sql)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println("====== index suggestion =========")
-	for _, sug := range suggest.Suggestion {
-		for _, new := range sug.New {
-			fmt.Printf("%+v\n", new)
-		}
-	}
-
+	fmt.Printf("Audit result: %+v\n", audit)
+	fmt.Printf("Audit result: %+v\n", explain)
 }

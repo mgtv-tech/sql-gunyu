@@ -34,6 +34,10 @@ func (p *mockColumnProvider) GetTableColumns(schema, tableName string) []string 
 	return p.tables[tableName]
 }
 
+func (p *mockColumnProvider) GetPrimaryKeyColumns(schema, tableName string) []string {
+	return nil
+}
+
 // parseExplainJSON 解析EXPLAIN JSON结果
 func parseExplainJSON(t *testing.T, explainJson string) explain.ExplainResult {
 	result := explain.ExplainJsonResult{}
@@ -282,7 +286,7 @@ func TestComplexCase1_MultiColumnRangeWithAnd(t *testing.T) {
 
 	// Test full table scan cost for comparison
 	t.Run("FullTableScan", func(t *testing.T) {
-		ctx := newCostContext(nil)
+		ctx := NewCostContext(nil)
 		scanCost := estimateTableScanCost80(ctx, tableInfo, 0.25, 250000)
 		t.Logf("Full table scan: EstimatedRows=%d, TotalCost=%.2f",
 			scanCost.EstimatedRows, scanCost.TotalCost)

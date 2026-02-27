@@ -834,3 +834,9 @@ other = """# 索引评估
 - 创建新索引的逻辑： 提取出SQL中公共的等值列、范围列、排序和分组列，再对他们根据选择率进行排序，依次从高到低选择这些列来创建新索引。
 
 """
+
+[OptJoinCrossSchemaMessage]
+other = "JOIN 涉及跨库（{{.Schemas}}），禁止跨库 JOIN"
+
+[OptJoinCrossSchemaDetail]
+other = "跨库 JOIN 会增加系统耦合和运维风险，建议改为同库查询，或先同步数据后再关联"

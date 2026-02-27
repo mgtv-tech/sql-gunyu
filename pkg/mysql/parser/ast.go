@@ -340,8 +340,12 @@ func (n *ColumnName) GetTableNameL() string {
 	return n.Table.L
 }
 
-func (n *ColumnName) GetRealTableNameL() string {
+func (n *ColumnName) GetResolvedTableNameL() string {
 	return n.ResolvedTable.L
+}
+
+func (n *ColumnName) GetRealTableNameL() string {
+	return n.Table.L
 }
 
 func (n *ColumnName) GetColumnNameL() string {

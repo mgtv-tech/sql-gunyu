@@ -6,7 +6,7 @@ import (
 )
 
 // evaluateBestIndexAccessCostLegacy 原有的递归方法（不合理的算法）
-func evaluateBestIndexAccessCostTree(ctx *costContext, indexes []*db.VirtualIndex,
+func evaluateBestIndexAccessCostTree(ctx *CostContext, indexes []*db.VirtualIndex,
 	whereExpr parser.ExprNode, tableInfo *db.TableInfo) *QueryCost {
 	if whereExpr == nil || len(indexes) == 0 {
 		return nil
@@ -33,7 +33,7 @@ func evaluateBestIndexAccessCostTree(ctx *costContext, indexes []*db.VirtualInde
 //   - OR：选择性 = P(A) + P(B) - P(A)*P(B)，可使用 Index Merge Union
 //   - AND：选择性 = P(A) * P(B)，需用合并后的选择性重新计算代价（recalculateIndexCostCustom）
 //   - 叶子：匹配最优索引，计算单索引代价
-func estimateExprCost(ctx *costContext, expr parser.ExprNode, indexes []*db.VirtualIndex, tableInfo *db.TableInfo) *ExprCostResult {
+func estimateExprCost(ctx *CostContext, expr parser.ExprNode, indexes []*db.VirtualIndex, tableInfo *db.TableInfo) *ExprCostResult {
 	if expr == nil {
 		return &ExprCostResult{CanUseIndex: false, Selectivity: 1.0}
 	}
@@ -58,7 +58,7 @@ func estimateExprCost(ctx *costContext, expr parser.ExprNode, indexes []*db.Virt
 }
 
 // estimateOrExprCost handles OR expressions - may use Index Merge Union
-func estimateOrExprCost(ctx *costContext, binOp *parser.BinaryOperationExpr, indexes []*db.VirtualIndex,
+func estimateOrExprCost(ctx *CostContext, binOp *parser.BinaryOperationExpr, indexes []*db.VirtualIndex,
 	tableInfo *db.TableInfo) *ExprCostResult {
 
 	leftResult := estimateExprCost(ctx, binOp.L, indexes, tableInfo)
@@ -134,7 +134,7 @@ func estimateOrExprCost(ctx *costContext, binOp *parser.BinaryOperationExpr, ind
 }
 
 // estimateAndExprCost handles AND expressions
-func estimateAndExprCost(ctx *costContext, binOp *parser.BinaryOperationExpr, indexes []*db.VirtualIndex,
+func estimateAndExprCost(ctx *CostContext, binOp *parser.BinaryOperationExpr, indexes []*db.VirtualIndex,
 	tableInfo *db.TableInfo) *ExprCostResult {
 
 	tableRows := tableInfo.GetTableRows()
@@ -263,7 +263,7 @@ func estimateAndExprCost(ctx *costContext, binOp *parser.BinaryOperationExpr, in
 }
 
 // estimateSingleConditionExprCost handles non-binary expressions
-func estimateSingleConditionExprCost(ctx *costContext, expr parser.ExprNode, indexes []*db.VirtualIndex,
+func estimateSingleConditionExprCost(ctx *CostContext, expr parser.ExprNode, indexes []*db.VirtualIndex,
 	tableInfo *db.TableInfo) *ExprCostResult {
 
 	candidate := findBestIndexCandidateForSingleCondition(expr, indexes, tableInfo)

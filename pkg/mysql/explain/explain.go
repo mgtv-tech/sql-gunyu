@@ -121,6 +121,20 @@ type ExplainTableAccess struct {
 	MaterializedFromSubquery *ExplainMaterializedSubquery `json:"materialized_from_subquery,omitempty"`
 }
 
+// GetExplainJoinOrder 返回 EXPLAIN 执行顺序中的表名列表
+// 对于 nested loop join，第一个表是驱动表，后续表是被驱动表
+func GetExplainJoinOrder(qb *ExplainQueryBlock) []string {
+	list := collectTableAccessListFromQB(qb)
+	if list == nil {
+		return nil
+	}
+	names := make([]string, 0, len(list.entries))
+	for _, entry := range list.entries {
+		names = append(names, entry.tableName)
+	}
+	return names
+}
+
 func (ta *ExplainTableAccess) AccessIsAll() bool {
 	return ta.AccessType == "ALL"
 }

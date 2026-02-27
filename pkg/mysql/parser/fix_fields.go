@@ -5,11 +5,16 @@ import "strings"
 // TableInfoProvider is an interface for obtaining information for base tables.
 type TableInfoProvider interface {
 	GetTableColumns(schema, tableName string) []string
+	GetPrimaryKeyColumns(schema, tableName string) []string
 }
 
 type NoOpTableProvider struct{}
 
 func (*NoOpTableProvider) GetTableColumns(schema, tableName string) []string {
+	return nil
+}
+
+func (*NoOpTableProvider) GetPrimaryKeyColumns(schema, tableName string) []string {
 	return nil
 }
 

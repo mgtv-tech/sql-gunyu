@@ -275,7 +275,6 @@ func TestGetSchemaMeta(t *testing.T) {
 	assert.Equal(t, "test_db", meta.Name)
 	assert.Equal(t, "utf8mb4", meta.Character)
 	assert.Equal(t, "utf8mb4_general_ci", meta.Collation)
-	assert.Equal(t, "test database", meta.Comment)
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

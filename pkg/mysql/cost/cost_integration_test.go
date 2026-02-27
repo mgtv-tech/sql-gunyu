@@ -620,7 +620,7 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 				IncludeSortGroupCost: true,
 			}
 
-			predicted := EstimateCost80ForNewIndex(dbCtx, []*db.VirtualIndex{virtualIndex}, table, tableInfoMap, opts)
+			predicted := EstimateCost80ForAllIndex(dbCtx, []*db.VirtualIndex{virtualIndex}, table, tableInfoMap, opts)
 			t.Logf("Step2 - 虚拟索引预测: cost=%.2f, rows=%d, access=%s",
 				predicted.TotalCost, predicted.EstimatedRows, predicted.AccessMethod)
 

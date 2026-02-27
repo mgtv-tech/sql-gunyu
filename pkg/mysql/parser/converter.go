@@ -117,6 +117,8 @@ func ConvertTiDBExprToCustom(tidbExpr ast.ExprNode) ExprNode {
 		return convertWindowFuncExpr(expr)
 	case *ast.FuncCastExpr:
 		return convertFuncCastExpr(expr)
+	case *ast.PositionExpr:
+		return convertPositionExpr(expr)
 	default:
 		// For unsupported expressions, return a basic expression node
 		return &exprNode{}
@@ -378,6 +380,14 @@ func convertMatchAgainst(tidbExpr *ast.MatchAgainst) *MatchAgainst {
 
 func convertMaxValueExpr(_ *ast.MaxValueExpr) *MaxValueExpr {
 	return &MaxValueExpr{}
+}
+
+func convertPositionExpr(tidbExpr *ast.PositionExpr) *PositionExpr {
+	var p interface{}
+	if tidbExpr.P != nil {
+		p = ConvertTiDBExprToCustom(tidbExpr.P)
+	}
+	return NewPositionExpr(uint64(tidbExpr.N), p)
 }
 
 func convertTableNameExpr(tidbExpr *ast.TableNameExpr) *TableNameExpr {

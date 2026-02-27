@@ -3,6 +3,7 @@ package explain
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -95,8 +96,9 @@ type VirtualTable struct {
 	Type VirtualTableType // 虚拟表类型
 
 	// AST 引用
-	StmtNode  parser.StmtNode   // 原始语句节点
-	TableName *parser.TableName // 原始表名节点（如有）
+	StmtNode   parser.StmtNode     // 原始语句节点
+	TableName  *parser.TableName   // 原始表名节点（如有）
+	IndexHints []*parser.IndexHint // 索引提示（物理表在 build 时从 TableName 提取）
 
 	// 子虚拟表（树形结构）
 	Children   []*VirtualTable // 子表（FROM 中的表、JOIN 两侧、UNION 各分支）
@@ -109,6 +111,11 @@ type VirtualTable struct {
 	OrderFields  *VirtualFieldSet // ORDER BY 字段
 	GroupFields  *VirtualFieldSet // GROUP BY 字段
 	WhereFields  *VirtualFieldSet // WHERE 引用的字段
+
+	AllColumns *collections.SortedSet[string]
+
+	// InnoDB 主键列（小写），二级索引叶子节点隐式包含这些列
+	PKColumns *collections.Set[string]
 
 	// 物理表的所有可用列（用于 SELECT * 展开）
 	AvailableColumns *VirtualFieldSet
@@ -204,6 +211,8 @@ func NewVirtualTable(name parser.CIStr, tableType VirtualTableType, expr parser.
 		GroupFields:      NewVirtualFieldSet(),
 		WhereFields:      NewVirtualFieldSet(),
 		AvailableColumns: NewVirtualFieldSet(),
+		AllColumns:       collections.NewSortedSet[string](),
+		PKColumns:        collections.NewSet[string](),
 	}
 }
 

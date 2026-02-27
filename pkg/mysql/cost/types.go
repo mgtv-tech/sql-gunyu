@@ -1,5 +1,11 @@
 package cost
 
+import (
+	"strconv"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+)
+
 // AccessMethod represents different ways to access table data
 type AccessMethod string
 
@@ -153,4 +159,388 @@ type QueryCost struct {
 
 func (c *QueryCost) MatchedIndexes() []string {
 	return c.indexesUsed
+}
+
+func ExplainResultToQueryCost(ExplainJSON *explain.ExplainResult) *QueryCost {
+	if ExplainJSON == nil || ExplainJSON.QueryBlock == nil {
+		return &QueryCost{}
+	}
+
+	qb := ExplainJSON.QueryBlock
+	qc := &QueryCost{}
+
+	// 1. 总成本
+	if qb.CostInfo != nil {
+		qc.TotalCost = qb.CostInfo.QueryCost
+	}
+
+	// 2. 找到主表访问信息（可能在 Table、NestedLoop、OrderingOperation、GroupingOperation 等中）
+	primaryTable := findPrimaryTable(qb)
+	if primaryTable != nil {
+		qc.AccessMethod = AccessMethod(primaryTable.AccessType)
+		qc.Filtered = primaryTable.Filtered
+		qc.RowsExaminedPerScan = primaryTable.RowsExaminedPerScan
+		qc.RowsProducedPerJoin = primaryTable.RowsProducedPerJoin
+		qc.EstimatedRows = primaryTable.RowsExaminedPerScan
+
+		if len(primaryTable.Keys) > 0 {
+			qc.IndexUsed = primaryTable.Keys[0]
+			qc.indexesUsed = primaryTable.Keys
+		}
+
+		if primaryTable.CostInfo != nil {
+			qc.IOCost = primaryTable.CostInfo.ReadCost
+			qc.CPUCost = primaryTable.CostInfo.EvalCost
+		}
+	}
+
+	// 3. 排序操作
+	if qb.OrderingOperation != nil {
+		qc.NeedsSorting = qb.OrderingOperation.UsingFilesort
+		if qb.OrderingOperation.CostInfo != nil {
+			sortCost, _ := parseSortCost(qb.OrderingOperation.CostInfo)
+			qc.SortCost = sortCost
+		}
+	}
+
+	// 4. 分组操作
+	if qb.GroupingOperation != nil {
+		qc.NeedsGrouping = true
+		if qb.GroupingOperation.CostInfo != nil {
+			qc.GroupCost = qb.GroupingOperation.CostInfo.SortCost
+		}
+	}
+
+	// 5. 临时表成本
+	if hasTempTable(qb) {
+		// 临时表成本包含在总成本中，这里标记存在
+		qc.TempTableCost = estimateTempTableCost(qb)
+	}
+
+	// 6. JOIN 成本（nested_loop）
+	tables := collectAllTables(qb)
+	if len(tables) > 1 {
+		for i := 1; i < len(tables); i++ {
+			t := tables[i]
+			jc := JoinCost{
+				JoinMethod: JoinMethodNestedLoopJoin,
+				RightRows:  t.RowsExaminedPerScan,
+				OutputRows: t.RowsProducedPerJoin,
+			}
+			if i > 0 {
+				jc.LeftRows = tables[i-1].RowsExaminedPerScan
+			}
+			if t.CostInfo != nil {
+				jc.IOCost = t.CostInfo.ReadCost
+				jc.CPUCost = t.CostInfo.EvalCost
+				jc.TotalCost = t.CostInfo.PrefixCost
+			}
+			qc.JoinCosts = append(qc.JoinCosts, jc)
+		}
+	}
+
+	// 7. 子查询成本
+	qc.SubqueryCosts, qc.TotalSubqueryCost = collectSubqueryCosts(qb)
+
+	return qc
+}
+
+// findPrimaryTable 找到查询块中的主要表访问信息
+// 优先级：直接 Table > NestedLoop 第一个 > OrderingOperation 中 > GroupingOperation 中 > DuplicatesRemoval 中
+func findPrimaryTable(qb *explain.ExplainQueryBlock) *explain.ExplainTableAccess {
+	if qb == nil {
+		return nil
+	}
+
+	// 直接表访问
+	if qb.Table != nil {
+		return qb.Table
+	}
+
+	// NestedLoop 第一个表（驱动表）
+	if len(qb.NestedLoop) > 0 && qb.NestedLoop[0].Table != nil {
+		return qb.NestedLoop[0].Table
+	}
+
+	// OrderingOperation 中的表
+	if qb.OrderingOperation != nil {
+		if qb.OrderingOperation.Table != nil {
+			return qb.OrderingOperation.Table
+		}
+		if len(qb.OrderingOperation.NestedLoop) > 0 && qb.OrderingOperation.NestedLoop[0].Table != nil {
+			return qb.OrderingOperation.NestedLoop[0].Table
+		}
+		if qb.OrderingOperation.GroupingOperation != nil {
+			return findPrimaryTableFromGrouping(qb.OrderingOperation.GroupingOperation)
+		}
+		if qb.OrderingOperation.DuplicatesRemoval != nil {
+			return findPrimaryTableFromDuplicates(qb.OrderingOperation.DuplicatesRemoval)
+		}
+	}
+
+	// GroupingOperation 中的表
+	if qb.GroupingOperation != nil {
+		return findPrimaryTableFromGrouping(qb.GroupingOperation)
+	}
+
+	// DuplicatesRemoval 中的表
+	if qb.DuplicatesRemoval != nil {
+		return findPrimaryTableFromDuplicates(qb.DuplicatesRemoval)
+	}
+
+	return nil
+}
+
+func findPrimaryTableFromGrouping(op *explain.ExplainGroupingOperation) *explain.ExplainTableAccess {
+	if op == nil {
+		return nil
+	}
+	if op.Table != nil {
+		return op.Table
+	}
+	if len(op.NestedLoop) > 0 && op.NestedLoop[0].Table != nil {
+		return op.NestedLoop[0].Table
+	}
+	return nil
+}
+
+func findPrimaryTableFromDuplicates(dr *explain.ExplainDuplicatesRemoval) *explain.ExplainTableAccess {
+	if dr == nil {
+		return nil
+	}
+	if dr.Table != nil {
+		return dr.Table
+	}
+	if len(dr.NestedLoop) > 0 && dr.NestedLoop[0].Table != nil {
+		return dr.NestedLoop[0].Table
+	}
+	return nil
+}
+
+// collectAllTables 收集查询块中所有表访问信息（按执行顺序）
+func collectAllTables(qb *explain.ExplainQueryBlock) []*explain.ExplainTableAccess {
+	if qb == nil {
+		return nil
+	}
+
+	var tables []*explain.ExplainTableAccess
+
+	// 直接表
+	if qb.Table != nil {
+		tables = append(tables, qb.Table)
+	}
+
+	// NestedLoop
+	for _, item := range qb.NestedLoop {
+		if item.Table != nil {
+			tables = append(tables, item.Table)
+		}
+	}
+
+	// OrderingOperation 中的表
+	if qb.OrderingOperation != nil {
+		tables = append(tables, collectTablesFromOrdering(qb.OrderingOperation)...)
+	}
+
+	// GroupingOperation 中的表
+	if qb.GroupingOperation != nil {
+		tables = append(tables, collectTablesFromGrouping(qb.GroupingOperation)...)
+	}
+
+	// DuplicatesRemoval 中的表
+	if qb.DuplicatesRemoval != nil {
+		tables = append(tables, collectTablesFromDuplicates(qb.DuplicatesRemoval)...)
+	}
+
+	return tables
+}
+
+func collectTablesFromOrdering(op *explain.ExplainOrderingOperation) []*explain.ExplainTableAccess {
+	if op == nil {
+		return nil
+	}
+	var tables []*explain.ExplainTableAccess
+	if op.Table != nil {
+		tables = append(tables, op.Table)
+	}
+	for _, item := range op.NestedLoop {
+		if item.Table != nil {
+			tables = append(tables, item.Table)
+		}
+	}
+	if op.GroupingOperation != nil {
+		tables = append(tables, collectTablesFromGrouping(op.GroupingOperation)...)
+	}
+	if op.DuplicatesRemoval != nil {
+		tables = append(tables, collectTablesFromDuplicates(op.DuplicatesRemoval)...)
+	}
+	return tables
+}
+
+func collectTablesFromGrouping(op *explain.ExplainGroupingOperation) []*explain.ExplainTableAccess {
+	if op == nil {
+		return nil
+	}
+	var tables []*explain.ExplainTableAccess
+	if op.Table != nil {
+		tables = append(tables, op.Table)
+	}
+	for _, item := range op.NestedLoop {
+		if item.Table != nil {
+			tables = append(tables, item.Table)
+		}
+	}
+	return tables
+}
+
+func collectTablesFromDuplicates(dr *explain.ExplainDuplicatesRemoval) []*explain.ExplainTableAccess {
+	if dr == nil {
+		return nil
+	}
+	var tables []*explain.ExplainTableAccess
+	if dr.Table != nil {
+		tables = append(tables, dr.Table)
+	}
+	for _, item := range dr.NestedLoop {
+		if item.Table != nil {
+			tables = append(tables, item.Table)
+		}
+	}
+	return tables
+}
+
+// hasTempTable 检查查询块是否使用了临时表
+func hasTempTable(qb *explain.ExplainQueryBlock) bool {
+	if qb.OrderingOperation != nil && qb.OrderingOperation.UsingTemporaryTable {
+		return true
+	}
+	if qb.GroupingOperation != nil && qb.GroupingOperation.UsingTemporaryTable {
+		return true
+	}
+	if qb.DuplicatesRemoval != nil && qb.DuplicatesRemoval.UsingTemporaryTable {
+		return true
+	}
+	// 检查表级别
+	tables := collectAllTables(qb)
+	for _, t := range tables {
+		if t.UsingTemporaryTable {
+			return true
+		}
+	}
+	return false
+}
+
+// estimateTempTableCost 估算临时表成本
+func estimateTempTableCost(qb *explain.ExplainQueryBlock) float64 {
+	// MySQL 的临时表创建成本约为 20.0（基于默认 cost model）
+	const tempTableCreateCost = 20.0
+	var cost float64
+	if qb.OrderingOperation != nil && qb.OrderingOperation.UsingTemporaryTable {
+		cost += tempTableCreateCost
+	}
+	if qb.GroupingOperation != nil && qb.GroupingOperation.UsingTemporaryTable {
+		cost += tempTableCreateCost
+	}
+	if qb.DuplicatesRemoval != nil && qb.DuplicatesRemoval.UsingTemporaryTable {
+		cost += tempTableCreateCost
+	}
+	return cost
+}
+
+// parseSortCost 从 ExplainJsonCostInfo 中解析排序成本
+func parseSortCost(costInfo *explain.ExplainJsonCostInfo) (float64, error) {
+	if costInfo == nil {
+		return 0, nil
+	}
+	if costInfo.SortCost != "" {
+		return strconv.ParseFloat(costInfo.SortCost, 64)
+	}
+	return 0, nil
+}
+
+// collectSubqueryCosts 收集所有子查询的成本
+func collectSubqueryCosts(qb *explain.ExplainQueryBlock) ([]SubqueryCost, float64) {
+	if qb == nil {
+		return nil, 0
+	}
+
+	var costs []SubqueryCost
+	var totalCost float64
+
+	// AttachedSubqueries (WHERE 子查询)
+	for _, sub := range qb.AttachedSubqueries {
+		if sub.Explain == nil {
+			continue
+		}
+		sc := buildSubqueryCost(sub.Explain, sub.Dependent, sub.Cacheable)
+		costs = append(costs, sc)
+		totalCost += sc.TotalCost
+	}
+
+	// SelectListSubqueries (SELECT 列表中的标量子查询)
+	for _, sub := range qb.SelectListSubqueries {
+		if sub.Explain == nil {
+			continue
+		}
+		sc := buildSubqueryCost(sub.Explain, sub.Dependent, sub.Cacheable)
+		sc.SubqueryType = SubqueryTypeScalar
+		costs = append(costs, sc)
+		totalCost += sc.TotalCost
+	}
+
+	// OrderingOperation 中的子查询
+	if qb.OrderingOperation != nil {
+		for _, sub := range qb.OrderingOperation.SelectListSubqueries {
+			if sub.Explain == nil {
+				continue
+			}
+			sc := buildSubqueryCost(sub.Explain, sub.Dependent, sub.Cacheable)
+			sc.SubqueryType = SubqueryTypeScalar
+			costs = append(costs, sc)
+			totalCost += sc.TotalCost
+		}
+	}
+
+	// GroupingOperation 中的子查询
+	if qb.GroupingOperation != nil {
+		for _, sub := range qb.GroupingOperation.SelectListSubqueries {
+			if sub.Explain == nil {
+				continue
+			}
+			sc := buildSubqueryCost(sub.Explain, sub.Dependent, sub.Cacheable)
+			sc.SubqueryType = SubqueryTypeScalar
+			costs = append(costs, sc)
+			totalCost += sc.TotalCost
+		}
+	}
+
+	return costs, totalCost
+}
+
+// buildSubqueryCost 从子查询的 QueryBlock 构建 SubqueryCost
+func buildSubqueryCost(subQB *explain.ExplainQueryBlock, dependent bool, cacheable bool) SubqueryCost {
+	sc := SubqueryCost{
+		IsCorrelated: dependent,
+	}
+
+	if dependent {
+		sc.SubqueryType = SubqueryTypeCorrelated
+	}
+
+	// 递归计算内层查询成本
+	innerResult := &explain.ExplainResult{QueryBlock: subQB}
+	sc.InnerQueryCost = ExplainResultToQueryCost(innerResult)
+	sc.TotalCost = sc.InnerQueryCost.TotalCost
+	sc.IOCost = sc.InnerQueryCost.IOCost
+	sc.CPUCost = sc.InnerQueryCost.CPUCost
+	sc.SubqueryRows = sc.InnerQueryCost.EstimatedRows
+
+	if !cacheable && dependent {
+		sc.Strategy = SubqueryStrategyRowByRow
+	} else if cacheable {
+		sc.Strategy = SubqueryStrategyMaterialization
+		sc.MaterializeCost = sc.TotalCost
+	}
+
+	return sc
 }

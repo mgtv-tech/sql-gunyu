@@ -20,7 +20,7 @@ import (
 //     - 适用于特定条件下的IN/EXISTS子查询
 //  3. 逐行执行（Row-by-row）：相关子查询对外层每行执行一次
 //     - 成本 = 外层行数 × 子查询单次执行成本
-func estimateSubqueryCost80(ctx *costContext, outerTable *explain.VirtualTable,
+func estimateSubqueryCost80(ctx *CostContext, outerTable *explain.VirtualTable,
 	indexes []*db.VirtualIndex, subTable *explain.VirtualTable,
 	tableInfo TableInfoMap, outerRows int64, opts *CostEstimateOptions) *SubqueryCost {
 
@@ -105,7 +105,7 @@ func estimateSubqueryCost80(ctx *costContext, outerTable *explain.VirtualTable,
 }
 
 // estimateSubTableCost80 估算subTable的成本
-func estimateSubTableCost80(ctx *costContext, indexes []*db.VirtualIndex, subTable *explain.VirtualTable,
+func estimateSubTableCost80(ctx *CostContext, indexes []*db.VirtualIndex, subTable *explain.VirtualTable,
 	tableInfo TableInfoMap, outerRows int64, opts *CostEstimateOptions) *SubqueryCost {
 
 	if subTable == nil {

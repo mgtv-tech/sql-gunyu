@@ -15,7 +15,6 @@ type SchemaMeta struct {
 	Character string
 	Collation string
 	SQLPath   string
-	Comment   string
 }
 
 type TableInfo struct {
@@ -49,6 +48,22 @@ func (ti *TableInfo) GetTableColumns(schema, tableName string) []string {
 		cols = append(cols, strings.ToLower(col.Meta.Name))
 	}
 	return cols
+}
+
+func (ti *TableInfo) GetPrimaryKeyColumns(schema, tableName string) []string {
+	if ti.Meta == nil {
+		return nil
+	}
+	if (schema != "" && !strings.EqualFold(schema, ti.Meta.Schema)) || (tableName != "" && !strings.EqualFold(tableName, ti.Meta.Name)) {
+		return nil
+	}
+	var pkCols []string
+	for _, col := range ti.Meta.Columns {
+		if col.PrimaryKey {
+			pkCols = append(pkCols, strings.ToLower(col.Name))
+		}
+	}
+	return pkCols
 }
 
 func (ti *TableInfo) GetTableNameL() string {
@@ -267,6 +282,17 @@ func (ti *TableIndexInfo) GetFirstColumnL() string {
 	return ti.Meta.Columns[0].ColumnNameL
 }
 
+func (ti *TableIndexInfo) GetColumnsL() []string {
+	if ti == nil || len(ti.Meta.Columns) == 0 {
+		return nil
+	}
+	columns := make([]string, len(ti.Meta.Columns))
+	for i, col := range ti.Meta.Columns {
+		columns[i] = col.ColumnNameL
+	}
+	return columns
+}
+
 type TableIndexMeta struct {
 	Table   string
 	Name    string
@@ -311,10 +337,10 @@ func (t *TableMeta) GetIndex(name string) *TableIndexMeta {
 	return t.Indexes.Get(strings.ToLower(name))
 }
 
-func (t *TableMeta) GetIndexByCol(colName string) []*TableIndexMeta {
+func (t *TableMeta) GetIndexByCol(colNameL string) []*TableIndexMeta {
 	var result []*TableIndexMeta
 	t.Indexes.Each(func(key string, value *TableIndexMeta) {
-		if value.Columns[0].ColumnName == colName || value.Columns[0].ColumnNameL == colName {
+		if value.Columns[0].ColumnNameL == colNameL || value.Columns[0].ColumnName == colNameL {
 			result = append(result, value)
 		}
 	})

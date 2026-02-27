@@ -571,6 +571,10 @@ func (m *mockColumnProvider) AddTable(tableName string, columns ...string) {
 	m.tables[tableName] = columns
 }
 
+func (m *mockColumnProvider) GetPrimaryKeyColumns(schema, tableName string) []string {
+	return nil
+}
+
 func (m *mockColumnProvider) GetTableColumns(schema, tableName string) []string {
 	// Try with lowercase key
 	if cols, ok := m.tables[tableName]; ok {

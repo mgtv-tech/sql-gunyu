@@ -100,17 +100,20 @@ func (s *VirtualFieldSet) All() []*VirtualField {
 
 // Len 返回字段数量
 func (s *VirtualFieldSet) Len() int {
+	if s == nil {
+		return 0
+	}
 	return len(s.fields)
 }
 
 // IsEmpty 检查是否为空
 func (s *VirtualFieldSet) IsEmpty() bool {
-	return len(s.fields) == 0
+	return s == nil || len(s.fields) == 0
 }
 
 // Get 按索引获取字段
 func (s *VirtualFieldSet) Get(index int) *VirtualField {
-	if index < 0 || index >= len(s.fields) {
+	if s == nil || index < 0 || index >= len(s.fields) {
 		return nil
 	}
 	return s.fields[index]

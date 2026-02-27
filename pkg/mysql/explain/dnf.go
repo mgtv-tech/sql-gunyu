@@ -92,7 +92,7 @@ func (c *Conjunct) Clone() *Conjunct {
 
 // DNFResult 析取范式结果
 type DNFResult struct {
-	// Conjuncts OR 连接的多个合取子句
+	// Conjuncts OR 连接的多个合取子句（没有包含函数操作的列）
 	Conjuncts []*Conjunct
 
 	// IsSimpleAnd 是否为简单 AND 表达式（单一 conjunct）
@@ -153,11 +153,11 @@ type OpCondition struct {
 type OpConditionCode int
 
 const (
-	OpConditionCodeOther OpConditionCode = iota
-	OpConditionCodeEq
-	OpConditionCodeRange
+	OpConditionCodeEq OpConditionCode = iota
 	OpConditionCodeIn
+	OpConditionCodeRange
 	OpConditionCodeLike
+	OpConditionCodeOther
 )
 
 func (c *OpCondition) Clone() *OpCondition {

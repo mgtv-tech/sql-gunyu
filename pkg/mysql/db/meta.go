@@ -236,16 +236,15 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 
 func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta, error) {
 	type schemaMeta struct {
-		Catalog   string
-		Name      string
-		Character string
-		Collation string
-		SQLPath   sql.NullString
-		Comment   string
+		Catalog   string         `json:"CATALOG_NAME"`
+		Name      string         `json:"SCHEMA_NAME"`
+		Character string         `json:"DEFAULT_CHARACTER_SET_NAME"`
+		Collation string         `json:"DEFAULT_COLLATION_NAME"`
+		SQLPath   sql.NullString `json:"SQL_PATH"`
 	}
 
 	metadata := &schemaMeta{}
-	query := "SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH, SCHEMA_COMMENT FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?"
+	query := "SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?"
 	if err := db.WithContext(ctx).Raw(query, schema).Scan(&metadata).Error; err != nil {
 		return nil, err
 	}
@@ -255,7 +254,6 @@ func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta
 		Character: metadata.Character,
 		Collation: metadata.Collation,
 		SQLPath:   metadata.SQLPath.String,
-		Comment:   metadata.Comment,
 	}, nil
 }
 

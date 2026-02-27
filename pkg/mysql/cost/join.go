@@ -58,7 +58,7 @@ func extractJoinColumnsRecursionCustom(expr parser.ExprNode, cols *[]tableColumn
 // ==============================================================================
 
 // evaluateJoinIndexBenefit evaluates if indexes can optimize JOIN
-func evaluateJoinIndexBenefit(ctx *costContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
+func evaluateJoinIndexBenefit(ctx *CostContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
 	tableInfo TableInfoMap, opts *CostEstimateOptions) *JoinCost {
 
 	multiCost := evaluateTableJoinCost(ctx, indexes, table, tableInfo, opts)
@@ -91,7 +91,7 @@ func evaluateJoinIndexBenefit(ctx *costContext, indexes []*db.VirtualIndex, tabl
 //   - AccessType: based on index availability and uniqueness
 //   - Rows per lookup: 1 for eq_ref, N for ref, all for ALL
 //   - Cost per lookup: index traversal + row read + evaluation
-func evaluateTableJoinCost(ctx *costContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
+func evaluateTableJoinCost(ctx *CostContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
 	tableInfo TableInfoMap, opts *CostEstimateOptions) *MultiTableJoinCost {
 
 	if table == nil {
@@ -147,7 +147,7 @@ func evaluateTableJoinCost(ctx *costContext, indexes []*db.VirtualIndex, table *
 }
 
 // evaluateTableAccessForJoin evaluates access method for a single table in JOIN
-func evaluateTableAccessForJoin(ctx *costContext, tableName, alias string, joinCols []string,
+func evaluateTableAccessForJoin(ctx *CostContext, tableName, alias string, joinCols []string,
 	indexes []*db.VirtualIndex, tableInfo *db.TableInfo) *TableAccessInfo {
 
 	info := &TableAccessInfo{

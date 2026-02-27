@@ -111,27 +111,36 @@ type ExprCostResult struct {
 func EstimateCost80ForNewIndex(ctx *db.DBContext, vIndexes []*db.VirtualIndex, table *explain.VirtualTable,
 	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
 
-	costCtx := newCostContext(ctx)
-	return estimateCost80ForNewIndex(costCtx, vIndexes, table, tableInfo, opts)
-}
-
-func estimateCost80ForNewIndex(ctx *costContext, vIndexes []*db.VirtualIndex, table *explain.VirtualTable,
-	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
-	if opts == nil {
-		opts = DefaultCostEstimateOptions()
-	}
-	cost := &QueryCost{
-		JoinCosts: make([]JoinCost, 0),
-	}
-
+	costCtx := NewCostContext(ctx)
 	if table == nil || tableInfo.Len() == 0 || len(vIndexes) == 0 {
-		return cost
+		return &QueryCost{}
 	}
 
 	// 获取表统计信息
 	tableName := table.GetTable()
 	if tableName == nil {
-		return cost
+		return &QueryCost{}
+	}
+
+	indexes := make([]*db.VirtualIndex, len(vIndexes))
+	copy(indexes, vIndexes)
+
+	return estimateCost80ForNewIndex(costCtx, indexes, table, tableInfo, opts)
+}
+
+func EstimateCost80ForAllIndex(ctx *db.DBContext, vIndexes []*db.VirtualIndex, table *explain.VirtualTable,
+	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
+
+	costCtx := NewCostContext(ctx)
+
+	if table == nil || tableInfo.Len() == 0 || len(vIndexes) == 0 {
+		return &QueryCost{}
+	}
+
+	// 获取表统计信息
+	tableName := table.GetTable()
+	if tableName == nil {
+		return &QueryCost{}
 	}
 
 	indexes := make([]*db.VirtualIndex, len(vIndexes))
@@ -141,6 +150,26 @@ func estimateCost80ForNewIndex(ctx *costContext, vIndexes []*db.VirtualIndex, ta
 	tinfo := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
 	if tinfo != nil {
 		indexes = append(indexes, db.TableIndexesInfo2VirtualIndexes(tinfo.Indexes)...)
+	}
+
+	return estimateCost80ForNewIndex(costCtx, indexes, table, tableInfo, opts)
+}
+
+func estimateCost80ForNewIndex(ctx *CostContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
+	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
+	if opts == nil {
+		opts = DefaultCostEstimateOptions()
+	}
+	cost := &QueryCost{
+		JoinCosts: make([]JoinCost, 0),
+	}
+
+	// 获取表统计信息
+	tableName := table.GetTable()
+
+	// 从统计信息Map中查找对应表的统计信息
+	tinfo := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
+	if tinfo != nil {
 
 		// 评估所有虚拟索引，找到最佳访问方法。考虑Index Merge（Union和Intersection）
 		bestCost := evaluateBestIndexAccessCost(ctx, indexes, table.GetWhereDNF(), table.GetWhereExpr(), tinfo)
@@ -183,7 +212,7 @@ func estimateCost80ForNewIndex(ctx *costContext, vIndexes []*db.VirtualIndex, ta
 	return cost
 }
 
-func estimateSortGroupCost80(ctx *costContext, table *explain.VirtualTable, indexes []*db.VirtualIndex,
+func estimateSortGroupCost80(ctx *CostContext, table *explain.VirtualTable, indexes []*db.VirtualIndex,
 	tableInfo TableInfoMap, cost *QueryCost, tinfo *db.TableInfo) *QueryCost {
 
 	sortBufferSize := getSortBufferSize(ctx.DB)
@@ -356,7 +385,7 @@ func estimateSortGroupCost80(ctx *costContext, table *explain.VirtualTable, inde
 	return cost
 }
 
-func estimateTableSubqueryCost80(ctx *costContext,
+func estimateTableSubqueryCost80(ctx *CostContext,
 	table *explain.VirtualTable,
 	vIndexes []*db.VirtualIndex,
 	tableInfo TableInfoMap, cost *QueryCost, opts *CostEstimateOptions) *QueryCost {
@@ -428,7 +457,7 @@ func calcSortBufferRows(sortBufferSize int64, rowSize int64) int64 {
 }
 
 // evaluateBestIndexAccessCost 评估所有索引并返回最佳访问成本
-func evaluateBestIndexAccessCost(ctx *costContext, indexes []*db.VirtualIndex,
+func evaluateBestIndexAccessCost(ctx *CostContext, indexes []*db.VirtualIndex,
 	whereDNF *explain.DNFResult,
 	whereExpr parser.ExprNode, tableInfo *db.TableInfo) *QueryCost {
 	if whereExpr == nil || len(indexes) == 0 {
@@ -464,7 +493,7 @@ func evaluateBestIndexAccessCost(ctx *costContext, indexes []*db.VirtualIndex,
 //
 // 1. 如果所有 conjuncts 都能使用索引，考虑 Index Merge Union
 // 2. 否则，选择成本最低的单一访问方式
-func evaluateORConjunctsCost(ctx *costContext, conjunctResults []*ConjunctCostResult,
+func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostResult,
 	tableInfo *db.TableInfo) *QueryCost {
 	if len(conjunctResults) == 0 {
 		return nil
@@ -570,7 +599,7 @@ func estimateInMemoryBuffer(tableIndexSize int64, bufferPoolSize int64) float64 
 //   - pages: number of pages to read
 //   - dataFileLength: total data file size in bytes
 //   - bufferPoolSize: InnoDB buffer pool size from innodb_buffer_pool_size
-func pageReadCost(ctx *costContext, pages float64, dataFileLength int64, bufferPoolSize int64) float64 {
+func pageReadCost(ctx *CostContext, pages float64, dataFileLength int64, bufferPoolSize int64) float64 {
 	inMem := estimateInMemoryBuffer(dataFileLength, bufferPoolSize)
 	pagesInMem := pages * inMem
 	pagesOnDisk := pages - pagesInMem
@@ -593,7 +622,7 @@ func pageReadCost(ctx *costContext, pages float64, dataFileLength int64, bufferP
 // isEquality: true for equality lookups (col = val, col IN (...)), false for range scans
 // inRanges: number of ranges from IN condition expansion (default 1 for no IN)
 // indexSelectivity 表示通过索引扫描需要读取的行数比例
-func estimateSingleIndexCost80(ctx *costContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
+func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
 	indexSelectivity float64, estimatedRows int64, isEquality bool, inRanges ...int) *QueryCost {
 	// 获取 IN 展开的范围数，默认为 1
 	numRanges := 1
@@ -743,7 +772,7 @@ func estimateSingleIndexCost80(ctx *costContext, index *db.VirtualIndex, tableIn
 //   - For full index scan: read_time = 1 + total_rows (handler.h:4984-4987)
 //   - io_cost = read_time * page_read_cost(1.0)
 //   - cpu_cost = total_rows * row_evaluate_cost
-func estimateIndexScanCost80(ctx *costContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
+func estimateIndexScanCost80(ctx *CostContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
 	selectivity float64, estimatedRows int64, isCovering bool) *QueryCost {
 
 	tableRows := tableInfo.GetTableRows()
@@ -832,7 +861,7 @@ func estimateIndexScanCost80(ctx *costContext, index *db.VirtualIndex, tableInfo
 // For full table scan, MySQL EXPLAIN shows total rows to scan (not filtered rows).
 // We set EstimatedRows = tableRows to match MySQL EXPLAIN behavior.
 // The filtered row count is preserved in RowsProducedPerJoin.
-func estimateTableScanCost80(ctx *costContext, tableInfo *db.TableInfo,
+func estimateTableScanCost80(ctx *CostContext, tableInfo *db.TableInfo,
 	selectivity float64, filteredRows int64) *QueryCost {
 	tableRows := tableInfo.GetTableRows()
 
@@ -867,7 +896,7 @@ func estimateTableScanCost80(ctx *costContext, tableInfo *db.TableInfo,
 }
 
 // recalculateIndexCost recalculates index cost with new selectivity
-func recalculateIndexCost(ctx *costContext, result *ExprCostResult, tableInfo *db.TableInfo,
+func recalculateIndexCost(ctx *CostContext, result *ExprCostResult, tableInfo *db.TableInfo,
 	newSelectivity float64, newEstimatedRows int64) *QueryCost {
 	if result == nil || len(result.Indexes) == 0 {
 		return nil
@@ -888,7 +917,7 @@ func recalculateIndexCost(ctx *costContext, result *ExprCostResult, tableInfo *d
 
 // estimateSortCost80 calculates sort cost (MySQL 8.0)
 // Uses merge-sort algorithm cost model with consideration for sort buffer limits.
-func estimateSortCost80(ctx *costContext, rows int64, sortBufferRows int64) float64 {
+func estimateSortCost80(ctx *CostContext, rows int64, sortBufferRows int64) float64 {
 	if rows == 0 {
 		return 0
 	}
@@ -955,7 +984,7 @@ func estimateGroupedRows(table *explain.VirtualTable, tinfo *db.TableInfo, estim
 }
 
 // estimateGroupCost80 calculates group cost (MySQL 8.0)
-func estimateGroupCost80(ctx *costContext, rows int64, sortBufferRows int64) float64 {
+func estimateGroupCost80(ctx *CostContext, rows int64, sortBufferRows int64) float64 {
 	if rows == 0 {
 		return 0
 	}
@@ -969,7 +998,7 @@ func estimateGroupCost80(ctx *costContext, rows int64, sortBufferRows int64) flo
 	return sortCost
 }
 
-type costContext struct {
+type CostContext struct {
 	DB   *db.DBContext
 	Cost *costModel
 }
@@ -1075,11 +1104,11 @@ func newCostModel(version *util.MySQLVersion) *costModel {
 	return cm
 }
 
-// newCostContext 创建 costContext
+// NewCostContext 创建 CostContext
 // 优先从 MySQL 动态获取成本常量，如果获取失败则使用默认值
 // 注意：mysql.server_cost 和 mysql.engine_cost 表仅在 MySQL 5.7+ 中存在
 // MariaDB 使用不同的成本模型配置方式，暂时使用默认值
-func newCostContext(dbCtx *db.DBContext) *costContext {
+func NewCostContext(dbCtx *db.DBContext) *CostContext {
 	var version *util.MySQLVersion
 	if dbCtx != nil {
 		version = &dbCtx.Version
@@ -1088,7 +1117,7 @@ func newCostContext(dbCtx *db.DBContext) *costContext {
 	cm := newCostModel(version)
 
 	if dbCtx == nil || !dbCtx.ValidDB() {
-		return &costContext{
+		return &CostContext{
 			DB:   dbCtx,
 			Cost: cm,
 		}
@@ -1097,7 +1126,7 @@ func newCostContext(dbCtx *db.DBContext) *costContext {
 	// 检查 MySQL 版本，mysql.server_cost 和 mysql.engine_cost 仅在 MySQL 5.7+ 存在
 	// MariaDB 使用不同的成本模型，暂时使用默认值
 	if version == nil || !version.IsValid() || version.IsMariaDB() {
-		return &costContext{
+		return &CostContext{
 			DB:   dbCtx,
 			Cost: cm,
 		}
@@ -1105,7 +1134,7 @@ func newCostContext(dbCtx *db.DBContext) *costContext {
 
 	// MySQL 5.6 及更早版本没有这些系统表
 	if version.Major < 5 || (version.Major == 5 && version.Minor < 7) {
-		return &costContext{
+		return &CostContext{
 			DB:   dbCtx,
 			Cost: cm,
 		}
@@ -1160,7 +1189,7 @@ func newCostContext(dbCtx *db.DBContext) *costContext {
 		}
 	}
 
-	return &costContext{
+	return &CostContext{
 		DB:   dbCtx,
 		Cost: cm,
 	}

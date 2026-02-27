@@ -156,7 +156,7 @@ func canUseIndexMergeIntersection(left, right *ExprCostResult) bool {
 //   - candidates: A list of index candidates available for each OR branch (requires at least 2).
 //   - totalSelectivity: The total selectivity of the OR conditions (the probability union of each branch's selectivity).
 //   - estimatedRows: The estimated number of rows in the final result set.
-func estimateIndexMergeUnionCost(ctx *costContext, candidates []*IndexCandidate, tableInfo *db.TableInfo,
+func estimateIndexMergeUnionCost(ctx *CostContext, candidates []*IndexCandidate, tableInfo *db.TableInfo,
 	totalSelectivity float64, estimatedRows int64) *QueryCost {
 
 	if len(candidates) < 2 {
@@ -275,7 +275,7 @@ func estimateIndexMergeUnionCost(ctx *costContext, candidates []*IndexCandidate,
 // ==============================================================================
 
 // estimateIndexMergeIntersectionCost estimates cost for Index Merge Intersection
-func estimateIndexMergeIntersectionCost(ctx *costContext, left, right *ExprCostResult, tableInfo *db.TableInfo,
+func estimateIndexMergeIntersectionCost(ctx *CostContext, left, right *ExprCostResult, tableInfo *db.TableInfo,
 	combinedSelectivity float64, estimatedRows int64) *QueryCost {
 
 	if left == nil || right == nil || tableInfo == nil {

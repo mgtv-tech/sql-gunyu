@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -277,13 +278,7 @@ func collectFromDuplicatesRemovalToList(dr *ExplainDuplicatesRemoval, list *tabl
 	}
 }
 
-// ==============================================================================
-// virtualTableMappingExplain 主函数和递归绑定
-// ==============================================================================
-
 // virtualTableMappingExplain 将 EXPLAIN JSON 结果绑定到 VirtualTable 树
-// 参考 AnalyzeExplainToAbstractTable 函数的实现逻辑
-// 主要完成以下工作：
 // 1. 从 ExplainResult 中按顺序收集表访问信息（tableAccessList）
 // 2. 将 explain 中的 cost 信息和 table access 信息绑定到对应的 VirtualTable
 // 3. 递归处理子查询（WHERE 子查询、SELECT 子查询、派生表等）
@@ -963,11 +958,11 @@ func (b *VirtualTableBuilder) buildFromTableSource(ts *parser.TableSource, paren
 	switch source := ts.Source.(type) {
 	case *parser.TableName:
 		// 物理表
-		//vt := NewVirtualTable("", VTablePhysical)
 		parent.Type = VTablePhysical
 		parent.TableName = source
 		parent.RealName = source.Name
 		parent.Schema = source.Schema
+		parent.IndexHints = source.IndexHints
 		if ts.AsName.L != "" {
 			parent.Name = ts.AsName
 		} else {
@@ -987,6 +982,12 @@ func (b *VirtualTableBuilder) buildFromTableSource(ts *parser.TableSource, paren
 			}
 			vf := NewVirtualField(col, VFieldSelect)
 			parent.AvailableColumns.Add(vf)
+		}
+
+		// 从 ColumnProvider 获取主键列信息
+		pkCols := b.ColumnProvider.GetPrimaryKeyColumns(parent.GetSchemaL(), parent.GetRealNameL())
+		for _, pkCol := range pkCols {
+			parent.PKColumns.Add(strings.ToLower(pkCol))
 		}
 
 	case *parser.SelectStmt:
@@ -1112,6 +1113,65 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 	}
 	if vt.GroupFields.Len() > 0 {
 		vt.addToSelectFields(vt.GroupFields)
+	}
+
+	// 收集所有列名到 AllColumns
+	b.collectAllColumns(vt)
+}
+
+func (b *VirtualTableBuilder) collectAllColumns(vt *VirtualTable) {
+	if vt == nil {
+		return
+	}
+
+	// 从已解析的字段集合提取（SELECT * 已在 expandSelectStar 中展开）
+	addFieldSetToAllColumns(vt.SelectFields, vt.AllColumns)
+	addFieldSetToAllColumns(vt.WhereFields, vt.AllColumns)
+	addFieldSetToAllColumns(vt.OrderFields, vt.AllColumns)
+	addFieldSetToAllColumns(vt.GroupFields, vt.AllColumns)
+	addFieldSetToAllColumns(vt.JoinFields, vt.AllColumns)
+
+	// HAVING 表达式
+	if vt.Having != nil {
+		addColumnsToSet(extractColumnsFromExprCustom(vt.Having), vt.AllColumns)
+	}
+
+	// UPDATE SET 子句中的列
+	if s, ok := vt.StmtNode.(*parser.UpdateStmt); ok {
+		for _, assign := range s.List {
+			if assign.Column != nil && assign.Column.Name.L != "" {
+				vt.AllColumns.Add(assign.Column.Name.L)
+			}
+			if assign.Expr != nil {
+				addColumnsToSet(extractColumnsFromExprCustom(assign.Expr), vt.AllColumns)
+			}
+		}
+	}
+}
+
+// addFieldSetToAllColumns 从字段集合提取列名添加到 AllColumns
+func addFieldSetToAllColumns(fields *VirtualFieldSet, allCols *collections.SortedSet[string]) {
+	if fields == nil || fields.IsEmpty() {
+		return
+	}
+	for _, f := range fields.All() {
+		if f.Column != nil && f.Column.Name.L != "" {
+			allCols.Add(f.Column.Name.L)
+		}
+		for _, col := range f.Columns {
+			if col != nil && col.Name.L != "" {
+				allCols.Add(col.Name.L)
+			}
+		}
+	}
+}
+
+// addColumnsToSet 将列名添加到集合中
+func addColumnsToSet(cols []*parser.ColumnName, set *collections.SortedSet[string]) {
+	for _, col := range cols {
+		if col != nil && col.Name.L != "" {
+			set.Add(col.Name.L)
+		}
 	}
 }
 
@@ -1446,8 +1506,39 @@ func extractColumnsFromExprCustom(expr parser.ExprNode) []*parser.ColumnName {
 		for _, arg := range e.Args {
 			cols = append(cols, extractColumnsFromExprCustom(arg)...)
 		}
-	case *parser.ExistsSubqueryExpr, *parser.SubqueryExpr:
-		// 跳过子查询
+	case *parser.AggregateFuncExpr:
+		for _, arg := range e.Args {
+			cols = append(cols, extractColumnsFromExprCustom(arg)...)
+		}
+	case *parser.WindowFuncExpr:
+		for _, arg := range e.Args {
+			cols = append(cols, extractColumnsFromExprCustom(arg)...)
+		}
+	case *parser.FuncCastExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Expr)...)
+	case *parser.CaseExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Value)...)
+		for _, wc := range e.WhenClauses {
+			cols = append(cols, extractColumnsFromExprCustom(wc.Expr)...)
+			cols = append(cols, extractColumnsFromExprCustom(wc.Result)...)
+		}
+		cols = append(cols, extractColumnsFromExprCustom(e.ElseClause)...)
+	case *parser.PatternLikeOrIlikeExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Expr)...)
+		cols = append(cols, extractColumnsFromExprCustom(e.Pattern)...)
+	case *parser.PatternRegexpExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Expr)...)
+		cols = append(cols, extractColumnsFromExprCustom(e.Pattern)...)
+	case *parser.IsTruthExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Expr)...)
+	case *parser.RowExpr:
+		for _, val := range e.Values {
+			cols = append(cols, extractColumnsFromExprCustom(val)...)
+		}
+	case *parser.SetCollationExpr:
+		cols = append(cols, extractColumnsFromExprCustom(e.Expr)...)
+	case *parser.ExistsSubqueryExpr, *parser.SubqueryExpr, *parser.CompareSubqueryExpr:
+		// 跳过子查询（可能不是本表）
 	}
 
 	return cols

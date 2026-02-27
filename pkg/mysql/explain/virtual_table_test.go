@@ -42,6 +42,10 @@ func (p *mockColumnProvider) GetTableColumns(schema, tableName string) []string 
 	return p.tables[tableName]
 }
 
+func (p *mockColumnProvider) GetPrimaryKeyColumns(schema, tableName string) []string {
+	return nil
+}
+
 func TestBuildVirtualTable_SimpleSelect(t *testing.T) {
 	sql := "SELECT id, name FROM users WHERE age > 18"
 	stmt := parseSQLForTest(t, sql)
