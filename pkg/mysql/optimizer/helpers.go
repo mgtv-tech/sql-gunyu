@@ -137,7 +137,7 @@ func indexCoversConjunct(index *db.VirtualIndex, conj *explain.Conjunct, tableNa
 	}
 	firstCol := index.ColumnsL[0]
 	for _, op := range conj.OpConditions.Data() {
-		if (op.TableL == "" || op.TableL == tableNameL) && op.ColumnL == firstCol {
+		if (op.RealTableL == "" || op.RealTableL == tableNameL) && op.ColumnL == firstCol {
 			return true
 		}
 	}
@@ -230,8 +230,22 @@ func isMaterializedSubquery(sub *explain.ExplainAttachedSubquery) bool {
 
 // isFuncOrOp 检查表达式是否是函数调用或算术运算
 func isFuncOrOp(expr parser.ExprNode) bool {
-	switch expr.(type) {
-	case *parser.FuncCallExpr, *parser.BinaryOperationExpr, *parser.UnaryOperationExpr:
+	switch e := expr.(type) {
+	case *parser.FuncCallExpr:
+		return true
+	case *parser.BinaryOperationExpr:
+		return isArithmeticOp(e.Op)
+	case *parser.UnaryOperationExpr:
+		return true
+	}
+	return false
+}
+
+// isArithmeticOp 检查操作符是否是算术运算符
+func isArithmeticOp(op parser.Op) bool {
+	switch op {
+	case parser.OpPlus, parser.OpMinus, parser.OpMul, parser.OpDiv, parser.OpMod, parser.OpIntDiv,
+		parser.OpAnd, parser.OpOr, parser.OpXor, parser.OpLeftShift, parser.OpRightShift:
 		return true
 	}
 	return false

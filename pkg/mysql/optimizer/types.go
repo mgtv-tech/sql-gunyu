@@ -51,6 +51,7 @@ type IssueType string
 const (
 	// 索引相关
 	IssueFullTableScan       IssueType = "FULL_TABLE_SCAN"
+	IssueOptIndexScan        IssueType = "OPT_INDEX_SCAN"
 	IssueIndexNotUsed        IssueType = "INDEX_NOT_USED"
 	IssuePoorSelectivity     IssueType = "POOR_SELECTIVITY"
 	IssueExplainRowsTooMany  IssueType = "EXPLAIN_ROWS_TOO_MANY"
@@ -282,10 +283,11 @@ type RuleResult struct {
 
 // OptimizeResult SQL 优化分析报告
 type OptimizeResult struct {
-	SQL            string        `json:"sql"`
-	Issues         []*Issue      `json:"issues"`
-	CurrentCost    *CostSnapshot `json:"current_cost"`
-	TablesAnalyzed []string      `json:"tables_analyzed"`
+	SQL            string          `json:"sql"`
+	Issues         []*Issue        `json:"issues"`
+	CurrentCost    *CostSnapshot   `json:"current_cost"`
+	GlobalCost     *CostComparison `json:"global_cost,omitempty"` // 基于所有建议新索引的全局代价对比
+	TablesAnalyzed []string        `json:"tables_analyzed"`
 }
 
 // Sort 按严重程度降序排序 Issues，并按优先级降序排序每个 Issue 下的 Suggestions
@@ -342,6 +344,13 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 		result.CurrentCost = a.CurrentCost
 	} else {
 		result.CurrentCost = b.CurrentCost
+	}
+
+	// GlobalCost: 优先使用 a 的，b 作为补充
+	if a.GlobalCost != nil {
+		result.GlobalCost = a.GlobalCost
+	} else {
+		result.GlobalCost = b.GlobalCost
 	}
 
 	// 合并 TablesAnalyzed

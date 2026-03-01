@@ -138,11 +138,11 @@ var (
 var (
 	OptJoinFullScanMessage = &i18n.Message{
 		ID:    "OptJoinFullScanMessage",
-		Other: "Driven table {{.Table}} uses {{.AccessType}} access method in JOIN, estimated {{.Rows}} rows",
+		Other: "Table {{.Table}} uses {{.AccessType}} access method in JOIN, estimated {{.Rows}} rows",
 	}
 	OptJoinFullScanDetail = &i18n.Message{
 		ID:    "OptJoinFullScanDetail",
-		Other: "Driven table uses full table scan or full index scan, indicating JOIN condition column may lack an index",
+		Other: "Table uses full table scan or full index scan, indicating JOIN condition column may lack an index",
 	}
 	OptBadDriverTableMessage = &i18n.Message{
 		ID:    "OptBadDriverTableMessage",
@@ -529,7 +529,7 @@ var (
 var (
 	OptSugCreateIndexMessage = &i18n.Message{
 		ID:    "OptSugCreateIndexMessage",
-		Other: "Create composite index to cover query conditions",
+		Other: "Create index to cover query conditions",
 	}
 	OptSugCreateIndexActionMessage = &i18n.Message{
 		ID:    "OptSugCreateIndexActionMessage",

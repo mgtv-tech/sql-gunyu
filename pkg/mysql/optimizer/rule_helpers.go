@@ -12,13 +12,18 @@ import (
 
 // simpleIndexSuggestion 基于 issue 列信息生成简单索引建议
 func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) []*Suggestion {
+	indexCols := sanitizeIndexColumns(issue.Columns)
+	if len(indexCols) == 0 {
+		return nil
+	}
+
 	lang := ctx.Language
-	indexName := generateIndexName(tableName, issue.Columns)
-	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)", indexName, tableName, strings.Join(issue.Columns, ", "))
+	indexName := generateIndexName(tableName, indexCols)
+	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)", indexName, tableName, strings.Join(indexCols, ", "))
 	var basis string
 	if ctx != nil {
 		tableInfo := ctx.GetTableInfo(strings.ToLower(tableName))
-		basis = buildIndexBasis(tableInfo, issue.Columns)
+		basis = buildIndexBasis(tableInfo, indexCols)
 	}
 
 	return []*Suggestion{{
@@ -26,7 +31,7 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		IssueID: issue.ID,
 		Table:   tableName,
 		Message: locale.Localize(lang, OptSugSimpleIndexMessage, map[string]any{
-			"Columns": strings.Join(issue.Columns, ", "),
+			"Columns": strings.Join(indexCols, ", "),
 		}),
 		Basis: basis,
 		Actions: []*SugAction{{
@@ -36,7 +41,7 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		}},
 		Reason:       locale.Localize(lang, OptSugSimpleIndexReason, nil),
 		Priority:     calculatePriority(issue),
-		IndexColumns: issue.Columns,
+		IndexColumns: indexCols,
 	}}
 }
 
@@ -153,73 +158,13 @@ func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion 
 	return suggestions
 }
 
-// suggestNewIndexESR 使用 ESR 方式生成索引建议（复用 candidateIndexesForConjuncts 逻辑）
-func suggestNewIndexESR(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
-	tableName := issue.Table
-	if tableName == "" {
-		return nil
-	}
-
-	tableNameL := strings.ToLower(tableName)
-	tableInfo := ctx.GetTableInfo(tableNameL)
-	vt := findVTableForIssue(ctx, issue)
-
-	// 若找不到 vt 或无 WhereDNF，fallback 到简单建议
-	if vt == nil || vt.WhereDNF == nil || len(vt.WhereDNF.Conjuncts) == 0 {
-		if len(issue.Columns) > 0 {
-			return simpleIndexSuggestion(ctx, tableName, issue)
-		}
-		return nil
-	}
-
-	if tableInfo == nil {
-		if len(issue.Columns) > 0 {
-			return simpleIndexSuggestion(ctx, tableName, issue)
-		}
-		return nil
-	}
-
-	conjuncts := vt.WhereDNF.Conjuncts
-	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
-	ac := &AdvisorContext{AnalyzeContext: ctx}
-
-	candidates := candidateIndexesForConjuncts(ac, vt, tableInfo, conjuncts, existingIndexes)
-	if len(candidates) == 0 {
-		if len(issue.Columns) > 0 {
-			return simpleIndexSuggestion(ctx, tableName, issue)
-		}
-		return nil
-	}
-
-	var suggestions []*Suggestion
-	for _, c := range candidates {
-		sug := buildIndexSuggestion(ac, tableName, c, issue)
-		if sug != nil {
-			sug.Priority = calculatePriority(issue)
-			verified := verifyIndexCost(ctx, sug)
-			if verified != nil {
-				suggestions = append(suggestions, verified)
-			}
-		}
-	}
-
-	if len(suggestions) == 0 && len(issue.Columns) > 0 {
-		return simpleIndexSuggestion(ctx, tableName, issue)
-	}
-	return suggestions
-}
-
-// verifyIndexCost 对索引建议进行 What-If 代价验证
-func verifyIndexCost(ctx *AnalyzeContext, sug *Suggestion) *Suggestion {
-	if ctx == nil || !ctx.HasExplain() || ctx.CurrentCost == nil {
-		return sug
-	}
-	ac := &AdvisorContext{AnalyzeContext: ctx}
-	return ac.VerifyIndexCost(sug)
-}
-
 // generateIndexName 生成索引名
 func generateIndexName(tableName string, cols []string) string {
+	cols = sanitizeIndexColumns(cols)
+	if len(cols) == 0 {
+		return fmt.Sprintf("idx_%s", strings.ToLower(tableName))
+	}
+
 	shortCols := make([]string, len(cols))
 	for i, c := range cols {
 		// 截取列名前 10 个字符
@@ -235,6 +180,30 @@ func generateIndexName(tableName string, cols []string) string {
 		name = name[:64]
 	}
 	return name
+}
+
+// sanitizeIndexColumns 对索引列做标准化：
+// 1) trim 空白 2) 去空 3) case-insensitive 去重并保持首次出现顺序
+func sanitizeIndexColumns(cols []string) []string {
+	if len(cols) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]bool, len(cols))
+	result := make([]string, 0, len(cols))
+	for _, col := range cols {
+		col = strings.TrimSpace(col)
+		if col == "" {
+			continue
+		}
+		key := strings.ToLower(col)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, col)
+	}
+	return result
 }
 
 // calculatePriority 根据 Issue 严重程度计算建议优先级
@@ -277,7 +246,7 @@ func uniqueStrings(ss []string) []string {
 // VerifyIndexCost 对索引建议进行 What-If 代价验证
 // 改善不足时会标记为低优先级建议并附加原因
 func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
-	if ctx == nil || !ctx.HasExplain() || ctx.CurrentCost == nil {
+	if ctx == nil || !ctx.HasExplain() {
 		return sug
 	}
 
@@ -329,12 +298,15 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 		return sug
 	}
 
-	// 4. 计算改善比例
-	currentCost := ctx.CurrentCost.TotalCost
-	optimizedCost := newCost.TotalCost
-	improvement := improvementPercent(currentCost, optimizedCost)
-	reduced := rowsReduced(ctx.CurrentCost, newCost)
-	before := costSnapshotFromQueryCost(ctx.CurrentCost)
+	// 4. 计算改善比例：使用 per-table baseline 而非全局 ctx.CurrentCost，
+	// 避免在 JOIN/子查询中将全局代价与单表代价混淆
+	baselineCost := computeTableBaselineCost(ctx, vt, tableInfo)
+	if baselineCost == nil || baselineCost.TotalCost <= 0 {
+		return sug
+	}
+	improvement := improvementPercent(baselineCost.TotalCost, newCost.TotalCost)
+	reduced := rowsReduced(baselineCost, newCost)
+	before := costSnapshotFromQueryCost(baselineCost)
 	after := costSnapshotFromQueryCost(newCost)
 
 	// 5. 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明

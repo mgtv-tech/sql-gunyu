@@ -237,7 +237,7 @@ func (c *PushdownChecker) ComputePushdown(vt *VirtualTable) {
 
 // pushdownWhereFields 下推 WHERE 条件字段
 func (c *PushdownChecker) pushdownWhereFields(vt *VirtualTable) {
-	if vt.WhereFields == nil || vt.WhereFields.IsEmpty() {
+	if vt.WhereDNF == nil || len(vt.WhereDNF.Conjuncts) == 0 {
 		return
 	}
 
@@ -438,7 +438,16 @@ func (c *PushdownChecker) columnBelongsToChild(tableL, colL string, child *Virtu
 			child.SelectFields.ContainsColumn(colL)
 	}
 	// 有表名，检查是否匹配子表
-	return child.IsTable(tableL)
+	if child.IsTable(tableL) {
+		return true
+	}
+	// 递归检查子表的 children（处理嵌套 JOIN 场景）
+	for _, grandChild := range child.Children {
+		if c.columnBelongsToChild(tableL, colL, grandChild) {
+			return true
+		}
+	}
+	return false
 }
 
 // allColumnsInExprBelongToChild 检查表达式中的所有列是否都属于子表

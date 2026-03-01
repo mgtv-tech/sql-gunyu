@@ -716,6 +716,7 @@ func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualT
 	if stmt.Where != nil {
 		b.extractWhereFields(stmt.Where, vt)
 		vt.WhereDNF = ConvertToDNF(stmt.Where)
+		resolveWhereDNFRealTable(vt)
 		vt.WhereExpr = stmt.Where
 
 		// 提取 WHERE 子查询
@@ -731,6 +732,9 @@ func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualT
 	if stmt.GroupBy != nil {
 		b.extractGroupFields(stmt.GroupBy, vt)
 	}
+
+	// 解析 ORDER BY/GROUP BY 列的别名为真实表名
+	resolveOrderGroupFieldsRealTable(vt)
 
 	// 提取 HAVING
 	if stmt.Having != nil {
@@ -755,6 +759,7 @@ func (b *VirtualTableBuilder) buildFromDelete(stmt *parser.DeleteStmt) *VirtualT
 	if stmt.Where != nil {
 		b.extractWhereFields(stmt.Where, vt)
 		vt.WhereDNF = ConvertToDNF(stmt.Where)
+		resolveWhereDNFRealTable(vt)
 		vt.WhereExpr = stmt.Where
 	}
 
@@ -762,6 +767,9 @@ func (b *VirtualTableBuilder) buildFromDelete(stmt *parser.DeleteStmt) *VirtualT
 	if stmt.Order != nil {
 		b.extractOrderFields(stmt.Order, vt)
 	}
+
+	// 解析 ORDER BY 列的别名为真实表名
+	resolveOrderGroupFieldsRealTable(vt)
 
 	return vt
 }
@@ -781,6 +789,7 @@ func (b *VirtualTableBuilder) buildFromUpdate(stmt *parser.UpdateStmt) *VirtualT
 	if stmt.Where != nil {
 		b.extractWhereFields(stmt.Where, vt)
 		vt.WhereDNF = ConvertToDNF(stmt.Where)
+		resolveWhereDNFRealTable(vt)
 		vt.WhereExpr = stmt.Where
 	}
 
@@ -788,6 +797,9 @@ func (b *VirtualTableBuilder) buildFromUpdate(stmt *parser.UpdateStmt) *VirtualT
 	if stmt.Order != nil {
 		b.extractOrderFields(stmt.Order, vt)
 	}
+
+	// 解析 ORDER BY 列的别名为真实表名
+	resolveOrderGroupFieldsRealTable(vt)
 
 	return vt
 }
@@ -845,6 +857,9 @@ func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualT
 		b.extractOrderFields(stmt.OrderBy, vt)
 	}
 
+	// 解析 ORDER BY 列的别名为真实表名
+	resolveOrderGroupFieldsRealTable(vt)
+
 	// UNION 的 SELECT 字段来自第一个分支
 	if len(vt.Children) > 0 {
 		firstChild := vt.Children[0]
@@ -853,6 +868,67 @@ func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualT
 	}
 
 	return vt
+}
+
+// resolveWhereDNFRealTable 解析 WhereDNF 中 OpCondition 的 RealTableL
+// 遍历所有 OpCondition，利用 vt 的子表别名信息将 TableL（可能是别名）解析为真实表名
+func resolveWhereDNFRealTable(vt *VirtualTable) {
+	if vt.WhereDNF == nil {
+		return
+	}
+	for _, conj := range vt.WhereDNF.Conjuncts {
+		for _, cond := range conj.OpConditions.Data() {
+			if cond.TableL == "" {
+				continue
+			}
+			realName := resolveRealTableName(vt, cond.TableL)
+			if realName != "" {
+				cond.RealTableL = realName
+			}
+		}
+	}
+}
+
+// resolveRealTableName 在 VirtualTable 树中查找别名对应的真实表名
+func resolveRealTableName(vt *VirtualTable, aliasL string) string {
+	var result string
+	vt.Walk(func(t *VirtualTable) bool {
+		if result != "" {
+			return false
+		}
+		if t.Type == VTablePhysical && t.GetNameL() == aliasL {
+			result = t.GetRealNameL()
+			return false
+		}
+		return true
+	})
+	return result
+}
+
+// resolveOrderGroupFieldsRealTable 解析 OrderFields 和 GroupFields 中列的 ResolvedTable
+// 类似 resolveWhereDNFRealTable，将别名解析为真实表名
+func resolveOrderGroupFieldsRealTable(vt *VirtualTable) {
+	resolveFieldSetRealTable(vt, vt.OrderFields)
+	resolveFieldSetRealTable(vt, vt.GroupFields)
+}
+
+// resolveFieldSetRealTable 解析 VirtualFieldSet 中列的别名为真实表名
+func resolveFieldSetRealTable(vt *VirtualTable, fields *VirtualFieldSet) {
+	if fields == nil {
+		return
+	}
+	for _, f := range fields.All() {
+		if f.Column == nil || f.Column.ResolvedTable.L != "" {
+			continue
+		}
+		if f.Column.Table.L == "" {
+			continue
+		}
+		realName := resolveRealTableName(vt, f.Column.Table.L)
+		if realName != "" {
+			f.Column.ResolvedTable = parser.NewCIStr(realName)
+		}
+	}
 }
 
 // buildFromResultSetNode 从 ResultSetNode 构建虚拟表
@@ -938,6 +1014,9 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 			joinVt.AvailableColumns.MergeCloned(child.SelectFields)
 		}
 	}
+
+	// 解析 JoinFields 中列的别名为真实表名（设置 ResolvedTable）
+	resolveFieldSetRealTable(joinVt, joinVt.JoinFields)
 
 	// 如果父表是空的，直接使用 JOIN 表
 	if parent.Type == VTableSubquery && parent.GetRealNameL() == "" &&
@@ -1089,6 +1168,73 @@ func (b *VirtualTableBuilder) extractGroupFields(groupBy *parser.GroupByClause, 
 	}
 }
 
+// distributeJoinFieldsToChildren 将 VTableJoin 的 JoinFields 分发到直接子表的 JoinFields
+// 根据字段归属分发到子表：每个字段只在当前 JOIN 节点分发一次。
+func distributeJoinFieldsToChildren(vt *VirtualTable) {
+	if vt == nil || vt.JoinInfo == nil || vt.JoinFields.IsEmpty() || len(vt.Children) == 0 {
+		return
+	}
+
+	// 按归属分发到对应 child（包括 JOIN ON 与 USING，以及上层传播下来的字段）
+	vt.JoinFields.ForEach(func(field *VirtualField) bool {
+		if field == nil || field.Column == nil {
+			return true
+		}
+		for _, child := range vt.Children {
+			if fieldBelongsToVirtualTable(field.Column, child) {
+				cloned := field.Clone()
+				child.JoinFields.Add(cloned)
+			}
+		}
+		return true
+	})
+}
+
+// fieldBelongsToVirtualTable 判断列是否属于指定虚拟表（递归检查子表）
+func fieldBelongsToVirtualTable(col *parser.ColumnName, vt *VirtualTable) bool {
+	if col == nil || vt == nil {
+		return false
+	}
+
+	tableL := col.Table.L
+	if col.ResolvedTable.L != "" {
+		tableL = col.ResolvedTable.L
+	}
+	if tableL == "" {
+		// 没有表名，尝试按列名在 AvailableColumns 中查找
+		return vt.AvailableColumns.ContainsColumn(col.Name.L)
+	}
+
+	// 直接匹配当前表
+	if vt.IsTable(tableL) {
+		return true
+	}
+
+	// 递归检查子表
+	for _, child := range vt.Children {
+		if fieldBelongsToVirtualTable(col, child) {
+			return true
+		}
+	}
+	return false
+}
+
+// propagateJoinFields 递归传播 JoinFields 到嵌套子表。
+// 单通路 DFS：每个 JOIN 节点只执行一次分发，避免双路径重复写入。
+func propagateJoinFields(vt *VirtualTable) {
+	if vt == nil {
+		return
+	}
+
+	if vt.Type == VTableJoin && len(vt.Children) > 0 && !vt.JoinFields.IsEmpty() {
+		distributeJoinFieldsToChildren(vt)
+	}
+
+	for _, child := range vt.Children {
+		propagateJoinFields(child)
+	}
+}
+
 // postProcess 后处理：展开 SELECT *，检测阻止标志，计算下推
 func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 	if vt == nil {
@@ -1096,6 +1242,9 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 	}
 
 	b.postProcessSelectFields(vt)
+
+	// 递归传播 JoinInfo.Columns（处理多层 JOIN 嵌套）
+	propagateJoinFields(vt)
 
 	// 检测阻止下推标志
 	detectBlockFlags(vt)

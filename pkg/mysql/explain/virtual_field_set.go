@@ -1,5 +1,7 @@
 package explain
 
+import "strings"
+
 // VirtualFieldSet 字段集合，支持按名字查询
 type VirtualFieldSet struct {
 	fields []*VirtualField
@@ -48,9 +50,44 @@ func (s *VirtualFieldSet) Add(f *VirtualField) {
 	if f == nil {
 		return
 	}
+	if s.containsDuplicateJoinField(f) {
+		return
+	}
 
 	s.fields = append(s.fields, f)
 	s.updateIndex(f)
+}
+
+func (s *VirtualFieldSet) containsDuplicateJoinField(f *VirtualField) bool {
+	if f == nil || (f.FieldType != VFieldJoinOn && f.FieldType != VFieldUsing) || f.Column == nil {
+		return false
+	}
+
+	for _, existing := range s.fields {
+		if sameJoinField(existing, f) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameJoinField(a, b *VirtualField) bool {
+	if a == nil || b == nil || a.Column == nil || b.Column == nil {
+		return false
+	}
+	if a.FieldType != b.FieldType {
+		return false
+	}
+	if !strings.EqualFold(a.Schema(), b.Schema()) {
+		return false
+	}
+	if !strings.EqualFold(a.Table(), b.Table()) {
+		return false
+	}
+	if !strings.EqualFold(a.Name(), b.Name()) {
+		return false
+	}
+	return strings.EqualFold(a.SelectAlias, b.SelectAlias)
 }
 
 // AddAll 添加多个字段

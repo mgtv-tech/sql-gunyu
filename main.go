@@ -20,7 +20,26 @@ func main() {
 	}
 	defer agent.Close()
 
-	sql := "select * from users where name>'ken'"
+	sql := `
+SELECT 
+    l.id, l.created_at, l.log_text,
+    u.name, u.city,
+    o.id AS related_order_id,
+    o.amount
+FROM logs l
+INNER JOIN users u 
+    ON l.log_text REGEXP CONCAT('[[:<:]]user_id[[:>:]]\\s*[=:]\\s*', u.id, '\\b')
+LEFT JOIN orders o 
+    ON o.user_id = u.id 
+    AND o.created_at BETWEEN DATE_SUB(l.created_at, INTERVAL 5 MINUTE) 
+                         AND DATE_ADD(l.created_at, INTERVAL 5 MINUTE)
+WHERE l.created_at >= '2025-11-01'
+  AND l.created_at < '2026-01-01'
+  AND l.log_text LIKE '%error%'
+  AND l.log_text LIKE '%payment%'
+ORDER BY l.created_at DESC
+LIMIT 100;
+`
 	explain, err := agent.ExplainSQL(ctx, sql)
 	if err != nil {
 		log.Fatalf("explain sql failed: %v", err)

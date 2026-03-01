@@ -49,4 +49,8 @@ const (
 	// MySQL: MIN(#items * SEL(=), 0.5) 中的 0.5
 	// 参考 WL#6635: IN (list) 的选择性公式
 	IN_MAX_FILTER = 0.5
+
+	// defaultInListSize - SQL 指纹中 IN 列表的启发式大小
+	// SQL 指纹会将 IN (1,2,3) 参数化，无法获取实际值个数，使用此默认值
+	defaultInListSize = 5
 )

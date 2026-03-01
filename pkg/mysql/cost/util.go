@@ -190,7 +190,7 @@ func matchCompositeIndex(expr parser.ExprNode, index *db.VirtualIndex, tableInfo
 		}
 
 		// Verify table matches (for multi-table queries)
-		if index.TableL != "" && cond.TableL != "" && cond.TableL != index.TableL {
+		if index.TableL != "" && cond.RealTableL != "" && cond.RealTableL != index.TableL {
 			// Table mismatch, stop here
 			match.TotalUsableColumns = match.MatchedPrefixLen
 			break

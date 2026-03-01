@@ -22,6 +22,7 @@ type CandidateIndexColumnType int
 const (
 	CandidateIndexColumnTypeEq CandidateIndexColumnType = iota
 	CandidateIndexColumnTypeJoin
+	CandidateIndexColumnTypeIn // IN 条件：MySQL 视为多个单点等值范围，不截断 key part 链
 	CandidateIndexColumnTypeRange
 	CandidateIndexColumnTypeSort
 	CandidateIndexColumnTypeGroup
@@ -58,6 +59,26 @@ func FastEstimateSelectivityForCandidate(ctx *CostContext, index *CandidateIndex
 			}
 			if ndv > 1 && tableRows > 0 {
 				selectivity *= 1.0 / float64(ndv)
+			} else {
+				selectivity *= COND_FILTER_EQUALITY
+			}
+
+		case CandidateIndexColumnTypeIn:
+			// IN 视为多个单点等值范围，选择性 ≈ defaultInListSize / NDV
+			// 不截断 key part 链（与 Eq 一致），继续处理后续列
+			ndv := int64(0)
+			if tableInfo != nil {
+				cs := tableInfo.GetColumnStats(col.NameL)
+				if cs != nil {
+					ndv = cs.GetDistinctCount()
+				}
+			}
+			if ndv > 1 {
+				sel := float64(defaultInListSize) / float64(ndv)
+				if sel > IN_MAX_FILTER {
+					sel = IN_MAX_FILTER
+				}
+				selectivity *= sel
 			} else {
 				selectivity *= COND_FILTER_EQUALITY
 			}
@@ -116,9 +137,10 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 		bufferPoolSize = tableInfo.Stats.GetBufferPoolSize()
 	}
 
-	// 判断访问方式：第一列是 Eq/Join → ref；否则 → range
+	// 判断访问方式：第一列是 Eq/Join/In → ref；否则 → range
 	isRef := index.Columns[0].Type == CandidateIndexColumnTypeEq ||
-		index.Columns[0].Type == CandidateIndexColumnTypeJoin
+		index.Columns[0].Type == CandidateIndexColumnTypeJoin ||
+		index.Columns[0].Type == CandidateIndexColumnTypeIn
 
 	// I/O 成本
 	var ioCost float64
@@ -144,8 +166,8 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 		rangeEncountered := false
 		for _, col := range index.Columns {
 			switch col.Type {
-			case CandidateIndexColumnTypeEq, CandidateIndexColumnTypeJoin:
-				// Eq/Join 列产生常量前缀，不影响有序性判断
+			case CandidateIndexColumnTypeEq, CandidateIndexColumnTypeJoin, CandidateIndexColumnTypeIn:
+				// Eq/Join/In 列产生常量前缀，不截断有序性
 			case CandidateIndexColumnTypeRange:
 				rangeEncountered = true
 			case CandidateIndexColumnTypeSort:

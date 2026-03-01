@@ -40,15 +40,16 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// 1. 提取 conjunct 中的列分类
 	cc, _ := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Config)
-	if cc == nil || (len(cc.eqCols) == 0 && len(cc.rangeCols) == 0) {
+	if cc == nil || (len(cc.eqCols) == 0 && len(cc.inCols) == 0 && len(cc.rangeCols) == 0) {
 		return nil
 	}
 
 	// 2. 生成 ESR / ERS 候选列名序列
-	esrCols, esrCoveringCols := generateESRCandidate(pt, cc, ctx.Config, supportsDescIdx)
+	tableRows := tableInfo.GetTableRows()
+	esrCols, esrCoveringCols := generateESRCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
 	var ersCols, ersCoveringCols []string
 	if len(cc.sortCols) > 0 && len(cc.rangeCols) > 0 {
-		ersCols, ersCoveringCols = generateERSCandidate(pt, cc, ctx.Config, supportsDescIdx)
+		ersCols, ersCoveringCols = generateERSCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
 	}
 	esrCols = append(esrCols, esrCoveringCols...)
 	ersCols = append(ersCols, ersCoveringCols...)
@@ -320,6 +321,10 @@ func buildCandidateIndexColumns(colNames []string, cc *classifiedColumns) *cost.
 	for _, c := range cc.eqCols {
 		eqSet[strings.ToLower(c.name)] = true
 	}
+	inSet := make(map[string]bool)
+	for _, c := range cc.inCols {
+		inSet[strings.ToLower(c.name)] = true
+	}
 	rangeSet := make(map[string]bool)
 	for _, c := range cc.rangeCols {
 		rangeSet[strings.ToLower(c.name)] = true
@@ -341,6 +346,8 @@ func buildCandidateIndexColumns(colNames []string, cc *classifiedColumns) *cost.
 		switch {
 		case eqSet[nameL]:
 			colType = cost.CandidateIndexColumnTypeEq
+		case inSet[nameL]:
+			colType = cost.CandidateIndexColumnTypeIn
 		case rangeSet[nameL]:
 			colType = cost.CandidateIndexColumnTypeRange
 		case groupSet[nameL]:
@@ -444,7 +451,7 @@ func computeCandidateCNFCoverage(columns []string, conjuncts []*explain.Conjunct
 			continue
 		}
 		for _, op := range conj.OpConditions.Data() {
-			if (op.TableL == "" || strings.EqualFold(op.TableL, tableNameL)) &&
+			if (op.RealTableL == "" || strings.EqualFold(op.RealTableL, tableNameL)) &&
 				strings.EqualFold(op.ColumnL, firstColL) {
 				covered = append(covered, idx)
 				break
@@ -966,8 +973,13 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		c.vIndex = newVIndexes[i]
 		c.eliminatesFS = !combinedCost.NeedsSorting
 
-		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang)
-		sug := buildIndexSuggestion(ctx, tableNameO, c, issue)
+		issueType := IssueFullTableScan
+		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
+			issueType = IssueOptIndexScan
+		}
+
+		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, issueType)
+		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
 		if sug != nil {
 			issue.Suggestions = append(issue.Suggestions, sug)
 		}
@@ -978,12 +990,12 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue
-func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string) *Issue {
+func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, issueType IssueType) *Issue {
 	return &Issue{
 		ID:       nextIssueID("OPT"),
 		Source:   SourceExplain,
 		Category: IssueCategoryIndex,
-		Type:     IssueFullTableScan,
+		Type:     issueType,
 		Severity: SeverityError,
 		Table:    tableNameO,
 		Message: locale.Localize(lang, OptMissingIndexMessage, map[string]interface{}{

@@ -50,7 +50,7 @@ func (c *Conjunct) GetEqConds() []*OpCondition {
 func (c *Conjunct) getOpCondition(tableL, columnL string, code OpConditionCode) []*OpCondition {
 	var conds []*OpCondition
 	for _, cond := range c.OpConditions.Data() {
-		if (cond.TableL != "" && tableL != "" && cond.TableL != tableL) || (columnL != "" && cond.ColumnL != columnL) || cond.Code != code {
+		if (cond.RealTableL != "" && tableL != "" && cond.RealTableL != tableL) || (columnL != "" && cond.ColumnL != columnL) || cond.Code != code {
 			continue
 		}
 		conds = append(conds, cond)
@@ -140,14 +140,15 @@ func NewConjunct() *Conjunct {
 
 // OpCondition
 type OpCondition struct {
-	SchemaL  string
-	ColumnL  string
-	TableL   string
-	Op       parser.Op
-	Code     OpConditionCode
-	Value    any
-	Expr     parser.ExprNode
-	Pushdown bool
+	SchemaL    string
+	ColumnL    string
+	TableL     string
+	RealTableL string // 真实表名（小写），当 TableL 是别名时存储对应的真实表名
+	Op         parser.Op
+	Code       OpConditionCode
+	Value      any
+	Expr       parser.ExprNode
+	Pushdown   bool
 }
 
 type OpConditionCode int
@@ -157,17 +158,19 @@ const (
 	OpConditionCodeIn
 	OpConditionCodeRange
 	OpConditionCodeLike
+	OpConditionCodeLikeWild // 前缀通配符 LIKE（如 '%paid%'），无法用于索引前缀扫描
 	OpConditionCodeOther
 )
 
 func (c *OpCondition) Clone() *OpCondition {
 	return &OpCondition{
-		ColumnL:  c.ColumnL,
-		TableL:   c.TableL,
-		Op:       c.Op,
-		Value:    c.Value,
-		Expr:     c.Expr,
-		Pushdown: c.Pushdown,
+		ColumnL:    c.ColumnL,
+		TableL:     c.TableL,
+		RealTableL: c.RealTableL,
+		Op:         c.Op,
+		Value:      c.Value,
+		Expr:       c.Expr,
+		Pushdown:   c.Pushdown,
 	}
 }
 

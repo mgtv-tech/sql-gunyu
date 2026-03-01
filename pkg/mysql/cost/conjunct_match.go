@@ -175,7 +175,7 @@ func matchCompositeIndexForConjunct(conjunct *explain.Conjunct, index *db.Virtua
 		if len(eqConds) > 0 {
 			for _, cond := range eqConds {
 				// 验证表名匹配（多表查询）
-				if cond.TableL != "" && cond.TableL != index.TableL {
+				if cond.RealTableL != "" && cond.RealTableL != index.TableL {
 					match.TotalUsableColumns = match.MatchedPrefixLen
 					continue
 				}

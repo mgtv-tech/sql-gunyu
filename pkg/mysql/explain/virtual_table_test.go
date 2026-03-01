@@ -296,6 +296,46 @@ func TestVirtualFieldSet_FilterByType(t *testing.T) {
 	}
 }
 
+func TestVirtualFieldSet_Add_DedupJoinFields(t *testing.T) {
+	set := NewVirtualFieldSet()
+
+	col := &parser.ColumnName{
+		Table:         parser.NewCIStr("users"),
+		Name:          parser.NewCIStr("id"),
+		ResolvedTable: parser.NewCIStr("users"),
+		ResolvedName:  parser.NewCIStr("id"),
+	}
+
+	set.Add(NewVirtualField(col, VFieldJoinOn))
+	set.Add(NewVirtualField(col, VFieldJoinOn))
+	if set.Len() != 1 {
+		t.Fatalf("expected join-on duplicate to be deduplicated, got %d", set.Len())
+	}
+
+	// 不同 Join 类型不去重
+	set.Add(NewVirtualField(col, VFieldUsing))
+	if set.Len() != 2 {
+		t.Fatalf("expected different join field type to keep both, got %d", set.Len())
+	}
+}
+
+func TestVirtualFieldSet_Add_KeepDuplicateSelectFields(t *testing.T) {
+	set := NewVirtualFieldSet()
+
+	col := &parser.ColumnName{
+		Table:         parser.NewCIStr("users"),
+		Name:          parser.NewCIStr("id"),
+		ResolvedTable: parser.NewCIStr("users"),
+		ResolvedName:  parser.NewCIStr("id"),
+	}
+
+	set.Add(NewVirtualField(col, VFieldSelect))
+	set.Add(NewVirtualField(col, VFieldSelect))
+	if set.Len() != 2 {
+		t.Fatalf("expected select duplicates to be preserved, got %d", set.Len())
+	}
+}
+
 func TestPushdownChecker_CanPushdownWhere(t *testing.T) {
 	checker := NewPushdownChecker()
 
@@ -447,9 +487,9 @@ func TestPushdownChecker_WhereDNFPushdown(t *testing.T) {
 	}
 
 	child := vt.Children[0]
-	// 子表应该收到下推的条件
-	if child.WhereFields.IsEmpty() {
-		t.Error("expected child WhereFields not empty after pushdown")
+	// 子表应该收到下推的 DNF 条件
+	if child.WhereDNF == nil || len(child.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected child WhereDNF not empty after pushdown")
 	}
 }
 
@@ -483,14 +523,65 @@ func TestPushdownChecker_WhereDNFPushdown_Join(t *testing.T) {
 
 	// 检查左表（users）的下推条件
 	leftChild := vt.Children[0]
-	if leftChild.WhereFields.IsEmpty() {
-		t.Error("expected left child (users) WhereFields not empty")
+	if leftChild.WhereDNF == nil || len(leftChild.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected left child (users) WhereDNF not empty")
 	}
 
 	// 检查右表（orders）的下推条件
 	rightChild := vt.Children[1]
-	if rightChild.WhereFields.IsEmpty() {
-		t.Error("expected right child (orders) WhereFields not empty")
+	if rightChild.WhereDNF == nil || len(rightChild.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected right child (orders) WhereDNF not empty")
+	}
+}
+
+func TestPushdownChecker_WhereDNFPushdown_NestedJoin(t *testing.T) {
+	// 测试 3 表嵌套 JOIN 场景：WHERE 条件应能穿透内层 JOIN 节点下推到物理表
+	// 树结构: root(join_2) -> [inner_join(join_1) -> [t1, t2], t3]
+	sql := "SELECT * FROM t1 JOIN t2 ON t1.a = t2.x JOIN t3 ON t1.a = t3.d WHERE t1.b = 1 AND t3.e = 2"
+	stmt := parseSQLForTest(t, sql)
+
+	builder := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider())
+
+	vt, err := builder.BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	if vt.Type != VTableJoin {
+		t.Errorf("expected VTableJoin, got %v", vt.Type)
+	}
+
+	// 验证父表有 WhereDNF
+	if vt.WhereDNF == nil {
+		t.Fatal("expected WhereDNF not nil")
+	}
+
+	if len(vt.Children) != 2 {
+		t.Fatalf("expected 2 children, got %d", len(vt.Children))
+	}
+
+	// 左子表应该是内层 JOIN（包含 t1 和 t2）
+	innerJoin := vt.Children[0]
+	if innerJoin.Type != VTableJoin {
+		t.Errorf("expected inner child to be VTableJoin, got %v", innerJoin.Type)
+	}
+
+	// 右子表应该是 t3
+	t3 := vt.Children[1]
+	if !t3.IsTable("t3") {
+		t.Errorf("expected right child to be t3, got %s", t3.GetNameL())
+	}
+
+	// 验证 t3 收到了 WhereDNF 下推条件 (t3.e = 2)
+	if t3.WhereDNF == nil || len(t3.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected t3 to receive pushed WhereDNF (t3.e = 2)")
+	}
+
+	// 验证内层 JOIN 收到了 WhereDNF 下推条件 (t1.b = 1)
+	// columnBelongsToChild 递归后，t1.b = 1 应能穿透 inner_join 到达
+	if innerJoin.WhereDNF == nil || len(innerJoin.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected inner join to receive pushed WhereDNF (t1.b = 1)")
 	}
 }
 
@@ -517,7 +608,159 @@ func TestPushdownChecker_WhereDNFPushdown_LeftJoin(t *testing.T) {
 
 	// 左表应该收到下推条件
 	leftChild := vt.Children[0]
-	if leftChild.WhereFields.IsEmpty() {
-		t.Error("expected left child WhereFields not empty in LEFT JOIN")
+	if leftChild.WhereDNF == nil || len(leftChild.WhereDNF.Conjuncts) == 0 {
+		t.Error("expected left child WhereDNF not empty in LEFT JOIN")
+	}
+}
+
+func TestPushdownChecker_WhereDNFPushdown_NestedLeftJoinToPhysical(t *testing.T) {
+	// 测试嵌套 LEFT JOIN 场景：
+	// root(left join) -> [inner join(t1,t2), t3]
+	// WHERE t1.b 条件应继续下推到 t1 物理表，不应停留在 inner join 节点
+	sql := "SELECT * FROM t1 JOIN t2 ON t1.a = t2.x LEFT JOIN t3 ON t2.x = t3.d WHERE t1.b > 1 AND t1.b < 10"
+	stmt := parseSQLForTest(t, sql)
+
+	builder := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider())
+
+	vt, err := builder.BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	if vt.Type != VTableJoin {
+		t.Fatalf("expected root VTableJoin, got %v", vt.Type)
+	}
+	if len(vt.Children) != 2 {
+		t.Fatalf("expected root has 2 children, got %d", len(vt.Children))
+	}
+
+	innerJoin := vt.Children[0]
+	if innerJoin.Type != VTableJoin {
+		t.Fatalf("expected left child to be inner join, got %v", innerJoin.Type)
+	}
+	if len(innerJoin.Children) != 2 {
+		t.Fatalf("expected inner join has 2 children, got %d", len(innerJoin.Children))
+	}
+
+	t1 := innerJoin.Children[0]
+	if !t1.IsTable("t1") {
+		t.Fatalf("expected inner left child t1, got %s", t1.GetNameL())
+	}
+
+	if t1.WhereDNF == nil || len(t1.WhereDNF.Conjuncts) == 0 {
+		t.Fatal("expected t1 to receive pushed WhereDNF")
+	}
+
+	foundT1B := false
+	for _, conj := range t1.WhereDNF.Conjuncts {
+		for _, cond := range conj.OpConditions.Data() {
+			if cond.ColumnL == "b" {
+				foundT1B = true
+				break
+			}
+		}
+		if foundT1B {
+			break
+		}
+	}
+	if !foundT1B {
+		t.Error("expected pushed WhereDNF on t1 contains condition on column b")
+	}
+}
+
+func TestBuildVirtualTable_JoinFieldsDedupInSameOnExpr(t *testing.T) {
+	sql := `SELECT *
+FROM users u
+JOIN orders o
+  ON u.id = o.user_id
+ AND o.created_at BETWEEN DATE_SUB(o.created_at, INTERVAL 5 MINUTE)
+                     AND DATE_ADD(o.created_at, INTERVAL 5 MINUTE)`
+	stmt := parseSQLForTest(t, sql)
+
+	builder := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider())
+
+	vt, err := builder.BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+	if vt.Type != VTableJoin {
+		t.Fatalf("expected VTableJoin, got %v", vt.Type)
+	}
+
+	countCreatedAt := 0
+	for _, f := range vt.JoinFields.All() {
+		if f.Column != nil && f.Column.GetColumnNameL() == "created_at" {
+			countCreatedAt++
+		}
+	}
+	if countCreatedAt != 1 {
+		t.Fatalf("expected created_at appears once in root JoinFields, got %d", countCreatedAt)
+	}
+}
+
+func TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation(t *testing.T) {
+	sql := "SELECT * FROM t1 JOIN t2 ON t1.a = t2.x JOIN t3 ON t1.a = t3.d"
+	stmt := parseSQLForTest(t, sql)
+
+	builder := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider())
+
+	vt, err := builder.BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+	if vt.Type != VTableJoin || len(vt.Children) != 2 {
+		t.Fatalf("expected root join with 2 children")
+	}
+
+	innerJoin := vt.Children[0]
+	if innerJoin.Type != VTableJoin {
+		t.Fatalf("expected left child to be inner join, got %v", innerJoin.Type)
+	}
+
+	countT1A := 0
+	for _, f := range innerJoin.JoinFields.All() {
+		if f.Column != nil &&
+			f.Column.GetTableNameL() == "t1" &&
+			f.Column.GetColumnNameL() == "a" {
+			countT1A++
+		}
+	}
+	if countT1A != 1 {
+		t.Fatalf("expected t1.a appears once in inner join JoinFields, got %d", countT1A)
+	}
+}
+
+func TestBuildVirtualTable_UsingFieldsDistributedToBothChildren(t *testing.T) {
+	sql := "SELECT * FROM users JOIN orders USING(id)"
+	stmt := parseSQLForTest(t, sql)
+
+	builder := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider())
+
+	vt, err := builder.BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+	if vt.Type != VTableJoin || len(vt.Children) != 2 {
+		t.Fatalf("expected root join with 2 children")
+	}
+
+	countUsingA := func(fields *VirtualFieldSet) int {
+		c := 0
+		for _, f := range fields.All() {
+			if f.FieldType == VFieldUsing && f.Name() == "id" {
+				c++
+			}
+		}
+		return c
+	}
+
+	leftCnt := countUsingA(vt.Children[0].JoinFields)
+	rightCnt := countUsingA(vt.Children[1].JoinFields)
+	if leftCnt != 1 || rightCnt != 1 {
+		t.Fatalf("expected USING(id) distributed once to each child, got left=%d right=%d", leftCnt, rightCnt)
 	}
 }

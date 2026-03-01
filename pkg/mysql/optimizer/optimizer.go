@@ -134,6 +134,10 @@ func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, e
 		CurrentCost:    costSnapshotFromQueryCost(ctx.CurrentCost),
 		TablesAnalyzed: extractTableNames(ctx),
 	}
+
+	// 7. 基于所有建议的新索引，计算全局代价对比
+	result.GlobalCost = computeGlobalCostComparison(ctx, issues)
+
 	result.Sort()
 	return result, nil
 }
@@ -331,6 +335,133 @@ func getSelectStmt(ctx *AnalyzeContext) *parser.SelectStmt {
 	}
 	sel, _ := ctx.Stmt.(*parser.SelectStmt)
 	return sel
+}
+
+// computeGlobalCostComparison 基于所有建议的新索引，计算全局代价对比
+// Before = ctx.CurrentCost（EXPLAIN 的真实全局代价）
+// After = ctx.CurrentCost - Σ(per_table_baseline - per_table_optimized)
+// 即用真实全局代价作为基准，减去每个表的 per-table 估算节省量
+func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComparison {
+	if ctx == nil || ctx.CurrentCost == nil || ctx.CurrentCost.TotalCost <= 0 || ctx.VTable == nil {
+		return nil
+	}
+
+	// 1. 收集所有建议的新索引，按表分组
+	type tableIndex struct {
+		table   string
+		columns []string
+	}
+	var newIndexes []tableIndex
+	seen := make(map[string]bool)
+	for _, issue := range issues {
+		for _, sug := range issue.Suggestions {
+			if len(sug.IndexColumns) == 0 || sug.Table == "" {
+				continue
+			}
+			if !sug.HasIndexAction() {
+				continue
+			}
+			key := strings.ToLower(sug.Table) + "|" + strings.Join(sug.IndexColumns, ",")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			newIndexes = append(newIndexes, tableIndex{table: sug.Table, columns: sug.IndexColumns})
+		}
+	}
+	if len(newIndexes) == 0 {
+		return nil
+	}
+
+	// 2. 按表分组
+	tableNewIndexes := make(map[string][]tableIndex)
+	for _, idx := range newIndexes {
+		tableL := strings.ToLower(idx.table)
+		tableNewIndexes[tableL] = append(tableNewIndexes[tableL], idx)
+	}
+
+	// 3. 对每个表计算 per-table delta（baseline - optimized），汇总节省量
+	totalCostDelta := float64(0)
+	totalRowsDelta := int64(0)
+	evaluated := false
+
+	for tableL, indexes := range tableNewIndexes {
+		tableInfo := ctx.TableInfos[tableL]
+		if tableInfo == nil || tableInfo.Stats == nil {
+			continue
+		}
+
+		pt := findVTableForTable(ctx.VTable, tableL)
+		if pt == nil {
+			continue
+		}
+
+		advCtx := &AdvisorContext{AnalyzeContext: ctx}
+
+		// baseline: 仅现有索引
+		existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+		baselineCost := evaluateCostWithIndexes(advCtx, existingIndexes, pt, tableInfo, false)
+		if baselineCost == nil || baselineCost.TotalCost <= 0 {
+			continue
+		}
+
+		// optimized: 现有索引 + 所有新建议索引
+		allIndexes := make([]*db.VirtualIndex, len(existingIndexes))
+		copy(allIndexes, existingIndexes)
+		for _, idx := range indexes {
+			vIndex, err := db.CreateVirtualIndex(idx.table, idx.columns, tableInfo.Stats, false)
+			if err != nil {
+				continue
+			}
+			allIndexes = append(allIndexes, vIndex)
+		}
+
+		tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
+		opts := cost.DefaultCostEstimateOptions()
+		opts.PriorVirtualIndex = true
+		opts.IncludeSortGroupCost = true
+		optimizedCost := cost.EstimateCost80ForNewIndex(ctx.DBCtx, allIndexes, pt, *tim, opts)
+		if optimizedCost == nil || optimizedCost.TotalCost <= 0 {
+			continue
+		}
+
+		// 累计 per-table 节省量
+		totalCostDelta += baselineCost.TotalCost - optimizedCost.TotalCost
+		totalRowsDelta += baselineCost.EstimatedRows - optimizedCost.EstimatedRows
+		evaluated = true
+	}
+
+	if !evaluated {
+		return nil
+	}
+
+	// 4. Before = 真实全局代价，After = 全局代价 - 累计节省量
+	globalBefore := ctx.CurrentCost.TotalCost
+	globalAfter := globalBefore - totalCostDelta
+	if globalAfter < 0 {
+		globalAfter = 0
+	}
+
+	globalBeforeRows := ctx.CurrentCost.EstimatedRows
+	globalAfterRows := globalBeforeRows - totalRowsDelta
+	if globalAfterRows < 0 {
+		globalAfterRows = 0
+	}
+
+	before := &CostSnapshot{TotalCost: globalBefore, Rows: globalBeforeRows}
+	after := &CostSnapshot{TotalCost: globalAfter, Rows: globalAfterRows}
+	improvement := improvementPercent(globalBefore, globalAfter)
+	reduced := float64(0)
+	if globalBeforeRows > 0 {
+		reduced = float64(globalBeforeRows-globalAfterRows) / float64(globalBeforeRows) * 100
+	}
+
+	return &CostComparison{
+		Before:      *before,
+		After:       *after,
+		Improvement: improvement,
+		RowsReduced: reduced,
+	}
 }
 
 // findVTableForTable 在 VirtualTable 树中查找指定表名的物理表

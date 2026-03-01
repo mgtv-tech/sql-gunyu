@@ -155,7 +155,7 @@ func handleHintScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		// @TODO
 
 		// Step 4: 决策
-		issues = append(issues, makeHintDecision(ctx, pt, hint, costWithHint, costWithoutHint, nil, nil)...)
+		issues = append(issues, makeHintDecision(ctx, pt, hint, costWithHint, costWithoutHint, nil, nil, tableInfo)...)
 	}
 
 	return issues

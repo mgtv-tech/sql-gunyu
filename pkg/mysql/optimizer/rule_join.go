@@ -56,7 +56,9 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	result := &RuleResult{Rule: r.Name()}
 
 	// orderedTables[0] 是驱动表，orderedTables[1:] 是被驱动表
-	for i := 1; i < len(orderedTables); i++ {
+	// 但是可能一种情况是：A join B，A的join字段没有索引，B的join字段有索引，
+	// 所以A只能是驱动表，而实际B作为驱动表更优，所以最好两个表都做检查
+	for i := 0; i < len(orderedTables); i++ {
 		pt := orderedTables[i]
 		if pt.TableAccess == nil {
 			continue
@@ -74,8 +76,8 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			joinIssues := r.checkJoinIndex(ctx, pt, i)
 			result.Issues = append(result.Issues, joinIssues...)
 			for _, issue := range joinIssues {
-				if issue.Type == IssueJoinNoIndex {
-					sugs := suggestNewIndexESR(ctx, issue)
+				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
+					sugs := simpleIndexSuggestion(ctx, issue.Table, issue)
 					for _, sug := range sugs {
 						sug.Priority = r.GetPriority(issue.Type, sug.Priority)
 					}
@@ -231,6 +233,10 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 		}
 	}
 
+	if len(joinCols) == 0 {
+		return nil
+	}
+	joinCols = sanitizeIndexColumns(joinCols)
 	if len(joinCols) == 0 {
 		return nil
 	}

@@ -460,12 +460,15 @@ func calcSortBufferRows(sortBufferSize int64, rowSize int64) int64 {
 func evaluateBestIndexAccessCost(ctx *CostContext, indexes []*db.VirtualIndex,
 	whereDNF *explain.DNFResult,
 	whereExpr parser.ExprNode, tableInfo *db.TableInfo) *QueryCost {
-	if whereExpr == nil || len(indexes) == 0 {
+	if len(indexes) == 0 || whereDNF == nil {
 		return nil
 	}
 
 	// 如果 DNF 溢出，回退
 	if whereDNF.Overflow {
+		if whereExpr == nil {
+			return nil
+		}
 		return evaluateBestIndexAccessCostTree(ctx, indexes, whereExpr, tableInfo)
 	}
 
@@ -541,6 +544,45 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 
 		if mergeCost != nil {
 			return mergeCost
+		}
+	}
+
+	// 所有 OR 分支使用同一索引：单索引多范围扫描
+	// 不需要 Index Merge，直接作为同一索引上的多范围 range scan 估算成本
+	if allCanUseIndex && len(allCandidates) >= 1 && !hasDifferentIndexes(allCandidates) {
+		idx := allCandidates[0].Index
+		if idx != nil {
+			// 合并索引选择率: P(A∪B) = P(A) + P(B) - P(A)*P(B)
+			var combinedIndexSelectivity float64
+			for _, c := range allCandidates {
+				combinedIndexSelectivity = combinedIndexSelectivity + c.Selectivity -
+					combinedIndexSelectivity*c.Selectivity
+			}
+			if combinedIndexSelectivity > 1.0 {
+				combinedIndexSelectivity = 1.0
+			}
+
+			// 索引扫描行数（基于索引选择率）
+			indexRows := int64(math.Max(float64(tableRows)*combinedIndexSelectivity, 1))
+
+			// isEquality: 所有分支均为等值条件时才为 true
+			isEquality := true
+			for _, c := range allCandidates {
+				if !c.IsEquality {
+					isEquality = false
+					break
+				}
+			}
+
+			// 每个 OR 分支贡献至少一个范围
+			cost := estimateSingleIndexCost80(ctx, idx, tableInfo,
+				combinedIndexSelectivity, indexRows, isEquality, len(allCandidates))
+			if cost != nil {
+				// 最终行数基于 combinedSelectivity（含过滤），而非索引选择率
+				cost.EstimatedRows = estimatedRows
+				cost.RowsProducedPerJoin = estimatedRows
+				return cost
+			}
 		}
 	}
 
