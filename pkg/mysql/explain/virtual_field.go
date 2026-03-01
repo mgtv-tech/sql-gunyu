@@ -43,6 +43,9 @@ type VirtualField struct {
 
 	// IsExpr 是否是表达式而非简单列引用
 	IsExpr bool
+
+	// JoinID 标识该字段来自哪个 JOIN 子句，0 表示未设置
+	JoinID int
 }
 
 // NewVirtualField 创建一个新的虚拟字段
@@ -191,6 +194,7 @@ func (f *VirtualField) Clone() *VirtualField {
 		IsPushedDown: f.IsPushedDown,
 		Expr:         f.Expr,
 		IsExpr:       f.IsExpr,
+		JoinID:       f.JoinID,
 	}
 }
 

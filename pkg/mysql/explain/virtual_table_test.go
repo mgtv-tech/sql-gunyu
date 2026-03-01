@@ -720,6 +720,9 @@ func TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation(t *testing.T) {
 		t.Fatalf("expected left child to be inner join, got %v", innerJoin.Type)
 	}
 
+	// t1.a 出现在两个不同的 JOIN 子句中（JoinID 不同），不应被去重
+	// JoinID=1: t1 JOIN t2 ON t1.a = t2.x
+	// JoinID=2: ... JOIN t3 ON t1.a = t3.d（由外层 JOIN 传播下来）
 	countT1A := 0
 	for _, f := range innerJoin.JoinFields.All() {
 		if f.Column != nil &&
@@ -728,8 +731,8 @@ func TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation(t *testing.T) {
 			countT1A++
 		}
 	}
-	if countT1A != 1 {
-		t.Fatalf("expected t1.a appears once in inner join JoinFields, got %d", countT1A)
+	if countT1A != 2 {
+		t.Fatalf("expected t1.a appears twice in inner join JoinFields (from 2 different JoinIDs), got %d", countT1A)
 	}
 }
 

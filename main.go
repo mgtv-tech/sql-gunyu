@@ -22,17 +22,21 @@ func main() {
 
 	sql := `
 SELECT 
-    l.id, l.created_at, l.log_text,
-    u.name, u.city,
+    u_actor.id AS actor_id,
+    u_actor.name AS actor_name,
     o.id AS related_order_id,
-    o.amount
-FROM logs l
-INNER JOIN users u 
-    ON l.log_text REGEXP CONCAT('[[:<:]]user_id[[:>:]]\\s*[=:]\\s*', u.id, '\\b')
-LEFT JOIN orders o 
-    ON o.user_id = u.id 
-    AND o.created_at BETWEEN DATE_SUB(l.created_at, INTERVAL 5 MINUTE) 
-                         AND DATE_ADD(l.created_at, INTERVAL 5 MINUTE)
+    o.amount,
+    l.id AS log_id,
+    l.created_at,
+    u_reviewer.id AS reviewer_id,
+    u_reviewer.name AS reviewer_name
+FROM users u_actor
+INNER JOIN orders o
+    ON o.user_id = u_actor.id
+INNER JOIN logs l
+    ON l.log_text REGEXP CONCAT('[[:<:]]order_id[[:>:]]\\s*[=:]\\s*', o.id, '\\b')
+LEFT JOIN users u_reviewer
+    ON l.log_text REGEXP CONCAT('[[:<:]]reviewer_name[[:>:]]\\s*[=:]\\s*', u_reviewer.name, '\\b')
 WHERE l.created_at >= '2025-11-01'
   AND l.created_at < '2026-01-01'
   AND l.log_text LIKE '%error%'
@@ -45,12 +49,26 @@ LIMIT 100;
 		log.Fatalf("explain sql failed: %v", err)
 	}
 	//fmt.Printf("Explain headers: %v\n", explain.ExplainRowHeaders)
-	fmt.Printf("Explain rows: %+v\n", explain.ExplainRows)
+	fmt.Printf("Explain rows: %+v\n", explain.SQL)
 
 	audit, err := agent.Audit(ctx, sql)
 	if err != nil {
 		log.Fatalf("audit sql failed: %v", err)
 	}
-	fmt.Printf("Audit result: %+v\n", audit)
-	fmt.Printf("Audit result: %+v\n", explain)
+
+	// 打印audit中的创建索引SQL
+	createdSQL := map[string]struct{}{}
+	for _, issue := range audit.Issues {
+		if issue.Suggestions != nil {
+			for _, suggestion := range issue.Suggestions {
+				for _, action := range suggestion.Actions {
+					if _, ok := createdSQL[action.SQL]; ok {
+						continue
+					}
+					fmt.Printf("issue %v. %s, action %s\n", issue.ID, issue.Type, action.SQL)
+					createdSQL[action.SQL] = struct{}{}
+				}
+			}
+		}
+	}
 }

@@ -31,10 +31,11 @@ type classifiedColumns struct {
 	groupCols  []indexColumn // GROUP BY 列，保持原序
 	selectCols []indexColumn // SELECT 列（排除已在上述分类中的列）
 
-	// @TODO: JOIN 列，暂时建议两个索引，一个针对join列，一个针对条件列
-	// 我认为对于驱动表，join列没有任何意义，反而截断了后面的range列
-	// 对于被驱动表，（等值，join）还是（join，等值）理论上是一样的，取决于哪个列的基数更高？
-	// joinCols   []indexColumn // JOIN 列，保持原序
+	// @TODO: JOIN 列，暂时建议两个索引，一个针对join列，一个针对条件列。
+	// 我认为对于驱动表，join列没有任何意义，反而截断了后面的range列。
+	// 对于被驱动表，（等值，join）还是（join，等值）理论上是一样的，取决于哪个列的基数更高。
+	// 所以都创建索引，让优化器决定谁是驱动表和被驱动表，避免由于索引缺失固定了路径。
+	// joinCols   []indexColumn // JOIN 列，保持原序。
 }
 
 // classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group

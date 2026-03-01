@@ -18,6 +18,9 @@ type VirtualTableBuilder struct {
 
 	// 内部计数器，用于生成唯一名称
 	counter int
+
+	// joinIDSeq JOIN 子句计数器，为每个 JOIN 分配唯一 ID
+	joinIDSeq int
 }
 
 func AnalyzeExplainToVirtualTable(node parser.StmtNode, explainJson ExplainResult, tableInfo parser.TableInfoProvider) (*VirtualTable, error) {
@@ -963,11 +966,16 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 		IsStraight:  join.StraightJoin,
 	}
 
+	// 为当前 JOIN 子句分配唯一 ID
+	b.joinIDSeq++
+	joinID := b.joinIDSeq
+
 	// 处理 USING
 	if join.Using != nil {
 		joinVt.JoinInfo.UsingColumns = join.Using
 		for _, col := range join.Using {
 			vf := NewVirtualField(col, VFieldUsing)
+			vf.JoinID = joinID
 			joinVt.JoinFields.Add(vf)
 		}
 	}
@@ -978,6 +986,7 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 		join.OnCols = cols
 		for _, col := range cols {
 			vf := NewVirtualField(col, VFieldJoinOn)
+			vf.JoinID = joinID
 			joinVt.JoinFields.Add(vf)
 		}
 	}

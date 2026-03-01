@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -119,5 +120,116 @@ func TestJoinRuleCheckJoinIndex_DedupIssueColumns(t *testing.T) {
 	want := []string{"log_text", "created_at"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("issue columns = %v, want %v", got, want)
+	}
+}
+
+func TestJoinRuleCheckJoinIndex_DedupSameColumnsAcrossJoinIDs(t *testing.T) {
+	rule := &JoinRule{}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{
+		AccessType:          "ALL",
+		RowsExaminedPerScan: 1000,
+	}
+	pt.JoinFields = explain.NewVirtualFieldSet()
+
+	newJoinCol := func(name string) *parser.ColumnName {
+		return &parser.ColumnName{
+			Table: parser.NewCIStr("logs"),
+			Name:  parser.NewCIStr(name),
+		}
+	}
+	addJoinField := func(joinID int, col string) {
+		vf := explain.NewVirtualField(newJoinCol(col), explain.VFieldJoinOn)
+		vf.JoinID = joinID
+		pt.JoinFields.Add(vf)
+	}
+
+	addJoinField(1, "a")
+	addJoinField(1, "b")
+	addJoinField(2, "a")
+	addJoinField(2, "b")
+
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				ColIndexes: map[string][]*db.TableIndexInfo{},
+			},
+		},
+	}
+
+	issues := rule.checkJoinIndex(ctx, pt, 0)
+	if len(issues) != 1 {
+		t.Fatalf("expected 1 issue, got %d", len(issues))
+	}
+
+	got := strings.ToLower(strings.Join(issues[0].Columns, ","))
+	if got != "a,b" {
+		t.Fatalf("issue columns = %q, want %q", got, "a,b")
+	}
+}
+
+func TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered(t *testing.T) {
+	rule := &JoinRule{}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{
+		AccessType:          "ALL",
+		RowsExaminedPerScan: 1000,
+	}
+	pt.JoinFields = explain.NewVirtualFieldSet()
+
+	newJoinCol := func(name string) *parser.ColumnName {
+		return &parser.ColumnName{
+			Table: parser.NewCIStr("logs"),
+			Name:  parser.NewCIStr(name),
+		}
+	}
+	addJoinField := func(joinID int, col string) {
+		vf := explain.NewVirtualField(newJoinCol(col), explain.VFieldJoinOn)
+		vf.JoinID = joinID
+		pt.JoinFields.Add(vf)
+	}
+
+	// joinID=1 -> (a)
+	addJoinField(1, "a")
+	// joinID=2 -> (a,b)
+	addJoinField(2, "a")
+	addJoinField(2, "b")
+	// joinID=3 -> (a,b,c)
+	addJoinField(3, "a")
+	addJoinField(3, "b")
+	addJoinField(3, "c")
+	// joinID=4 -> (a,d) 非前缀覆盖，需保留
+	addJoinField(4, "a")
+	addJoinField(4, "d")
+
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				ColIndexes: map[string][]*db.TableIndexInfo{},
+			},
+		},
+	}
+
+	issues := rule.checkJoinIndex(ctx, pt, 0)
+	if len(issues) != 2 {
+		t.Fatalf("expected 2 issues, got %d", len(issues))
+	}
+
+	got := map[string]bool{}
+	for _, issue := range issues {
+		got[strings.ToLower(strings.Join(issue.Columns, ","))] = true
+	}
+
+	if !got["a,b,c"] || !got["a,d"] {
+		t.Fatalf("unexpected issue columns set: %+v", got)
+	}
+	if got["a"] || got["a,b"] {
+		t.Fatalf("prefix-covered candidates should be removed, got: %+v", got)
 	}
 }

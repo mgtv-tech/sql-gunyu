@@ -78,6 +78,10 @@ func sameJoinField(a, b *VirtualField) bool {
 	if a.FieldType != b.FieldType {
 		return false
 	}
+	// 不同 JOIN 子句的同名列不视为重复
+	if a.JoinID != b.JoinID {
+		return false
+	}
 	if !strings.EqualFold(a.Schema(), b.Schema()) {
 		return false
 	}

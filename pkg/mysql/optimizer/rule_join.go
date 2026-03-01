@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -208,6 +209,7 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 }
 
 // checkJoinIndex 被驱动表 JOIN 列无索引检测
+// 按 JoinID 分组：同一 JOIN 子句的列建议复合索引，不同 JOIN 子句分开建议
 func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
 	ta := pt.TableAccess
 	if !ta.AccessIsAll() || len(ta.Keys) > 0 {
@@ -220,56 +222,134 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 		return nil
 	}
 
-	// 获取 JOIN 条件列
-	var joinCols []string
+	// 按 JoinID 分组收集 JOIN 条件列
+	type joinGroup struct {
+		cols []string
+	}
+	groupMap := make(map[int]*joinGroup)
+	var groupOrder []int
+
 	if pt.JoinFields != nil {
 		for _, f := range pt.JoinFields.All() {
-			if f.Column != nil {
-				if f.Column.GetResolvedTableNameL() == tableName ||
-					f.Column.GetRealTableNameL() == tableName {
-					joinCols = append(joinCols, f.Column.Name.O)
-				}
+			if f.Column == nil {
+				continue
 			}
+			if f.Column.GetResolvedTableNameL() != tableName &&
+				f.Column.GetRealTableNameL() != tableName {
+				continue
+			}
+			jid := f.JoinID
+			if _, ok := groupMap[jid]; !ok {
+				groupMap[jid] = &joinGroup{}
+				groupOrder = append(groupOrder, jid)
+			}
+			groupMap[jid].cols = append(groupMap[jid].cols, f.Column.Name.O)
 		}
 	}
 
-	if len(joinCols) == 0 {
-		return nil
-	}
-	joinCols = sanitizeIndexColumns(joinCols)
-	if len(joinCols) == 0 {
-		return nil
-	}
-
-	// 检查 JOIN 列是否有索引
-	hasIndex := false
-	for _, col := range joinCols {
-		if colIndexes, ok := tableInfo.ColIndexes[strings.ToLower(col)]; ok && len(colIndexes) > 0 {
-			hasIndex = true
-			break
-		}
-	}
-
-	if hasIndex {
+	if len(groupMap) == 0 {
 		return nil
 	}
 
 	lang := ctx.Language
 	tableNameO := pt.GetRealNameO()
-	return []*Issue{{
-		ID:          nextIssueID("EXP"),
-		Source:      SourceExplain,
-		Category:    IssueCategoryJoin,
-		Type:        IssueJoinNoIndex,
-		Severity:    r.GetSeverity(IssueJoinNoIndex, SeverityError),
-		Table:       tableNameO,
-		Columns:     joinCols,
-		ExplainLine: idx,
-		Message: locale.Localize(lang, OptJoinNoIndexMessage, map[string]any{
-			"Table": tableNameO, "Columns": strings.Join(joinCols, ", "),
-		}),
-		Detail:     locale.Localize(lang, OptJoinNoIndexDetail, nil),
-		AccessType: ta.AccessType,
-		Rows:       ta.RowsExaminedPerScan,
-	}}
+	var issues []*Issue
+	type joinCandidate struct {
+		cols []string
+	}
+	candidates := make([]joinCandidate, 0, len(groupOrder))
+	seenCols := make(map[string]bool, len(groupOrder))
+
+	for _, jid := range groupOrder {
+		g := groupMap[jid]
+		cols := sanitizeIndexColumns(g.cols)
+		if len(cols) == 0 {
+			continue
+		}
+		key := joinColumnsKey(cols)
+		if seenCols[key] {
+			continue
+		}
+		seenCols[key] = true
+		candidates = append(candidates, joinCandidate{cols: cols})
+	}
+
+	// 前缀覆盖去重：保留最长索引，过滤其前缀候选
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return len(candidates[i].cols) > len(candidates[j].cols)
+	})
+	selected := make([]joinCandidate, 0, len(candidates))
+	for _, c := range candidates {
+		covered := false
+		for _, kept := range selected {
+			if isJoinColumnsPrefix(c.cols, kept.cols) {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		selected = append(selected, c)
+	}
+
+	for _, c := range selected {
+		cols := c.cols
+		// 检查该组 JOIN 列是否有索引
+		hasIndex := false
+		for _, col := range cols {
+			if colIndexes, ok := tableInfo.ColIndexes[strings.ToLower(col)]; ok && len(colIndexes) > 0 {
+				hasIndex = true
+				break
+			}
+		}
+		if hasIndex {
+			continue
+		}
+
+		issues = append(issues, &Issue{
+			ID:          nextIssueID("EXP"),
+			Source:      SourceExplain,
+			Category:    IssueCategoryJoin,
+			Type:        IssueJoinNoIndex,
+			Severity:    r.GetSeverity(IssueJoinNoIndex, SeverityError),
+			Table:       tableNameO,
+			Columns:     cols,
+			ExplainLine: idx,
+			Message: locale.Localize(lang, OptJoinNoIndexMessage, map[string]any{
+				"Table": tableNameO, "Columns": strings.Join(cols, ", "),
+			}),
+			Detail:     locale.Localize(lang, OptJoinNoIndexDetail, nil),
+			AccessType: ta.AccessType,
+			Rows:       ta.RowsExaminedPerScan,
+		})
+	}
+
+	return issues
+}
+
+func joinColumnsKey(cols []string) string {
+	if len(cols) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, col := range cols {
+		if i > 0 {
+			_ = b.WriteByte('\x1f')
+		}
+		b.WriteString(strings.ToLower(strings.TrimSpace(col)))
+	}
+	return b.String()
+}
+
+func isJoinColumnsPrefix(shortCols, longCols []string) bool {
+	if len(shortCols) > len(longCols) {
+		return false
+	}
+	for i := range shortCols {
+		if !strings.EqualFold(strings.TrimSpace(shortCols[i]), strings.TrimSpace(longCols[i])) {
+			return false
+		}
+	}
+	return true
 }
