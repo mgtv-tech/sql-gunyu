@@ -214,6 +214,7 @@ func executeExplainJSON(dbCtx *db.DBContext, sql string) (*explain.ExplainResult
 
 	result := &explain.ExplainResult{
 		QueryBlock: explain.ConvertToQueryBlock(jsonResult.QueryBlock),
+		RawJSON:    []byte(jsonStr),
 	}
 	return result, nil
 }

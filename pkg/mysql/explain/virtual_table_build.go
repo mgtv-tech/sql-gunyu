@@ -284,6 +284,15 @@ func collectFromGroupingOperationToList(op *ExplainGroupingOperation, list *tabl
 			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
 		}
 	}
+	if op.OrderingOperation != nil {
+		collectFromOrderingOperationToList(op.OrderingOperation, list, qbQueryCost)
+	}
+	if op.WindowingOperation != nil {
+		collectFromWindowingOperationToList(op.WindowingOperation, list, qbQueryCost)
+	}
+	if op.DuplicatesRemoval != nil {
+		collectFromDuplicatesRemovalToList(op.DuplicatesRemoval, list, qbQueryCost)
+	}
 }
 
 // collectFromDuplicatesRemovalToList 从 DuplicatesRemoval 收集表访问信息到列表
@@ -316,6 +325,15 @@ func collectFromDuplicatesRemovalToList(dr *ExplainDuplicatesRemoval, list *tabl
 			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
 		}
 	}
+	if dr.OrderingOperation != nil {
+		collectFromOrderingOperationToList(dr.OrderingOperation, list, qbQueryCost)
+	}
+	if dr.GroupingOperation != nil {
+		collectFromGroupingOperationToList(dr.GroupingOperation, list, qbQueryCost)
+	}
+	if dr.WindowingOperation != nil {
+		collectFromWindowingOperationToList(dr.WindowingOperation, list, qbQueryCost)
+	}
 }
 
 // virtualTableMappingExplain 将 EXPLAIN JSON 结果绑定到 VirtualTable 树
@@ -329,10 +347,12 @@ func virtualTableMappingExplain(vt *VirtualTable, explainJson ExplainResult) {
 		return
 	}
 
-	// 从 QueryBlock 按顺序收集表访问信息
-	accessList := collectTableAccessListFromQB(explainJson.QueryBlock)
+	// 从 QueryBlock 按顺序收集表访问信息（含 RawJSON fallback）
+	// 注意：UNION 查询的主 QueryBlock 可能没有直接的表访问，
+	// 表信息在 UnionResult.QuerySpecifications 中，由 bindExplainToVirtualTableWithList 递归处理
+	accessList := collectTableAccessListWithFallback(&explainJson)
 	if accessList == nil {
-		return
+		accessList = newTableAccessList()
 	}
 
 	// 递归绑定 VirtualTable 树

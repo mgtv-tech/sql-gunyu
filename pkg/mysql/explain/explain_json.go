@@ -323,6 +323,18 @@ type ExplainJsonGroupingOperation struct {
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 出现在该分组操作所属查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainJsonAttachedSubquery `json:"select_list_subqueries,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	// 当 GROUP BY 内部包含 ORDER BY 时可能出现嵌套
+	OrderingOperation *ExplainJsonOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	// 当 GROUP BY 和窗口函数同时存在时可能出现嵌套
+	WindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
+	// 当 GROUP BY 和 COUNT(DISTINCT ...) 或 DISTINCT 同时存在时可能出现嵌套
+	DuplicatesRemoval *ExplainJsonDuplicatesRemoval `json:"duplicates_removal,omitempty"`
 }
 
 // ExplainJsonWindowingOperation 窗口操作
@@ -395,6 +407,18 @@ type ExplainJsonDuplicatesRemoval struct {
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 出现在 DISTINCT 所在查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainJsonAttachedSubquery `json:"select_list_subqueries,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	// 当 DISTINCT 和 ORDER BY 同时存在时可能出现嵌套
+	OrderingOperation *ExplainJsonOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	// 当 DISTINCT 和 GROUP BY 同时存在时可能出现嵌套
+	GroupingOperation *ExplainJsonGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	// 当 DISTINCT 和窗口函数同时存在时可能出现嵌套
+	WindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
 }
 
 // ExplainJsonSubquery 子查询

@@ -25,7 +25,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	}
 
 	// 从 EXPLAIN JSON 获取执行顺序：第一个是驱动表，后续是被驱动表
-	joinOrder := explain.GetExplainJoinOrder(ctx.ExplainJSON.QueryBlock)
+	joinOrder := explain.GetExplainJoinOrder(ctx.ExplainJSON)
 	if len(joinOrder) <= 1 {
 		return &RuleResult{Rule: r.Name()}
 	}
@@ -212,7 +212,7 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 // 按 JoinID 分组：同一 JOIN 子句的列建议复合索引，不同 JOIN 子句分开建议
 func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
 	ta := pt.TableAccess
-	if !ta.AccessIsAll() || len(ta.Keys) > 0 {
+	if ta.AccessType == "" || !ta.AccessIsAll() || len(ta.Keys) > 0 {
 		return nil
 	}
 

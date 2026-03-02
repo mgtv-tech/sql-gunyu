@@ -1,12 +1,16 @@
 package explain
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 )
 
 type ExplainResult struct {
 	QueryBlock *ExplainQueryBlock `json:"query_block"`
+	// RawJSON 原始 EXPLAIN FORMAT=JSON 输出
+	// 用于在结构化解析无法提取表信息时进行 fallback 遍历
+	RawJSON []byte `json:"-"`
 }
 
 // ConvertToQueryBlock converts ExplainJsonQueryBlock to ExplainQueryBlock
@@ -127,8 +131,12 @@ type ExplainTableAccess struct {
 
 // GetExplainJoinOrder 返回 EXPLAIN 执行顺序中的表名列表
 // 对于 nested loop join，第一个表是驱动表，后续表是被驱动表
-func GetExplainJoinOrder(qb *ExplainQueryBlock) []string {
-	list := collectTableAccessListFromQB(qb)
+// 当结构化解析无法提取表信息时，使用 RawJSON 进行 fallback 遍历
+func GetExplainJoinOrder(result *ExplainResult) []string {
+	if result == nil {
+		return nil
+	}
+	list := collectTableAccessListWithFallback(result)
 	if list == nil {
 		return nil
 	}
@@ -137,6 +145,100 @@ func GetExplainJoinOrder(qb *ExplainQueryBlock) []string {
 		names = append(names, entry.tableName)
 	}
 	return names
+}
+
+// collectTableAccessListWithFallback 先用结构化方式收集，失败则 fallback 到原始 JSON
+func collectTableAccessListWithFallback(result *ExplainResult) *tableAccessList {
+	if result == nil {
+		return nil
+	}
+	list := collectTableAccessListFromQB(result.QueryBlock)
+	if list != nil && len(list.entries) > 0 {
+		return list
+	}
+
+	// fallback: 从原始 JSON 中递归提取完整的 TableAccess 信息
+	if len(result.RawJSON) > 0 {
+		return collectTableAccessListFromRawJSON(result.RawJSON)
+	}
+	return list
+}
+
+// collectTableAccessListFromRawJSON 从原始 EXPLAIN JSON 中递归提取主查询块的表访问信息
+// 作为结构化解析的兜底方案，当结构体字段未覆盖某些 MySQL 嵌套结构时使用
+// 返回包含完整 ExplainTableAccess 的 tableAccessList
+func collectTableAccessListFromRawJSON(rawJSON []byte) *tableAccessList {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(rawJSON, &root); err != nil {
+		return nil
+	}
+
+	qbRaw, ok := root["query_block"]
+	if !ok {
+		return nil
+	}
+
+	list := newTableAccessList()
+	seen := make(map[string]bool)
+	collectTableAccessFromRawJSONRecursive(qbRaw, list, seen, false)
+	return list
+}
+
+// collectTableAccessFromRawJSONRecursive 递归遍历 JSON 节点，收集完整的表访问信息
+// inSubquery 标记是否在子查询内部，避免将子查询中的表误收集到主查询的 joinOrder 中
+func collectTableAccessFromRawJSONRecursive(raw json.RawMessage, list *tableAccessList, seen map[string]bool, inSubquery bool) {
+	if len(raw) == 0 {
+		return
+	}
+
+	// 尝试解析为对象
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		// 如果当前节点有 table_name，说明这是一个 table 访问节点
+		if _, hasTableName := obj["table_name"]; hasTableName && !inSubquery {
+			// 将整个节点反序列化为 ExplainJsonTableAccess
+			var jsonTA ExplainJsonTableAccess
+			if err := json.Unmarshal(raw, &jsonTA); err == nil && jsonTA.TableName != "" {
+				if !seen[jsonTA.TableName] {
+					seen[jsonTA.TableName] = true
+					ta := convertTableAccess(&jsonTA)
+					if ta != nil {
+						list.add(ta.TableName, ta)
+					}
+				}
+			}
+		}
+
+		// 子查询标记的 key：进入这些节点后不再收集表信息到主查询的 joinOrder 中
+		subqueryKeys := map[string]bool{
+			"query_block":               true,
+			"select_list_subqueries":    true,
+			"attached_subqueries":       true,
+			"optimized_away_subqueries": true,
+		}
+
+		// 递归遍历所有子节点
+		for key, val := range obj {
+			if key == "table_name" {
+				continue
+			}
+			childInSubquery := inSubquery || subqueryKeys[key]
+			// materialized_from_subquery 内部的 query_block 也视为子查询
+			if key == "materialized_from_subquery" {
+				childInSubquery = true
+			}
+			collectTableAccessFromRawJSONRecursive(val, list, seen, childInSubquery)
+		}
+		return
+	}
+
+	// 尝试解析为数组
+	var arr []json.RawMessage
+	if err := json.Unmarshal(raw, &arr); err == nil {
+		for _, item := range arr {
+			collectTableAccessFromRawJSONRecursive(item, list, seen, inSubquery)
+		}
+	}
 }
 
 func (ta *ExplainTableAccess) AccessIsAll() bool {
@@ -433,6 +535,18 @@ type ExplainGroupingOperation struct {
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 出现在该分组操作所属查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	// 当 GROUP BY 内部包含 ORDER BY 时可能出现嵌套
+	OrderingOperation *ExplainOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	// 当 GROUP BY 和窗口函数同时存在时可能出现嵌套
+	WindowingOperation *ExplainWindowingOperation `json:"windowing,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
+	// 当 GROUP BY 和 COUNT(DISTINCT ...) 或 DISTINCT 同时存在时可能出现嵌套
+	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
 }
 
 type ExplainDuplicatesRemoval struct {
@@ -457,6 +571,18 @@ type ExplainDuplicatesRemoval struct {
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 出现在 DISTINCT 所在查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	// 当 DISTINCT 和 ORDER BY 同时存在时可能出现嵌套
+	OrderingOperation *ExplainOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	// 当 DISTINCT 和 GROUP BY 同时存在时可能出现嵌套
+	GroupingOperation *ExplainGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	// 当 DISTINCT 和窗口函数同时存在时可能出现嵌套
+	WindowingOperation *ExplainWindowingOperation `json:"windowing,omitempty"`
 }
 
 type ExplainSubquery struct {
@@ -691,6 +817,18 @@ func convertGroupingOperation(op *ExplainJsonGroupingOperation) *ExplainGrouping
 		}
 	}
 
+	if op.OrderingOperation != nil {
+		result.OrderingOperation = convertOrderingOperation(op.OrderingOperation)
+	}
+
+	if op.WindowingOperation != nil {
+		result.WindowingOperation = convertWindowingOperation(op.WindowingOperation)
+	}
+
+	if op.DuplicatesRemoval != nil {
+		result.DuplicatesRemoval = convertDuplicatesRemoval(op.DuplicatesRemoval)
+	}
+
 	return result
 }
 
@@ -731,6 +869,18 @@ func convertDuplicatesRemoval(dr *ExplainJsonDuplicatesRemoval) *ExplainDuplicat
 		for _, subquery := range dr.SelectListSubqueries {
 			result.SelectListSubqueries = append(result.SelectListSubqueries, convertAttachedSubquery(subquery))
 		}
+	}
+
+	if dr.OrderingOperation != nil {
+		result.OrderingOperation = convertOrderingOperation(dr.OrderingOperation)
+	}
+
+	if dr.GroupingOperation != nil {
+		result.GroupingOperation = convertGroupingOperation(dr.GroupingOperation)
+	}
+
+	if dr.WindowingOperation != nil {
+		result.WindowingOperation = convertWindowingOperation(dr.WindowingOperation)
 	}
 
 	return result
