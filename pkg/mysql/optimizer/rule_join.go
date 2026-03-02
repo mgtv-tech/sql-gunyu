@@ -15,7 +15,7 @@ type JoinRule struct{ BaseRule }
 
 func (r *JoinRule) Name() string { return "join" }
 func (r *JoinRule) SubRules() []string {
-	return []string{"full_scan", "driver_table", "buffer", "no_index"}
+	return []string{"driver_table", "buffer", "no_index"}
 }
 func (r *JoinRule) Requires() AnalyzerRequires { return RequiresExplain }
 
@@ -65,9 +65,9 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 
-		if ctx.IsEnabled("join.full_scan") {
-			result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, i)...)
-		}
+		// if ctx.IsEnabled("join.full_scan") {
+		// 	result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, i)...)
+		// }
 		if ctx.IsEnabled("join.buffer") {
 			result.Issues = append(result.Issues, r.checkJoinBuffer(ctx, pt, i)...)
 		}

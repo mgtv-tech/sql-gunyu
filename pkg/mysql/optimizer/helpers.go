@@ -195,23 +195,6 @@ func extractTableNameFromNode(node parser.ResultSetNode) string {
 	return ""
 }
 
-// getFieldSetColumnNames 从 VirtualFieldSet 中提取指定表的列名
-func getFieldSetColumnNames(fields *explain.VirtualFieldSet, tableNameL string) []string {
-	if fields == nil || fields.Len() == 0 {
-		return nil
-	}
-	var cols []string
-	for _, f := range fields.All() {
-		if f.Column == nil {
-			continue
-		}
-		if tableNameL == "" || f.Column.Table.L == tableNameL {
-			cols = append(cols, f.Column.Name.O)
-		}
-	}
-	return cols
-}
-
 // isDependentSubquery 判断是否是依赖子查询
 func isDependentSubquery(sub *explain.ExplainAttachedSubquery) bool {
 	if sub == nil {

@@ -1040,8 +1040,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 			after := costSnapshotFromQueryCost(candidate.QueryCost)
 
 			// 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
-			isLowImprovement := improvement < ctx.Config.MinImprovementPercent &&
-				!hasQualitativeImprovement(before, after, reduced, ctx.Config.MinRowsReducedPercent)
+			isLowImprovement := improvement < ctx.Config.MinImprovementPercent
 			if isLowImprovement {
 				markLowImprovementSuggestion(sug, lang, before, after, improvement, reduced, ctx.Config)
 			}

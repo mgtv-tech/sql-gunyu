@@ -6,7 +6,6 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
@@ -222,27 +221,6 @@ func calculatePriority(issue *Issue) int {
 	}
 }
 
-// findVTableForIssue 查找 Issue 对应的 VirtualTable
-func findVTableForIssue(ctx *AnalyzeContext, issue *Issue) *explain.VirtualTable {
-	if ctx.VTable == nil || issue.Table == "" {
-		return nil
-	}
-	return findVTableForTable(ctx.VTable, issue.Table)
-}
-
-// uniqueStrings 去重字符串切片
-func uniqueStrings(ss []string) []string {
-	seen := make(map[string]bool)
-	var result []string
-	for _, s := range ss {
-		if !seen[s] {
-			seen[s] = true
-			result = append(result, s)
-		}
-	}
-	return result
-}
-
 // VerifyIndexCost 对索引建议进行 What-If 代价验证
 // 改善不足时会标记为低优先级建议并附加原因
 func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
@@ -310,8 +288,7 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 	after := costSnapshotFromQueryCost(newCost)
 
 	// 5. 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
-	isLowImprovement := improvement < ctx.Config.MinImprovementPercent &&
-		!hasQualitativeImprovement(before, after, reduced, ctx.Config.MinRowsReducedPercent)
+	isLowImprovement := improvement < ctx.Config.MinImprovementPercent
 	if isLowImprovement {
 		markLowImprovementSuggestion(sug, ctx.Language, before, after, improvement, reduced, ctx.Config)
 	}
@@ -416,7 +393,13 @@ func markLowImprovementSuggestion(sug *Suggestion, lang string,
 	sug.Priority = 1
 
 	// 追加低效说明到 Message，保留原始内容
-	lowMsg := locale.Localize(lang, OptSugIndexLowImprovementMessage, nil)
+	// improvement <= 0 表示加索引后代价反而更高或持平，使用"无效果"描述
+	var lowMsg string
+	if improvement <= 0 {
+		lowMsg = locale.Localize(lang, OptSugIndexNoImprovementMessage, nil)
+	} else {
+		lowMsg = locale.Localize(lang, OptSugIndexLowImprovementMessage, nil)
+	}
 	if sug.Message != "" {
 		sug.Message = sug.Message + " (" + lowMsg + ")"
 	} else {
@@ -425,10 +408,16 @@ func markLowImprovementSuggestion(sug *Suggestion, lang string,
 
 	// 构建细粒度原因
 	var lowReasons []string
-	lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexLowImprovementReason, map[string]interface{}{
-		"Improvement": fmt.Sprintf("%.1f", improvement),
-		"Threshold":   fmt.Sprintf("%.0f", config.MinImprovementPercent),
-	}))
+	if improvement <= 0 {
+		lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexNoImprovementReason, map[string]interface{}{
+			"Improvement": fmt.Sprintf("%.1f", -improvement),
+		}))
+	} else {
+		lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexLowImprovementReason, map[string]interface{}{
+			"Improvement": fmt.Sprintf("%.1f", improvement),
+			"Threshold":   fmt.Sprintf("%.0f", config.MinImprovementPercent),
+		}))
+	}
 	if before != nil && after != nil {
 		if before.AccessMethod == after.AccessMethod {
 			lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexAccessMethodUnchanged, map[string]interface{}{

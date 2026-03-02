@@ -407,7 +407,7 @@ func calculateConjunctSelectivityNoIndex(conjunct *explain.Conjunct, tableInfo *
 			inSel := estimateInSelectivity(cond.Expr.(*parser.PatternInExpr), tableInfo)
 			selectivity *= inSel
 		case explain.OpConditionCodeLike:
-			likeSel := estimateLikeSelectivity(cond.Expr.(*parser.PatternLikeOrIlikeExpr), tableInfo)
+			likeSel := estimateLikeSelectivity(cond.Value.(*parser.PatternLikeOrIlikeExpr), tableInfo)
 			selectivity *= likeSel
 		default:
 			otherSel := estimateExprTreeSelectivity(cond.Expr, tableInfo)
@@ -495,7 +495,7 @@ func calculateUnmatchedConditionsSelectivity(
 				inSel := estimateInSelectivity(cond.Expr.(*parser.PatternInExpr), tableInfo)
 				selectivity *= inSel
 			case explain.OpConditionCodeLike:
-				likeSel := estimateLikeSelectivity(cond.Expr.(*parser.PatternLikeOrIlikeExpr), tableInfo)
+				likeSel := estimateLikeSelectivity(cond.Value.(*parser.PatternLikeOrIlikeExpr), tableInfo)
 				selectivity *= likeSel
 			default:
 				otherSel := estimateExprTreeSelectivity(cond.Expr, tableInfo)

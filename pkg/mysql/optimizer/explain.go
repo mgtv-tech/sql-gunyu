@@ -589,23 +589,6 @@ func joinExplainKeys(keys []string) string {
 	return strings.Join(filtered, ",")
 }
 
-func extractTablesFromExplainRows(rows []ExplainRow) []string {
-	if len(rows) == 0 {
-		return nil
-	}
-	seen := make(map[string]bool)
-	tables := make([]string, 0, len(rows))
-	for _, row := range rows {
-		tableName := strings.TrimSpace(row.TableName)
-		if tableName == "" || tableName == "NULL" || seen[tableName] {
-			continue
-		}
-		seen[tableName] = true
-		tables = append(tables, tableName)
-	}
-	return tables
-}
-
 func nullString(buf []byte) string {
 	if buf == nil {
 		return "NULL"

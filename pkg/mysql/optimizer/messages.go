@@ -593,9 +593,17 @@ var (
 		ID:    "OptSugIndexLowImprovementMessage",
 		Other: "Index suggested but expected performance improvement is marginal; evaluate based on actual workload",
 	}
+	OptSugIndexNoImprovementMessage = &i18n.Message{
+		ID:    "OptSugIndexNoImprovementMessage",
+		Other: "Adding this index may have no positive effect; the estimated cost after indexing is not better than before",
+	}
 	OptSugIndexLowImprovementReason = &i18n.Message{
 		ID:    "OptSugIndexLowImprovementReason",
 		Other: "Cost improvement is only ~{{.Improvement}}%, below threshold {{.Threshold}}%",
+	}
+	OptSugIndexNoImprovementReason = &i18n.Message{
+		ID:    "OptSugIndexNoImprovementReason",
+		Other: "Estimated cost after adding index is ~{{.Improvement}}% worse than before; the index may not be beneficial",
 	}
 	OptSugIndexAccessMethodUnchanged = &i18n.Message{
 		ID:    "OptSugIndexAccessMethodUnchanged",

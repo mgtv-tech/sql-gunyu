@@ -47,6 +47,9 @@ func convertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
 	// 转换分组操作
 	qb.GroupingOperation = convertGroupingOperation(block.ExplainJsonGroupingOperation)
 
+	// 转换窗口操作
+	qb.WindowingOperation = convertWindowingOperation(block.ExplainJsonWindowingOperation)
+
 	// 转换去重操作
 	qb.DuplicatesRemoval = convertDuplicatesRemoval(block.ExplainJsonDuplicatesRemoval)
 
@@ -89,6 +92,7 @@ type ExplainQueryBlock struct {
 	NestedLoop           []*ExplainNestedLoopItem   `json:"nested_loop"`
 	OrderingOperation    *ExplainOrderingOperation  `json:"ordering_operation"`
 	GroupingOperation    *ExplainGroupingOperation  `json:"grouping_operation"`
+	WindowingOperation   *ExplainWindowingOperation `json:"windowing"`
 	DuplicatesRemoval    *ExplainDuplicatesRemoval  `json:"duplicates_removal"`
 	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries"`
 	Subqueries           []*ExplainSubquery         `json:"subqueries"`
@@ -355,6 +359,10 @@ type ExplainOrderingOperation struct {
 	// 出现在 ORDER BY 所在查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries,omitempty"`
 
+	// ExplainWindowingOperation 嵌套的窗口操作
+	// 当 ORDER BY 和窗口函数同时存在时，windowing 嵌套在 ordering_operation 内部
+	WindowingOperation *ExplainWindowingOperation `json:"windowing,omitempty"`
+
 	// ExplainJsonGroupingOperation 嵌套的分组操作
 	// 当 ORDER BY 和 GROUP BY 同时存在时，可能出现嵌套
 	GroupingOperation *ExplainGroupingOperation `json:"grouping_operation,omitempty"`
@@ -362,6 +370,38 @@ type ExplainOrderingOperation struct {
 	// ExplainJsonDuplicatesRemoval 嵌套的去重操作
 	// 当 ORDER BY 和 DISTINCT 同时存在时，可能出现嵌套
 	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+}
+
+type ExplainWindowingOperation struct {
+	// Windows 窗口定义列表
+	Windows []ExplainWindowDef `json:"windows,omitempty"`
+
+	// CostInfo 窗口操作的成本信息
+	CostInfo *ExplainCostInfo `json:"cost_info,omitempty"`
+
+	// Table 窗口操作涉及的单表信息
+	Table *ExplainTableAccess `json:"table,omitempty"`
+
+	// NestedLoop 窗口操作涉及的多表连接
+	NestedLoop []*ExplainNestedLoopItem `json:"nested_loop,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	OrderingOperation *ExplainOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	GroupingOperation *ExplainGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
+	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+}
+
+// ExplainWindowDef 窗口定义
+type ExplainWindowDef struct {
+	Name                string   `json:"name,omitempty"`
+	UsingTemporaryTable bool     `json:"using_temporary_table,omitempty"`
+	UsingFilesort       bool     `json:"using_filesort,omitempty"`
+	FilesortKey         []string `json:"filesort_key,omitempty"`
+	Functions           []string `json:"functions,omitempty"`
 }
 
 type ExplainGroupingOperation struct {
@@ -528,6 +568,72 @@ func convertOrderingOperation(op *ExplainJsonOrderingOperation) *ExplainOrdering
 		for _, subquery := range op.SelectListSubqueries {
 			result.SelectListSubqueries = append(result.SelectListSubqueries, convertAttachedSubquery(subquery))
 		}
+	}
+
+	if op.WindowingOperation != nil {
+		result.WindowingOperation = convertWindowingOperation(op.WindowingOperation)
+	}
+
+	if op.GroupingOperation != nil {
+		result.GroupingOperation = convertGroupingOperation(op.GroupingOperation)
+	}
+
+	if op.DuplicatesRemoval != nil {
+		result.DuplicatesRemoval = convertDuplicatesRemoval(op.DuplicatesRemoval)
+	}
+
+	return result
+}
+
+// convertWindowingOperation 将 ExplainJsonWindowingOperation 转换为 ExplainWindowingOperation
+func convertWindowingOperation(op *ExplainJsonWindowingOperation) *ExplainWindowingOperation {
+	if op == nil {
+		return nil
+	}
+
+	result := &ExplainWindowingOperation{}
+
+	// 转换 Windows
+	if len(op.Windows) > 0 {
+		result.Windows = make([]ExplainWindowDef, 0, len(op.Windows))
+		for _, w := range op.Windows {
+			result.Windows = append(result.Windows, ExplainWindowDef{
+				Name:                w.Name,
+				UsingTemporaryTable: w.UsingTemporaryTable,
+				UsingFilesort:       w.UsingFilesort,
+				FilesortKey:         w.FilesortKey,
+				Functions:           w.Functions,
+			})
+		}
+	}
+
+	if op.CostInfo != nil {
+		result.CostInfo = convertCostInfo(op.CostInfo)
+	}
+
+	if op.Table != nil {
+		result.Table = convertTableAccess(op.Table)
+	}
+
+	if len(op.NestedLoop) > 0 {
+		result.NestedLoop = make([]*ExplainNestedLoopItem, 0, len(op.NestedLoop))
+		for _, item := range op.NestedLoop {
+			if item == nil {
+				continue
+			}
+			nlItem := &ExplainNestedLoopItem{}
+			if item.ExplainTable != nil {
+				nlItem.Table = convertTableAccess(item.ExplainTable)
+			}
+			if item.DuplicatesRemoval != nil {
+				nlItem.DuplicatesRemoval = convertDuplicatesRemoval(item.DuplicatesRemoval)
+			}
+			result.NestedLoop = append(result.NestedLoop, nlItem)
+		}
+	}
+
+	if op.OrderingOperation != nil {
+		result.OrderingOperation = convertOrderingOperation(op.OrderingOperation)
 	}
 
 	if op.GroupingOperation != nil {

@@ -397,7 +397,7 @@ func (c *PushdownChecker) buildPushedConjunctForChild(conj *Conjunct, child *Vir
 		case OpConditionCodeLike: // 下推 LIKE 条件
 			if c.columnBelongsToChild(cond.TableL, cond.ColumnL, child) {
 				// LIKE 是 NULL-rejected，NOT LIKE 不是
-				if needNullRejectedCheck && cond.Expr.(*parser.PatternLikeOrIlikeExpr).Not {
+				if needNullRejectedCheck && cond.Value.(*parser.PatternLikeOrIlikeExpr).Not {
 					continue
 				}
 				pushed.OpConditions.Append(cond)
@@ -508,27 +508,6 @@ func (c *PushdownChecker) mergeDNFWithAnd(dnf1, dnf2 *DNFResult) *DNFResult {
 		Conjuncts:   result,
 		IsSimpleAnd: len(result) == 1,
 	}
-}
-
-// pushdownJoinFields 下推 JOIN 条件字段
-func (c *PushdownChecker) pushdownJoinFields(vt *VirtualTable) {
-	if vt.JoinFields == nil || vt.JoinFields.IsEmpty() {
-		return
-	}
-
-	vt.JoinFields.ForEach(func(field *VirtualField) bool {
-		// 尝试下推到每个子表
-		for _, child := range vt.Children {
-			if c.CanPushdownJoin(vt, child, field) {
-				// 标记为下推并添加到子表
-				pushedField := field.Clone()
-				pushedField.MarkPushedDown()
-				// JOIN 条件下推后作为 WHERE 条件
-				child.WhereFields.Add(pushedField)
-			}
-		}
-		return true
-	})
 }
 
 // DetectBlockFlags 检测并设置虚拟表的阻止下推标志

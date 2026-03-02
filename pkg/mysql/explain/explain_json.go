@@ -48,6 +48,11 @@ type ExplainJsonQueryBlock struct {
 	// 包含分组键、聚合函数（SUM/COUNT/AVG等）、是否使用临时表等
 	ExplainJsonGroupingOperation *ExplainJsonGroupingOperation `json:"grouping_operation,omitempty"`
 
+	// ExplainJsonWindowingOperation 窗口操作信息
+	// 对应 SQL 中的窗口函数（如 ROW_NUMBER() OVER(...)）
+	// MySQL 8.0+ 的 EXPLAIN FORMAT=JSON 会在此节点包裹内部的 grouping/ordering/nested_loop
+	ExplainJsonWindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
+
 	// ExplainJsonDuplicatesRemoval 去重操作信息
 	// 对应 SQL 中的 DISTINCT 关键字
 	// 或某些场景下 MySQL 自动添加的去重操作（如子查询优化）
@@ -273,6 +278,10 @@ type ExplainJsonOrderingOperation struct {
 	// 出现在 ORDER BY 所在查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainJsonAttachedSubquery `json:"select_list_subqueries,omitempty"`
 
+	// ExplainJsonWindowingOperation 嵌套的窗口操作
+	// 当 ORDER BY 和窗口函数同时存在时，windowing 嵌套在 ordering_operation 内部
+	WindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
+
 	// ExplainJsonGroupingOperation 嵌套的分组操作
 	// 当 ORDER BY 和 GROUP BY 同时存在时，可能出现嵌套
 	GroupingOperation *ExplainJsonGroupingOperation `json:"grouping_operation,omitempty"`
@@ -314,6 +323,51 @@ type ExplainJsonGroupingOperation struct {
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 出现在该分组操作所属查询块的 SELECT 列表中的标量子查询
 	SelectListSubqueries []*ExplainJsonAttachedSubquery `json:"select_list_subqueries,omitempty"`
+}
+
+// ExplainJsonWindowingOperation 窗口操作
+// 表示 MySQL 8.0+ 中窗口函数（ROW_NUMBER、RANK、SUM OVER 等）的执行信息
+// windowing 节点包裹内部的 table/nested_loop/ordering/grouping 等操作
+type ExplainJsonWindowingOperation struct {
+	// Windows 窗口定义列表
+	// 包含窗口函数的名称、排序键、是否使用临时表等信息
+	Windows []ExplainJsonWindowDef `json:"windows,omitempty"`
+
+	// CostInfo 窗口操作的成本信息
+	CostInfo *ExplainJsonCostInfo `json:"cost_info,omitempty"`
+
+	// Table 窗口操作涉及的单表信息
+	Table *ExplainJsonTableAccess `json:"table,omitempty"`
+
+	// NestedLoop 窗口操作涉及的多表连接
+	NestedLoop []*ExplainJsonNestedLoopItem `json:"nested_loop,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	OrderingOperation *ExplainJsonOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	GroupingOperation *ExplainJsonGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
+	DuplicatesRemoval *ExplainJsonDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+}
+
+// ExplainJsonWindowDef 窗口定义
+type ExplainJsonWindowDef struct {
+	// Name 窗口名称
+	Name string `json:"name,omitempty"`
+
+	// UsingTemporaryTable 是否使用临时表
+	UsingTemporaryTable bool `json:"using_temporary_table,omitempty"`
+
+	// UsingFilesort 是否使用文件排序
+	UsingFilesort bool `json:"using_filesort,omitempty"`
+
+	// FilesortKey 排序键列表
+	FilesortKey []string `json:"filesort_key,omitempty"`
+
+	// Functions 窗口函数名称列表
+	Functions []string `json:"functions,omitempty"`
 }
 
 // ExplainJsonDuplicatesRemoval 去重操作

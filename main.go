@@ -22,27 +22,33 @@ func main() {
 
 	sql := `
 SELECT 
-    u_actor.id AS actor_id,
-    u_actor.name AS actor_name,
-    o.id AS related_order_id,
-    o.amount,
-    l.id AS log_id,
-    l.created_at,
-    u_reviewer.id AS reviewer_id,
-    u_reviewer.name AS reviewer_name
-FROM users u_actor
-INNER JOIN orders o
-    ON o.user_id = u_actor.id
-INNER JOIN logs l
-    ON l.log_text REGEXP CONCAT('[[:<:]]order_id[[:>:]]\\s*[=:]\\s*', o.id, '\\b')
-LEFT JOIN users u_reviewer
-    ON l.log_text REGEXP CONCAT('[[:<:]]reviewer_name[[:>:]]\\s*[=:]\\s*', u_reviewer.name, '\\b')
-WHERE l.created_at >= '2025-11-01'
-  AND l.created_at < '2026-01-01'
-  AND l.log_text LIKE '%error%'
-  AND l.log_text LIKE '%payment%'
-ORDER BY l.created_at DESC
-LIMIT 100;
+    u.id, u.name, u.city,
+    COUNT(*) AS log_count_last_30d,
+    SUM(CASE WHEN l.log_text LIKE '%error%' OR l.log_text LIKE '%failed%' THEN 1 ELSE 0 END) AS error_count,
+    ROUND(AVG(o.amount), 2) AS avg_order_amount,
+    ROW_NUMBER() OVER (
+        PARTITION BY u.city 
+        ORDER BY COUNT(*) DESC, SUM(CASE WHEN l.log_text LIKE '%error%' THEN 1 ELSE 0 END) DESC
+    ) AS risk_rank_in_city
+FROM users u
+LEFT JOIN logs l 
+    ON l.log_text REGEXP CONCAT('\\buser_id\\b.*\\b', u.id, '\\b')
+    AND l.created_at >= DATE_SUB('2026-03-01', INTERVAL 30 DAY)
+LEFT JOIN orders o 
+    ON o.user_id = u.id 
+    AND o.created_at >= DATE_SUB('2026-03-01', INTERVAL 90 DAY)
+WHERE u.age >= 25
+  AND EXISTS (
+      SELECT 1 FROM logs l2 
+      WHERE l2.log_text LIKE 'login%' 
+        AND l2.created_at >= DATE_SUB('2026-03-01', INTERVAL 7 DAY)
+        AND l2.log_text REGEXP CONCAT('\\b', u.id, '\\b')
+  )
+GROUP BY u.id, u.name, u.city
+HAVING log_count_last_30d >= 5 
+   AND error_count >= 2
+ORDER BY risk_rank_in_city, error_count DESC
+LIMIT 200;
 `
 	explain, err := agent.ExplainSQL(ctx, sql)
 	if err != nil {

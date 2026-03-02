@@ -183,7 +183,12 @@ func collectTableAccessListFromQB(qb *ExplainQueryBlock) *tableAccessList {
 		collectFromGroupingOperationToList(qb.GroupingOperation, list, qbQueryCost)
 	}
 
-	// 5. duplicates_removal 中的表
+	// 5. windowing 中的表
+	if qb.WindowingOperation != nil {
+		collectFromWindowingOperationToList(qb.WindowingOperation, list, qbQueryCost)
+	}
+
+	// 6. duplicates_removal 中的表
 	if qb.DuplicatesRemoval != nil {
 		collectFromDuplicatesRemovalToList(qb.DuplicatesRemoval, list, qbQueryCost)
 	}
@@ -220,6 +225,38 @@ func collectFromOrderingOperationToList(op *ExplainOrderingOperation, list *tabl
 		if item.DuplicatesRemoval != nil {
 			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
 		}
+	}
+	if op.WindowingOperation != nil {
+		collectFromWindowingOperationToList(op.WindowingOperation, list, qbQueryCost)
+	}
+	if op.GroupingOperation != nil {
+		collectFromGroupingOperationToList(op.GroupingOperation, list, qbQueryCost)
+	}
+	if op.DuplicatesRemoval != nil {
+		collectFromDuplicatesRemovalToList(op.DuplicatesRemoval, list, qbQueryCost)
+	}
+}
+
+// collectFromWindowingOperationToList 从 WindowingOperation 收集表访问信息到列表
+func collectFromWindowingOperationToList(op *ExplainWindowingOperation, list *tableAccessList, qbQueryCost float64) {
+	if op == nil {
+		return
+	}
+	if op.Table != nil && op.Table.TableName != "" {
+		fillTableAccessQueryCost(op.Table, qbQueryCost)
+		list.add(op.Table.TableName, op.Table)
+	}
+	for _, item := range op.NestedLoop {
+		if item.Table != nil && item.Table.TableName != "" {
+			fillTableAccessQueryCost(item.Table, qbQueryCost)
+			list.add(item.Table.TableName, item.Table)
+		}
+		if item.DuplicatesRemoval != nil {
+			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
+		}
+	}
+	if op.OrderingOperation != nil {
+		collectFromOrderingOperationToList(op.OrderingOperation, list, qbQueryCost)
 	}
 	if op.GroupingOperation != nil {
 		collectFromGroupingOperationToList(op.GroupingOperation, list, qbQueryCost)
