@@ -21,6 +21,14 @@ type VirtualTableBuilder struct {
 
 	// joinIDSeq JOIN 子句计数器，为每个 JOIN 分配唯一 ID
 	joinIDSeq int
+
+	// cteScope CTE 名称作用域，用于在 FROM 中识别 CTE 引用
+	// key: CTE 名称（小写），value: CTE 定义体的 VirtualTable
+	cteScope map[string]*VirtualTable
+
+	// resolvedSelects tracks SELECT statements that have already gone through
+	// fix_fields-style name resolution to avoid duplicate resolver runs.
+	resolvedSelects map[*parser.SelectStmt]struct{}
 }
 
 func AnalyzeExplainToVirtualTable(node parser.StmtNode, explainJson ExplainResult, tableInfo parser.TableInfoProvider) (*VirtualTable, error) {
@@ -171,6 +179,9 @@ func collectTableAccessListFromQB(qb *ExplainQueryBlock) *tableAccessList {
 			fillTableAccessQueryCost(item.Table, qbQueryCost)
 			list.add(item.Table.TableName, item.Table)
 		}
+		if item.DuplicatesRemoval != nil {
+			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
+		}
 	}
 
 	// 3. ordering_operation 中的表
@@ -191,6 +202,11 @@ func collectTableAccessListFromQB(qb *ExplainQueryBlock) *tableAccessList {
 	// 6. duplicates_removal 中的表
 	if qb.DuplicatesRemoval != nil {
 		collectFromDuplicatesRemovalToList(qb.DuplicatesRemoval, list, qbQueryCost)
+	}
+
+	// 7. buffer_result 中的表
+	if qb.BufferResult != nil {
+		collectFromBufferResultToList(qb.BufferResult, list, qbQueryCost)
 	}
 
 	return list
@@ -264,6 +280,9 @@ func collectFromWindowingOperationToList(op *ExplainWindowingOperation, list *ta
 	if op.DuplicatesRemoval != nil {
 		collectFromDuplicatesRemovalToList(op.DuplicatesRemoval, list, qbQueryCost)
 	}
+	if op.BufferResult != nil {
+		collectFromBufferResultToList(op.BufferResult, list, qbQueryCost)
+	}
 }
 
 // collectFromGroupingOperationToList 从 GroupingOperation 收集表访问信息到列表
@@ -336,6 +355,38 @@ func collectFromDuplicatesRemovalToList(dr *ExplainDuplicatesRemoval, list *tabl
 	}
 }
 
+// collectFromBufferResultToList 从 BufferResult 收集表访问信息到列表
+func collectFromBufferResultToList(br *ExplainBufferResult, list *tableAccessList, qbQueryCost float64) {
+	if br == nil {
+		return
+	}
+	if br.Table != nil && br.Table.TableName != "" {
+		fillTableAccessQueryCost(br.Table, qbQueryCost)
+		list.add(br.Table.TableName, br.Table)
+	}
+	for _, item := range br.NestedLoop {
+		if item.Table != nil && item.Table.TableName != "" {
+			fillTableAccessQueryCost(item.Table, qbQueryCost)
+			list.add(item.Table.TableName, item.Table)
+		}
+		if item.DuplicatesRemoval != nil {
+			collectFromDuplicatesRemovalToList(item.DuplicatesRemoval, list, qbQueryCost)
+		}
+	}
+	if br.OrderingOperation != nil {
+		collectFromOrderingOperationToList(br.OrderingOperation, list, qbQueryCost)
+	}
+	if br.GroupingOperation != nil {
+		collectFromGroupingOperationToList(br.GroupingOperation, list, qbQueryCost)
+	}
+	if br.WindowingOperation != nil {
+		collectFromWindowingOperationToList(br.WindowingOperation, list, qbQueryCost)
+	}
+	if br.DuplicatesRemoval != nil {
+		collectFromDuplicatesRemovalToList(br.DuplicatesRemoval, list, qbQueryCost)
+	}
+}
+
 // virtualTableMappingExplain 将 EXPLAIN JSON 结果绑定到 VirtualTable 树
 // 1. 从 ExplainResult 中按顺序收集表访问信息（tableAccessList）
 // 2. 将 explain 中的 cost 信息和 table access 信息绑定到对应的 VirtualTable
@@ -385,6 +436,19 @@ func bindExplainToVirtualTableWithList(vt *VirtualTable, qb *ExplainQueryBlock, 
 	case VTableUnion:
 		// UNION 表：处理 UnionResult 中的各个查询分支
 		bindUnionTableWithList(vt, qb, accessList)
+
+	case VTableCTE:
+		// CTE 定义体：递归绑定 CTE 内部的子表
+		bindCTEDefinitionWithList(vt, qb, accessList)
+
+	case VTableCTERef:
+		// CTE 引用：按名称匹配 accessList，并将物化信息绑定到 CTE 定义体
+		bindCTERefWithList(vt, qb, accessList)
+	}
+
+	// 2.5 递归处理 CTE 定义体
+	for _, cteDef := range vt.CTEDefs {
+		bindExplainToVirtualTableWithList(cteDef, qb, accessList)
 	}
 
 	// 3. 递归处理 WHERE 子查询
@@ -510,6 +574,37 @@ func bindUnionTableWithList(vt *VirtualTable, qb *ExplainQueryBlock, accessList 
 
 		if subAccessList != nil {
 			bindExplainToVirtualTableWithList(child, subQB, subAccessList)
+		}
+	}
+}
+
+// bindCTEDefinitionWithList 绑定 CTE 定义体的 explain 信息
+// CTE 定义体的子表（CTE 内部的查询）需要递归绑定
+func bindCTEDefinitionWithList(vt *VirtualTable, qb *ExplainQueryBlock, accessList *tableAccessList) {
+	// CTE 定义体本身不直接出现在 EXPLAIN 中，但其子表需要绑定
+	for _, child := range vt.Children {
+		bindExplainToVirtualTableWithList(child, qb, accessList)
+	}
+}
+
+// bindCTERefWithList 绑定 CTE 引用的 explain 信息
+// MySQL 对 CTE 引用的 EXPLAIN 输出有两种模式：
+// 1. 物化 CTE：出现在 materialized_from_subquery 中，CTE 体被物化为临时表
+// 2. 合并 CTE（MySQL 8.0.16+）：CTE 体被内联展开，与普通派生表类似
+func bindCTERefWithList(vt *VirtualTable, qb *ExplainQueryBlock, accessList *tableAccessList) {
+	// 按名称或别名匹配 accessList
+	access := accessList.findAndMarkByName(vt.GetNameL(), vt.GetRealNameL())
+	if access != nil {
+		vt.TableAccess = access
+
+		// 如果有 MaterializedFromSubquery，递归绑定到 CTE 定义体
+		if access.MaterializedFromSubquery != nil && access.MaterializedFromSubquery.Explain != nil && vt.CTERef != nil {
+			subAccessList := collectTableAccessListFromQB(access.MaterializedFromSubquery.Explain)
+			if subAccessList != nil {
+				for _, child := range vt.CTERef.Children {
+					bindExplainToVirtualTableWithList(child, access.MaterializedFromSubquery.Explain, subAccessList)
+				}
+			}
 		}
 	}
 }
@@ -707,6 +802,38 @@ func NewVirtualTableBuilder() *VirtualTableBuilder {
 	}
 }
 
+// ensureSelectResolved resolves column references for one SELECT statement.
+// It is safe to call multiple times for the same statement.
+func (b *VirtualTableBuilder) ensureSelectResolved(stmt *parser.SelectStmt) {
+	if stmt == nil {
+		return
+	}
+
+	if b.resolvedSelects == nil {
+		b.resolvedSelects = make(map[*parser.SelectStmt]struct{})
+	}
+	if _, ok := b.resolvedSelects[stmt]; ok {
+		return
+	}
+
+	ctx := parser.NewNameResolutionContext(nil)
+	resolver := parser.NewFieldResolverWithProvider(ctx, b.ColumnProvider)
+	resolver.ResolveStmt(stmt)
+	b.resolvedSelects[stmt] = struct{}{}
+}
+
+// ensureSetOprResolved resolves every SELECT branch inside a set operation.
+func (b *VirtualTableBuilder) ensureSetOprResolved(stmt *parser.SetOprStmt) {
+	if stmt == nil || stmt.SelectList == nil {
+		return
+	}
+	for _, sel := range stmt.SelectList.Selects {
+		if selectStmt := extractSelectStmtFromNode(sel); selectStmt != nil {
+			b.ensureSelectResolved(selectStmt)
+		}
+	}
+}
+
 // WithColumnProvider 设置列提供器
 func (b *VirtualTableBuilder) WithColumnProvider(provider parser.TableInfoProvider) *VirtualTableBuilder {
 	b.ColumnProvider = provider
@@ -757,10 +884,18 @@ func (b *VirtualTableBuilder) generateName(prefix string) string {
 
 // buildFromSelect 从 SELECT 语句构建虚拟表
 func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualTable {
+	// Ensure names are resolved before extracting VirtualField metadata.
+	b.ensureSelectResolved(stmt)
+
 	vt := NewVirtualTable(parser.CIStr{}, VTableSubquery, stmt)
 	vt.StmtNode = stmt
 	vt.Distinct = stmt.Distinct
 	vt.Limit = stmt.Limit
+
+	// 处理 WITH 子句（在 FROM 之前，CTE 定义需要先注册到作用域）
+	if stmt.With != nil {
+		b.buildCTEDefinitions(stmt.With, vt)
+	}
 
 	// 处理 FROM 子句
 	if stmt.From != nil && stmt.From.TableRefs != nil {
@@ -770,6 +905,8 @@ func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualT
 	// 提取 SELECT 字段
 	if stmt.Fields != nil {
 		b.extractSelectFields(stmt.Fields, vt)
+		// 提取 SELECT 字段中的子查询
+		b.extractSelectSubqueries(stmt.Fields, vt)
 	}
 
 	// 提取 WHERE 字段和 DNF
@@ -795,6 +932,8 @@ func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualT
 
 	// 解析 ORDER BY/GROUP BY 列的别名为真实表名
 	resolveOrderGroupFieldsRealTable(vt)
+	// 统一解析字段集合中的表别名（含 CTE 引用）
+	resolveAllFieldSetsRealTable(vt)
 
 	// 提取 HAVING
 	if stmt.Having != nil {
@@ -802,6 +941,87 @@ func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualT
 	}
 
 	return vt
+}
+
+// buildCTEDefinitions 处理 WITH 子句，构建 CTE 定义并注册到作用域
+func (b *VirtualTableBuilder) buildCTEDefinitions(with *parser.WithClause, parent *VirtualTable) {
+	if with == nil || len(with.CTEs) == 0 {
+		return
+	}
+
+	if b.cteScope == nil {
+		b.cteScope = make(map[string]*VirtualTable)
+	}
+
+	for _, cte := range with.CTEs {
+		cteName := strings.ToLower(cte.Name.O)
+
+		// 构建 CTE 体的 VirtualTable
+		cteVt := NewVirtualTable(cte.Name, VTableCTE, cte)
+		cteVt.IsRecursiveCTE = cte.IsRecursive || with.IsRecursive
+		cteVt.RealName = cte.Name
+
+		// 递归构建 CTE 内部的查询
+		if cte.Query != nil && cte.Query.Query != nil {
+			switch q := cte.Query.Query.(type) {
+			case *parser.SelectStmt:
+				innerVt := b.buildFromSelect(q)
+				cteVt.AddChild(innerVt)
+				// CTE 的输出列 = 内部 SELECT 的 SelectFields
+				cteVt.SelectFields.MergeCloned(innerVt.SelectFields)
+				cteVt.AvailableColumns.MergeCloned(innerVt.SelectFields)
+			case *parser.SetOprStmt:
+				innerVt := b.buildFromSetOpr(q)
+				cteVt.AddChild(innerVt)
+				cteVt.SelectFields.MergeCloned(innerVt.SelectFields)
+				cteVt.AvailableColumns.MergeCloned(innerVt.SelectFields)
+			}
+		}
+
+		// 处理显式列名列表: WITH cte(col1, col2) AS (...)
+		if len(cte.ColNameList) > 0 {
+			b.renameCTEColumns(cteVt, cte.ColNameList)
+		}
+
+		// 注册到作用域 & 挂载到父节点
+		b.cteScope[cteName] = cteVt
+		parent.CTEDefs = append(parent.CTEDefs, cteVt)
+	}
+}
+
+// lookupCTE 在 CTE 作用域中查找指定名称的 CTE 定义
+func (b *VirtualTableBuilder) lookupCTE(nameL string) (*VirtualTable, bool) {
+	if b.cteScope == nil {
+		return nil, false
+	}
+	cteDef, ok := b.cteScope[nameL]
+	return cteDef, ok
+}
+
+// renameCTEColumns 用显式列名列表重命名 CTE 的 SelectFields 和 AvailableColumns
+func (b *VirtualTableBuilder) renameCTEColumns(cteVt *VirtualTable, colNames []parser.CIStr) {
+	fields := cteVt.SelectFields.All()
+	for i, colName := range colNames {
+		if i >= len(fields) {
+			break
+		}
+		if fields[i].Column != nil {
+			fields[i].Column.Name = colName
+			fields[i].Column.ResolvedName = colName
+		}
+		fields[i].SelectAlias = colName.O
+	}
+	// 同步更新 AvailableColumns
+	avails := cteVt.AvailableColumns.All()
+	for i, colName := range colNames {
+		if i >= len(avails) {
+			break
+		}
+		if avails[i].Column != nil {
+			avails[i].Column.Name = colName
+			avails[i].Column.ResolvedName = colName
+		}
+	}
 }
 
 // buildFromDelete 从 DELETE 语句构建虚拟表
@@ -830,6 +1050,7 @@ func (b *VirtualTableBuilder) buildFromDelete(stmt *parser.DeleteStmt) *VirtualT
 
 	// 解析 ORDER BY 列的别名为真实表名
 	resolveOrderGroupFieldsRealTable(vt)
+	resolveAllFieldSetsRealTable(vt)
 
 	return vt
 }
@@ -860,6 +1081,7 @@ func (b *VirtualTableBuilder) buildFromUpdate(stmt *parser.UpdateStmt) *VirtualT
 
 	// 解析 ORDER BY 列的别名为真实表名
 	resolveOrderGroupFieldsRealTable(vt)
+	resolveAllFieldSetsRealTable(vt)
 
 	return vt
 }
@@ -897,6 +1119,10 @@ func (b *VirtualTableBuilder) buildFromInsert(stmt *parser.InsertStmt) *VirtualT
 
 // buildFromSetOpr 从 UNION/INTERSECT/EXCEPT 语句构建虚拟表
 func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualTable {
+	// Resolve each SELECT branch first so downstream field extraction can use
+	// resolved names consistently.
+	b.ensureSetOprResolved(stmt)
+
 	vt := NewVirtualTable(parser.CIStr{}, VTableUnion, stmt)
 	vt.StmtNode = stmt
 	vt.Limit = stmt.Limit
@@ -926,6 +1152,7 @@ func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualT
 		// 克隆第一个子表的 SelectFields
 		vt.SelectFields.MergeCloned(firstChild.SelectFields)
 	}
+	resolveAllFieldSetsRealTable(vt)
 
 	return vt
 }
@@ -933,15 +1160,18 @@ func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualT
 // resolveWhereDNFRealTable 解析 WhereDNF 中 OpCondition 的 RealTableL
 // 遍历所有 OpCondition，利用 vt 的子表别名信息将 TableL（可能是别名）解析为真实表名
 func resolveWhereDNFRealTable(vt *VirtualTable) {
-	if vt.WhereDNF == nil {
+	if vt == nil || vt.WhereDNF == nil {
 		return
 	}
 	for _, conj := range vt.WhereDNF.Conjuncts {
 		for _, cond := range conj.OpConditions.Data() {
-			if cond.TableL == "" {
+			if cond == nil {
 				continue
 			}
 			realName := resolveRealTableName(vt, cond.TableL)
+			if realName == "" {
+				realName = resolveRealTableNameByColumn(vt, cond.ColumnL)
+			}
 			if realName != "" {
 				cond.RealTableL = realName
 			}
@@ -951,18 +1181,132 @@ func resolveWhereDNFRealTable(vt *VirtualTable) {
 
 // resolveRealTableName 在 VirtualTable 树中查找别名对应的真实表名
 func resolveRealTableName(vt *VirtualTable, aliasL string) string {
+	if vt == nil || aliasL == "" {
+		return ""
+	}
+
 	var result string
 	vt.Walk(func(t *VirtualTable) bool {
 		if result != "" {
 			return false
 		}
-		if t.Type == VTablePhysical && t.GetNameL() == aliasL {
-			result = t.GetRealNameL()
+		if !strings.EqualFold(t.GetNameL(), aliasL) &&
+			!strings.EqualFold(t.GetAsNameL(), aliasL) &&
+			!strings.EqualFold(t.GetRealNameL(), aliasL) {
+			return true
+		}
+
+		result = resolveRealTableNameFromVTable(t)
+		if result != "" {
 			return false
 		}
 		return true
 	})
 	return result
+}
+
+// resolveRealTableNameByColumn 按列名推断真实表名。
+// 仅在可唯一确定归属时返回结果，避免多表同名列带来的误判。
+func resolveRealTableNameByColumn(vt *VirtualTable, columnL string) string {
+	if vt == nil || columnL == "" {
+		return ""
+	}
+
+	// 优先使用 WHERE 字段里的解析结果（fix_fields 后最准确）。
+	if realName := uniqueRealTableFromFieldSet(vt.WhereFields, columnL); realName != "" {
+		return realName
+	}
+
+	candidates := make(map[string]struct{})
+	vt.Walk(func(t *VirtualTable) bool {
+		if !virtualTableContainsColumn(t, columnL) {
+			return true
+		}
+		realName := resolveRealTableNameFromVTable(t)
+		if realName == "" {
+			return true
+		}
+		candidates[realName] = struct{}{}
+		return len(candidates) <= 1
+	})
+
+	if len(candidates) != 1 {
+		return ""
+	}
+	for realName := range candidates {
+		return realName
+	}
+	return ""
+}
+
+func uniqueRealTableFromFieldSet(fields *VirtualFieldSet, columnL string) string {
+	if fields == nil || columnL == "" {
+		return ""
+	}
+
+	var result string
+	for _, field := range fields.All() {
+		if field == nil || field.Column == nil || !strings.EqualFold(field.Name(), columnL) {
+			continue
+		}
+		realName := field.Column.ResolvedTable.L
+		if realName == "" {
+			realName = field.Table()
+		}
+		if realName == "" {
+			continue
+		}
+		if result == "" {
+			result = realName
+			continue
+		}
+		if !strings.EqualFold(result, realName) {
+			return ""
+		}
+	}
+
+	return result
+}
+
+func virtualTableContainsColumn(vt *VirtualTable, columnL string) bool {
+	if vt == nil || columnL == "" {
+		return false
+	}
+
+	switch vt.Type {
+	case VTablePhysical:
+		return vt.AvailableColumns.ContainsColumn(columnL) ||
+			vt.SelectFields.ContainsColumn(columnL) ||
+			vt.WhereFields.ContainsColumn(columnL) ||
+			vt.JoinFields.ContainsColumn(columnL) ||
+			vt.OrderFields.ContainsColumn(columnL) ||
+			vt.GroupFields.ContainsColumn(columnL)
+	case VTableCTERef, VTableCTE:
+		return vt.AvailableColumns.ContainsColumn(columnL) ||
+			vt.SelectFields.ContainsColumn(columnL)
+	default:
+		return false
+	}
+}
+
+func resolveRealTableNameFromVTable(vt *VirtualTable) string {
+	if vt == nil {
+		return ""
+	}
+
+	switch vt.Type {
+	case VTablePhysical:
+		return vt.GetRealNameL()
+	case VTableCTERef:
+		if vt.CTERef != nil && vt.CTERef.GetRealNameL() != "" {
+			return vt.CTERef.GetRealNameL()
+		}
+		return vt.GetRealNameL()
+	case VTableCTE:
+		return vt.GetRealNameL()
+	default:
+		return ""
+	}
 }
 
 // resolveOrderGroupFieldsRealTable 解析 OrderFields 和 GroupFields 中列的 ResolvedTable
@@ -972,21 +1316,35 @@ func resolveOrderGroupFieldsRealTable(vt *VirtualTable) {
 	resolveFieldSetRealTable(vt, vt.GroupFields)
 }
 
+// resolveAllFieldSetsRealTable 统一解析所有字段集合中的 ResolvedTable。
+func resolveAllFieldSetsRealTable(vt *VirtualTable) {
+	resolveFieldSetRealTable(vt, vt.SelectFields)
+	resolveFieldSetRealTable(vt, vt.WhereFields)
+	resolveFieldSetRealTable(vt, vt.JoinFields)
+	resolveFieldSetRealTable(vt, vt.OrderFields)
+	resolveFieldSetRealTable(vt, vt.GroupFields)
+}
+
 // resolveFieldSetRealTable 解析 VirtualFieldSet 中列的别名为真实表名
 func resolveFieldSetRealTable(vt *VirtualTable, fields *VirtualFieldSet) {
 	if fields == nil {
 		return
 	}
-	for _, f := range fields.All() {
-		if f.Column == nil || f.Column.ResolvedTable.L != "" {
-			continue
+
+	resolveColumnRealTable := func(col *parser.ColumnName) {
+		if col == nil || col.ResolvedTable.L != "" || col.Table.L == "" {
+			return
 		}
-		if f.Column.Table.L == "" {
-			continue
-		}
-		realName := resolveRealTableName(vt, f.Column.Table.L)
+		realName := resolveRealTableName(vt, col.Table.L)
 		if realName != "" {
-			f.Column.ResolvedTable = parser.NewCIStr(realName)
+			col.ResolvedTable = parser.NewCIStr(realName)
+		}
+	}
+
+	for _, f := range fields.All() {
+		resolveColumnRealTable(f.Column)
+		for _, col := range f.Columns {
+			resolveColumnRealTable(col)
 		}
 	}
 }
@@ -1102,6 +1460,35 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 func (b *VirtualTableBuilder) buildFromTableSource(ts *parser.TableSource, parent *VirtualTable) {
 	switch source := ts.Source.(type) {
 	case *parser.TableName:
+		tableName := strings.ToLower(source.Name.O)
+
+		// 检查是否为 CTE 引用
+		if cteDef, ok := b.lookupCTE(tableName); ok {
+			parent.Type = VTableCTERef
+			parent.CTERef = cteDef
+			parent.RealName = source.Name
+			if ts.AsName.L != "" {
+				parent.Name = ts.AsName
+			} else {
+				parent.Name = source.Name
+			}
+			// 继承 CTE 定义的输出列作为 AvailableColumns（深拷贝 ColumnName，用别名重映射表名）
+			for _, f := range cteDef.SelectFields.All() {
+				cloned := f.Clone()
+				if cloned.Column != nil {
+					// 深拷贝 ColumnName 以避免修改 CTE 定义体的字段
+					newCol := *cloned.Column
+					newCol.Table = parser.NewCIStr(parent.GetNameO())
+					if newCol.ResolvedTable.L == "" && cteDef.RealName.L != "" {
+						newCol.ResolvedTable = cteDef.RealName
+					}
+					cloned.Column = &newCol
+				}
+				parent.AvailableColumns.Add(cloned)
+			}
+			return
+		}
+
 		// 物理表
 		parent.Type = VTablePhysical
 		parent.TableName = source
@@ -1193,6 +1580,23 @@ func (b *VirtualTableBuilder) extractWhereFields(expr parser.ExprNode, vt *Virtu
 	}
 }
 
+// extractSelectSubqueries 提取 SELECT 字段中的子查询
+func (b *VirtualTableBuilder) extractSelectSubqueries(fields *parser.FieldList, vt *VirtualTable) {
+	if fields == nil {
+		return
+	}
+	for _, field := range fields.Fields {
+		if field.WildCard != nil || field.Expr == nil {
+			continue
+		}
+		subStmts := extractSubqueryStmtsFromExpr(field.Expr)
+		for _, subStmt := range subStmts {
+			subVt := b.buildFromSelect(subStmt)
+			vt.AddSelectSub(subVt)
+		}
+	}
+}
+
 // extractWhereSubqueries 提取 WHERE 子句中的子查询
 func (b *VirtualTableBuilder) extractWhereSubqueries(expr parser.ExprNode, vt *VirtualTable) {
 	subqueryStmts := extractSubqueryStmtsFromExpr(expr)
@@ -1268,7 +1672,7 @@ func fieldBelongsToVirtualTable(col *parser.ColumnName, vt *VirtualTable) bool {
 	}
 	if tableL == "" {
 		// 没有表名，尝试按列名在 AvailableColumns 中查找
-		return vt.AvailableColumns.ContainsColumn(col.Name.L)
+		return vt.AvailableColumns.ContainsColumn(col.GetColumnNameL())
 	}
 
 	// 直接匹配当前表
@@ -1294,6 +1698,11 @@ func propagateJoinFields(vt *VirtualTable) {
 
 	if vt.Type == VTableJoin && len(vt.Children) > 0 && !vt.JoinFields.IsEmpty() {
 		distributeJoinFieldsToChildren(vt)
+	}
+
+	// 递归处理 CTE 定义体（确保 CTE 内部 JOIN 字段也被传播）
+	for _, cteDef := range vt.CTEDefs {
+		propagateJoinFields(cteDef)
 	}
 
 	for _, child := range vt.Children {
@@ -1329,6 +1738,8 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 	if vt.GroupFields.Len() > 0 {
 		vt.addToSelectFields(vt.GroupFields)
 	}
+	resolveAllFieldSetsRealTable(vt)
+	resolveWhereDNFRealTable(vt)
 
 	// 收集所有列名到 AllColumns
 	b.collectAllColumns(vt)
@@ -1354,8 +1765,8 @@ func (b *VirtualTableBuilder) collectAllColumns(vt *VirtualTable) {
 	// UPDATE SET 子句中的列
 	if s, ok := vt.StmtNode.(*parser.UpdateStmt); ok {
 		for _, assign := range s.List {
-			if assign.Column != nil && assign.Column.Name.L != "" {
-				vt.AllColumns.Add(assign.Column.Name.L)
+			if assign.Column != nil && assign.Column.GetColumnNameL() != "" {
+				vt.AllColumns.Add(assign.Column.GetColumnNameL())
 			}
 			if assign.Expr != nil {
 				addColumnsToSet(extractColumnsFromExprCustom(assign.Expr), vt.AllColumns)
@@ -1370,12 +1781,12 @@ func addFieldSetToAllColumns(fields *VirtualFieldSet, allCols *collections.Sorte
 		return
 	}
 	for _, f := range fields.All() {
-		if f.Column != nil && f.Column.Name.L != "" {
-			allCols.Add(f.Column.Name.L)
+		if f.Column != nil && f.Column.GetColumnNameL() != "" {
+			allCols.Add(f.Column.GetColumnNameL())
 		}
 		for _, col := range f.Columns {
-			if col != nil && col.Name.L != "" {
-				allCols.Add(col.Name.L)
+			if col != nil && col.GetColumnNameL() != "" {
+				allCols.Add(col.GetColumnNameL())
 			}
 		}
 	}
@@ -1384,8 +1795,8 @@ func addFieldSetToAllColumns(fields *VirtualFieldSet, allCols *collections.Sorte
 // addColumnsToSet 将列名添加到集合中
 func addColumnsToSet(cols []*parser.ColumnName, set *collections.SortedSet[string]) {
 	for _, col := range cols {
-		if col != nil && col.Name.L != "" {
-			set.Add(col.Name.L)
+		if col != nil && col.GetColumnNameL() != "" {
+			set.Add(col.GetColumnNameL())
 		}
 	}
 }

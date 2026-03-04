@@ -62,6 +62,7 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategoryDML,
 		Type:        IssueInsertRequireCols,
 		Severity:    r.GetSeverity(IssueInsertRequireCols, SeverityWarning),
+		Clause:      "INSERT",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptInsertRequireColsMessage, nil),
@@ -89,11 +90,11 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 		isInsertStmt = true
 		// INSERT [INTO] tbl_name [(col_name,...)] VALUES (value,...),(...)
 		for _, col := range node.Columns {
-			checkCols.Add(col.Name.L)
+			checkCols.Add(col.GetColumnNameL())
 		}
 		// INSERT [INTO] tbl_name SET col_name=value, ...
 		for _, assign := range node.Setlist {
-			checkCols.Add(assign.Column.Name.L)
+			checkCols.Add(assign.Column.GetColumnNameL())
 		}
 		if node.Table != nil && node.Table.TableRefs != nil {
 			tableNode = node.Table.TableRefs.Left
@@ -101,7 +102,7 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 	case *parser.UpdateStmt:
 		// UPDATE tbl_name SET col_name = value, ...
 		for _, assign := range node.List {
-			checkCols.Add(assign.Column.Name.L)
+			checkCols.Add(assign.Column.GetColumnNameL())
 		}
 		if node.TableRefs != nil && node.TableRefs.TableRefs != nil {
 			tableNode = node.TableRefs.TableRefs.Left
@@ -145,6 +146,10 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 	// 检查自增列是否在列列表中
 	incrColNameL := strings.ToLower(incrColName)
 	if checkCols.Contains(incrColNameL) {
+		clause := "UPDATE_SET"
+		if isInsertStmt {
+			clause = "INSERT"
+		}
 		lang := ctx.Language
 		return []*Issue{{
 			ID:          nextIssueID("DML"),
@@ -152,6 +157,7 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 			Category:    IssueCategoryDML,
 			Type:        IssueInsertAutoIncrement,
 			Severity:    r.GetSeverity(IssueInsertAutoIncrement, SeverityWarning),
+			Clause:      clause,
 			Table:       tableName,
 			Columns:     []string{incrColName},
 			ExplainLine: -1,
@@ -188,6 +194,7 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 			Category:    IssueCategoryDML,
 			Type:        IssueLockUpdate,
 			Severity:    r.GetSeverity(IssueLockUpdate, SeverityWarning),
+			Clause:      "LOCK",
 			Table:       tableName,
 			ExplainLine: -1,
 			Message:     locale.Localize(lang, OptLockUpdateMessage, nil),
@@ -232,6 +239,7 @@ func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategoryDML,
 		Type:        IssueUpdateDeleteNoWhere,
 		Severity:    r.GetSeverity(IssueUpdateDeleteNoWhere, SeverityError),
+		Clause:      "WHERE",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptUpdateDeleteNoWhereMessage, args),

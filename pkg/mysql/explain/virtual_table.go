@@ -15,6 +15,8 @@ const (
 	VTableSubquery                         // 子查询
 	VTableJoin                             // JOIN（作为一个虚拟表）
 	VTableUnion                            // UNION/INTERSECT/EXCEPT
+	VTableCTE                              // CTE 定义体（WITH 子句中的子查询）
+	VTableCTERef                           // CTE 引用（FROM 中对 CTE 名的引用）
 )
 
 // VirtualBlockFlag 阻止下推的标志
@@ -112,7 +114,7 @@ type VirtualTable struct {
 	GroupFields  *VirtualFieldSet // GROUP BY 字段
 	WhereFields  *VirtualFieldSet // WHERE 引用的字段
 
-	AllColumns *collections.SortedSet[string]
+	AllColumns *collections.SortedSet[string] // key是真实列名
 
 	// InnoDB 主键列（小写），二级索引叶子节点隐式包含这些列
 	PKColumns *collections.Set[string]
@@ -139,20 +141,29 @@ type VirtualTable struct {
 	TableAccess *ExplainTableAccess
 
 	Expr parser.Node
+
+	// CTE 相关
+	CTEDefs        []*VirtualTable // CTE 定义列表（仅含 WITH 子句的 VirtualTable 有值）
+	CTERef         *VirtualTable   // 指向 CTE 定义体（Type == VTableCTERef 时有值）
+	IsRecursiveCTE bool            // 是否递归 CTE
 }
 
 func (vt *VirtualTable) addToSelectFields(fields *VirtualFieldSet) {
 	for _, fed := range fields.All() {
 		if fed.Column != nil {
-			if vt.AvailableColumns.Contains(fed.Column.Table.L, fed.Column.Name.L) &&
-				!vt.SelectFields.Contains(fed.Column.Table.L, fed.Column.Name.L) {
+			tableL := fed.Column.GetTableNameL()
+			colL := fed.Column.GetColumnNameL()
+			if vt.AvailableColumns.Contains(tableL, colL) &&
+				!vt.SelectFields.Contains(tableL, colL) {
 				vf := NewVirtualField(fed.Column, VFieldSelect)
 				vt.SelectFields.Add(vf)
 			}
 		} else if len(fed.Columns) > 0 {
 			for _, col := range fed.Columns {
-				if vt.AvailableColumns.Contains(fed.Column.Table.L, fed.Column.Name.L) &&
-					!vt.SelectFields.Contains(col.Table.L, col.Name.L) {
+				tableL := col.GetTableNameL()
+				colL := col.GetColumnNameL()
+				if vt.AvailableColumns.Contains(tableL, colL) &&
+					!vt.SelectFields.Contains(tableL, colL) {
 					vf := NewVirtualField(col, VFieldSelect)
 					vt.SelectFields.Add(vf)
 				}
@@ -284,6 +295,16 @@ func (vt *VirtualTable) IsUnion() bool {
 	return vt.Type == VTableUnion
 }
 
+// IsCTE 是否是 CTE 定义体
+func (vt *VirtualTable) IsCTE() bool {
+	return vt.Type == VTableCTE
+}
+
+// IsCTERef 是否是 CTE 引用
+func (vt *VirtualTable) IsCTERef() bool {
+	return vt.Type == VTableCTERef
+}
+
 // GetTableName 获取表名（优先别名）
 func (vt *VirtualTable) GetNameL() string {
 	if vt.Name.L != "" {
@@ -375,6 +396,9 @@ func (vt *VirtualTable) Walk(fn func(*VirtualTable) bool) {
 	if !fn(vt) {
 		return
 	}
+	for _, cteDef := range vt.CTEDefs {
+		cteDef.Walk(fn)
+	}
 	for _, child := range vt.Children {
 		child.Walk(fn)
 	}
@@ -456,8 +480,10 @@ func (vt *VirtualTable) Depth() int {
 // AllPhysicalTables 获取所有物理表
 func (vt *VirtualTable) AllPhysicalTables() []*VirtualTable {
 	var result []*VirtualTable
+	seen := make(map[*VirtualTable]bool)
 	vt.Walk(func(t *VirtualTable) bool {
-		if t.IsPhysical() {
+		if t.IsPhysical() && !seen[t] {
+			seen[t] = true
 			result = append(result, t)
 		}
 		return true

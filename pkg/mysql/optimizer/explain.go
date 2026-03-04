@@ -531,11 +531,15 @@ func newIssueFromExplainRow(row *ExplainRow, msg string, level ExplainRuleLevel,
 
 	return &Issue{
 		ID:           nextIssueID("EXP"),
+		Rule:         "explain",
 		Source:       SourceExplain,
 		Category:     category,
 		Type:         issueType,
 		Severity:     explainRuleLevelToSeverity(level),
+		Clause:       "PLAN",
 		Table:        row.TableName,
+		QueryBlockID: row.ID,
+		PlanPath:     fmt.Sprintf("explain.rows[%d]", row.ID),
 		ExplainLine:  row.ID,
 		Message:      msg,
 		Detail:       detail,
@@ -545,6 +549,7 @@ func newIssueFromExplainRow(row *ExplainRow, msg string, level ExplainRuleLevel,
 		Rows:         row.Rows.RawValue,
 		Filtered:     row.Filtered,
 		Extra:        row.Extra.RawValue,
+		LocationKey:  "",
 	}
 }
 

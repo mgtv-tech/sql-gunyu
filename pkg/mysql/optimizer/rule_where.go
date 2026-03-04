@@ -123,6 +123,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereNoWhere,
 					Severity:    severity,
+					Clause:      "WHERE",
 					Table:       tableName,
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptWhereNoWhereMessage, nil),
@@ -153,29 +154,37 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 			}
 
 			if checkFuzzy && (datum[0] == '%' || datum[0] == '_') {
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereLikeFuzzyMatch,
 					Severity:    r.GetSeverity(IssueWhereLikeFuzzyMatch, SeverityWarning),
+					Clause:      "WHERE",
 					ExplainLine: -1,
+					ExprSQL:     "LIKE " + datum,
 					Message:     locale.Localize(ctx.Language, OptWhereLikeFuzzyMatchMessage, nil),
 					Detail:      locale.Localize(ctx.Language, OptWhereLikeFuzzyMatchDetail, nil),
-				})
+				}
+				applyIssueFromExpr(issue, like.Expr, "WHERE")
+				issues = append(issues, issue)
 				checkFuzzy = false
 			}
 			if checkNoWild && !strings.Contains(datum, "%") && !strings.Contains(datum, "_") {
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereLikeNoWildcard,
 					Severity:    r.GetSeverity(IssueWhereLikeNoWildcard, SeverityNotice),
+					Clause:      "WHERE",
 					ExplainLine: -1,
+					ExprSQL:     "LIKE " + datum,
 					Message:     locale.Localize(ctx.Language, OptWhereLikeNoWildcardMessage, nil),
 					Detail:      locale.Localize(ctx.Language, OptWhereLikeNoWildcardDetail, nil),
-				})
+				}
+				applyIssueFromExpr(issue, like.Expr, "WHERE")
+				issues = append(issues, issue)
 				checkNoWild = false
 			}
 		})
@@ -213,16 +222,21 @@ func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []pars
 			if val != nil {
 				tp := val.GetType()
 				if tp != nil && tp.Tp == parser.TypeNull {
-					issues = append(issues, &Issue{
+					issue := &Issue{
 						ID:          nextIssueID("AST"),
 						Source:      SourceAST,
 						Category:    IssueCategorySQLStyle,
 						Type:        IssueWhereCompareNull,
 						Severity:    r.GetSeverity(IssueWhereCompareNull, SeverityWarning),
+						Clause:      "WHERE",
 						ExplainLine: -1,
+						ExprSQL:     "NULL comparison",
 						Message:     locale.Localize(lang, OptWhereCompareNullMessage, nil),
 						Detail:      locale.Localize(lang, OptWhereCompareNullDetail, nil),
-					})
+					}
+					applyIssueFromExpr(issue, boe.L, "WHERE")
+					applyIssueFromExpr(issue, boe.R, "WHERE")
+					issues = append(issues, issue)
 				}
 			}
 		})
@@ -308,6 +322,8 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 			Category:    IssueCategorySQLStyle,
 			Type:        IssueWhereOrDiffTable,
 			Severity:    r.GetSeverity(IssueWhereOrDiffTable, SeverityWarning),
+			Clause:      "WHERE",
+			Table:       extractFirstTableName(sel),
 			ExplainLine: -1,
 			Message:     locale.Localize(lang, OptWhereOrDiffTableMessage, nil),
 			Detail:      locale.Localize(lang, OptWhereOrDiffTableDetail, nil),
@@ -327,17 +343,20 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 			case *parser.FuncCallExpr:
 				for _, arg := range tt.Args {
 					if col, ok := arg.(*parser.ColumnNameExpr); ok {
-						args := map[string]any{"Column": col.Name.Name.O}
-						issues = append(issues, &Issue{
+						args := map[string]any{"Column": col.Name.GetColumnNameO()}
+						issue := &Issue{
 							ID:          nextIssueID("AST"),
 							Source:      SourceAST,
 							Category:    IssueCategorySQLStyle,
 							Type:        IssueWhereOpOnColumn,
 							Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
+							Clause:      "WHERE",
 							ExplainLine: -1,
 							Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
 							Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
-						})
+						}
+						applyIssueFromExpr(issue, col, "WHERE")
+						issues = append(issues, issue)
 						return
 					}
 				}
@@ -346,40 +365,49 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 					return
 				}
 				var colName string
+				var colExpr *parser.ColumnNameExpr
 				if col, ok := tt.L.(*parser.ColumnNameExpr); ok {
-					colName = col.Name.Name.O
+					colName = col.Name.GetColumnNameO()
+					colExpr = col
 				} else if col, ok := tt.R.(*parser.ColumnNameExpr); ok {
-					colName = col.Name.Name.O
+					colName = col.Name.GetColumnNameO()
+					colExpr = col
 				}
 				if colName != "" {
 					args := map[string]any{"Column": colName}
-					issues = append(issues, &Issue{
+					issue := &Issue{
 						ID:          nextIssueID("AST"),
 						Source:      SourceAST,
 						Category:    IssueCategorySQLStyle,
 						Type:        IssueWhereOpOnColumn,
 						Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
+						Clause:      "WHERE",
 						ExplainLine: -1,
 						Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
 						Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
-					})
+					}
+					applyIssueFromExpr(issue, colExpr, "WHERE")
+					issues = append(issues, issue)
 				}
 			case *parser.UnaryOperationExpr:
 				if !noUseIndexUnaryOp(tt.Op) {
 					return
 				}
 				if col, ok := tt.V.(*parser.ColumnNameExpr); ok {
-					args := map[string]any{"Column": col.Name.Name.O}
-					issues = append(issues, &Issue{
+					args := map[string]any{"Column": col.Name.GetColumnNameO()}
+					issue := &Issue{
 						ID:          nextIssueID("AST"),
 						Source:      SourceAST,
 						Category:    IssueCategorySQLStyle,
 						Type:        IssueWhereOpOnColumn,
 						Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
+						Clause:      "WHERE",
 						ExplainLine: -1,
 						Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
 						Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
-					})
+					}
+					applyIssueFromExpr(issue, col, "WHERE")
+					issues = append(issues, issue)
 				}
 			}
 		})
@@ -427,12 +455,18 @@ func (r *WhereAuditRule) checkIndexInvalidNot(ctx *AnalyzeContext, whereExprs []
 	}
 
 	if found {
+		tableName := ""
+		if sel := getSelectStmt(ctx); sel != nil {
+			tableName = extractFirstTableName(sel)
+		}
 		issues = append(issues, &Issue{
 			ID:          nextIssueID("AST"),
 			Source:      SourceAST,
 			Category:    IssueCategorySQLStyle,
 			Type:        IssueWhereIndexInvalidNot,
 			Severity:    r.GetSeverity(IssueWhereIndexInvalidNot, SeverityNotice),
+			Clause:      "WHERE",
+			Table:       tableName,
 			ExplainLine: -1,
 			Message:     locale.Localize(lang, OptWhereIndexInvalidNotMessage, nil),
 			Detail:      locale.Localize(lang, OptWhereIndexInvalidNotDetail, nil),
@@ -454,18 +488,21 @@ func (r *WhereAuditRule) checkIndexInvalidOp(ctx *AnalyzeContext, whereExprs []p
 		if ti == nil {
 			return false
 		}
-		if isIndexColumn(ti, col.Name.Name.L) {
-			args := map[string]any{"Column": col.Name.Name.O}
-			issues = append(issues, &Issue{
+		if isIndexColumn(ti, col.Name.GetColumnNameL()) {
+			args := map[string]any{"Column": col.Name.GetColumnNameO()}
+			issue := &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
 				Category:    IssueCategoryIndex,
 				Type:        IssueWhereIndexInvalidOp,
 				Severity:    r.GetSeverity(IssueWhereIndexInvalidOp, SeverityWarning),
+				Clause:      "WHERE",
 				ExplainLine: -1,
 				Message:     locale.Localize(ctx.Language, OptWhereIndexInvalidOpMessage, args),
 				Detail:      locale.Localize(ctx.Language, OptWhereIndexInvalidOpDetail, args),
-			})
+			}
+			applyIssueFromExpr(issue, col, "WHERE")
+			issues = append(issues, issue)
 			return true
 		}
 		return false
@@ -514,30 +551,18 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 
 	checkHasIndex := ctx.IsEnabled("where_audit.check_has_index")
 	checkValType := ctx.IsEnabled("where_audit.check_index_val_type")
+	// 避免与动态规则 table_index 重复告警：
+	// 当 EXPLAIN 可用且 table_index 启用时，where_audit 不再执行 check_has_index，
+	// 仅保留索引列值类型检查（check_index_val_type）。
+	if checkHasIndex && ctx.HasExplain() && ctx.IsEnabled("table_index") {
+		checkHasIndex = false
+	}
 	lang := ctx.Language
 
 	var issues []*Issue
 
-	// 收集所有表的 TableInfo
-	tables := make([]*db.TableInfo, 0, len(ctx.TableInfos))
-	for _, ti := range ctx.TableInfos {
-		tables = append(tables, ti)
-	}
-
 	getTable := func(col *parser.ColumnNameExpr) *db.TableInfo {
-		for _, table := range tables {
-			if table.Meta == nil {
-				continue
-			}
-			if col.Name.Schema.L != "" && !strings.EqualFold(col.Name.Schema.L, table.Meta.Schema) {
-				continue
-			}
-			if col.Name.Table.L != "" && !strings.EqualFold(col.Name.Table.L, table.Meta.Name) {
-				continue
-			}
-			return table
-		}
-		return nil
+		return getTableInfoForColumn(ctx, col)
 	}
 
 	checkColValType := func(colExpr *parser.ColumnNameExpr, value parser.ExprNode) {
@@ -548,7 +573,7 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 		if table == nil || table.Meta == nil {
 			return
 		}
-		col := table.Meta.GetColumn(colExpr.Name.Name.L)
+		col := table.Meta.GetColumn(colExpr.Name.GetColumnNameL())
 		if col == nil {
 			return
 		}
@@ -565,23 +590,26 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					"ColumnType": col.DataType,
 					"ValueType":  valueTypeStr,
 				}
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategoryIndex,
 					Type:        IssueWhereCheckIndexValType,
 					Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
+					Clause:      "WHERE",
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptWhereCheckIndexValTypeMessage, args),
 					Detail:      locale.Localize(lang, OptWhereCheckIndexValTypeDetail, args),
-				})
+				}
+				applyIssueFromExpr(issue, colExpr, "WHERE")
+				issues = append(issues, issue)
 			}
 		} else if colB, ok := value.(*parser.ColumnNameExpr); ok {
 			tableB := getTable(colB)
 			if tableB == nil || tableB.Meta == nil {
 				return
 			}
-			colBMeta := tableB.Meta.GetColumn(colB.Name.Name.L)
+			colBMeta := tableB.Meta.GetColumn(colB.Name.GetColumnNameL())
 			if colBMeta == nil {
 				return
 			}
@@ -591,16 +619,20 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					"ColumnType": col.DataType,
 					"ValueType":  colBMeta.DataType,
 				}
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategoryIndex,
 					Type:        IssueWhereCheckIndexValType,
 					Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
+					Clause:      "WHERE",
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptWhereCheckIndexValTypeMessage, args),
 					Detail:      locale.Localize(lang, OptWhereCheckIndexValTypeDetail, args),
-				})
+				}
+				applyIssueFromExpr(issue, colExpr, "WHERE")
+				applyIssueFromExpr(issue, colB, "WHERE")
+				issues = append(issues, issue)
 			}
 		}
 	}
@@ -629,58 +661,186 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 		}
 	}
 
-	var checkIndex func(node parser.ExprNode) bool
-	checkIndex = func(node parser.ExprNode) bool {
+	// checkColHasIndex 检查列是否命中指定表的索引
+	checkColHasIndex := func(expr parser.ExprNode, tableNameL string) bool {
+		col, ok := expr.(*parser.ColumnNameExpr)
+		if !ok {
+			return false
+		}
+		if !columnBelongsToTable(ctx, col, tableNameL) {
+			return false
+		}
+		ti := getTable(col)
+		if ti == nil || ti.Meta == nil {
+			return false
+		}
+		return len(ti.Meta.GetIndexByCol(col.Name.GetColumnNameL())) > 0
+	}
+
+	// unknownQualifiedColumn 返回“带表限定但无法解析到任何表”的列名（保守处理）
+	unknownQualifiedColumn := func(expr parser.ExprNode) (string, bool) {
+		col, ok := expr.(*parser.ColumnNameExpr)
+		if !ok || col == nil || col.Name == nil {
+			return "", false
+		}
+		if getTableInfoForColumn(ctx, col) != nil {
+			return "", false
+		}
+		if col.Name.GetTableNameL() == "" && col.Name.GetResolvedPhysicalTableNameL() == "" && col.Name.GetOriginalTableNameL() == "" {
+			return "", false
+		}
+		return col.Name.GetColumnNameL(), true
+	}
+
+	// checkIndexForTable 按物理表递归检查索引覆盖
+	// 当节点不包含目标表的列时返回 true（与此表无关，不影响判断）
+	// 第二个返回值为未命中索引的列名列表
+	var checkIndexForTable func(node parser.ExprNode, tableNameL string) (bool, []string)
+	checkIndexForTable = func(node parser.ExprNode, tableNameL string) (bool, []string) {
 		if node == nil {
-			return true
+			return true, nil
 		}
 		switch tt := node.(type) {
 		case *parser.BinaryOperationExpr:
 			switch tt.Op {
 			case parser.OpLogicAnd:
-				return checkIndex(tt.L) || checkIndex(tt.R)
+				lOK, lCols := checkIndexForTable(tt.L, tableNameL)
+				rOK, rCols := checkIndexForTable(tt.R, tableNameL)
+				if lOK || rOK {
+					return true, nil
+				}
+				return false, append(lCols, rCols...)
 			case parser.OpLogicOr:
-				return checkIndex(tt.L) && checkIndex(tt.R)
+				lOK, lCols := checkIndexForTable(tt.L, tableNameL)
+				rOK, rCols := checkIndexForTable(tt.R, tableNameL)
+				if lOK && rOK {
+					return true, nil
+				}
+				var cols []string
+				if !lOK {
+					cols = append(cols, lCols...)
+				}
+				if !rOK {
+					cols = append(cols, rCols...)
+				}
+				return false, cols
 			default:
-				var cols []*parser.ColumnNameExpr
-				if col, ok := tt.L.(*parser.ColumnNameExpr); ok {
-					cols = append(cols, col)
+				lHit := checkColHasIndex(tt.L, tableNameL)
+				rHit := checkColHasIndex(tt.R, tableNameL)
+				if lHit || rHit {
+					return true, nil
 				}
-				if col, ok := tt.R.(*parser.ColumnNameExpr); ok {
-					cols = append(cols, col)
+				if colName, unknown := unknownQualifiedColumn(tt.L); unknown {
+					return false, []string{colName}
 				}
-				for _, col := range cols {
-					table := getTable(col)
-					if table != nil && table.Meta != nil {
-						idxCol := table.Meta.GetIndexByCol(col.Name.Name.L)
-						return len(idxCol) > 0
-					}
+				if colName, unknown := unknownQualifiedColumn(tt.R); unknown {
+					return false, []string{colName}
 				}
+				// 此节点无目标表的列 → 与此表无关
+				lCol, lIsCol := tt.L.(*parser.ColumnNameExpr)
+				rCol, rIsCol := tt.R.(*parser.ColumnNameExpr)
+				lBelongs := lIsCol && columnBelongsToTable(ctx, lCol, tableNameL)
+				rBelongs := rIsCol && columnBelongsToTable(ctx, rCol, tableNameL)
+				if !lBelongs && !rBelongs {
+					return true, nil
+				}
+				var cols []string
+				if lBelongs {
+					cols = append(cols, lCol.Name.GetColumnNameL())
+				}
+				if rBelongs {
+					cols = append(cols, rCol.Name.GetColumnNameL())
+				}
+				return false, cols
 			}
-			return true
+		case *parser.PatternLikeOrIlikeExpr:
+			if checkColHasIndex(tt.Expr, tableNameL) {
+				return true, nil
+			}
+			if col, ok := tt.Expr.(*parser.ColumnNameExpr); ok && columnBelongsToTable(ctx, col, tableNameL) {
+				return false, []string{col.Name.GetColumnNameL()}
+			}
+			if colName, unknown := unknownQualifiedColumn(tt.Expr); unknown {
+				return false, []string{colName}
+			}
+			return true, nil
+		case *parser.PatternInExpr:
+			if checkColHasIndex(tt.Expr, tableNameL) {
+				return true, nil
+			}
+			if col, ok := tt.Expr.(*parser.ColumnNameExpr); ok && columnBelongsToTable(ctx, col, tableNameL) {
+				return false, []string{col.Name.GetColumnNameL()}
+			}
+			if colName, unknown := unknownQualifiedColumn(tt.Expr); unknown {
+				return false, []string{colName}
+			}
+			return true, nil
+		case *parser.BetweenExpr:
+			if checkColHasIndex(tt.Expr, tableNameL) {
+				return true, nil
+			}
+			if col, ok := tt.Expr.(*parser.ColumnNameExpr); ok && columnBelongsToTable(ctx, col, tableNameL) {
+				return false, []string{col.Name.GetColumnNameL()}
+			}
+			if colName, unknown := unknownQualifiedColumn(tt.Expr); unknown {
+				return false, []string{colName}
+			}
+			return true, nil
+		case *parser.IsNullExpr:
+			if checkColHasIndex(tt.Expr, tableNameL) {
+				return true, nil
+			}
+			if col, ok := tt.Expr.(*parser.ColumnNameExpr); ok && columnBelongsToTable(ctx, col, tableNameL) {
+				return false, []string{col.Name.GetColumnNameL()}
+			}
+			if colName, unknown := unknownQualifiedColumn(tt.Expr); unknown {
+				return false, []string{colName}
+			}
+			return true, nil
 		case *parser.ParenthesesExpr:
-			return checkIndex(tt.Expr)
+			return checkIndexForTable(tt.Expr, tableNameL)
 		}
-		return true
+		return true, nil
 	}
 
-	for _, where := range whereExprs {
-		if checkHasIndex {
-			hasIdx := checkIndex(where)
-			if !hasIdx {
+	if checkHasIndex {
+		phyTables := collectPhyTablesWithWhere(ctx.Stmt)
+		for _, pt := range phyTables {
+			ti := ctx.GetTableInfo(pt.TableNameL)
+			if ti == nil || ti.Meta == nil {
+				continue
+			}
+			if ok, noIdxCols := checkIndexForTable(pt.Where, pt.TableNameL); !ok {
+				// 去重并排序列名
+				seen := make(map[string]struct{}, len(noIdxCols))
+				unique := noIdxCols[:0]
+				for _, c := range noIdxCols {
+					if _, dup := seen[c]; !dup {
+						seen[c] = struct{}{}
+						unique = append(unique, c)
+					}
+				}
+				sort.Strings(unique)
+				args := map[string]any{"Table": pt.TableNameL, "Columns": strings.Join(unique, ", ")}
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
+					Clause:      "WHERE",
+					Table:       pt.TableNameL,
+					Columns:     unique,
 					Category:    IssueCategoryIndex,
 					Type:        IssueWhereCheckHasIndex,
 					Severity:    r.GetSeverity(IssueWhereCheckHasIndex, SeverityWarning),
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereCheckHasIndexMessage, nil),
-					Detail:      locale.Localize(lang, OptWhereCheckHasIndexDetail, nil),
+					Message:     locale.Localize(lang, OptWhereCheckHasIndexMessage, args),
+					Detail:      locale.Localize(lang, OptWhereCheckHasIndexDetail, args),
 				})
 			}
 		}
-		if checkValType {
+	}
+
+	if checkValType {
+		for _, where := range whereExprs {
 			checkTypes(where)
 		}
 	}
@@ -694,6 +854,10 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 	}
 
 	lang := ctx.Language
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
+	}
 
 	// 收集 WHERE 中的所有条件表达式
 	if len(whereExprs) == 0 {
@@ -716,7 +880,7 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 		if ti == nil {
 			return nil
 		}
-		return getCompositeIndexes(ti, col.Name.Name.L)
+		return getCompositeIndexes(ti, col.Name.GetColumnNameL())
 	}
 
 	indexColPos := func(idx *db.TableIndexMeta, colNameL string) int {
@@ -754,9 +918,9 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 
 		processCol := func(col *parser.ColumnNameExpr, matched bool) {
 			for _, idx := range lookupCompositeIndex(col) {
-				pos := indexColPos(idx, col.Name.Name.L)
+				pos := indexColPos(idx, col.Name.GetColumnNameL())
 				if pos >= 0 {
-					addMatchedIndex(idx, pos, col.Name.Name.O, matched)
+					addMatchedIndex(idx, pos, col.Name.GetColumnNameO(), matched)
 				}
 			}
 		}
@@ -833,6 +997,8 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Category:    IssueCategoryIndex,
 				Type:        IssueWhereCombineIndexLeft,
 				Severity:    r.GetSeverity(IssueWhereCombineIndexLeft, SeverityWarning),
+				Clause:      "WHERE",
+				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptWhereCombineIndexLeftNotEqMessage, nil),
 				Detail:      locale.Localize(lang, OptWhereCombineIndexLeftNotEqDetail, nil),
@@ -845,6 +1011,8 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Category:    IssueCategoryIndex,
 				Type:        IssueWhereCombineIndexLeft,
 				Severity:    r.GetSeverity(IssueWhereCombineIndexLeft, SeverityWarning),
+				Clause:      "WHERE",
+				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptWhereCombineIndexLeftMessage, nil),
 				Detail:      locale.Localize(lang, OptWhereCombineIndexLeftDetail, nil),

@@ -82,7 +82,13 @@ func (c *Conjunct) Clone() *Conjunct {
 	}
 
 	copy(cloned.Conditions, c.Conditions)
-	cloned.OpConditions.AppendSlice(c.OpConditions)
+	for _, cond := range c.OpConditions.Data() {
+		if cond == nil {
+			cloned.OpConditions.Append(nil)
+			continue
+		}
+		cloned.OpConditions.Append(cond.Clone())
+	}
 	for _, cond := range c.OtherConditions.Data() {
 		cloned.OtherConditions.Append(cond)
 	}

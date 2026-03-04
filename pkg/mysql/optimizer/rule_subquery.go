@@ -3,6 +3,7 @@ package optimizer
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
@@ -89,26 +90,36 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 
 		// 依赖子查询检测
 		if ctx.IsEnabled("subquery.dependent") && isDependentSubquery(sub) {
+			tableName := explainDependentIssueTableName(qb, sub.Explain)
 			issues = append(issues, &Issue{
-				ID:       nextIssueID("EXP"),
-				Source:   SourceExplain,
-				Category: IssueCategorySubquery,
-				Type:     IssueDependentSubquery,
-				Severity: r.GetSeverity(IssueDependentSubquery, SeverityWarning),
-				Message:  locale.Localize(lang, OptDependentSubqueryMessage, nil),
-				Detail:   locale.Localize(lang, OptDependentSubqueryDetail, nil),
+				ID:           nextIssueID("EXP"),
+				Source:       SourceExplain,
+				Category:     IssueCategorySubquery,
+				Type:         IssueDependentSubquery,
+				Severity:     r.GetSeverity(IssueDependentSubquery, SeverityWarning),
+				Clause:       "SUBQUERY",
+				Table:        tableName,
+				QueryBlockID: sub.Explain.SelectID,
+				PlanPath:     "query_block.attached_subqueries",
+				Message:      locale.Localize(lang, OptDependentSubqueryMessage, nil),
+				Detail:       locale.Localize(lang, OptDependentSubqueryDetail, nil),
 			})
 		}
 
 		// 物化子查询代价检测
 		if ctx.IsEnabled("subquery.materialize") && isMaterializedSubquery(sub) {
 			if sub.Explain.CostInfo != nil && sub.Explain.CostInfo.QueryCost > 1000 {
+				tableName := explainPrimaryTableName(sub.Explain)
 				issues = append(issues, &Issue{
-					ID:       nextIssueID("EXP"),
-					Source:   SourceExplain,
-					Category: IssueCategorySubquery,
-					Type:     IssueExpensiveMaterialize,
-					Severity: r.GetSeverity(IssueExpensiveMaterialize, SeverityWarning),
+					ID:           nextIssueID("EXP"),
+					Source:       SourceExplain,
+					Category:     IssueCategorySubquery,
+					Type:         IssueExpensiveMaterialize,
+					Severity:     r.GetSeverity(IssueExpensiveMaterialize, SeverityWarning),
+					Clause:       "SUBQUERY",
+					Table:        tableName,
+					QueryBlockID: sub.Explain.SelectID,
+					PlanPath:     "query_block.attached_subqueries",
 					Message: locale.Localize(lang, OptExpensiveMaterializeMessage, map[string]any{
 						"Cost": fmt.Sprintf("%.2f", sub.Explain.CostInfo.QueryCost),
 					}),
@@ -124,14 +135,19 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 			continue
 		}
 		if ctx.IsEnabled("subquery.dependent") && isDependentSubquery(sub) {
+			tableName := explainDependentIssueTableName(qb, sub.Explain)
 			issues = append(issues, &Issue{
-				ID:       nextIssueID("EXP"),
-				Source:   SourceExplain,
-				Category: IssueCategorySubquery,
-				Type:     IssueDependentSubquery,
-				Severity: r.GetSeverity(IssueDependentSubquery, SeverityWarning),
-				Message:  locale.Localize(lang, OptSelectListDependentSubqueryMessage, nil),
-				Detail:   locale.Localize(lang, OptSelectListDependentSubqueryDetail, nil),
+				ID:           nextIssueID("EXP"),
+				Source:       SourceExplain,
+				Category:     IssueCategorySubquery,
+				Type:         IssueDependentSubquery,
+				Severity:     r.GetSeverity(IssueDependentSubquery, SeverityWarning),
+				Clause:       "SELECT_LIST",
+				Table:        tableName,
+				QueryBlockID: sub.Explain.SelectID,
+				PlanPath:     "query_block.select_list_subqueries",
+				Message:      locale.Localize(lang, OptSelectListDependentSubqueryMessage, nil),
+				Detail:       locale.Localize(lang, OptSelectListDependentSubqueryDetail, nil),
 			})
 		}
 	}
@@ -176,10 +192,11 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 			Category: IssueCategorySubquery,
 			Type:     IssueSubqueryToJoin,
 			Severity: r.GetSeverity(IssueSubqueryToJoin, SeverityNotice),
+			Clause:   "WHERE",
 			Table:    tableName,
-			Columns:  []string{col.Name.O},
+			Columns:  []string{col.GetColumnNameO()},
 			Message: locale.Localize(lang, OptSubqueryToJoinMessage, map[string]any{
-				"Table": tableName, "Column": col.Name.O,
+				"Table": tableName, "Column": col.GetColumnNameO(),
 			}),
 			Detail: locale.Localize(lang, OptSubqueryToJoinDetail, nil),
 		})
@@ -192,6 +209,10 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 	if ctx.Stmt == nil {
 		return nil
+	}
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
 	}
 
 	lang := ctx.Language
@@ -211,7 +232,10 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				Category:    IssueCategorySubquery,
 				Type:        IssueWhereScalarSubquery,
 				Severity:    r.GetSeverity(IssueWhereScalarSubquery, SeverityWarning),
+				Clause:      "WHERE",
+				Table:       tableName,
 				ExplainLine: -1,
+				ExprSQL:     item.subqueryText,
 				Message:     locale.Localize(lang, OptWhereScalarSubqueryMessage, args),
 				Detail:      locale.Localize(lang, OptWhereScalarSubqueryDetail, args),
 			}
@@ -259,7 +283,10 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySubquery,
 					Type:        IssueSelectScalarSubquery,
 					Severity:    r.GetSeverity(IssueSelectScalarSubquery, SeverityWarning),
+					Clause:      "SELECT_LIST",
+					Table:       tableName,
 					ExplainLine: -1,
+					ExprSQL:     subText,
 					Message:     locale.Localize(lang, OptSelectScalarSubqueryMessage, args),
 					Detail:      locale.Localize(lang, OptSelectScalarSubqueryDetail, args),
 				}
@@ -287,6 +314,467 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 	return issues
 }
 
+func explainPrimaryTableName(qb *explain.ExplainQueryBlock) string {
+	var primary string
+	walkExplainQueryBlockTables(
+		qb,
+		explainTableWalkOptions{RecurseMaterialized: true, RecurseSubqueries: true},
+		func(table *explain.ExplainTableAccess) bool {
+			if table == nil {
+				return false
+			}
+			if tableName := strings.TrimSpace(table.TableName); tableName != "" {
+				primary = tableName
+				return true
+			}
+			return false
+		},
+	)
+	return primary
+}
+
+type explainTableWalkOptions struct {
+	RecurseMaterialized bool
+	RecurseSubqueries   bool
+}
+
+// explainDependentIssueTableName 返回相关子查询问题应归属的表名：
+// 1) 优先根据子查询 ref 中出现的外层表名定位；
+// 2) 若无法定位，回退到外层查询块中的第一张真实表；
+// 3) 若外层无真实表，回退到第一张可见表（可能是 <derivedN>）。
+func explainDependentIssueTableName(outerQB, subQB *explain.ExplainQueryBlock) string {
+	outerRealTables := collectExplainTableNames(
+		outerQB,
+		explainTableWalkOptions{RecurseMaterialized: true, RecurseSubqueries: false},
+		true,
+	)
+	outerVisibleTables := outerRealTables
+	if len(outerVisibleTables) == 0 {
+		outerVisibleTables = collectExplainTableNames(
+			outerQB,
+			explainTableWalkOptions{RecurseMaterialized: true, RecurseSubqueries: false},
+			false,
+		)
+	}
+	if len(outerVisibleTables) == 0 || subQB == nil {
+		return ""
+	}
+
+	outerByL := make(map[string]string, len(outerVisibleTables))
+	for _, name := range outerVisibleTables {
+		outerByL[strings.ToLower(name)] = name
+	}
+
+	matched := make(map[string]struct{}, len(outerVisibleTables))
+	matchedOrder := make([]string, 0, 2)
+	walkExplainQueryBlockTables(
+		subQB,
+		explainTableWalkOptions{RecurseMaterialized: true, RecurseSubqueries: true},
+		func(table *explain.ExplainTableAccess) bool {
+			if table == nil {
+				return false
+			}
+			for _, ref := range table.Ref {
+				for _, refTable := range explainRefTableCandidates(ref) {
+					if name, ok := outerByL[strings.ToLower(refTable)]; ok {
+						key := strings.ToLower(name)
+						if _, exists := matched[key]; exists {
+							continue
+						}
+						matched[key] = struct{}{}
+						matchedOrder = append(matchedOrder, name)
+					}
+				}
+			}
+			return false
+		},
+	)
+
+	if len(matchedOrder) > 0 {
+		return matchedOrder[0]
+	}
+	if len(outerRealTables) > 0 {
+		return outerRealTables[0]
+	}
+	return outerVisibleTables[0]
+}
+
+func collectExplainTableNames(qb *explain.ExplainQueryBlock, opts explainTableWalkOptions, skipVirtual bool) []string {
+	if qb == nil {
+		return nil
+	}
+	names := make([]string, 0, 4)
+	seen := make(map[string]struct{}, 4)
+	walkExplainQueryBlockTables(qb, opts, func(table *explain.ExplainTableAccess) bool {
+		if table == nil {
+			return false
+		}
+		name := strings.TrimSpace(table.TableName)
+		if name == "" {
+			return false
+		}
+		if skipVirtual && isVirtualExplainTableName(name) {
+			return false
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			return false
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+		return false
+	})
+	return names
+}
+
+func walkExplainQueryBlockTables(qb *explain.ExplainQueryBlock, opts explainTableWalkOptions, fn func(*explain.ExplainTableAccess) bool) bool {
+	visited := make(map[*explain.ExplainQueryBlock]struct{})
+	return walkExplainQueryBlockTablesRecursive(qb, visited, opts, fn)
+}
+
+func walkExplainQueryBlockTablesRecursive(
+	qb *explain.ExplainQueryBlock,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if qb == nil {
+		return false
+	}
+	if _, ok := visited[qb]; ok {
+		return false
+	}
+	visited[qb] = struct{}{}
+
+	if walkExplainTableAccess(qb.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(qb.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if walkExplainOrderingOperation(qb.OrderingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainGroupingOperation(qb.GroupingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainWindowingOperation(qb.WindowingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainDuplicatesRemoval(qb.DuplicatesRemoval, visited, opts, fn) {
+		return true
+	}
+	if walkExplainBufferResult(qb.BufferResult, visited, opts, fn) {
+		return true
+	}
+	if walkExplainUnionResult(qb.UnionResult, visited, opts, fn) {
+		return true
+	}
+
+	if opts.RecurseSubqueries {
+		if walkExplainAttachedSubqueries(qb.SelectListSubqueries, visited, opts, fn) {
+			return true
+		}
+		if walkExplainSubqueries(qb.Subqueries, visited, opts, fn) {
+			return true
+		}
+		if walkExplainAttachedSubqueries(qb.AttachedSubqueries, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkExplainTableAccess(
+	table *explain.ExplainTableAccess,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if table == nil {
+		return false
+	}
+	if fn(table) {
+		return true
+	}
+	if opts.RecurseMaterialized && table.MaterializedFromSubquery != nil {
+		if walkExplainQueryBlockTablesRecursive(table.MaterializedFromSubquery.Explain, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkExplainNestedLoop(
+	items []*explain.ExplainNestedLoopItem,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if walkExplainTableAccess(item.Table, visited, opts, fn) {
+			return true
+		}
+		if walkExplainDuplicatesRemoval(item.DuplicatesRemoval, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkExplainOrderingOperation(
+	op *explain.ExplainOrderingOperation,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if op == nil {
+		return false
+	}
+	if walkExplainTableAccess(op.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(op.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if opts.RecurseSubqueries {
+		if walkExplainAttachedSubqueries(op.SelectListSubqueries, visited, opts, fn) {
+			return true
+		}
+	}
+	if walkExplainWindowingOperation(op.WindowingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainGroupingOperation(op.GroupingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainDuplicatesRemoval(op.DuplicatesRemoval, visited, opts, fn) {
+		return true
+	}
+	return false
+}
+
+func walkExplainGroupingOperation(
+	op *explain.ExplainGroupingOperation,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if op == nil {
+		return false
+	}
+	if walkExplainTableAccess(op.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(op.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if opts.RecurseSubqueries {
+		if walkExplainAttachedSubqueries(op.SelectListSubqueries, visited, opts, fn) {
+			return true
+		}
+	}
+	if walkExplainOrderingOperation(op.OrderingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainWindowingOperation(op.WindowingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainDuplicatesRemoval(op.DuplicatesRemoval, visited, opts, fn) {
+		return true
+	}
+	return false
+}
+
+func walkExplainWindowingOperation(
+	op *explain.ExplainWindowingOperation,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if op == nil {
+		return false
+	}
+	if walkExplainTableAccess(op.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(op.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if walkExplainOrderingOperation(op.OrderingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainGroupingOperation(op.GroupingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainDuplicatesRemoval(op.DuplicatesRemoval, visited, opts, fn) {
+		return true
+	}
+	if walkExplainBufferResult(op.BufferResult, visited, opts, fn) {
+		return true
+	}
+	return false
+}
+
+func walkExplainDuplicatesRemoval(
+	dr *explain.ExplainDuplicatesRemoval,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if dr == nil {
+		return false
+	}
+	if walkExplainTableAccess(dr.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(dr.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if opts.RecurseSubqueries {
+		if walkExplainAttachedSubqueries(dr.SelectListSubqueries, visited, opts, fn) {
+			return true
+		}
+	}
+	if walkExplainOrderingOperation(dr.OrderingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainGroupingOperation(dr.GroupingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainWindowingOperation(dr.WindowingOperation, visited, opts, fn) {
+		return true
+	}
+	return false
+}
+
+func walkExplainBufferResult(
+	br *explain.ExplainBufferResult,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if br == nil {
+		return false
+	}
+	if walkExplainTableAccess(br.Table, visited, opts, fn) {
+		return true
+	}
+	if walkExplainNestedLoop(br.NestedLoop, visited, opts, fn) {
+		return true
+	}
+	if walkExplainOrderingOperation(br.OrderingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainGroupingOperation(br.GroupingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainWindowingOperation(br.WindowingOperation, visited, opts, fn) {
+		return true
+	}
+	if walkExplainDuplicatesRemoval(br.DuplicatesRemoval, visited, opts, fn) {
+		return true
+	}
+	return false
+}
+
+func walkExplainUnionResult(
+	unionResult *explain.ExplainUnionResult,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	if unionResult == nil {
+		return false
+	}
+	for _, spec := range unionResult.QuerySpecifications {
+		if spec == nil {
+			continue
+		}
+		if walkExplainQueryBlockTablesRecursive(spec.Explain, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkExplainAttachedSubqueries(
+	subs []*explain.ExplainAttachedSubquery,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	for _, sub := range subs {
+		if sub == nil {
+			continue
+		}
+		if walkExplainQueryBlockTablesRecursive(sub.Explain, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkExplainSubqueries(
+	subs []*explain.ExplainSubquery,
+	visited map[*explain.ExplainQueryBlock]struct{},
+	opts explainTableWalkOptions,
+	fn func(*explain.ExplainTableAccess) bool,
+) bool {
+	for _, sub := range subs {
+		if sub == nil {
+			continue
+		}
+		if walkExplainQueryBlockTablesRecursive(sub.Explain, visited, opts, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+func isVirtualExplainTableName(name string) bool {
+	name = strings.TrimSpace(name)
+	return strings.HasPrefix(name, "<") && strings.HasSuffix(name, ">")
+}
+
+func explainRefTableCandidates(ref string) []string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+
+	tokens := strings.FieldsFunc(ref, func(r rune) bool {
+		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$' || r == '.' || r == '`')
+	})
+
+	result := make([]string, 0, 2)
+	seen := make(map[string]struct{}, 2)
+	for _, token := range tokens {
+		if !strings.Contains(token, ".") {
+			continue
+		}
+		parts := strings.Split(token, ".")
+		if len(parts) < 2 {
+			continue
+		}
+		table := strings.TrimSpace(parts[len(parts)-2])
+		table = strings.Trim(table, "`")
+		if table == "" {
+			continue
+		}
+		key := strings.ToLower(table)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, table)
+	}
+	return result
+}
+
 // checkMaxNestedSubquery 子查询嵌套层数超限
 func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 	if ctx.Stmt == nil {
@@ -304,6 +792,10 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 	}
 
 	lang := ctx.Language
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
+	}
 	args := map[string]any{
 		"Layer":    depth,
 		"MaxLayer": maxDepth,
@@ -314,6 +806,8 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategorySubquery,
 		Type:        IssueMaxNestedSubquery,
 		Severity:    r.GetSeverity(IssueMaxNestedSubquery, SeverityWarning),
+		Clause:      "SUBQUERY",
+		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptMaxNestedSubqueryMessage, args),
 		Detail:      locale.Localize(lang, OptMaxNestedSubqueryDetail, nil),
@@ -340,6 +834,10 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 	}
 
 	lang := ctx.Language
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
+	}
 	args := map[string]any{
 		"Count":    count,
 		"MaxCount": maxCount,
@@ -350,6 +848,8 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategorySubquery,
 		Type:        IssueMaxSubqueryCount,
 		Severity:    r.GetSeverity(IssueMaxSubqueryCount, SeverityWarning),
+		Clause:      "SUBQUERY",
+		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptMaxSubqueryCountMessage, args),
 		Detail:      locale.Localize(lang, OptMaxSubqueryCountDetail, nil),
@@ -392,19 +892,23 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 				return
 			}
 
-			// 获取表元信息
-			tableInfo := ctx.GetTableInfo(strings.ToLower(fromTableName))
-			if tableInfo == nil || tableInfo.Meta == nil {
-				return
-			}
-
 			// 提取子查询 SELECT 的列名
 			colExpr, ok := selectStmt.Fields.Fields[0].Expr.(*parser.ColumnNameExpr)
 			if !ok {
 				return
 			}
-			colName := colExpr.Name.Name.O
-			if colName == "" {
+			colNameL := colExpr.Name.GetColumnNameL()
+			if colNameL == "" {
+				return
+			}
+			colNameO := colExpr.Name.GetColumnNameO()
+			if colNameO == "" {
+				colNameO = colNameL
+			}
+
+			tableNameL := strings.ToLower(fromTableName)
+			tableInfo, resolvedColNameL := ctx.ResolveTableColumnToPhysical(tableNameL, colNameL)
+			if tableInfo == nil || resolvedColNameL == "" || tableInfo.Meta == nil {
 				return
 			}
 
@@ -412,7 +916,7 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 
 			// 检查列是否可为 NULL
 			for _, col := range tableInfo.Meta.Columns {
-				if colName == "*" || strings.EqualFold(col.Name, colName) {
+				if strings.EqualFold(col.Name, resolvedColNameL) || strings.EqualFold(col.NameL, resolvedColNameL) {
 					if col.IsNullable {
 						isNullableCol = col.Name
 					}
@@ -426,9 +930,11 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySubquery,
 					Type:        IssueNotInNullableColumn,
 					Severity:    r.GetSeverity(IssueNotInNullableColumn, SeverityWarning),
+					Clause:      "WHERE",
 					Table:       fromTableName,
-					Columns:     []string{isNullableCol},
+					Columns:     []string{colNameO},
 					ExplainLine: -1,
+					ExprSQL:     "NOT IN (subquery)",
 					Message:     locale.Localize(lang, OptNotInNullableColumnMessage, args),
 					Detail:      locale.Localize(lang, OptNotInNullableColumnDetail, nil),
 				})

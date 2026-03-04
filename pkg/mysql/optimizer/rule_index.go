@@ -23,7 +23,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	}
 
 	result := &RuleResult{Rule: r.Name()}
-	tables := ctx.VTable.AllPhysicalTables()
+	tables := ctx.AllPhyTables
 	for _, pt := range tables {
 		ta := pt.TableAccess
 		if ta == nil {
@@ -48,6 +48,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					Category: IssueCategoryIndex,
 					Type:     IssueFullTableScan,
 					Severity: SeverityNotice,
+					Clause:   "PLAN",
 					Table:    tableNameO,
 					Message: locale.Localize(ctx.Language, OptSmallTableWarning, map[string]any{
 						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),

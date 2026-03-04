@@ -19,11 +19,13 @@ type AnalyzeContext struct {
 	Schema   string          // 数据库名
 
 	// 以下字段仅动态分析时有值
-	VTable      *explain.VirtualTable    // 虚拟表树
-	ExplainJSON *explain.ExplainResult   // JSON EXPLAIN 结果
-	TableInfos  map[string]*db.TableInfo // 表信息 (lowercase table name -> info)
-	CurrentCost *cost.QueryCost          // 当前代价估算
-	DBCtx       *db.DBContext            // 数据库上下文
+	VTable       *explain.VirtualTable    // 虚拟表树
+	ExplainJSON  *explain.ExplainResult   // JSON EXPLAIN 结果
+	TableInfos   map[string]*db.TableInfo // 表信息 (lowercase table name -> info)
+	AllPhyTables []*explain.VirtualTable  // 所有物理表
+	CurrentCost  *cost.QueryCost          // 当前代价估算
+	DBCtx        *db.DBContext            // 数据库上下文
+	CTE          *CTESemantics            // CTE 归一化语义缓存
 
 	// 配置
 	Config *OptimizeConfig
@@ -59,6 +61,83 @@ func (ctx *AnalyzeContext) GetTableInfo(tableNameL string) *db.TableInfo {
 		return nil
 	}
 	return ctx.TableInfos[tableNameL]
+}
+
+// ResolveCTEColumnToPhysical 解析 CTE 列引用到底层物理表及列名
+func (ctx *AnalyzeContext) ResolveCTEColumnToPhysical(tableNameL, colNameL string) (*db.TableInfo, string) {
+	if ctx == nil || tableNameL == "" || colNameL == "" {
+		return nil, ""
+	}
+
+	if ctx.CTE != nil {
+		if entry := ctx.CTE.findByName(tableNameL); entry != nil {
+			if binding, ok := entry.OutputBind[colNameL]; ok && binding.Exact {
+				if ti := ctx.GetTableInfo(binding.TableL); ti != nil {
+					return ti, binding.ColumnL
+				}
+			}
+		}
+	}
+
+	return nil, ""
+}
+
+// ResolveTableColumnToPhysical 解析 table.col 到底层物理表列
+// table 可以是物理表名、CTE 名或 CTE 别名。
+func (ctx *AnalyzeContext) ResolveTableColumnToPhysical(tableNameL, colNameL string) (*db.TableInfo, string) {
+	if tableNameL == "" || colNameL == "" {
+		return nil, ""
+	}
+	if ti := ctx.GetTableInfo(tableNameL); ti != nil {
+		return ti, colNameL
+	}
+	return ctx.ResolveCTEColumnToPhysical(tableNameL, colNameL)
+}
+
+// GetCTEExecutionModeForRef 返回 CTE 引用节点的执行模式
+func (ctx *AnalyzeContext) GetCTEExecutionModeForRef(ref *explain.VirtualTable) CTEExecutionMode {
+	if ref == nil || !ref.IsCTERef() {
+		return CTEExecUnknown
+	}
+	if ctx.CTE != nil {
+		if entry := ctx.CTE.entryForRef(ref); entry != nil {
+			return entry.ExecMode
+		}
+	}
+	if ref.CTERef != nil && ref.CTERef.IsRecursiveCTE {
+		return CTEExecRecursiveMaterialized
+	}
+	return CTEExecUnknown
+}
+
+// findCTEDef 在 VTable 树中查找指定名称的 CTE 定义
+// 支持两种匹配方式：
+// 1. 按 CTE 定义名匹配（如 "usertoporders"）
+// 2. 按 CTE 引用别名匹配（如 "uto" → 找到别名为 uto 的 VTableCTERef，返回其 CTERef 指向的定义）
+func (ctx *AnalyzeContext) findCTEDef(cteNameL string) *explain.VirtualTable {
+	if ctx.VTable == nil {
+		return nil
+	}
+	// 1. 按 CTE 定义名直接匹配
+	for _, cteDef := range ctx.VTable.CTEDefs {
+		if strings.EqualFold(cteDef.GetRealNameL(), cteNameL) ||
+			strings.EqualFold(cteDef.GetNameL(), cteNameL) {
+			return cteDef
+		}
+	}
+	// 2. 按 CTE 引用别名匹配：遍历 VTable 树找到别名匹配的 VTableCTERef
+	var found *explain.VirtualTable
+	ctx.VTable.Walk(func(vt *explain.VirtualTable) bool {
+		if found != nil {
+			return false
+		}
+		if vt.IsCTERef() && strings.EqualFold(vt.GetNameL(), cteNameL) && vt.CTERef != nil {
+			found = vt.CTERef
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // AdvisorContext 建议上下文

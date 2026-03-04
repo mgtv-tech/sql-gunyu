@@ -168,6 +168,14 @@ var (
 		ID:    "OptJoinNoIndexDetail",
 		Other: "JOIN columns without index cause full table scan of driven table for each driver table row",
 	}
+	OptJoinCTEFullScanMessage = &i18n.Message{
+		ID:    "OptJoinCTEFullScanMessage",
+		Other: "CTE {{.CTE}} is full-scanned in JOIN ({{.AccessType}}), estimated {{.Rows}} rows",
+	}
+	OptJoinCTEFullScanDetail = &i18n.Message{
+		ID:    "OptJoinCTEFullScanDetail",
+		Other: "CTE materialized table lacks auto-generated index for the JOIN condition. Consider: 1) rewrite CTE as derived table to allow MySQL merge optimization; 2) ensure JOIN column types match; 3) reduce CTE result set size",
+	}
 )
 
 // ==================== AST Join Static Analyzer Messages ====================
@@ -977,11 +985,11 @@ var (
 	}
 	OptWhereCheckHasIndexMessage = &i18n.Message{
 		ID:    "OptWhereCheckHasIndexMessage",
-		Other: "WHERE conditions do not hit any index column",
+		Other: "WHERE conditions on table {{.Table}} do not hit any index, columns without index: {{.Columns}}",
 	}
 	OptWhereCheckHasIndexDetail = &i18n.Message{
 		ID:    "OptWhereCheckHasIndexDetail",
-		Other: "No index column found in WHERE conditions, may cause full table scan, recommend creating appropriate index",
+		Other: "No index column found in WHERE conditions for table {{.Table}}, columns without index: {{.Columns}}, may cause full table scan, recommend creating appropriate index",
 	}
 	OptWhereCheckIndexValTypeMessage = &i18n.Message{
 		ID:    "OptWhereCheckIndexValTypeMessage",
@@ -1006,5 +1014,24 @@ var (
 	OptWhereCombineIndexLeftNotEqDetail = &i18n.Message{
 		ID:    "OptWhereCombineIndexLeftNotEqDetail",
 		Other: "Composite index leftmost column with inequality (!=, NOT, LIKE '%...') limits index range scan effectiveness",
+	}
+
+	// ==================== CTE Rule Messages ====================
+
+	OptCTESingleRefMaterializeMessage = &i18n.Message{
+		ID:    "OptCTESingleRefMaterializeMessage",
+		Other: "CTE '{{.CTEName}}' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead",
+	}
+	OptCTESingleRefMaterializeDetail = &i18n.Message{
+		ID:    "OptCTESingleRefMaterializeDetail",
+		Other: "CTE '{{.CTEName}}' is referenced only once in the query. MySQL materializes CTEs into temporary tables by default. For single-use CTEs, using a derived table (inline subquery) allows the optimizer to merge it into the outer query, potentially improving performance",
+	}
+	OptCTERecursiveNoLimitMessage = &i18n.Message{
+		ID:    "OptCTERecursiveNoLimitMessage",
+		Other: "Recursive CTE '{{.CTEName}}' has no LIMIT or termination depth control, risk of infinite recursion",
+	}
+	OptCTERecursiveNoLimitDetail = &i18n.Message{
+		ID:    "OptCTERecursiveNoLimitDetail",
+		Other: "Recursive CTE '{{.CTEName}}' does not have a LIMIT clause or explicit depth limit in the recursive member's WHERE condition. This may cause infinite recursion and excessive resource consumption. Consider adding a depth counter column with a WHERE limit, or set cte_max_recursion_depth",
 	}
 )

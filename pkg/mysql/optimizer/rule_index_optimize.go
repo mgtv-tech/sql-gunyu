@@ -71,8 +71,10 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Category: IssueCategoryIndex,
 				Type:     IssueIndexNotUsed,
 				Severity: SeverityInfo,
+				Clause:   "WHERE",
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
+				ExprSQL:  op.ColumnL,
 				Message: locale.Localize("", OptUnsupportedColTypeMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
 				}),
@@ -90,8 +92,10 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Category: IssueCategoryIndex,
 				Type:     IssuePoorSelectivity,
 				Severity: SeverityInfo,
+				Clause:   "WHERE",
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
+				ExprSQL:  op.ColumnL,
 				Message: locale.Localize("", OptLowSelectivityColMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL,
 					"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
@@ -258,6 +262,38 @@ func getCoveringColumns(cols []string, table *explain.VirtualTable, maxCols int)
 
 // ==================== ESR/ERS 候选生成 ====================
 
+// isPKColumn 检查列名是否为主键列
+func isPKColumn(table *explain.VirtualTable, colName string) bool {
+	if table == nil || table.PKColumns == nil || table.PKColumns.Len() == 0 {
+		return false
+	}
+	return table.PKColumns.Contains(strings.ToLower(colName))
+}
+
+// allColumnsPK 检查分类后的条件列是否全部为 PK 列
+// 当所有 eq/in/range 列都是 PK 列时，聚簇索引已经最优，无需生成二级索引候选
+func allColumnsPK(table *explain.VirtualTable, cc *classifiedColumns) bool {
+	if table == nil || table.PKColumns == nil || table.PKColumns.Len() == 0 {
+		return false
+	}
+	for _, c := range cc.eqCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	for _, c := range cc.inCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	for _, c := range cc.rangeCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	return true
+}
+
 // generateESRCandidate ESR: [等值列] + [排序列] + [范围列]
 func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
 	cols := generateESRCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
@@ -277,19 +313,19 @@ func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 	var cols []string
 	seen := make(map[string]bool)
 
-	// 等值列
+	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
 	for _, c := range cc.eqCols {
 		nameL := strings.ToLower(c.name)
-		if !seen[nameL] {
+		if !seen[nameL] && !isPKColumn(table, c.name) {
 			cols = append(cols, c.name)
 			seen[nameL] = true
 		}
 	}
 
-	// IN 列（MySQL 视为多个单点等值范围，不截断 key part 链）
+	// IN 列（跳过 PK 列）
 	for _, c := range cc.inCols {
 		nameL := strings.ToLower(c.name)
-		if !seen[nameL] {
+		if !seen[nameL] && !isPKColumn(table, c.name) {
 			cols = append(cols, c.name)
 			seen[nameL] = true
 		}
@@ -338,6 +374,12 @@ func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		if seen[nameL] {
 			continue
 		}
+		// InnoDB 二级索引 B+Tree key 为 (index_cols, pk_cols)，PK 列已隐式包含：
+		// - 有 eq/in 前缀时：相同 key 值内按 PK 排序，ORDER BY pk 隐式满足
+		// - 无 eq/in 前缀时：显式添加 PK sort 列与聚簇索引冗余
+		if isPKColumn(table, c.name) {
+			continue
+		}
 		// MySQL < 8.0: 遇到排序方向变化时截断
 		if !supportsDescIdx && i > 0 {
 			prevDesc := sortCols[i-1].colType == "order_desc"
@@ -350,10 +392,12 @@ func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		seen[nameL] = true
 	}
 
-	// 范围列（最多1个）：选择估算过滤成本最低的范围列
+	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
 	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
-		cols = append(cols, best.name)
-		seen[strings.ToLower(best.name)] = true
+		if !isPKColumn(table, best.name) {
+			cols = append(cols, best.name)
+			seen[strings.ToLower(best.name)] = true
+		}
 	}
 	return cols
 }
@@ -375,28 +419,30 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 	var cols []string
 	seen := make(map[string]bool)
 
-	// 等值列
+	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
 	for _, c := range cc.eqCols {
 		nameL := strings.ToLower(c.name)
-		if !seen[nameL] {
+		if !seen[nameL] && !isPKColumn(table, c.name) {
 			cols = append(cols, c.name)
 			seen[nameL] = true
 		}
 	}
 
-	// IN 列（MySQL 视为多个单点等值范围，不截断 key part 链）
+	// IN 列（跳过 PK 列）
 	for _, c := range cc.inCols {
 		nameL := strings.ToLower(c.name)
-		if !seen[nameL] {
+		if !seen[nameL] && !isPKColumn(table, c.name) {
 			cols = append(cols, c.name)
 			seen[nameL] = true
 		}
 	}
 
-	// 范围列（最多1个）：选择估算过滤成本最低的范围列
+	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
 	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
-		cols = append(cols, best.name)
-		seen[strings.ToLower(best.name)] = true
+		if !isPKColumn(table, best.name) {
+			cols = append(cols, best.name)
+			seen[strings.ToLower(best.name)] = true
+		}
 	}
 
 	// 排序/分组列
@@ -407,6 +453,12 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 	for i, c := range sortCols {
 		nameL := strings.ToLower(c.name)
 		if seen[nameL] {
+			continue
+		}
+		// InnoDB 二级索引 B+Tree key 为 (index_cols, pk_cols)，PK 列已隐式包含：
+		// - 有 eq/in 前缀时：相同 key 值内按 PK 排序，ORDER BY pk 隐式满足
+		// - 无 eq/in 前缀时：显式添加 PK sort 列与聚簇索引冗余
+		if isPKColumn(table, c.name) {
 			continue
 		}
 		if !supportsDescIdx && i > 0 {
@@ -492,6 +544,7 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Category: IssueCategoryIndex,
 			Type:     IssuePoorSelectivity,
 			Severity: SeverityWarning,
+			Clause:   "PLAN",
 			Table:    tableNameO,
 			Message: locale.Localize(lang, OptBetterIndexFoundMessage, map[string]interface{}{
 				"Table":       tableNameO,
@@ -771,6 +824,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 				Category: IssueCategoryIndex,
 				Type:     IssueBadForceIndex,
 				Severity: SeverityWarning,
+				Clause:   "INDEX_HINT",
 				Table:    tableNameO,
 			}
 			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
@@ -866,6 +920,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Category: IssueCategoryIndex,
 			Type:     IssueBadIgnoreIndex,
 			Severity: SeverityWarning,
+			Clause:   "INDEX_HINT",
 			Table:    tableNameO,
 		}
 		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
@@ -901,6 +956,7 @@ func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, mes
 		Category: IssueCategoryIndex,
 		Type:     issueType,
 		Severity: severity,
+		Clause:   "INDEX_HINT",
 		Table:    table,
 		Message:  message,
 		Detail:   detail,

@@ -19,7 +19,7 @@ func (r *SortGroupRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	}
 
 	result := &RuleResult{Rule: r.Name()}
-	tables := ctx.VTable.AllPhysicalTables()
+	tables := ctx.AllPhyTables
 	for i, pt := range tables {
 		if pt.TableAccess == nil {
 			continue
@@ -56,6 +56,7 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 		Category:    IssueCategorySortGrp,
 		Type:        IssueFilesort,
 		Severity:    r.GetSeverity(IssueFilesort, severity),
+		Clause:      "PLAN",
 		Table:       tableName,
 		ExplainLine: idx,
 		Message: locale.Localize(lang, OptFilesortMessage, map[string]any{
@@ -84,6 +85,7 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 		Category:    IssueCategorySortGrp,
 		Type:        IssueTempTable,
 		Severity:    r.GetSeverity(IssueTempTable, SeverityError),
+		Clause:      "PLAN",
 		Table:       tableName,
 		ExplainLine: idx,
 		Message: locale.Localize(lang, OptTempTableMessage, map[string]any{

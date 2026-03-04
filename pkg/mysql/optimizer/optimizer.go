@@ -3,7 +3,9 @@ package optimizer
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -61,6 +63,7 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string) (*OptimizeResult, error)
 		Stmt:     stmt,
 		Language: lang,
 		VTable:   vtable,
+		CTE:      BuildCTESemantics(vtable, nil),
 		Config:   o.config,
 	}
 
@@ -78,6 +81,7 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string) (*OptimizeResult, error)
 
 	// 5. 组装结果
 	issues := flattenRuleResults(results)
+	populateIssueLocations(sql, issues)
 	issues = deduplicateIssues(issues)
 	result := &OptimizeResult{
 		SQL:    sql,
@@ -124,7 +128,8 @@ func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, e
 		issues = append(issues, pp.Process(ctx, results)...)
 	}
 
-	// 5. 去重合并
+	// 5. 补齐 AST Issue 位置并去重合并
+	populateIssueLocations(sql, issues)
 	issues = deduplicateIssues(issues)
 
 	// 6. 组装结果
@@ -165,7 +170,8 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 
 	// 4. 收集所有物理表的 TableInfo
 	tableInfos := provider.getTableInfos()
-	for _, pt := range vtable.AllPhysicalTables() {
+	allPhyTables := vtable.AllPhysicalTables()
+	for _, pt := range allPhyTables {
 		tableName := pt.GetRealNameL()
 		if _, ok := tableInfos[tableName]; !ok {
 			info, err := dbCtx.GetTableInfo(schema, tableName)
@@ -185,16 +191,18 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 	vtable.MapToExplain(*explainResult)
 
 	return &AnalyzeContext{
-		SQL:         sql,
-		Stmt:        stmt,
-		Language:    dbCtx.GetLanguage(),
-		Schema:      schema,
-		VTable:      vtable,
-		ExplainJSON: explainResult,
-		TableInfos:  tableInfos,
-		CurrentCost: cost.ExplainResultToQueryCost(explainResult),
-		DBCtx:       dbCtx,
-		Config:      o.config,
+		SQL:          sql,
+		Stmt:         stmt,
+		Language:     dbCtx.GetLanguage(),
+		Schema:       schema,
+		VTable:       vtable,
+		AllPhyTables: allPhyTables,
+		ExplainJSON:  explainResult,
+		TableInfos:   tableInfos,
+		CurrentCost:  cost.ExplainResultToQueryCost(explainResult),
+		DBCtx:        dbCtx,
+		CTE:          BuildCTESemantics(vtable, explainResult),
+		Config:       o.config,
 	}, nil
 }
 
@@ -226,7 +234,16 @@ func flattenRuleResults(results []*RuleResult) []*Issue {
 		if r == nil {
 			continue
 		}
-		issues = append(issues, r.Issues...)
+		for _, issue := range r.Issues {
+			if issue == nil {
+				continue
+			}
+			if issue.Rule == "" {
+				issue.Rule = r.Rule
+			}
+			ensureIssueDefaults(issue)
+			issues = append(issues, issue)
+		}
 	}
 	return issues
 }
@@ -238,7 +255,7 @@ func extractTableNames(ctx *AnalyzeContext) []string {
 	}
 	var tables []string
 	seen := make(map[string]bool)
-	for _, pt := range ctx.VTable.AllPhysicalTables() {
+	for _, pt := range ctx.AllPhyTables {
 		name := pt.GetRealNameL()
 		if !seen[name] {
 			seen[name] = true
@@ -248,7 +265,7 @@ func extractTableNames(ctx *AnalyzeContext) []string {
 	return tables
 }
 
-// deduplicateIssues 去重合并相同 Table + Type 的 Issue
+// deduplicateIssues 去重合并相同位置签名 + Type 的 Issue
 // 保留 Severity 更高的，合并 Detail 信息
 func deduplicateIssues(issues []*Issue) []*Issue {
 	if len(issues) <= 1 {
@@ -257,7 +274,8 @@ func deduplicateIssues(issues []*Issue) []*Issue {
 
 	issueMap := make(map[string]*Issue)
 	for _, issue := range issues {
-		key := issue.Table + "|" + string(issue.Type)
+		ensureIssueDefaults(issue)
+		key := issue.MergeKey()
 		if existing, ok := issueMap[key]; ok {
 			if issue.Severity > existing.Severity {
 				// 保留更高 Severity 的
@@ -282,6 +300,108 @@ func deduplicateIssues(issues []*Issue) []*Issue {
 		result = append(result, issue)
 	}
 	return result
+}
+
+func ensureIssueDefaults(issue *Issue) {
+	if issue == nil {
+		return
+	}
+	if issue.Clause == "" {
+		switch issue.Source {
+		case SourceExplain:
+			issue.Clause = "PLAN"
+		default:
+			issue.Clause = "STATEMENT"
+		}
+	}
+	if issue.LocationKey == "" {
+		issue.LocationKey = issue.LocationSignature()
+	}
+}
+
+func populateIssueLocations(sql string, issues []*Issue) {
+	if sql == "" || len(issues) == 0 {
+		return
+	}
+	locator := newSQLLineLocator(sql)
+	for _, issue := range issues {
+		if issue == nil || !issueHasOffset(issue) {
+			continue
+		}
+
+		start := clampOffset(issue.StartOffset, len(sql))
+		end := issue.EndOffset
+		if end <= start {
+			end = start + 1
+		}
+		end = clampOffset(end, len(sql))
+		if end < start {
+			end = start
+		}
+
+		issue.StartOffset = start
+		issue.EndOffset = end
+
+		if issue.StartLine <= 0 || issue.StartColumn <= 0 {
+			issue.StartLine, issue.StartColumn = locator.lineColumn(start)
+		}
+		if issue.EndLine <= 0 || issue.EndColumn <= 0 {
+			issue.EndLine, issue.EndColumn = locator.lineColumn(end)
+		}
+	}
+}
+
+func issueHasOffset(issue *Issue) bool {
+	if issue == nil {
+		return false
+	}
+	if issue.StartOffset > 0 {
+		return true
+	}
+	return issue.StartOffset == 0 && issue.EndOffset > 0
+}
+
+func clampOffset(offset, max int) int {
+	if offset < 0 {
+		return 0
+	}
+	if offset > max {
+		return max
+	}
+	return offset
+}
+
+type sqlLineLocator struct {
+	sql        string
+	lineStarts []int
+}
+
+func newSQLLineLocator(sql string) *sqlLineLocator {
+	lineStarts := []int{0}
+	for i := 0; i < len(sql); i++ {
+		if sql[i] == '\n' {
+			lineStarts = append(lineStarts, i+1)
+		}
+	}
+	return &sqlLineLocator{
+		sql:        sql,
+		lineStarts: lineStarts,
+	}
+}
+
+func (l *sqlLineLocator) lineColumn(offset int) (line, column int) {
+	if l == nil {
+		return 0, 0
+	}
+	offset = clampOffset(offset, len(l.sql))
+	lineIdx := sort.Search(len(l.lineStarts), func(i int) bool {
+		return l.lineStarts[i] > offset
+	}) - 1
+	if lineIdx < 0 {
+		lineIdx = 0
+	}
+	lineStart := l.lineStarts[lineIdx]
+	return lineIdx + 1, utf8.RuneCountInString(l.sql[lineStart:offset]) + 1
 }
 
 func mergeSuggestions(a, b []*Suggestion) []*Suggestion {

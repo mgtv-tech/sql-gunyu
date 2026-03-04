@@ -257,3 +257,74 @@ func isConstOrOrdinalExpr(expr parser.ExprNode) bool {
 	}
 	return isConstExpr(expr)
 }
+
+func appendIssueColumn(issue *Issue, col string) {
+	if issue == nil {
+		return
+	}
+	col = strings.TrimSpace(col)
+	if col == "" {
+		return
+	}
+	for _, c := range issue.Columns {
+		if strings.EqualFold(c, col) {
+			return
+		}
+	}
+	issue.Columns = append(issue.Columns, col)
+}
+
+func applyIssueFromColumn(issue *Issue, col *parser.ColumnName, clause string) {
+	if issue == nil || col == nil {
+		return
+	}
+	if clause != "" && issue.Clause == "" {
+		issue.Clause = clause
+	}
+
+	schema, baseTable, baseColumn := col.GetBaseTableInfo()
+	_ = schema
+
+	tableName := baseTable.O
+	if tableName == "" {
+		tableName = col.ActualTable().O
+	}
+	if tableName == "" {
+		tableName = col.Table.O
+	}
+	if issue.Table == "" && tableName != "" {
+		issue.Table = tableName
+	}
+	if alias := col.Table.O; alias != "" && tableName != "" && !strings.EqualFold(alias, tableName) && issue.TableAlias == "" {
+		issue.TableAlias = alias
+	}
+
+	colName := baseColumn.O
+	if colName == "" {
+		colName = col.ActualName().O
+	}
+	if colName == "" {
+		colName = col.Name.O
+	}
+	appendIssueColumn(issue, colName)
+
+	if issue.ExprSQL == "" {
+		issue.ExprSQL = strings.TrimSpace(col.OrigColName())
+	}
+}
+
+func applyIssueFromExpr(issue *Issue, expr parser.ExprNode, clause string) {
+	if issue == nil || expr == nil {
+		return
+	}
+	if issue.StartOffset == 0 && issue.EndOffset == 0 && issue.StartLine == 0 && issue.StartColumn == 0 {
+		if pos := expr.OriginTextPosition(); pos >= 0 {
+			issue.StartOffset = pos
+			// Some AST nodes don't carry exact text span; keep a minimal non-zero end offset.
+			issue.EndOffset = pos + 1
+		}
+	}
+	if col := parser.ExtractColumn(expr); col != nil {
+		applyIssueFromColumn(issue, col, clause)
+	}
+}

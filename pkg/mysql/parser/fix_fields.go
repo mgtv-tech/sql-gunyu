@@ -163,7 +163,7 @@ func (r *FieldResolver) findFieldInTables(col *ColumnName) bool {
 // findFieldInView searches for a field in a derived table/view.
 // Corresponds to MySQL's find_field_in_view() (sql/sql_base.cc:7470).
 func (r *FieldResolver) findFieldInView(col *ColumnName, table *TableSource) bool {
-	colName := col.Name.L
+	colName := col.GetColumnNameL()
 	if r.LowerCase {
 		colName = strings.ToLower(colName)
 	}
@@ -201,7 +201,7 @@ func (r *FieldResolver) findInSelectList(col *ColumnName) bool {
 		return false
 	}
 
-	colName := col.Name.L
+	colName := col.GetColumnNameL()
 	if r.LowerCase {
 		colName = strings.ToLower(colName)
 	}

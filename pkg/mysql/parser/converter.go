@@ -6,54 +6,67 @@ import (
 	"github.com/pingcap/tidb/pkg/parser/opcode"
 )
 
+func copyNodeMeta(dst Node, src ast.Node) {
+	if dst == nil || src == nil {
+		return
+	}
+	dst.SetOriginTextPosition(src.OriginTextPosition())
+	if txt := src.Text(); txt != "" {
+		dst.SetText(txt)
+	}
+}
+
 // ConvertTiDBStmtToCustom converts a TiDB statement to a custom statement
 func ConvertTiDBStmtToCustom(tidbStmt ast.StmtNode) StmtNode {
 	if tidbStmt == nil {
 		return nil
 	}
 
+	var result StmtNode
 	switch stmt := tidbStmt.(type) {
 	case *ast.SelectStmt:
-		return convertSelectStmt(stmt)
+		result = convertSelectStmt(stmt)
 	case *ast.InsertStmt:
-		return convertInsertStmt(stmt)
+		result = convertInsertStmt(stmt)
 	case *ast.UpdateStmt:
-		return convertUpdateStmt(stmt)
+		result = convertUpdateStmt(stmt)
 	case *ast.DeleteStmt:
-		return convertDeleteStmt(stmt)
+		result = convertDeleteStmt(stmt)
 	case *ast.CreateTableStmt:
-		return convertCreateTableStmt(stmt)
+		result = convertCreateTableStmt(stmt)
 	case *ast.DropTableStmt:
-		return convertDropTableStmt(stmt)
+		result = convertDropTableStmt(stmt)
 	case *ast.AlterTableStmt:
-		return convertAlterTableStmt(stmt)
+		result = convertAlterTableStmt(stmt)
 	case *ast.CreateDatabaseStmt:
-		return convertCreateDatabaseStmt(stmt)
+		result = convertCreateDatabaseStmt(stmt)
 	case *ast.DropDatabaseStmt:
-		return convertDropDatabaseStmt(stmt)
+		result = convertDropDatabaseStmt(stmt)
 	case *ast.CreateIndexStmt:
-		return convertCreateIndexStmt(stmt)
+		result = convertCreateIndexStmt(stmt)
 	case *ast.DropIndexStmt:
-		return convertDropIndexStmt(stmt)
+		result = convertDropIndexStmt(stmt)
 	case *ast.ShowStmt:
-		return convertShowStmt(stmt)
+		result = convertShowStmt(stmt)
 	case *ast.SetStmt:
-		return convertSetStmt(stmt)
+		result = convertSetStmt(stmt)
 	case *ast.UseStmt:
-		return convertUseStmt(stmt)
+		result = convertUseStmt(stmt)
 	case *ast.ExplainStmt:
-		return convertExplainStmt(stmt)
+		result = convertExplainStmt(stmt)
 	case *ast.BeginStmt:
-		return convertBeginStmt(stmt)
+		result = convertBeginStmt(stmt)
 	case *ast.CommitStmt:
-		return convertCommitStmt(stmt)
+		result = convertCommitStmt(stmt)
 	case *ast.RollbackStmt:
-		return convertRollbackStmt(stmt)
+		result = convertRollbackStmt(stmt)
 	case *ast.SetOprStmt:
-		return convertSetOprStmt(stmt)
+		result = convertSetOprStmt(stmt)
 	default:
 		return nil
 	}
+	copyNodeMeta(result, tidbStmt)
+	return result
 }
 
 // ConvertTiDBExprToCustom converts a TiDB expression to a custom expression
@@ -62,67 +75,70 @@ func ConvertTiDBExprToCustom(tidbExpr ast.ExprNode) ExprNode {
 		return nil
 	}
 
+	var result ExprNode
 	switch expr := tidbExpr.(type) {
 	case *ast.BinaryOperationExpr:
-		return convertBinaryOperationExpr(expr)
+		result = convertBinaryOperationExpr(expr)
 	case *ast.UnaryOperationExpr:
-		return convertUnaryOperationExpr(expr)
+		result = convertUnaryOperationExpr(expr)
 	case *ast.ColumnNameExpr:
-		return convertColumnNameExpr(expr)
+		result = convertColumnNameExpr(expr)
 	case ast.ValueExpr:
-		return convertValueExpr(expr)
+		result = convertValueExpr(expr)
 	case *ast.FuncCallExpr:
-		return convertFuncCallExpr(expr)
+		result = convertFuncCallExpr(expr)
 	case *ast.ParenthesesExpr:
-		return convertParenthesesExpr(expr)
+		result = convertParenthesesExpr(expr)
 	case *ast.PatternInExpr:
-		return convertPatternInExpr(expr)
+		result = convertPatternInExpr(expr)
 	case *ast.PatternLikeOrIlikeExpr:
-		return convertPatternLikeOrIlikeExpr(expr)
+		result = convertPatternLikeOrIlikeExpr(expr)
 	case *ast.BetweenExpr:
-		return convertBetweenExpr(expr)
+		result = convertBetweenExpr(expr)
 	case *ast.CaseExpr:
-		return convertCaseExpr(expr)
+		result = convertCaseExpr(expr)
 	case *ast.SubqueryExpr:
-		return convertSubqueryExpr(expr)
+		result = convertSubqueryExpr(expr)
 	case *ast.RowExpr:
-		return convertRowExpr(expr)
+		result = convertRowExpr(expr)
 	case *ast.AggregateFuncExpr:
-		return convertAggregateFuncExpr(expr)
+		result = convertAggregateFuncExpr(expr)
 	case *ast.IsNullExpr:
-		return convertIsNullExpr(expr)
+		result = convertIsNullExpr(expr)
 	case *ast.IsTruthExpr:
-		return convertIsTruthExpr(expr)
+		result = convertIsTruthExpr(expr)
 	case *ast.VariableExpr:
-		return convertVariableExpr(expr)
+		result = convertVariableExpr(expr)
 	case *ast.CompareSubqueryExpr:
-		return convertCompareSubqueryExpr(expr)
+		result = convertCompareSubqueryExpr(expr)
 	case *ast.PatternRegexpExpr:
-		return convertPatternRegexpExpr(expr)
+		result = convertPatternRegexpExpr(expr)
 	case *ast.ExistsSubqueryExpr:
-		return convertExistsSubqueryExpr(expr)
+		result = convertExistsSubqueryExpr(expr)
 	case *ast.DefaultExpr:
-		return convertDefaultExpr(expr)
+		result = convertDefaultExpr(expr)
 	case *ast.ValuesExpr:
-		return convertValuesExpr(expr)
+		result = convertValuesExpr(expr)
 	case *ast.SetCollationExpr:
-		return convertSetCollationExpr(expr)
+		result = convertSetCollationExpr(expr)
 	case *ast.MatchAgainst:
-		return convertMatchAgainst(expr)
+		result = convertMatchAgainst(expr)
 	case *ast.MaxValueExpr:
-		return convertMaxValueExpr(expr)
+		result = convertMaxValueExpr(expr)
 	case *ast.TableNameExpr:
-		return convertTableNameExpr(expr)
+		result = convertTableNameExpr(expr)
 	case *ast.WindowFuncExpr:
-		return convertWindowFuncExpr(expr)
+		result = convertWindowFuncExpr(expr)
 	case *ast.FuncCastExpr:
-		return convertFuncCastExpr(expr)
+		result = convertFuncCastExpr(expr)
 	case *ast.PositionExpr:
-		return convertPositionExpr(expr)
+		result = convertPositionExpr(expr)
 	default:
 		// For unsupported expressions, return a basic expression node
-		return &exprNode{}
+		result = &exprNode{}
 	}
+	copyNodeMeta(result, tidbExpr)
+	return result
 }
 
 func convertBinaryOperationExpr(tidbExpr *ast.BinaryOperationExpr) *BinaryOperationExpr {

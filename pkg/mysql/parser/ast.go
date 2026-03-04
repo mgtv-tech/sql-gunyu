@@ -333,29 +333,65 @@ type ColumnName struct {
 	Fixed bool
 }
 
+// GetSchemaNameL
+func (n *ColumnName) GetSchemaNameL() string {
+	if n == nil {
+		return ""
+	}
+	if n.ResolvedSchema.L != "" {
+		return n.ResolvedSchema.L
+	}
+	return n.Schema.L
+}
+
 func (n *ColumnName) GetTableNameL() string {
+	if n == nil {
+		return ""
+	}
 	if n.ResolvedTable.L != "" {
 		return n.ResolvedTable.L
 	}
 	return n.Table.L
 }
 
-func (n *ColumnName) GetResolvedTableNameL() string {
+func (n *ColumnName) GetResolvedPhysicalTableNameL() string {
+	if n == nil {
+		return ""
+	}
 	return n.ResolvedTable.L
 }
 
-func (n *ColumnName) GetRealTableNameL() string {
+func (n *ColumnName) GetOriginalTableNameL() string {
+	if n == nil {
+		return ""
+	}
 	return n.Table.L
 }
 
 func (n *ColumnName) GetColumnNameL() string {
+	if n == nil {
+		return ""
+	}
 	if n.ResolvedName.L != "" {
 		return n.ResolvedName.L
 	}
 	return n.Name.L
 }
 
+func (n *ColumnName) GetColumnNameO() string {
+	if n == nil {
+		return ""
+	}
+	if n.ResolvedName.O != "" {
+		return n.ResolvedName.O
+	}
+	return n.Name.O
+}
+
 func (n *ColumnName) GetRealColumnNameL() string {
+	if n == nil {
+		return ""
+	}
 	return n.ResolvedName.L
 }
 
@@ -371,6 +407,9 @@ func (n *ColumnName) Accept(v Visitor) (Node, bool) {
 
 // String implements Stringer interface.
 func (n *ColumnName) String() string {
+	if n == nil {
+		return ""
+	}
 	result := n.Name.L
 	if n.Table.L != "" {
 		result = n.Table.L + "." + result
@@ -383,6 +422,9 @@ func (n *ColumnName) String() string {
 
 // OrigColName returns the full original column name.
 func (n *ColumnName) OrigColName() (ret string) {
+	if n == nil {
+		return ""
+	}
 	ret = n.Name.O
 	if n.Table.O == "" {
 		return

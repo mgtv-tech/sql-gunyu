@@ -44,11 +44,16 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 		return nil
 	}
 
+	// 1.5 PK-only 提前终止：当所有条件列都是 PK 列时，聚簇索引已最优，无需生成二级索引候选
+	if allColumnsPK(pt, cc) {
+		return nil
+	}
+
 	// 2. 生成 ESR / ERS 候选列名序列
 	tableRows := tableInfo.GetTableRows()
 	esrCols, esrCoveringCols := generateESRCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
 	var ersCols, ersCoveringCols []string
-	if len(cc.sortCols) > 0 && len(cc.rangeCols) > 0 {
+	if (len(cc.sortCols) > 0 || len(cc.groupCols) > 0) && len(cc.rangeCols) > 0 {
 		ersCols, ersCoveringCols = generateERSCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
 	}
 	esrCols = append(esrCols, esrCoveringCols...)
@@ -997,6 +1002,7 @@ func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, is
 		Category: IssueCategoryIndex,
 		Type:     issueType,
 		Severity: SeverityError,
+		Clause:   "WHERE",
 		Table:    tableNameO,
 		Message: locale.Localize(lang, OptMissingIndexMessage, map[string]interface{}{
 			"Table": tableNameO,

@@ -5,8 +5,10 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // JoinRule JOIN 规则
@@ -24,22 +26,22 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		return &RuleResult{Rule: r.Name()}
 	}
 
-	// 从 EXPLAIN JSON 获取执行顺序：第一个是驱动表，后续是被驱动表
-	joinOrder := explain.GetExplainJoinOrder(ctx.ExplainJSON)
-	if len(joinOrder) <= 1 {
+	allTables := collectJoinAnalyzableTables(ctx.VTable)
+	if len(allTables) <= 1 {
 		return &RuleResult{Rule: r.Name()}
 	}
 
-	// 构建表名到 VirtualTable 的映射
-	allTables := ctx.VTable.AllPhysicalTables()
-	tableByName := make(map[string]*explain.VirtualTable, len(allTables))
+	// 从 EXPLAIN JSON 获取执行顺序：第一个是驱动表，后续是被驱动表
+	joinOrder := explain.GetExplainJoinOrder(ctx.ExplainJSON)
+	tableByName := make(map[string]*explain.VirtualTable, len(allTables)*3)
 	for _, pt := range allTables {
-		name := pt.GetNameL()
-		if name == "" {
-			name = pt.GetRealNameL()
-		}
-		if _, exists := tableByName[name]; !exists {
-			tableByName[name] = pt
+		for _, name := range joinLookupNames(pt) {
+			if name == "" {
+				continue
+			}
+			if _, exists := tableByName[name]; !exists {
+				tableByName[name] = pt
+			}
 		}
 	}
 
@@ -51,7 +53,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		}
 	}
 	if len(orderedTables) <= 1 {
-		return &RuleResult{Rule: r.Name()}
+		orderedTables = allTables
 	}
 
 	result := &RuleResult{Rule: r.Name()}
@@ -89,7 +91,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	}
 
 	// 检查驱动表选择
-	if ctx.IsEnabled("join.driver_table") {
+	if ctx.IsEnabled("join.driver_table") && len(orderedTables) > 1 {
 		result.Issues = append(result.Issues, r.checkDriverTable(ctx, orderedTables)...)
 	}
 	return result
@@ -115,6 +117,7 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinFullScan,
 		Severity:    r.GetSeverity(IssueJoinFullScan, severity),
+		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
 		Message: locale.Localize(lang, OptJoinFullScanMessage, map[string]any{
@@ -146,11 +149,15 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 			continue
 		}
 
-		innerInfo := ctx.GetTableInfo(inner.GetRealNameL())
-		if innerInfo == nil {
-			continue
+		innerTotalRows := int64(0)
+		if innerInfo := ctx.GetTableInfo(inner.GetRealNameL()); innerInfo != nil {
+			innerTotalRows = innerInfo.GetTableRows()
 		}
-		innerTotalRows := innerInfo.GetTableRows()
+		// CTE 由调用方显式处理：无物理表元信息时退化使用 EXPLAIN 估计行数。
+		if innerTotalRows <= 0 && inner.IsCTERef() && inner.TableAccess != nil &&
+			ctx.GetCTEExecutionModeForRef(inner) != CTEExecInlined {
+			innerTotalRows = inner.TableAccess.RowsExaminedPerScan
+		}
 		if innerTotalRows <= 0 {
 			continue
 		}
@@ -166,6 +173,7 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 				Category: IssueCategoryJoin,
 				Type:     IssueBadDriverTable,
 				Severity: r.GetSeverity(IssueBadDriverTable, SeverityWarning),
+				Clause:   "JOIN_ORDER",
 				Table:    driverName,
 				Message: locale.Localize(lang, OptBadDriverTableMessage, map[string]any{
 					"Driver": driverName, "DriverRows": driverRows,
@@ -196,6 +204,7 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinBufferUsed,
 		Severity:    r.GetSeverity(IssueJoinBufferUsed, SeverityWarning),
+		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
 		Message: locale.Localize(lang, OptJoinBufferMessage, map[string]any{
@@ -211,39 +220,55 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 // checkJoinIndex 被驱动表 JOIN 列无索引检测
 // 按 JoinID 分组：同一 JOIN 子句的列建议复合索引，不同 JOIN 子句分开建议
 func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
-	ta := pt.TableAccess
-	if ta.AccessType == "" || !ta.AccessIsAll() || len(ta.Keys) > 0 {
-		return nil
+	if pt.IsCTERef() {
+		switch ctx.GetCTEExecutionModeForRef(pt) {
+		case CTEExecMaterialized, CTEExecRecursiveMaterialized, CTEExecUnknown:
+			return r.checkJoinIndexForCTERef(ctx, pt, idx)
+		case CTEExecInlined:
+			// 内联后按普通表映射规则继续检查
+		}
 	}
 
-	tableName := pt.GetRealNameL()
-	tableInfo := ctx.GetTableInfo(tableName)
-	if tableInfo == nil {
+	ta := pt.TableAccess
+
+	if ta == nil || ta.AccessType == "" || !ta.AccessIsAll() || len(ta.Keys) > 0 {
 		return nil
 	}
 
 	// 按 JoinID 分组收集 JOIN 条件列
 	type joinGroup struct {
-		cols []string
+		tableL    string
+		tableO    string
+		tableInfo *db.TableInfo
+		cols      []string
 	}
-	groupMap := make(map[int]*joinGroup)
-	var groupOrder []int
+	groupMap := make(map[string]*joinGroup)
+	var groupOrder []string
 
 	if pt.JoinFields != nil {
 		for _, f := range pt.JoinFields.All() {
 			if f.Column == nil {
 				continue
 			}
-			if f.Column.GetResolvedTableNameL() != tableName &&
-				f.Column.GetRealTableNameL() != tableName {
+			if !joinFieldBelongsToVirtualTable(pt, f.Column) {
 				continue
 			}
-			jid := f.JoinID
-			if _, ok := groupMap[jid]; !ok {
-				groupMap[jid] = &joinGroup{}
-				groupOrder = append(groupOrder, jid)
+
+			resolved := r.resolveJoinTarget(ctx, pt, f.Column)
+			if resolved == nil || resolved.tableInfo == nil {
+				continue
 			}
-			groupMap[jid].cols = append(groupMap[jid].cols, f.Column.Name.O)
+
+			groupKey := fmt.Sprintf("%s|%d", resolved.tableNameL, f.JoinID)
+			if _, ok := groupMap[groupKey]; !ok {
+				groupMap[groupKey] = &joinGroup{
+					tableL:    resolved.tableNameL,
+					tableO:    resolved.tableNameO,
+					tableInfo: resolved.tableInfo,
+				}
+				groupOrder = append(groupOrder, groupKey)
+			}
+			groupMap[groupKey].cols = append(groupMap[groupKey].cols, resolved.columnNameO)
 		}
 	}
 
@@ -252,26 +277,33 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	}
 
 	lang := ctx.Language
-	tableNameO := pt.GetRealNameO()
 	var issues []*Issue
 	type joinCandidate struct {
-		cols []string
+		tableL    string
+		tableO    string
+		tableInfo *db.TableInfo
+		cols      []string
 	}
 	candidates := make([]joinCandidate, 0, len(groupOrder))
 	seenCols := make(map[string]bool, len(groupOrder))
 
-	for _, jid := range groupOrder {
-		g := groupMap[jid]
+	for _, key := range groupOrder {
+		g := groupMap[key]
 		cols := sanitizeIndexColumns(g.cols)
 		if len(cols) == 0 {
 			continue
 		}
-		key := joinColumnsKey(cols)
-		if seenCols[key] {
+		colsKey := g.tableL + "|" + joinColumnsKey(cols)
+		if seenCols[colsKey] {
 			continue
 		}
-		seenCols[key] = true
-		candidates = append(candidates, joinCandidate{cols: cols})
+		seenCols[colsKey] = true
+		candidates = append(candidates, joinCandidate{
+			tableL:    g.tableL,
+			tableO:    g.tableO,
+			tableInfo: g.tableInfo,
+			cols:      cols,
+		})
 	}
 
 	// 前缀覆盖去重：保留最长索引，过滤其前缀候选
@@ -282,7 +314,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	for _, c := range candidates {
 		covered := false
 		for _, kept := range selected {
-			if isJoinColumnsPrefix(c.cols, kept.cols) {
+			if c.tableL == kept.tableL && isJoinColumnsPrefix(c.cols, kept.cols) {
 				covered = true
 				break
 			}
@@ -298,7 +330,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 		// 检查该组 JOIN 列是否有索引
 		hasIndex := false
 		for _, col := range cols {
-			if colIndexes, ok := tableInfo.ColIndexes[strings.ToLower(col)]; ok && len(colIndexes) > 0 {
+			if colIndexes, ok := c.tableInfo.ColIndexes[strings.ToLower(col)]; ok && len(colIndexes) > 0 {
 				hasIndex = true
 				break
 			}
@@ -313,11 +345,13 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Category:    IssueCategoryJoin,
 			Type:        IssueJoinNoIndex,
 			Severity:    r.GetSeverity(IssueJoinNoIndex, SeverityError),
-			Table:       tableNameO,
+			Clause:      "JOIN_ON",
+			Table:       c.tableO,
 			Columns:     cols,
 			ExplainLine: idx,
+			ExprSQL:     strings.Join(cols, ", "),
 			Message: locale.Localize(lang, OptJoinNoIndexMessage, map[string]any{
-				"Table": tableNameO, "Columns": strings.Join(cols, ", "),
+				"Table": c.tableO, "Columns": strings.Join(cols, ", "),
 			}),
 			Detail:     locale.Localize(lang, OptJoinNoIndexDetail, nil),
 			AccessType: ta.AccessType,
@@ -326,6 +360,212 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	}
 
 	return issues
+}
+
+// checkJoinIndexForCTERef CTE 引用的 JOIN 索引检测
+// CTE 物化临时表是外层 JOIN 的实际操作对象，物理表索引不影响外层 JOIN。
+// - 若 MySQL 已创建 auto_key（access_type=ref 等）：外层 JOIN 已优化，无需报告
+// - 若 access_type=ALL 且无 key：报告 CTE 级别的问题，不建议在内部物理表加索引
+func (r *JoinRule) checkJoinIndexForCTERef(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
+	ta := pt.TableAccess
+	if ta == nil || ta.AccessType == "" {
+		return nil
+	}
+
+	// CTE 已有 auto_key 或非 ALL 访问：外层 JOIN 已优化
+	if !ta.AccessIsAll() || len(ta.Keys) > 0 {
+		return nil
+	}
+
+	// CTE 物化表 ALL 扫描且无 key：报告 CTE 级别问题
+	cteName := pt.GetNameO()
+	if cteName == "" {
+		cteName = pt.GetRealNameO()
+	}
+
+	lang := ctx.Language
+	return []*Issue{{
+		ID:          nextIssueID("EXP"),
+		Source:      SourceExplain,
+		Category:    IssueCategoryJoin,
+		Type:        IssueJoinCTEFullScan,
+		Severity:    r.GetSeverity(IssueJoinCTEFullScan, SeverityWarning),
+		Clause:      "JOIN_ON",
+		Table:       cteName,
+		ExplainLine: idx,
+		Message: locale.Localize(lang, OptJoinCTEFullScanMessage, map[string]any{
+			"CTE": cteName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
+		}),
+		Detail:     locale.Localize(lang, OptJoinCTEFullScanDetail, nil),
+		AccessType: ta.AccessType,
+		Rows:       ta.RowsExaminedPerScan,
+	}}
+}
+
+type resolvedJoinTarget struct {
+	tableInfo   *db.TableInfo
+	tableNameL  string
+	tableNameO  string
+	columnNameL string
+	columnNameO string
+}
+
+func (r *JoinRule) resolveJoinTarget(ctx *AnalyzeContext, pt *explain.VirtualTable, col *parser.ColumnName) *resolvedJoinTarget {
+	if ctx == nil || pt == nil || col == nil {
+		return nil
+	}
+
+	if pt.IsCTERef() {
+		candidates := []string{
+			col.GetOriginalTableNameL(),
+			col.GetResolvedPhysicalTableNameL(),
+			pt.GetNameL(),
+			pt.GetRealNameL(),
+		}
+		seen := make(map[string]bool, len(candidates))
+		for _, tableL := range candidates {
+			tableL = strings.ToLower(strings.TrimSpace(tableL))
+			if tableL == "" || seen[tableL] {
+				continue
+			}
+			seen[tableL] = true
+			ti, resolvedColL := ctx.ResolveCTEColumnToPhysical(tableL, col.GetColumnNameL())
+			if ti == nil || resolvedColL == "" {
+				continue
+			}
+			tableNameL, tableNameO := tableInfoName(ctx, ti)
+			if tableNameL == "" {
+				continue
+			}
+			return &resolvedJoinTarget{
+				tableInfo:   ti,
+				tableNameL:  tableNameL,
+				tableNameO:  tableNameO,
+				columnNameL: strings.ToLower(resolvedColL),
+				columnNameO: resolvedColL,
+			}
+		}
+	}
+
+	tableNameL := pt.GetRealNameL()
+	if tableNameL == "" {
+		return nil
+	}
+	ti := ctx.GetTableInfo(tableNameL)
+	if ti == nil {
+		return nil
+	}
+	tableNameL, tableNameO := tableInfoName(ctx, ti)
+	if tableNameL == "" {
+		return nil
+	}
+	colL := strings.ToLower(col.GetColumnNameL())
+	colO := col.GetColumnNameO()
+	if colO == "" {
+		colO = col.GetColumnNameL()
+	}
+	return &resolvedJoinTarget{
+		tableInfo:   ti,
+		tableNameL:  tableNameL,
+		tableNameO:  tableNameO,
+		columnNameL: colL,
+		columnNameO: colO,
+	}
+}
+
+func tableInfoName(ctx *AnalyzeContext, ti *db.TableInfo) (string, string) {
+	if ti == nil {
+		return "", ""
+	}
+	if ti.Meta != nil && ti.Meta.Name != "" {
+		return strings.ToLower(ti.Meta.Name), ti.Meta.Name
+	}
+	if ctx != nil {
+		for name, tableInfo := range ctx.TableInfos {
+			if tableInfo == ti {
+				return strings.ToLower(name), name
+			}
+		}
+	}
+	return "", ""
+}
+
+func joinFieldBelongsToVirtualTable(pt *explain.VirtualTable, col *parser.ColumnName) bool {
+	if pt == nil || col == nil {
+		return false
+	}
+
+	tableNames := map[string]bool{}
+	for _, name := range []string{pt.GetNameL(), pt.GetAsNameL(), pt.GetRealNameL()} {
+		if name != "" {
+			tableNames[strings.ToLower(name)] = true
+		}
+	}
+	if pt.IsCTERef() && pt.CTERef != nil {
+		for _, name := range []string{pt.CTERef.GetNameL(), pt.CTERef.GetRealNameL()} {
+			if name != "" {
+				tableNames[strings.ToLower(name)] = true
+			}
+		}
+	}
+
+	for _, name := range []string{
+		col.GetResolvedPhysicalTableNameL(),
+		col.GetOriginalTableNameL(),
+	} {
+		if name != "" && tableNames[strings.ToLower(name)] {
+			return true
+		}
+	}
+	return false
+}
+
+func collectJoinAnalyzableTables(root *explain.VirtualTable) []*explain.VirtualTable {
+	if root == nil {
+		return nil
+	}
+
+	seen := make(map[*explain.VirtualTable]bool)
+	var tables []*explain.VirtualTable
+	root.Walk(func(vt *explain.VirtualTable) bool {
+		if vt == nil || seen[vt] || vt.TableAccess == nil {
+			return true
+		}
+		if vt.IsPhysical() || vt.IsCTERef() {
+			seen[vt] = true
+			tables = append(tables, vt)
+		}
+		return true
+	})
+	return tables
+}
+
+func joinLookupNames(vt *explain.VirtualTable) []string {
+	if vt == nil {
+		return nil
+	}
+	names := []string{
+		vt.GetAsNameL(),
+		vt.GetRealNameL(),
+	}
+	if vt.TableAccess != nil {
+		names = append(names, strings.ToLower(vt.TableAccess.TableName))
+	}
+	if vt.IsCTERef() && vt.CTERef != nil {
+		names = append(names, vt.CTERef.GetNameL(), vt.CTERef.GetRealNameL())
+	}
+
+	result := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		result = append(result, name)
+	}
+	return result
 }
 
 func joinColumnsKey(cols []string) string {

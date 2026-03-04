@@ -90,6 +90,7 @@ func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinMaxTable,
 		Severity:    r.GetSeverity(IssueJoinMaxTable, SeverityWarning),
+		Clause:      "JOIN",
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptJoinMaxTableMessage, params),
 		Detail:      locale.Localize(lang, OptJoinMaxTableDetail, nil),
@@ -154,6 +155,7 @@ func (r *JoinStaticRule) checkCrossSchema(ctx *AnalyzeContext, sel *parser.Selec
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinCrossSchema,
 		Severity:    r.GetSeverity(IssueJoinCrossSchema, SeverityError),
+		Clause:      "JOIN",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
 		Message: locale.Localize(lang, OptJoinCrossSchemaMessage, map[string]any{
@@ -266,6 +268,7 @@ func (r *JoinStaticRule) checkNoCondition(ctx *AnalyzeContext, sel *parser.Selec
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinNoCondition,
 		Severity:    r.GetSeverity(IssueJoinNoCondition, SeverityError),
+		Clause:      "JOIN_ON",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptJoinNoConditionMessage, nil),
@@ -278,6 +281,7 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 	if sel.From.TableRefs.On == nil {
 		return nil
 	}
+	tableName := extractFirstTableName(sel)
 
 	visitor := &columnNameVisitor{}
 	sel.From.TableRefs.On.Accept(visitor)
@@ -291,6 +295,8 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinWhereColNoAlias,
 				Severity:    r.GetSeverity(IssueJoinWhereColNoAlias, SeverityNotice),
+				Clause:      "JOIN_ON",
+				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptJoinWhereColNoAliasMessage, nil),
 				Detail:      locale.Localize(lang, OptJoinWhereColNoAliasDetail, nil),
@@ -305,6 +311,7 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 	if sel.Fields == nil || len(sel.Fields.Fields) == 0 {
 		return nil
 	}
+	tableName := extractFirstTableName(sel)
 
 	for _, field := range sel.Fields.Fields {
 		if field.Expr == nil {
@@ -322,6 +329,8 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinFieldNoAlias,
 				Severity:    r.GetSeverity(IssueJoinFieldNoAlias, SeverityNotice),
+				Clause:      "SELECT_LIST",
+				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptJoinFieldNoAliasMessage, nil),
 				Detail:      locale.Localize(lang, OptJoinFieldNoAliasDetail, nil),
@@ -336,6 +345,7 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 	if sel.Fields == nil || len(sel.Fields.Fields) == 0 {
 		return nil
 	}
+	tableName := extractFirstTableName(sel)
 
 	for _, field := range sel.Fields.Fields {
 		if field.WildCard != nil {
@@ -346,6 +356,8 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinFieldWildcard,
 				Severity:    r.GetSeverity(IssueJoinFieldWildcard, SeverityNotice),
+				Clause:      "SELECT_LIST",
+				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptJoinFieldWildcardMessage, nil),
 				Detail:      locale.Localize(lang, OptJoinFieldWildcardDetail, nil),
@@ -360,6 +372,7 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 	if sel.From.TableRefs.On == nil {
 		return nil
 	}
+	tableName := extractFirstTableName(sel)
 
 	visitor := &columnOpVisitor{}
 	sel.From.TableRefs.On.Accept(visitor)
@@ -372,6 +385,8 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 			Category:    IssueCategoryJoin,
 			Type:        IssueJoinOnOpCol,
 			Severity:    r.GetSeverity(IssueJoinOnOpCol, SeverityWarning),
+			Clause:      "JOIN_ON",
+			Table:       tableName,
 			ExplainLine: -1,
 			Message:     locale.Localize(lang, OptJoinOnOpColMessage, nil),
 			Detail:      locale.Localize(lang, OptJoinOnOpColDetail, nil),
@@ -442,7 +457,7 @@ func (m *joinTableMetas) getColumn(col *parser.ColumnName) *columnMetaForJoin {
 	if t == nil || t.info == nil {
 		return nil
 	}
-	return t.info.columns[strings.ToLower(col.Name.L)]
+	return t.info.columns[col.GetColumnNameL()]
 }
 
 // getJoinTableMetas 从 AST 中提取 JOIN 涉及的表元数据
@@ -474,8 +489,12 @@ func (r *JoinStaticRule) getJoinTableMetas(ctx *AnalyzeContext, sel *parser.Sele
 			tableName := tn.Name.L
 			tableInfo := ctx.GetTableInfo(tableName)
 			if tableInfo == nil {
+				// CTE 由调用方单独处理，这里不再隐式解析 CTE 到物理表。
+				if ctx.findCTEDef(tableName) != nil {
+					tableInfo = nil
+				}
 				// 尝试通过 DBCtx 获取
-				if ctx.DBCtx != nil {
+				if tableInfo == nil && ctx.DBCtx != nil {
 					info, err := ctx.DBCtx.GetTableInfo(schema, tn.Name.O)
 					if err == nil && info != nil {
 						tableInfo = info
@@ -538,7 +557,7 @@ func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.Select
 			if t == nil || t.info == nil {
 				continue
 			}
-			colNameL := strings.ToLower(col.Name.L)
+			colNameL := col.GetColumnNameL()
 			if !t.info.colIndexes[colNameL] {
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
@@ -546,12 +565,13 @@ func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.Select
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnNotIndexAST,
 					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+					Clause:      "JOIN_ON",
 					Table:       t.name,
-					Columns:     []string{col.Name.O},
+					Columns:     []string{col.GetColumnNameO()},
 					ExplainLine: -1,
 					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
 						"Table":  t.name,
-						"Column": col.Name.O,
+						"Column": col.GetColumnNameO(),
 					}),
 					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
 				})
@@ -566,7 +586,7 @@ func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.Select
 			if t.info == nil {
 				continue
 			}
-			colNameL := strings.ToLower(using.Name.L)
+			colNameL := using.GetColumnNameL()
 			if !t.info.colIndexes[colNameL] {
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
@@ -574,12 +594,13 @@ func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.Select
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnNotIndexAST,
 					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+					Clause:      "JOIN_ON",
 					Table:       t.name,
-					Columns:     []string{using.Name.O},
+					Columns:     []string{using.GetColumnNameO()},
 					ExplainLine: -1,
 					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
 						"Table":  t.name,
-						"Column": using.Name.O,
+						"Column": using.GetColumnNameO(),
 					}),
 					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
 				})
@@ -593,6 +614,7 @@ func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.Select
 // checkOnColTypeAndCharset 检查 JOIN ON 列类型和字符集是否一致
 func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *parser.SelectStmt, tables *joinTableMetas) []*Issue {
 	lang := ctx.Language
+	tableName := extractFirstTableName(sel)
 	var issues []*Issue
 
 	checkColType := ctx.IsEnabled("join_static.on_col_type")
@@ -625,6 +647,9 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnColTypeMismatch,
 					Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
+					Clause:      "JOIN_ON",
+					Table:       tableName,
+					Columns:     []string{leftCol.name, rightCol.name},
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptJoinOnColTypeMismatchMessage, nil),
 					Detail:      locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
@@ -638,6 +663,9 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnColCharsetMismatch,
 					Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
+					Clause:      "JOIN_ON",
+					Table:       tableName,
+					Columns:     []string{leftCol.name, rightCol.name},
 					ExplainLine: -1,
 					Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
 						"Columns": fmt.Sprintf("%s and %s", leftCol.name, rightCol.name),
@@ -669,7 +697,7 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 			if t.info == nil {
 				continue
 			}
-			colNameL := strings.ToLower(using.Name.L)
+			colNameL := using.GetColumnNameL()
 			col := t.info.columns[colNameL]
 			if col == nil {
 				continue
@@ -682,6 +710,9 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 						Category:    IssueCategoryJoin,
 						Type:        IssueJoinOnColTypeMismatch,
 						Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
+						Clause:      "JOIN_ON",
+						Table:       t.name,
+						Columns:     []string{using.GetColumnNameO()},
 						ExplainLine: -1,
 						Message:     locale.Localize(lang, OptJoinOnColTypeMismatchMessage, nil),
 						Detail:      locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
@@ -699,6 +730,9 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 						Category:    IssueCategoryJoin,
 						Type:        IssueJoinOnColCharsetMismatch,
 						Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
+						Clause:      "JOIN_ON",
+						Table:       t.name,
+						Columns:     []string{col.name, charsetCol},
 						ExplainLine: -1,
 						Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
 							"Columns": fmt.Sprintf("%s and %s", col.name, charsetCol),

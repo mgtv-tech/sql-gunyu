@@ -57,6 +57,9 @@ func convertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
 	// 转换去重操作
 	qb.DuplicatesRemoval = convertDuplicatesRemoval(block.ExplainJsonDuplicatesRemoval)
 
+	// 转换缓冲结果操作
+	qb.BufferResult = convertBufferResult(block.ExplainJsonBufferResult)
+
 	// 转换 SELECT 列表子查询
 	if len(block.SelectListSubqueries) > 0 {
 		qb.SelectListSubqueries = make([]*ExplainAttachedSubquery, 0, len(block.SelectListSubqueries))
@@ -98,6 +101,7 @@ type ExplainQueryBlock struct {
 	GroupingOperation    *ExplainGroupingOperation  `json:"grouping_operation"`
 	WindowingOperation   *ExplainWindowingOperation `json:"windowing"`
 	DuplicatesRemoval    *ExplainDuplicatesRemoval  `json:"duplicates_removal"`
+	BufferResult         *ExplainBufferResult       `json:"buffer_result"`
 	SelectListSubqueries []*ExplainAttachedSubquery `json:"select_list_subqueries"`
 	Subqueries           []*ExplainSubquery         `json:"subqueries"`
 	AttachedSubqueries   []*ExplainAttachedSubquery `json:"attached_subqueries"`
@@ -495,6 +499,10 @@ type ExplainWindowingOperation struct {
 
 	// DuplicatesRemoval 嵌套的去重操作
 	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+
+	// BufferResult 嵌套的缓冲结果操作
+	// 当窗口函数需要缓冲结果时，buffer_result 嵌套在 windowing 内部
+	BufferResult *ExplainBufferResult `json:"buffer_result,omitempty"`
 }
 
 // ExplainWindowDef 窗口定义
@@ -546,6 +554,29 @@ type ExplainGroupingOperation struct {
 
 	// DuplicatesRemoval 嵌套的去重操作
 	// 当 GROUP BY 和 COUNT(DISTINCT ...) 或 DISTINCT 同时存在时可能出现嵌套
+	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+}
+
+type ExplainBufferResult struct {
+	// UsingTemporaryTable 是否使用临时表
+	UsingTemporaryTable bool `json:"using_temporary_table,omitempty"`
+
+	// Table 缓冲结果涉及的单表信息
+	Table *ExplainTableAccess `json:"table,omitempty"`
+
+	// NestedLoop 缓冲结果涉及的多表连接
+	NestedLoop []*ExplainNestedLoopItem `json:"nested_loop,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	OrderingOperation *ExplainOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	GroupingOperation *ExplainGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	WindowingOperation *ExplainWindowingOperation `json:"windowing,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
 	DuplicatesRemoval *ExplainDuplicatesRemoval `json:"duplicates_removal,omitempty"`
 }
 
@@ -770,6 +801,10 @@ func convertWindowingOperation(op *ExplainJsonWindowingOperation) *ExplainWindow
 		result.DuplicatesRemoval = convertDuplicatesRemoval(op.DuplicatesRemoval)
 	}
 
+	if op.BufferResult != nil {
+		result.BufferResult = convertBufferResult(op.BufferResult)
+	}
+
 	return result
 }
 
@@ -881,6 +916,56 @@ func convertDuplicatesRemoval(dr *ExplainJsonDuplicatesRemoval) *ExplainDuplicat
 
 	if dr.WindowingOperation != nil {
 		result.WindowingOperation = convertWindowingOperation(dr.WindowingOperation)
+	}
+
+	return result
+}
+
+// convertBufferResult 将 ExplainJsonBufferResult 转换为 ExplainBufferResult
+func convertBufferResult(br *ExplainJsonBufferResult) *ExplainBufferResult {
+	if br == nil {
+		return nil
+	}
+
+	result := &ExplainBufferResult{
+		UsingTemporaryTable: br.UsingTemporaryTable,
+	}
+
+	if br.Table != nil {
+		result.Table = convertTableAccess(br.Table)
+	}
+
+	if len(br.NestedLoop) > 0 {
+		result.NestedLoop = make([]*ExplainNestedLoopItem, 0, len(br.NestedLoop))
+		for _, item := range br.NestedLoop {
+			if item == nil {
+				continue
+			}
+			nlItem := &ExplainNestedLoopItem{}
+			if item.ExplainTable != nil {
+				nlItem.Table = convertTableAccess(item.ExplainTable)
+			}
+			if item.DuplicatesRemoval != nil {
+				nlItem.DuplicatesRemoval = convertDuplicatesRemoval(item.DuplicatesRemoval)
+			}
+			result.NestedLoop = append(result.NestedLoop, nlItem)
+		}
+	}
+
+	if br.OrderingOperation != nil {
+		result.OrderingOperation = convertOrderingOperation(br.OrderingOperation)
+	}
+
+	if br.GroupingOperation != nil {
+		result.GroupingOperation = convertGroupingOperation(br.GroupingOperation)
+	}
+
+	if br.WindowingOperation != nil {
+		result.WindowingOperation = convertWindowingOperation(br.WindowingOperation)
+	}
+
+	if br.DuplicatesRemoval != nil {
+		result.DuplicatesRemoval = convertDuplicatesRemoval(br.DuplicatesRemoval)
 	}
 
 	return result

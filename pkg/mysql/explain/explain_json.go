@@ -58,6 +58,11 @@ type ExplainJsonQueryBlock struct {
 	// 或某些场景下 MySQL 自动添加的去重操作（如子查询优化）
 	ExplainJsonDuplicatesRemoval *ExplainJsonDuplicatesRemoval `json:"duplicates_removal,omitempty"`
 
+	// ExplainJsonBufferResult 缓冲结果操作信息
+	// 当使用 SQL_BUFFER_RESULT 提示或优化器选择缓冲结果时出现
+	// 将查询结果存入临时表后再返回，内部包裹 table/nested_loop 等节点
+	ExplainJsonBufferResult *ExplainJsonBufferResult `json:"buffer_result,omitempty"`
+
 	// SelectListSubqueries SELECT 列表中的子查询
 	// 对应 EXPLAIN JSON 中的 select_list_subqueries 字段
 	// 用于描述出现在 SELECT 列表达式中的标量子查询执行计划
@@ -362,6 +367,10 @@ type ExplainJsonWindowingOperation struct {
 
 	// DuplicatesRemoval 嵌套的去重操作
 	DuplicatesRemoval *ExplainJsonDuplicatesRemoval `json:"duplicates_removal,omitempty"`
+
+	// BufferResult 嵌套的缓冲结果操作
+	// 当窗口函数需要缓冲结果时，buffer_result 嵌套在 windowing 内部
+	BufferResult *ExplainJsonBufferResult `json:"buffer_result,omitempty"`
 }
 
 // ExplainJsonWindowDef 窗口定义
@@ -419,6 +428,32 @@ type ExplainJsonDuplicatesRemoval struct {
 	// WindowingOperation 嵌套的窗口操作
 	// 当 DISTINCT 和窗口函数同时存在时可能出现嵌套
 	WindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
+}
+
+// ExplainJsonBufferResult 缓冲结果操作
+// 当使用 SQL_BUFFER_RESULT 提示或优化器选择缓冲结果时出现
+// 将查询结果存入临时表后再返回
+type ExplainJsonBufferResult struct {
+	// UsingTemporaryTable 是否使用临时表
+	UsingTemporaryTable bool `json:"using_temporary_table,omitempty"`
+
+	// Table 缓冲结果涉及的单表信息
+	Table *ExplainJsonTableAccess `json:"table,omitempty"`
+
+	// NestedLoop 缓冲结果涉及的多表连接
+	NestedLoop []*ExplainJsonNestedLoopItem `json:"nested_loop,omitempty"`
+
+	// OrderingOperation 嵌套的排序操作
+	OrderingOperation *ExplainJsonOrderingOperation `json:"ordering_operation,omitempty"`
+
+	// GroupingOperation 嵌套的分组操作
+	GroupingOperation *ExplainJsonGroupingOperation `json:"grouping_operation,omitempty"`
+
+	// WindowingOperation 嵌套的窗口操作
+	WindowingOperation *ExplainJsonWindowingOperation `json:"windowing,omitempty"`
+
+	// DuplicatesRemoval 嵌套的去重操作
+	DuplicatesRemoval *ExplainJsonDuplicatesRemoval `json:"duplicates_removal,omitempty"`
 }
 
 // ExplainJsonSubquery 子查询

@@ -67,13 +67,18 @@ func TestBuildVirtualTable_SimpleSelect(t *testing.T) {
 	}
 
 	// 验证 SELECT 字段
-	if vt.SelectFields.Len() != 2 {
-		t.Errorf("expected 2 select fields, got %d", vt.SelectFields.Len())
+	// postProcess 会将 WHERE 中缺失但可下推的列补充到 SelectFields
+	if vt.SelectFields.Len() != 3 {
+		t.Errorf("expected 3 select fields (id,name + where column), got %d", vt.SelectFields.Len())
 	}
 
 	// 验证 WHERE 字段
 	if vt.WhereFields.Len() != 1 {
 		t.Errorf("expected 1 where field, got %d", vt.WhereFields.Len())
+	}
+	whereField := vt.WhereFields.All()[0]
+	if whereField.Column == nil || whereField.Column.ResolvedName.L == "" {
+		t.Error("expected WHERE column to have resolved name")
 	}
 
 	// 验证 WHERE DNF

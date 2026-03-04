@@ -112,6 +112,7 @@ func DefaultRegistryWithConfig(rc *RuleConfig) *Registry {
 	r.RegisterRule(&GroupByOrderByRule{BaseRule{ruleConfig: rc}})
 	r.RegisterRule(&JoinStaticRule{BaseRule{ruleConfig: rc}})
 	r.RegisterRule(&WhereAuditRule{BaseRule{ruleConfig: rc}})
+	r.RegisterRule(&CTERule{BaseRule{ruleConfig: rc}})
 
 	// 动态规则
 	r.RegisterRule(&TableIndexRule{BaseRule{ruleConfig: rc}})

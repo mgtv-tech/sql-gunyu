@@ -352,6 +352,101 @@ func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.
 	return nil
 }
 
+// PhyTableWhere 含有 WHERE 条件的物理表
+type PhyTableWhere struct {
+	TableNameL string          // 物理表名 (lowercase)
+	Where      parser.ExprNode // 该语句的 WHERE 表达式
+}
+
+// collectPhyTablesWithWhere 收集含有 WHERE 条件的物理表
+// 对每个 DML 语句，提取 FROM 中的物理表名，并关联其 WHERE 表达式
+func collectPhyTablesWithWhere(stmt parser.StmtNode) []PhyTableWhere {
+	collector := &phyTableWhereCollector{}
+	stmt.Accept(collector)
+	return collector.results
+}
+
+// phyTableWhereCollector 收集含有 WHERE 条件的物理表
+type phyTableWhereCollector struct {
+	results []PhyTableWhere
+}
+
+func (v *phyTableWhereCollector) Enter(node parser.Node) (parser.Node, bool) {
+	switch stmt := node.(type) {
+	case *parser.SelectStmt:
+		if stmt.From != nil && stmt.Where != nil && stmt.From.TableRefs != nil {
+			for _, tbl := range extractAllTableNamesFromNode(stmt.From.TableRefs) {
+				v.results = append(v.results, PhyTableWhere{
+					TableNameL: tbl,
+					Where:      stmt.Where,
+				})
+			}
+		}
+	case *parser.UpdateStmt:
+		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
+			for _, tbl := range extractAllTableNamesFromNode(stmt.TableRefs.TableRefs) {
+				v.results = append(v.results, PhyTableWhere{
+					TableNameL: tbl,
+					Where:      stmt.Where,
+				})
+			}
+		}
+	case *parser.DeleteStmt:
+		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
+			for _, tbl := range extractAllTableNamesFromNode(stmt.TableRefs.TableRefs) {
+				v.results = append(v.results, PhyTableWhere{
+					TableNameL: tbl,
+					Where:      stmt.Where,
+				})
+			}
+		}
+	}
+	return node, false
+}
+
+func (v *phyTableWhereCollector) Leave(node parser.Node) (parser.Node, bool) {
+	return node, true
+}
+
+// extractAllTableNamesFromNode 从 ResultSetNode 中递归提取所有物理表名（lowercase）
+func extractAllTableNamesFromNode(node parser.ResultSetNode) []string {
+	if node == nil {
+		return nil
+	}
+	switch n := node.(type) {
+	case *parser.TableSource:
+		switch src := n.Source.(type) {
+		case *parser.TableName:
+			if name := src.GetNameL(); name != "" {
+				return []string{name}
+			}
+		case *parser.Join:
+			return extractAllTableNamesFromNode(src)
+		}
+	case *parser.Join:
+		var names []string
+		names = append(names, extractAllTableNamesFromNode(n.Left)...)
+		names = append(names, extractAllTableNamesFromNode(n.Right)...)
+		return names
+	}
+	return nil
+}
+
+// columnBelongsToTable 判断列是否属于指定物理表
+func columnBelongsToTable(ctx *AnalyzeContext, col *parser.ColumnNameExpr, tableNameL string) bool {
+	if col == nil || col.Name == nil {
+		return false
+	}
+	ti := getTableInfoForColumn(ctx, col)
+	if ti == nil {
+		return false
+	}
+	if ti.Meta == nil {
+		return false
+	}
+	return strings.EqualFold(ti.Meta.Name, tableNameL)
+}
+
 // isIndexColumn checks if a column is an index column in the given table
 func isIndexColumn(tableInfo *db.TableInfo, colNameL string) bool {
 	if tableInfo == nil || tableInfo.Meta == nil {

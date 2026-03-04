@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -64,10 +65,11 @@ const (
 	IssueLikeLeadingWildcard IssueType = "LIKE_LEADING_WILDCARD"
 
 	// JOIN 相关（EXPLAIN 动态分析）
-	IssueJoinFullScan   IssueType = "JOIN_FULL_SCAN"
-	IssueBadDriverTable IssueType = "BAD_DRIVER_TABLE"
-	IssueJoinBufferUsed IssueType = "JOIN_BUFFER_USED"
-	IssueJoinNoIndex    IssueType = "JOIN_NO_INDEX"
+	IssueJoinFullScan    IssueType = "JOIN_FULL_SCAN"
+	IssueBadDriverTable  IssueType = "BAD_DRIVER_TABLE"
+	IssueJoinBufferUsed  IssueType = "JOIN_BUFFER_USED"
+	IssueJoinNoIndex     IssueType = "JOIN_NO_INDEX"
+	IssueJoinCTEFullScan IssueType = "JOIN_CTE_FULL_SCAN"
 
 	// JOIN 相关（AST 静态分析）
 	IssueJoinMaxTable             IssueType = "JOIN_MAX_TABLE"
@@ -140,6 +142,10 @@ const (
 	IssueWhereCheckIndexValType IssueType = "WHERE_CHECK_INDEX_VAL_TYPE"
 	IssueWhereCombineIndexLeft  IssueType = "WHERE_COMBINE_INDEX_LEFTMOST"
 
+	// CTE 相关
+	IssueCTESingleRefMaterialize IssueType = "CTE_SINGLE_REF_MATERIALIZE" // CTE 仅引用一次却被物化
+	IssueCTERecursiveNoLimit     IssueType = "CTE_RECURSIVE_NO_LIMIT"     // 递归 CTE 无终止限制
+
 	// DML 审计
 	IssueInsertAutoIncrement IssueType = "INSERT_AUTOINCREMENT"
 	IssueInsertRequireCols   IssueType = "INSERT_REQUIRE_COLUMNS"
@@ -166,16 +172,29 @@ const (
 
 // Issue 诊断出的性能问题
 type Issue struct {
-	ID          string         `json:"id"`           // 唯一标识，如 "IDX001"
-	Source      AnalysisSource `json:"source"`       // 来源: AST 或 EXPLAIN
-	Category    IssueCategory  `json:"category"`     // 问题分类
-	Type        IssueType      `json:"type"`         // 问题类型
-	Severity    Severity       `json:"severity"`     // 严重程度
-	Table       string         `json:"table"`        // 涉及的表名
-	Columns     []string       `json:"columns"`      // 涉及的列名
-	ExplainLine int            `json:"explain_line"` // 对应 EXPLAIN 行号（-1 表示来自 AST）
-	Message     string         `json:"message"`      // 问题描述
-	Detail      string         `json:"detail"`       // 详细说明
+	ID           string         `json:"id"`                       // 唯一标识，如 "IDX001"
+	Rule         string         `json:"rule,omitempty"`           // 触发规则名
+	Source       AnalysisSource `json:"source"`                   // 来源: AST 或 EXPLAIN
+	Category     IssueCategory  `json:"category"`                 // 问题分类
+	Type         IssueType      `json:"type"`                     // 问题类型
+	Severity     Severity       `json:"severity"`                 // 严重程度
+	Clause       string         `json:"clause,omitempty"`         // SQL 子句，如 WHERE/JOIN_ON/GROUP_BY/PLAN
+	Table        string         `json:"table"`                    // 涉及的表名
+	TableAlias   string         `json:"table_alias,omitempty"`    // 涉及的表别名
+	Columns      []string       `json:"columns"`                  // 涉及的列名
+	QueryBlockID int            `json:"query_block_id,omitempty"` // 子查询块 ID（select_id）
+	PlanPath     string         `json:"plan_path,omitempty"`      // 执行计划路径
+	ExplainLine  int            `json:"explain_line"`             // 对应 EXPLAIN 行号（-1 表示来自 AST）
+	ExprSQL      string         `json:"expr_sql,omitempty"`       // 命中的 SQL 片段
+	StartOffset  int            `json:"start_offset,omitempty"`
+	EndOffset    int            `json:"end_offset,omitempty"`
+	StartLine    int            `json:"start_line,omitempty"`
+	StartColumn  int            `json:"start_column,omitempty"`
+	EndLine      int            `json:"end_line,omitempty"`
+	EndColumn    int            `json:"end_column,omitempty"`
+	LocationKey  string         `json:"location_key,omitempty"` // 稳定定位键
+	Message      string         `json:"message"`                // 问题描述
+	Detail       string         `json:"detail"`                 // 详细说明
 
 	// EXPLAIN 上下文（仅 SourceExplain 时有值）
 	AccessType   string  `json:"access_type,omitempty"`   // EXPLAIN type 字段
@@ -187,6 +206,70 @@ type Issue struct {
 
 	// 关联建议（一个问题可有多条建议）
 	Suggestions []*Suggestion `json:"suggestions,omitempty"`
+}
+
+// MergeKey 返回 Issue 合并键，避免仅按 table+type 造成不同位置问题被吞并。
+func (i *Issue) MergeKey() string {
+	if i == nil {
+		return ""
+	}
+	loc := strings.TrimSpace(i.LocationKey)
+	if loc == "" {
+		loc = i.LocationSignature()
+	}
+	return string(i.Type) + "|" + loc
+}
+
+// LocationSignature 返回定位签名（不含 Type），用于区分同类问题的不同位置。
+func (i *Issue) LocationSignature() string {
+	if i == nil {
+		return ""
+	}
+	cols := normalizedIssueColumns(i.Columns)
+	parts := []string{
+		string(i.Source),
+		strings.ToUpper(strings.TrimSpace(i.Clause)),
+		strings.ToLower(strings.TrimSpace(i.Table)),
+		strings.ToLower(strings.TrimSpace(i.TableAlias)),
+		strconv.Itoa(i.QueryBlockID),
+		strconv.Itoa(i.ExplainLine),
+		strings.TrimSpace(i.PlanPath),
+		strings.Join(cols, ","),
+		normalizeIssueExpr(i.ExprSQL),
+		strconv.Itoa(i.StartOffset),
+		strconv.Itoa(i.EndOffset),
+		strconv.Itoa(i.StartLine),
+		strconv.Itoa(i.StartColumn),
+		strconv.Itoa(i.EndLine),
+		strconv.Itoa(i.EndColumn),
+	}
+	return strings.Join(parts, "|")
+}
+
+func normalizedIssueColumns(cols []string) []string {
+	if len(cols) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(cols))
+	out := make([]string, 0, len(cols))
+	for _, c := range cols {
+		c = strings.ToLower(strings.TrimSpace(c))
+		if c == "" || seen[c] {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func normalizeIssueExpr(expr string) string {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(expr), " ")
 }
 
 // SuggestionType 建议类型
@@ -303,7 +386,7 @@ func (r *OptimizeResult) Sort() {
 }
 
 // Merge 合并两个 OptimizeResult
-// 去重规则：相同 Table + Type 的 Issue 保留 Severity 更高的，并合并其 Suggestions
+// 去重规则：相同 MergeKey（位置签名 + Type）保留 Severity 更高的，并合并其 Suggestions
 func Merge(a, b *OptimizeResult) *OptimizeResult {
 	if a == nil {
 		return b
@@ -316,14 +399,20 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 		SQL: a.SQL,
 	}
 
-	// 合并并去重 Issues
-	issueMap := make(map[string]*Issue) // key: table + type
+	// 合并并去重 Issues（基于位置敏感 MergeKey）
+	issueMap := make(map[string]*Issue)
 	for _, issue := range a.Issues {
-		key := issue.Table + "|" + string(issue.Type)
+		if issue != nil && issue.LocationKey == "" {
+			issue.LocationKey = issue.LocationSignature()
+		}
+		key := issue.MergeKey()
 		issueMap[key] = issue
 	}
 	for _, issue := range b.Issues {
-		key := issue.Table + "|" + string(issue.Type)
+		if issue != nil && issue.LocationKey == "" {
+			issue.LocationKey = issue.LocationSignature()
+		}
+		key := issue.MergeKey()
 		if existing, ok := issueMap[key]; ok {
 			if issue.Severity > existing.Severity {
 				issue.Suggestions = mergeSuggestions(issue.Suggestions, existing.Suggestions)

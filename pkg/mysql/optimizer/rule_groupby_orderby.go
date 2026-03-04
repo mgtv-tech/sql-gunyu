@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
@@ -113,6 +114,7 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByTooManyItems,
 		Severity:    r.GetSeverity(IssueGroupByTooManyItems, severity),
+		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message: locale.Localize(lang, OptGroupByTooManyItemsMessage, map[string]any{
@@ -135,17 +137,20 @@ func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *pars
 			continue
 		}
 		if isFuncOrOp(item.Expr) {
-			issues = append(issues, &Issue{
+			issue := &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueGroupByOpOnItem,
 				Severity:    r.GetSeverity(IssueGroupByOpOnItem, SeverityWarning),
+				Clause:      "GROUP_BY",
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptGroupByOpOnItemMessage, nil),
 				Detail:      locale.Localize(lang, OptGroupByOpOnItemDetail, nil),
-			})
+			}
+			applyIssueFromExpr(issue, item.Expr, "GROUP_BY")
+			issues = append(issues, issue)
 		}
 		// @TODO 当order by的列来自alias，而alias又做了函数或者op操作
 	}
@@ -178,6 +183,7 @@ func (r *GroupByOrderByRule) checkGroupByDiffTable(ctx *AnalyzeContext, sel *par
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByDiffTable,
 		Severity:    r.GetSeverity(IssueGroupByDiffTable, SeverityWarning),
+		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptGroupByDiffTableMessage, nil),
@@ -198,6 +204,7 @@ func (r *GroupByOrderByRule) checkGroupByConstOrOrdinal(ctx *AnalyzeContext, sel
 				Category:    IssueCategorySortGrp,
 				Type:        IssueGroupByConstOrOrdinal,
 				Severity:    r.GetSeverity(IssueGroupByConstOrOrdinal, SeverityWarning),
+				Clause:      "GROUP_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
 				Message:     locale.Localize(ctx.Language, OptGroupByConstOrOrdinalMessage, nil),
@@ -220,6 +227,7 @@ func (r *GroupByOrderByRule) checkGroupByNoOrderBy(ctx *AnalyzeContext, sel *par
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByNoOrderBy,
 		Severity:    r.GetSeverity(IssueGroupByNoOrderBy, SeverityNotice),
+		Clause:      "GROUP_BY",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
 		Message:     locale.Localize(ctx.Language, OptGroupByNoOrderByMessage, nil),
@@ -263,6 +271,7 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		Category:    IssueCategorySortGrp,
 		Type:        IssueOrderByTooManyItems,
 		Severity:    r.GetSeverity(IssueOrderByTooManyItems, severity),
+		Clause:      "ORDER_BY",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message: locale.Localize(lang, OptOrderByTooManyItemsMessage, map[string]any{
@@ -285,17 +294,20 @@ func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *pars
 			continue
 		}
 		if isFuncOrOp(item.Expr) {
-			issues = append(issues, &Issue{
+			issue := &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByOpOnItem,
 				Severity:    r.GetSeverity(IssueOrderByOpOnItem, SeverityWarning),
+				Clause:      "ORDER_BY",
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptOrderByOpOnItemMessage, nil),
 				Detail:      locale.Localize(lang, OptOrderByOpOnItemDetail, nil),
-			})
+			}
+			applyIssueFromExpr(issue, item.Expr, "ORDER_BY")
+			issues = append(issues, issue)
 		}
 	}
 	return issues
@@ -323,6 +335,7 @@ func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *par
 			Category:    IssueCategorySortGrp,
 			Type:        IssueOrderByConstItem,
 			Severity:    r.GetSeverity(IssueOrderByConstItem, SeverityWarning),
+			Clause:      "ORDER_BY",
 			Table:       tableName,
 			ExplainLine: -1,
 			Message:     locale.Localize(lang, OptOrderByConstItemMessage, nil),
@@ -358,6 +371,7 @@ func (r *GroupByOrderByRule) checkOrderByNotColumn(ctx *AnalyzeContext, sel *par
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByNotColumn,
 				Severity:    r.GetSeverity(IssueOrderByNotColumn, SeverityNotice),
+				Clause:      "ORDER_BY",
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptOrderByNotColumnMessage, nil),
@@ -397,6 +411,7 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByMixedAscDesc,
 				Severity:    r.GetSeverity(IssueOrderByMixedAscDesc, SeverityWarning),
+				Clause:      "ORDER_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
 				Message:     locale.Localize(ctx.Language, OptOrderByMixedAscDescMessage, nil),
@@ -419,8 +434,47 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	tableNameL := strings.ToLower(tableName)
-	tableInfo := ctx.GetTableInfo(tableNameL)
-	if tableInfo == nil || tableInfo.Meta == nil {
+	baseTableInfo := ctx.GetTableInfo(tableNameL)
+
+	resolveColumnMeta := func(col *parser.ColumnName) *db.TableColumnMeta {
+		if col == nil {
+			return nil
+		}
+		colNameL := col.GetColumnNameL()
+		if colNameL == "" {
+			return nil
+		}
+
+		// 1) 明确物理表名（列上带表限定）优先
+		tableCandidates := []string{
+			col.GetOriginalTableNameL(),
+			col.GetResolvedPhysicalTableNameL(),
+		}
+		for _, tableL := range tableCandidates {
+			if tableL == "" {
+				continue
+			}
+			if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(strings.ToLower(tableL), colNameL); ti != nil && ti.Meta != nil && resolvedColL != "" {
+				if cm := ti.Meta.GetColumn(resolvedColL); cm != nil {
+					return cm
+				}
+			}
+		}
+
+		// 2) FROM 首表是物理表
+		if baseTableInfo != nil && baseTableInfo.Meta != nil {
+			if cm := baseTableInfo.Meta.GetColumn(colNameL); cm != nil {
+				return cm
+			}
+		}
+
+		// 3) FROM 首表是 CTE 时，尝试映射到底层物理列
+		if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(tableNameL, colNameL); ti != nil && ti.Meta != nil && resolvedColL != "" {
+			if cm := ti.Meta.GetColumn(resolvedColL); cm != nil {
+				return cm
+			}
+		}
+
 		return nil
 	}
 
@@ -432,7 +486,7 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 		if col == nil {
 			continue
 		}
-		colMeta := tableInfo.Meta.GetColumn(col.Name.O)
+		colMeta := resolveColumnMeta(col)
 		if colMeta == nil {
 			continue
 		}
@@ -443,11 +497,12 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByColumnLength,
 				Severity:    r.GetSeverity(IssueOrderByColumnLength, SeverityWarning),
+				Clause:      "ORDER_BY",
 				Table:       tableName,
-				Columns:     []string{col.Name.O},
+				Columns:     []string{col.GetColumnNameO()},
 				ExplainLine: -1,
 				Message: locale.Localize(lang, OptOrderByColumnLengthMessage, map[string]any{
-					"Column": col.Name.O,
+					"Column": col.GetColumnNameO(),
 					"Length": colMeta.CharacterMaximumLength,
 				}),
 				Detail: locale.Localize(lang, OptOrderByColumnLengthDetail, map[string]any{

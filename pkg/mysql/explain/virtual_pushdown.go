@@ -561,6 +561,20 @@ func detectBlockFlags(vt *VirtualTable) {
 		})
 	}
 
+	// CTE 引用：继承 CTE 定义体内部查询的阻止下推标志
+	// CTE 定义体是包装器，其直接子节点（内部 SELECT）的屏障标志才是实际语义屏障
+	if vt.Type == VTableCTERef && vt.CTERef != nil {
+		vt.SetBlockFlag(vt.CTERef.BlockPushdown)
+		for _, child := range vt.CTERef.Children {
+			vt.SetBlockFlag(child.BlockPushdown)
+		}
+	}
+
+	// 先递归处理 CTE 定义体（确保 CTERef 传播时定义体已有标志）
+	for _, cteDef := range vt.CTEDefs {
+		detectBlockFlags(cteDef)
+	}
+
 	// 递归处理子表
 	for _, child := range vt.Children {
 		detectBlockFlags(child)

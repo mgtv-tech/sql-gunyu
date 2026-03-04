@@ -21,26 +21,30 @@ func main() {
 	defer agent.Close()
 
 	sql := `
-WITH UserTopOrders AS (
-    SELECT 
-        user_id, 
-        amount,
-        RANK() OVER (PARTITION BY user_id ORDER BY amount DESC) as rnk
-    FROM orders
-    WHERE status = 'COMPLETED'
+WITH TargetUsers AS (
+    SELECT id, name, created_at
+    FROM users
+    WHERE city IN ('Shanghai', 'Hangzhou', 'Shenzhen')
+      AND created_at < '2024-01-01'
+),
+SilentUsers AS (
+    SELECT tu.id
+    FROM TargetUsers tu
+    WHERE NOT EXISTS (
+        SELECT 1 FROM orders o 
+        WHERE o.user_id = tu.id 
+          AND o.created_at > '2024-01-01'
+    )
 )
 SELECT 
+    su.id, 
     u.name, 
-    u.city, 
-    uto.amount, 
-    l.log_text
-FROM users u
-JOIN UserTopOrders uto ON u.id = uto.user_id
-LEFT JOIN logs l ON u.id = l.id  -- 假设这里存在某种逻辑关联
-WHERE uto.rnk = 1 
-  AND u.age > 18
-  AND l.created_at > '2024-01-01';
+    (SELECT log_text FROM logs l WHERE l.id = su.id AND l.created_at > '2024-01-01' ORDER BY created_at DESC LIMIT 1) as last_log
+FROM SilentUsers su
+JOIN users u ON su.id = u.id
+WHERE u.id % 10 = 0; -- 采样逻辑
 `
+
 	explain, err := agent.ExplainSQL(ctx, sql)
 	if err != nil {
 		log.Fatalf("explain sql failed: %v", err)

@@ -86,6 +86,7 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueSelectStar,
 				Severity:    r.GetSeverity(IssueSelectStar, SeverityNotice),
+				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptSelectStarMessage, nil),
@@ -110,6 +111,7 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 		Category:    IssueCategorySQLStyle,
 		Type:        IssueLimitNoOrderBy,
 		Severity:    r.GetSeverity(IssueLimitNoOrderBy, SeverityNotice),
+		Clause:      "LIMIT",
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptLimitNoOrderByMessage, nil),
@@ -137,6 +139,7 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 		Category:    IssueCategorySQLStyle,
 		Type:        IssueSQLTooLong,
 		Severity:    r.GetSeverity(IssueSQLTooLong, SeverityNotice),
+		Clause:      "STATEMENT",
 		ExplainLine: -1,
 		Message:     locale.Localize(lang, OptSQLTooLongMessage, args),
 		Detail:      locale.Localize(lang, OptSQLTooLongDetail, args),
@@ -168,8 +171,17 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 		if checkTooMany && len(pie.List) > maxItems {
 			column := parser.ExtractColumn(pie.Expr)
 			columnName := ""
+			tableName := ""
+			var columns []string
 			if column != nil {
-				columnName = column.Name.L
+				columnName = column.GetColumnNameO()
+				tableName = column.GetTableNameL()
+				if tableName == "" {
+					tableName = column.ActualTable().O
+				}
+				if columnName != "" {
+					columns = []string{columnName}
+				}
 			}
 			args := map[string]any{
 				"ColumnCount":    len(pie.List),
@@ -182,6 +194,9 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueWhereInTooMany,
 				Severity:    r.GetSeverity(IssueWhereInTooMany, SeverityWarning),
+				Clause:      "WHERE",
+				Table:       tableName,
+				Columns:     columns,
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptWhereInTooManyMessage, args),
 				Detail:      locale.Localize(lang, OptWhereInTooManyDetail, nil),
@@ -201,6 +216,8 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereInNoWhere,
 					Severity:    r.GetSeverity(IssueWhereInNoWhere, SeverityWarning),
+					Clause:      "SUBQUERY",
+					Table:       extractFirstTableName(inSel),
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptWhereInNoWhereMessage, nil),
 					Detail:      locale.Localize(lang, OptWhereInNoWhereDetail, nil),
@@ -246,6 +263,7 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueLimitExceed,
 				Severity:    r.GetSeverity(IssueLimitExceed, SeverityWarning),
+				Clause:      "LIMIT",
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptLimitExceedMessage, args),
 				Detail:      locale.Localize(lang, OptLimitExceedDetail, nil),
@@ -291,6 +309,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueLimitNoUseOffset,
 				Severity:    r.GetSeverity(IssueLimitNoUseOffset, SeverityNotice),
+				Clause:      "LIMIT",
 				ExplainLine: -1,
 				Message:     locale.Localize(lang, OptLimitNoUseOffsetMessage, nil),
 				Detail:      locale.Localize(lang, OptLimitNoUseOffsetDetail, nil),
@@ -310,6 +329,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueLimitOffsetExceed,
 					Severity:    r.GetSeverity(IssueLimitOffsetExceed, SeverityError),
+					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptLimitOffsetExceedMessage, args),
@@ -326,6 +346,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueLimitOffsetExceed,
 					Severity:    r.GetSeverity(IssueLimitOffsetExceed, SeverityWarning),
+					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptLimitOffsetExceedMessage, args),
@@ -342,6 +363,10 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 	if ctx.Stmt == nil || len(ctx.Config.ForbiddenFunctions) == 0 {
 		return nil
 	}
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
+	}
 
 	// 构建禁止函数集合（小写）
 	forbidden := make(map[string]bool, len(ctx.Config.ForbiddenFunctions))
@@ -356,16 +381,23 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 			funcName := node.FnName.L
 			if forbidden[funcName] {
 				args := map[string]any{"Function": funcName}
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueForbiddenFunc,
 					Severity:    r.GetSeverity(IssueForbiddenFunc, SeverityWarning),
+					Clause:      "FUNCTION_CALL",
+					Table:       tableName,
 					ExplainLine: -1,
+					ExprSQL:     funcName + "(...)",
 					Message:     locale.Localize(lang, OptForbiddenFuncMessage, args),
 					Detail:      locale.Localize(lang, OptForbiddenFuncDetail, args),
-				})
+				}
+				for _, arg := range node.Args {
+					applyIssueFromExpr(issue, arg, "FUNCTION_CALL")
+				}
+				issues = append(issues, issue)
 			}
 		},
 	}
@@ -377,6 +409,10 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 	if ctx.Stmt == nil {
 		return nil
+	}
+	tableName := ""
+	if sel := getSelectStmt(ctx); sel != nil {
+		tableName = extractFirstTableName(sel)
 	}
 
 	lang := ctx.Language
@@ -405,7 +441,10 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueValueStringSpace,
 					Severity:    r.GetSeverity(IssueValueStringSpace, SeverityNotice),
+					Clause:      "LITERAL",
+					Table:       tableName,
 					ExplainLine: -1,
+					ExprSQL:     data,
 					Message:     locale.Localize(lang, OptValueStringSpaceMessage, args),
 					Detail:      locale.Localize(lang, OptValueStringSpaceDetail, nil),
 				})
