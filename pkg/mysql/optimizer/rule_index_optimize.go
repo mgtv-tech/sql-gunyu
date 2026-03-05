@@ -41,7 +41,7 @@ type classifiedColumns struct {
 // classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group
 // 过滤掉不适合建索引的列（类型、选择性），返回警告 issues
 func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, tableNameL string, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
+	tableInfo *db.TableInfo, tableNameL string, lang string, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
 
 	cc := &classifiedColumns{}
 	var warnings []*Issue
@@ -56,7 +56,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 		if op.RealTableL != "" && !strings.EqualFold(op.RealTableL, tableNameL) {
 			continue
 		}
-		colNameL := strings.ToLower(op.ColumnL)
+		colNameL := op.ColumnL
 		code, ok := seen[colNameL]
 		if op.Pushdown || (ok && code <= op.Code) {
 			continue
@@ -75,7 +75,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
 				ExprSQL:  op.ColumnL,
-				Message: locale.Localize("", OptUnsupportedColTypeMessage, map[string]interface{}{
+				Message: locale.Localize(lang, OptUnsupportedColTypeMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
 				}),
 			})
@@ -96,7 +96,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
 				ExprSQL:  op.ColumnL,
-				Message: locale.Localize("", OptLowSelectivityColMessage, map[string]interface{}{
+				Message: locale.Localize(lang, OptLowSelectivityColMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL,
 					"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
 				}),
@@ -494,9 +494,9 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	// 生成候选索引（快速代价估算 + 去重 + 剪枝 + 贪心集合覆盖）
-	candidates := candidateIndexesForConjuncts(ctx, pt, tableInfo, allCNFs, existingIndexes)
+	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, allCNFs, existingIndexes)
 	if len(candidates) == 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 1: 快速筛选 — 用 FastEstimate 淘汰明显无价值的候选
@@ -507,13 +507,13 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 	}
 	if len(passed) == 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 2: 组合代价评估 — 将所有候选索引与现有索引一起评估
 	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
 	if combinedCost == nil || combinedCost.TotalCost <= 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 3: 用组合代价与 per-table baseline 做整体校验
@@ -559,6 +559,9 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		issues = append(issues, issue)
 	}
 
+	if len(issues) == 0 {
+		return warnings
+	}
 	return issues
 }
 

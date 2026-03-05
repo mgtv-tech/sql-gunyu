@@ -269,6 +269,12 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 				if stop {
 					return nil
 				}
+				if l == nil {
+					return r
+				}
+				if r == nil {
+					return l
+				}
 				for k, v := range r {
 					l[k] = v
 				}

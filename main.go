@@ -21,28 +21,22 @@ func main() {
 	defer agent.Close()
 
 	sql := `
-WITH TargetUsers AS (
-    SELECT id, name, created_at
-    FROM users
-    WHERE city IN ('Shanghai', 'Hangzhou', 'Shenzhen')
-      AND created_at < '2024-01-01'
-),
-SilentUsers AS (
-    SELECT tu.id
-    FROM TargetUsers tu
-    WHERE NOT EXISTS (
-        SELECT 1 FROM orders o 
-        WHERE o.user_id = tu.id 
-          AND o.created_at > '2024-01-01'
-    )
-)
 SELECT 
-    su.id, 
-    u.name, 
-    (SELECT log_text FROM logs l WHERE l.id = su.id AND l.created_at > '2024-01-01' ORDER BY created_at DESC LIMIT 1) as last_log
-FROM SilentUsers su
-JOIN users u ON su.id = u.id
-WHERE u.id % 10 = 0; -- 采样逻辑
+    usr.name AS user_name, 
+    usr.city, 
+    ord.amount AS order_amt, 
+    lg.log_text,
+    lg.created_at AS log_time
+FROM users AS usr
+INNER JOIN orders AS ord ON usr.id = ord.user_id
+LEFT JOIN logs AS lg ON usr.id = lg.id -- 假设业务逻辑中 logs.id 与 users.id 存在关联
+WHERE usr.city IN ('New York', 'London', 'Paris')
+  AND ord.status = 'SHIPPED'
+  AND ord.amount > 200.00
+  AND lg.created_at >= '2024-01-01 00:00:00'
+  AND lg.log_text LIKE '%login_success%'
+ORDER BY ord.amount DESC, lg.created_at ASC
+LIMIT 50;
 `
 
 	explain, err := agent.ExplainSQL(ctx, sql)

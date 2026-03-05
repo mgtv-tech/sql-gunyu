@@ -29,24 +29,24 @@ type candidateIndex struct {
 
 // candidateIndexesForConjunct 根据单个 conjunct 生成候选索引，可能存在多个候选索引，后面再做剪枝
 func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, conjunct *explain.Conjunct, existingIndexes []*db.VirtualIndex) []*candidateIndex {
+	tableInfo *db.TableInfo, conjunct *explain.Conjunct, existingIndexes []*db.VirtualIndex) ([]*candidateIndex, []*Issue) {
 
 	if conjunct == nil || conjunct.OpConditions == nil || tableInfo == nil {
-		return nil
+		return nil, nil
 	}
 
 	tableNameL := pt.GetRealNameL()
 	supportsDescIdx := ctx.DBCtx != nil && ctx.DBCtx.Version.GEV8()
 
 	// 1. 提取 conjunct 中的列分类
-	cc, _ := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Config)
+	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Config)
 	if cc == nil || (len(cc.eqCols) == 0 && len(cc.inCols) == 0 && len(cc.rangeCols) == 0) {
-		return nil
+		return nil, warnings
 	}
 
 	// 1.5 PK-only 提前终止：当所有条件列都是 PK 列时，聚簇索引已最优，无需生成二级索引候选
 	if allColumnsPK(pt, cc) {
-		return nil
+		return nil, warnings
 	}
 
 	// 2. 生成 ESR / ERS 候选列名序列
@@ -115,12 +115,12 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// 5. 过滤与现有索引重复的候选
 	candidates = filterDuplicateWithExisting(candidates, existingIndexes)
 
-	return candidates
+	return candidates, warnings
 }
 
 // candidateIndexesForConjuncts 根据没有索引的conjunct生成候选索引
 func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, conjuncts []*explain.Conjunct, existingIndexes []*db.VirtualIndex) []*candidateIndex {
+	tableInfo *db.TableInfo, conjuncts []*explain.Conjunct, existingIndexes []*db.VirtualIndex) ([]*candidateIndex, []*Issue) {
 	// 循环每个conjuct，生成1个或多个候选索引
 	// conjunct
 	// CNF1   candidate1_a   candidate1_b
@@ -136,18 +136,20 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// 索引需要覆盖每个 CNF
 
 	if len(conjuncts) == 0 || tableInfo == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Phase 1: 按每个 conjunct 生成候选索引
 	var allCandidates []*candidateIndex
+	var warnings []*Issue
 	for _, conj := range conjuncts {
-		perConj := candidateIndexesForConjunct(ctx, pt, tableInfo, conj, existingIndexes)
+		perConj, perWarnings := candidateIndexesForConjunct(ctx, pt, tableInfo, conj, existingIndexes)
 		allCandidates = append(allCandidates, perConj...)
+		warnings = append(warnings, perWarnings...)
 	}
 
 	if len(allCandidates) == 0 {
-		return nil
+		return nil, warnings
 	}
 
 	// Phase 2: 去重 — 相同列组合只保留成本更低的，合并 CNF 来源
@@ -172,7 +174,7 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 	allCandidates = greedySetCover(allCandidates, len(conjuncts), maxIndexes)
 
-	return allCandidates
+	return allCandidates, warnings
 }
 
 // greedySetCover 贪心集合覆盖：选择最少的候选索引集合覆盖所有 CNF，且无冗余
@@ -883,7 +885,7 @@ func estimateMergedCost(costCtx *cost.CostContext, mergedCols []string,
 		if cnfIdx >= len(conjuncts) {
 			continue
 		}
-		cc, _ := classifyColumnsFromConjunct(conjuncts[cnfIdx], pt, tableInfo, tableNameL, config)
+		cc, _ := classifyColumnsFromConjunct(conjuncts[cnfIdx], pt, tableInfo, tableNameL, "", config)
 		if cc == nil {
 			continue
 		}
@@ -942,9 +944,9 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	// 使用新算法生成候选索引
-	candidates := candidateIndexesForConjuncts(ctx, pt, tableInfo, uncoveredCNFs, existingIndexes)
+	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, uncoveredCNFs, existingIndexes)
 	if len(candidates) == 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 1: 快速筛选
@@ -955,13 +957,13 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 	}
 	if len(passed) == 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 2: 组合代价评估 — 所有候选索引一起评估（支持 index merge）
 	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
 	if combinedCost == nil || combinedCost.TotalCost <= 0 {
-		return nil
+		return warnings
 	}
 
 	// Phase 3: 为每个候选生成建议
@@ -991,6 +993,9 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		issues = append(issues, issue)
 	}
 
+	if len(issues) == 0 {
+		return warnings
+	}
 	return issues
 }
 
