@@ -239,7 +239,7 @@ var (
 	}
 	OptJoinOnColTypeMismatchMessage = &i18n.Message{
 		ID:    "OptJoinOnColTypeMismatchMessage",
-		Other: "JOIN ON columns have different data types, may cause implicit conversion",
+		Other: "JOIN ON columns {{.Columns}} have different data types ({{.LeftType}} vs {{.RightType}}), may cause implicit conversion",
 	}
 	OptJoinOnColTypeMismatchDetail = &i18n.Message{
 		ID:    "OptJoinOnColTypeMismatchDetail",
@@ -247,7 +247,7 @@ var (
 	}
 	OptJoinOnColCharsetMismatchMessage = &i18n.Message{
 		ID:    "OptJoinOnColCharsetMismatchMessage",
-		Other: "JOIN ON columns {{.Columns}} have different character sets",
+		Other: "JOIN ON columns {{.Columns}} have different character sets ({{.LeftCharset}} vs {{.RightCharset}})",
 	}
 	OptJoinOnColCharsetMismatchDetail = &i18n.Message{
 		ID:    "OptJoinOnColCharsetMismatchDetail",
@@ -722,6 +722,30 @@ var (
 	OptMissingIndexDetail = &i18n.Message{
 		ID:    "OptMissingIndexDetail",
 		Other: "{{.Count}} condition group(s) have no index coverage, creating composite index can significantly improve query performance",
+	}
+	OptMissingIndexBlockedMessage = &i18n.Message{
+		ID:    "OptMissingIndexBlockedMessage",
+		Other: "WHERE conditions on table {{.Table}} lack index coverage, but no actionable index recommendation can be generated currently",
+	}
+	OptMissingIndexBlockedDetail = &i18n.Message{
+		ID:    "OptMissingIndexBlockedDetail",
+		Other: "{{.Count}} uncovered condition group(s), related columns: {{.Columns}}; blocked reasons: {{.Reasons}}",
+	}
+	OptMissingIndexBlockedReasonNoCandidate = &i18n.Message{
+		ID:    "OptMissingIndexBlockedReasonNoCandidate",
+		Other: "No index candidate can be generated from current predicates",
+	}
+	OptMissingIndexBlockedReasonQuickRejected = &i18n.Message{
+		ID:    "OptMissingIndexBlockedReasonQuickRejected",
+		Other: "All generated candidates were rejected in quick validation (covered by existing indexes or insufficient gain)",
+	}
+	OptMissingIndexBlockedReasonCostEvaluate = &i18n.Message{
+		ID:    "OptMissingIndexBlockedReasonCostEvaluate",
+		Other: "Combined cost evaluation for generated candidates failed",
+	}
+	OptMissingIndexBlockedReasonNoSuggestion = &i18n.Message{
+		ID:    "OptMissingIndexBlockedReasonNoSuggestion",
+		Other: "Unable to build executable index suggestion from validated candidates",
 	}
 	OptUnsupportedColTypeMessage = &i18n.Message{
 		ID:    "OptUnsupportedColTypeMessage",

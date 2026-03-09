@@ -17,7 +17,7 @@ type JoinRule struct{ BaseRule }
 
 func (r *JoinRule) Name() string { return "join" }
 func (r *JoinRule) SubRules() []string {
-	return []string{"driver_table", "buffer", "no_index"}
+	return []string{"full_scan", "driver_table", "buffer", "no_index"}
 }
 func (r *JoinRule) Requires() AnalyzerRequires { return RequiresExplain }
 
@@ -67,16 +67,16 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 
-		// if ctx.IsEnabled("join.full_scan") {
-		// 	result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, i)...)
-		// }
+		var joinBufferIssues []*Issue
 		if ctx.IsEnabled("join.buffer") {
-			result.Issues = append(result.Issues, r.checkJoinBuffer(ctx, pt, i)...)
+			joinBufferIssues = r.checkJoinBuffer(ctx, pt, i)
+			result.Issues = append(result.Issues, joinBufferIssues...)
 		}
 
 		// checkJoinIndex + 内联索引建议
+		var joinIssues []*Issue
 		if ctx.IsEnabled("join.no_index") {
-			joinIssues := r.checkJoinIndex(ctx, pt, i)
+			joinIssues = r.checkJoinIndex(ctx, pt, i)
 			result.Issues = append(result.Issues, joinIssues...)
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
@@ -88,6 +88,9 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 				}
 			}
 		}
+		if ctx.IsEnabled("join.full_scan") && !shouldSuppressJoinFullScan(joinIssues, joinBufferIssues) {
+			result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, i)...)
+		}
 	}
 
 	// 检查驱动表选择
@@ -95,6 +98,24 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		result.Issues = append(result.Issues, r.checkDriverTable(ctx, orderedTables)...)
 	}
 	return result
+}
+
+func shouldSuppressJoinFullScan(indexIssues, bufferIssues []*Issue) bool {
+	for _, issue := range indexIssues {
+		if issue == nil {
+			continue
+		}
+		switch issue.Type {
+		case IssueJoinNoIndex, IssueJoinCTEFullScan:
+			return true
+		}
+	}
+	for _, issue := range bufferIssues {
+		if issue != nil && issue.Type == IssueJoinBufferUsed {
+			return true
+		}
+	}
+	return false
 }
 
 // checkJoinType JOIN 类型检查
@@ -231,7 +252,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 
 	ta := pt.TableAccess
 
-	if ta == nil || ta.AccessType == "" || !ta.AccessIsAll() || len(ta.Keys) > 0 {
+	if ta == nil || ta.AccessType == "" {
 		return nil
 	}
 
@@ -339,7 +360,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			continue
 		}
 
-		issues = append(issues, &Issue{
+		issue := &Issue{
 			ID:          nextIssueID("EXP"),
 			Source:      SourceExplain,
 			Category:    IssueCategoryJoin,
@@ -356,7 +377,14 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Detail:     locale.Localize(lang, OptJoinNoIndexDetail, nil),
 			AccessType: ta.AccessType,
 			Rows:       ta.RowsExaminedPerScan,
-		})
+		}
+
+		if !ta.AccessIsAll() || len(ta.Keys) > 0 {
+			// 没有索引，但是不是全表扫描，这种可能只是减少了join路径，优先级低
+			issue.Severity = r.GetSeverity(IssueJoinNoIndex, SeverityWarning)
+		}
+
+		issues = append(issues, issue)
 	}
 
 	return issues

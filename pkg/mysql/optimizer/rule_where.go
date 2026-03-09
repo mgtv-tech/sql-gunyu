@@ -42,6 +42,8 @@ func (r *WhereAuditRule) Requires() AnalyzerRequires { return RequiresAST }
 
 func (r *WhereAuditRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	result := &RuleResult{Rule: r.Name()}
+	var indexInvalidOpIssues []*Issue
+	var opOnColumnIssues []*Issue
 
 	if ctx.IsEnabled("where_audit.no_where") {
 		result.Issues = append(result.Issues, r.checkNoWhere(ctx)...)
@@ -53,22 +55,10 @@ func (r *WhereAuditRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 	if ctx.Stmt != nil {
 		whereExprs := collectWhereExprs(ctx.Stmt)
-		if ctx.IsEnabled("where_audit.like_fuzzy_match") || ctx.IsEnabled("where_audit.like_no_wildcard") {
-			result.Issues = append(result.Issues, r.checkWhereLike(ctx, whereExprs)...)
-		}
-		if ctx.IsEnabled("where_audit.compare_null") {
-			result.Issues = append(result.Issues, r.checkCompareNull(ctx, whereExprs)...)
-		}
-		if ctx.IsEnabled("where_audit.op_on_column") {
-			result.Issues = append(result.Issues, r.checkOpOnColumn(ctx, whereExprs)...)
-		}
-		if ctx.IsEnabled("where_audit.index_invalid_not") {
-			result.Issues = append(result.Issues, r.checkIndexInvalidNot(ctx, whereExprs)...)
-		}
 
 		// DB-dependent checks
 		if ctx.IsEnabled("where_audit.index_invalid_op") {
-			result.Issues = append(result.Issues, r.checkIndexInvalidOp(ctx, whereExprs)...)
+			indexInvalidOpIssues = r.checkIndexInvalidOp(ctx, whereExprs)
 		}
 		if ctx.IsEnabled("where_audit.check_has_index") || ctx.IsEnabled("where_audit.check_index_val_type") {
 			result.Issues = append(result.Issues, r.checkWhereIndex(ctx, whereExprs)...)
@@ -76,9 +66,75 @@ func (r *WhereAuditRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		if ctx.IsEnabled("where_audit.combine_index_leftmost") {
 			result.Issues = append(result.Issues, r.checkCombineIndexLeftmost(ctx, whereExprs)...)
 		}
+
+		if ctx.IsEnabled("where_audit.like_fuzzy_match") || ctx.IsEnabled("where_audit.like_no_wildcard") {
+			result.Issues = append(result.Issues, r.checkWhereLike(ctx, whereExprs)...)
+		}
+		if ctx.IsEnabled("where_audit.compare_null") {
+			result.Issues = append(result.Issues, r.checkCompareNull(ctx, whereExprs)...)
+		}
+		if ctx.IsEnabled("where_audit.op_on_column") {
+			opOnColumnIssues = r.checkOpOnColumn(ctx, whereExprs)
+		}
+		if ctx.IsEnabled("where_audit.index_invalid_not") {
+			result.Issues = append(result.Issues, r.checkIndexInvalidNot(ctx, whereExprs)...)
+		}
+
+		// 合并同语义重复问题：优先保留 index_invalid_op，再统一写入结果
+		opOnColumnIssues = suppressDuplicateWhereOpOnColumn(indexInvalidOpIssues, opOnColumnIssues)
+		result.Issues = append(result.Issues, indexInvalidOpIssues...)
+		result.Issues = append(result.Issues, opOnColumnIssues...)
+
 	}
 
 	return result
+}
+
+func suppressDuplicateWhereOpOnColumn(indexInvalidOpIssues, opOnColumnIssues []*Issue) []*Issue {
+	if len(indexInvalidOpIssues) == 0 || len(opOnColumnIssues) == 0 {
+		return opOnColumnIssues
+	}
+
+	issueByLocation := make(map[string]*Issue, len(indexInvalidOpIssues))
+	for _, issue := range indexInvalidOpIssues {
+		if issue == nil || issue.Type != IssueWhereIndexInvalidOp {
+			continue
+		}
+		key := issue.LocationSignature()
+		if key == "" {
+			continue
+		}
+		issueByLocation[key] = issue
+	}
+	if len(issueByLocation) == 0 {
+		return opOnColumnIssues
+	}
+
+	filtered := make([]*Issue, 0, len(opOnColumnIssues))
+	for _, issue := range opOnColumnIssues {
+		if issue == nil || issue.Type != IssueWhereOpOnColumn {
+			filtered = append(filtered, issue)
+			continue
+		}
+
+		key := issue.LocationSignature()
+		existing, ok := issueByLocation[key]
+		if !ok || key == "" {
+			filtered = append(filtered, issue)
+			continue
+		}
+
+		issueDetail := strings.TrimSpace(issue.Detail)
+		if issueDetail != "" && !strings.Contains(existing.Detail, issueDetail) {
+			if strings.TrimSpace(existing.Detail) == "" {
+				existing.Detail = issueDetail
+			} else {
+				existing.Detail = existing.Detail + "; " + issueDetail
+			}
+		}
+		existing.Suggestions = mergeSuggestions(existing.Suggestions, issue.Suggestions)
+	}
+	return filtered
 }
 
 // checkNoWhere SELECT 无 WHERE 检查
@@ -93,6 +149,8 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 	// 遍历所有 SELECT（包括子查询）
 	visitor := &selectStmtCollector{}
 	sel.Accept(visitor)
+
+	issues := make([]*Issue, 0)
 
 	for _, s := range visitor.selects {
 		if s.Where == nil && s.From != nil && s.From.TableRefs != nil && s.From.TableRefs.Left != nil {
@@ -117,7 +175,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 					}
 				}
 
-				return []*Issue{{
+				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
@@ -128,11 +186,11 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 					ExplainLine: -1,
 					Message:     locale.Localize(lang, OptWhereNoWhereMessage, nil),
 					Detail:      detail,
-				}}
+				})
 			}
 		}
 	}
-	return nil
+	return issues
 }
 
 // checkWhereLike LIKE 前导通配符 + LIKE 无通配符

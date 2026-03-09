@@ -36,6 +36,13 @@ type TableInfo struct {
 	Indexes            []*TableIndexInfo
 }
 
+func (ti *TableInfo) GetColumn(colNameL string) *TableColumnMeta {
+	if ti.Meta == nil {
+		return nil
+	}
+	return ti.Meta.GetColumn(colNameL)
+}
+
 func (ti *TableInfo) GetTableColumns(schema, tableName string) []string {
 	if ti.Meta == nil {
 		return nil
@@ -329,8 +336,8 @@ type TableMeta struct {
 	Indexes   *collections.Map[string, *TableIndexMeta]
 }
 
-func (t *TableMeta) GetColumn(name string) *TableColumnMeta {
-	return t.ColumnMap.Get(strings.ToLower(name))
+func (t *TableMeta) GetColumn(nameL string) *TableColumnMeta {
+	return t.ColumnMap.Get((nameL))
 }
 
 func (t *TableMeta) GetIndex(name string) *TableIndexMeta {
@@ -399,6 +406,14 @@ const (
 
 func (col *TableColumnMeta) GetType() ColumnDataTypeClass {
 	return col.DataTypeClass
+}
+
+func (col *TableColumnMeta) GetDataType() string {
+	return col.DataType
+}
+
+func (col *TableColumnMeta) GetCharset() string {
+	return col.CharacterSetName
 }
 
 // ColumnStats represents statistical information about a column

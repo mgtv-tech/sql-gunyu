@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
@@ -55,13 +56,7 @@ func (r *JoinStaticRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 		// DB 依赖检查
 		if ctx.HasDB() {
-			tables := r.getJoinTableMetas(ctx, sel)
-			if ctx.IsEnabled("join_static.on_not_index") {
-				result.Issues = append(result.Issues, r.checkOnNotIndex(ctx, sel, tables)...)
-			}
-			if ctx.IsEnabled("join_static.on_col_type") || ctx.IsEnabled("join_static.on_col_charset") {
-				result.Issues = append(result.Issues, r.checkOnColTypeAndCharset(ctx, sel, tables)...)
-			}
+			result.Issues = append(result.Issues, r.checkJoinOnAndUsing(ctx, sel)...)
 		}
 	}
 
@@ -397,250 +392,197 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 
 // ==================== DB 依赖检查 ====================
 
-// joinTableMeta JOIN 表元数据
-type joinTableMeta struct {
-	schema string
-	name   string
-	info   *tableInfoForJoin
+type joinOnChecks struct {
+	checkIndex   bool
+	checkType    bool
+	checkCharset bool
 }
 
-// tableInfoForJoin 用于 JOIN 检查的表信息封装
-type tableInfoForJoin struct {
-	columns    map[string]*columnMetaForJoin // lowercase col name -> meta
-	colIndexes map[string]bool               // lowercase col name -> has index
+func (o joinOnChecks) any() bool {
+	return o.checkIndex || o.checkType || o.checkCharset
 }
 
-// columnMetaForJoin 用于 JOIN 检查的列信息
-type columnMetaForJoin struct {
-	name             string
+type joinCheckClause struct {
+	join       *parser.Join
+	leftScope  *joinScope
+	rightScope *joinScope
+}
+
+// joinScope 表示某个 ResultSetNode 可见的“列来源集合”。
+// 对 JOIN 来说，会分别构建 leftScope/rightScope 以避免跨侧误匹配。
+type joinScope struct {
+	sources []*joinScopeSource
+}
+
+type joinScopeSource struct {
+	names         map[string]bool
+	schemaL       string
+	physical      *joinPhysicalSource
+	mappedColumns map[string]*joinResolvedColumn // output col -> physical col
+}
+
+type joinPhysicalSource struct {
+	tableInfo  *db.TableInfo
+	schemaL    string
+	tableNameL string
+	tableNameO string
+}
+
+type joinResolvedColumn struct {
+	tableInfo        *db.TableInfo
+	schemaL          string
+	tableNameL       string
+	tableNameO       string
+	columnNameL      string
+	columnNameO      string
+	dataType         string
 	columnType       string
 	characterSetName string
+	hasIndex         bool
 }
 
-// joinTableMetas JOIN 表元数据集合
-type joinTableMetas struct {
-	tables []*joinTableMeta
-}
-
-// getTableByCol 根据列名查找表
-func (m *joinTableMetas) getTableByCol(col *parser.ColumnName) *joinTableMeta {
-	for _, t := range m.tables {
-		if col.Schema.L != "" && !strings.EqualFold(col.Schema.L, t.schema) {
-			continue
-		}
-		if col.Table.L != "" && !strings.EqualFold(col.Table.L, t.name) {
-			continue
-		}
-		return t
-	}
-	return nil
-}
-
-// findTablesHaveCol 查找包含指定列的所有表
-func (m *joinTableMetas) findTablesHaveCol(col *parser.ColumnName) []*joinTableMeta {
-	var tables []*joinTableMeta
-	for _, t := range m.tables {
-		if col.Schema.L != "" && !strings.EqualFold(col.Schema.L, t.schema) {
-			continue
-		}
-		if col.Table.L != "" && !strings.EqualFold(col.Table.L, t.name) {
-			continue
-		}
-		tables = append(tables, t)
-	}
-	return tables
-}
-
-// getColumn 获取列元数据
-func (m *joinTableMetas) getColumn(col *parser.ColumnName) *columnMetaForJoin {
-	t := m.getTableByCol(col)
-	if t == nil || t.info == nil {
+func (c *joinResolvedColumn) clone() *joinResolvedColumn {
+	if c == nil {
 		return nil
 	}
-	return t.info.columns[col.GetColumnNameL()]
+	cc := *c
+	return &cc
 }
 
-// getJoinTableMetas 从 AST 中提取 JOIN 涉及的表元数据
-func (r *JoinStaticRule) getJoinTableMetas(ctx *AnalyzeContext, sel *parser.SelectStmt) *joinTableMetas {
-	metas := &joinTableMetas{}
-	if sel.From == nil || sel.From.TableRefs == nil {
-		return metas
+func (c *joinResolvedColumn) key() string {
+	if c == nil {
+		return ""
 	}
-
-	var nodes []parser.ResultSetNode
-	nodes = append(nodes, sel.From.TableRefs.Left, sel.From.TableRefs.Right)
-
-	for len(nodes) > 0 {
-		n := nodes[0]
-		nodes = nodes[1:]
-		if n == nil {
-			continue
-		}
-		switch tt := n.(type) {
-		case *parser.TableSource:
-			tn, ok := tt.Source.(*parser.TableName)
-			if !ok {
-				continue
-			}
-			schema := tn.Schema.L
-			if schema == "" {
-				schema = ctx.Schema
-			}
-			tableName := tn.Name.L
-			tableInfo := ctx.GetTableInfo(tableName)
-			if tableInfo == nil {
-				// CTE 由调用方单独处理，这里不再隐式解析 CTE 到物理表。
-				if ctx.findCTEDef(tableName) != nil {
-					tableInfo = nil
-				}
-				// 尝试通过 DBCtx 获取
-				if tableInfo == nil && ctx.DBCtx != nil {
-					info, err := ctx.DBCtx.GetTableInfo(schema, tn.Name.O)
-					if err == nil && info != nil {
-						tableInfo = info
-					}
-				}
-			}
-			meta := &joinTableMeta{
-				schema: schema,
-				name:   tn.Name.O,
-			}
-			if tableInfo != nil {
-				jInfo := &tableInfoForJoin{
-					columns:    make(map[string]*columnMetaForJoin),
-					colIndexes: make(map[string]bool),
-				}
-				if tableInfo.Meta != nil {
-					for _, col := range tableInfo.Meta.Columns {
-						jInfo.columns[strings.ToLower(col.Name)] = &columnMetaForJoin{
-							name:             col.Name,
-							columnType:       col.ColumnType,
-							characterSetName: col.CharacterSetName,
-						}
-					}
-				}
-				for colName, indexes := range tableInfo.ColIndexes {
-					if len(indexes) > 0 {
-						jInfo.colIndexes[colName] = true
-					}
-				}
-				meta.info = jInfo
-			}
-			metas.tables = append(metas.tables, meta)
-		case *parser.Join:
-			if tt.Left != nil {
-				nodes = append(nodes, tt.Left)
-			}
-			if tt.Right != nil {
-				nodes = append(nodes, tt.Right)
-			}
-		}
-	}
-	return metas
+	return strings.ToLower(c.tableNameL) + "." + strings.ToLower(c.columnNameL)
 }
 
-// checkOnNotIndex 检查 JOIN ON 列是否有索引
-func (r *JoinStaticRule) checkOnNotIndex(ctx *AnalyzeContext, sel *parser.SelectStmt, tables *joinTableMetas) []*Issue {
-	if sel.From.TableRefs.On == nil && len(sel.From.TableRefs.Using) == 0 {
+type joinScopeBuilder struct {
+	ctx            *AnalyzeContext
+	tableInfoCache map[string]*db.TableInfo
+	scopeCache     map[parser.ResultSetNode]*joinScope
+}
+
+func newJoinScopeBuilder(ctx *AnalyzeContext) *joinScopeBuilder {
+	return &joinScopeBuilder{
+		ctx:            ctx,
+		tableInfoCache: make(map[string]*db.TableInfo),
+		scopeCache:     make(map[parser.ResultSetNode]*joinScope),
+	}
+}
+
+// checkJoinOnAndUsing 统一检查 JOIN ON/USING 的索引、类型、字符集问题
+func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
+	if ctx == nil || sel == nil || sel.From == nil || sel.From.TableRefs == nil {
 		return nil
 	}
 
-	lang := ctx.Language
-	var issues []*Issue
-
-	// 检查 ON 条件中的列
-	if sel.From.TableRefs.On != nil {
-		visitor := &columnNameVisitor{}
-		sel.From.TableRefs.On.Accept(visitor)
-		for _, col := range visitor.columns {
-			t := tables.getTableByCol(col)
-			if t == nil || t.info == nil {
-				continue
-			}
-			colNameL := col.GetColumnNameL()
-			if !t.info.colIndexes[colNameL] {
-				issues = append(issues, &Issue{
-					ID:          nextIssueID("AST"),
-					Source:      SourceAST,
-					Category:    IssueCategoryJoin,
-					Type:        IssueJoinOnNotIndexAST,
-					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
-					Clause:      "JOIN_ON",
-					Table:       t.name,
-					Columns:     []string{col.GetColumnNameO()},
-					ExplainLine: -1,
-					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
-						"Table":  t.name,
-						"Column": col.GetColumnNameO(),
-					}),
-					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
-				})
-			}
-		}
+	opts := joinOnChecks{
+		checkIndex:   ctx.IsEnabled("join_static.on_not_index"),
+		checkType:    ctx.IsEnabled("join_static.on_col_type"),
+		checkCharset: ctx.IsEnabled("join_static.on_col_charset"),
+	}
+	// 兼容既有行为：动态模式下由 explain 规则处理索引问题
+	if opts.checkIndex && ctx.HasExplain() {
+		opts.checkIndex = false
+	}
+	if !opts.any() {
+		return nil
 	}
 
-	// 检查 USING 中的列
-	for _, using := range sel.From.TableRefs.Using {
-		usingTables := tables.findTablesHaveCol(using)
-		for _, t := range usingTables {
-			if t.info == nil {
-				continue
-			}
-			colNameL := using.GetColumnNameL()
-			if !t.info.colIndexes[colNameL] {
-				issues = append(issues, &Issue{
-					ID:          nextIssueID("AST"),
-					Source:      SourceAST,
-					Category:    IssueCategoryJoin,
-					Type:        IssueJoinOnNotIndexAST,
-					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
-					Clause:      "JOIN_ON",
-					Table:       t.name,
-					Columns:     []string{using.GetColumnNameO()},
-					ExplainLine: -1,
-					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
-						"Table":  t.name,
-						"Column": using.GetColumnNameO(),
-					}),
-					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
-				})
-			}
-		}
+	builder := newJoinScopeBuilder(ctx)
+	clauses := collectJoinCheckClauses(sel.From.TableRefs, builder)
+	if len(clauses) == 0 {
+		return nil
 	}
 
-	return issues
-}
-
-// checkOnColTypeAndCharset 检查 JOIN ON 列类型和字符集是否一致
-func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *parser.SelectStmt, tables *joinTableMetas) []*Issue {
 	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	var issues []*Issue
 
-	checkColType := ctx.IsEnabled("join_static.on_col_type")
-	checkColCharset := ctx.IsEnabled("join_static.on_col_charset")
+	for _, clause := range clauses {
+		if clause == nil || clause.join == nil {
+			continue
+		}
 
-	// 检查 ON 条件中的 BinaryOperationExpr
-	if sel.From.TableRefs.On != nil {
-		checkBinaryOp := func(bop *parser.BinaryOperationExpr) {
-			if bop.L == nil || bop.R == nil {
-				return
+		// 1) ON 列是否有索引
+		if opts.checkIndex && clause.join.On != nil {
+			visitor := &columnNameVisitor{}
+			clause.join.On.Accept(visitor)
+			for _, col := range visitor.columns {
+				target := builder.resolveColumnForClause(clause, col)
+				if target == nil || target.hasIndex {
+					continue
+				}
+				columnO := col.GetColumnNameO()
+				if columnO == "" {
+					columnO = col.GetColumnNameL()
+				}
+				issues = append(issues, &Issue{
+					ID:          nextIssueID("AST"),
+					Source:      SourceAST,
+					Category:    IssueCategoryJoin,
+					Type:        IssueJoinOnNotIndexAST,
+					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+					Clause:      "JOIN_ON",
+					Table:       target.tableNameO,
+					Columns:     []string{columnO},
+					ExplainLine: -1,
+					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
+						"Table":  target.tableNameO,
+						"Column": columnO,
+					}),
+					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
+				})
 			}
-			left, ok := bop.L.(*parser.ColumnNameExpr)
-			if !ok {
-				return
+		}
+
+		// 2) USING 列是否有索引；USING 的类型/字符集是否一致
+		for _, using := range clause.join.Using {
+			if using == nil {
+				continue
 			}
-			right, ok := bop.R.(*parser.ColumnNameExpr)
-			if !ok {
-				return
+			usingColL := strings.ToLower(strings.TrimSpace(using.GetColumnNameL()))
+			if usingColL == "" {
+				continue
 			}
-			leftCol := tables.getColumn(left.Name)
-			rightCol := tables.getColumn(right.Name)
+			usingColO := using.GetColumnNameO()
+			if usingColO == "" {
+				usingColO = using.GetColumnNameL()
+			}
+
+			leftCol := clause.leftScope.resolveByColumnName(usingColL)
+			rightCol := clause.rightScope.resolveByColumnName(usingColL)
+
+			if opts.checkIndex {
+				for _, target := range []*joinResolvedColumn{leftCol, rightCol} {
+					if target == nil || target.hasIndex {
+						continue
+					}
+					issues = append(issues, &Issue{
+						ID:          nextIssueID("AST"),
+						Source:      SourceAST,
+						Category:    IssueCategoryJoin,
+						Type:        IssueJoinOnNotIndexAST,
+						Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+						Clause:      "JOIN_ON",
+						Table:       target.tableNameO,
+						Columns:     []string{usingColO},
+						ExplainLine: -1,
+						Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
+							"Table":  target.tableNameO,
+							"Column": usingColO,
+						}),
+						Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
+					})
+				}
+			}
+
 			if leftCol == nil || rightCol == nil {
-				return
+				continue
 			}
+			columnsText := fmt.Sprintf("%s and %s", leftCol.columnNameO, rightCol.columnNameO)
 
-			if checkColType && leftCol.columnType != rightCol.columnType {
+			if opts.checkType && !strings.EqualFold(leftCol.columnType, rightCol.columnType) {
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -649,14 +591,18 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 					Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
 					Clause:      "JOIN_ON",
 					Table:       tableName,
-					Columns:     []string{leftCol.name, rightCol.name},
+					Columns:     []string{usingColO},
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptJoinOnColTypeMismatchMessage, nil),
-					Detail:      locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
+					Message: locale.Localize(lang, OptJoinOnColTypeMismatchMessage, map[string]any{
+						"Columns":   columnsText,
+						"LeftType":  leftCol.columnType,
+						"RightType": rightCol.columnType,
+					}),
+					Detail: locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
 				})
 			}
 
-			if checkColCharset && leftCol.characterSetName != rightCol.characterSetName {
+			if opts.checkCharset && !strings.EqualFold(leftCol.characterSetName, rightCol.characterSetName) {
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -665,45 +611,41 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 					Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
 					Clause:      "JOIN_ON",
 					Table:       tableName,
-					Columns:     []string{leftCol.name, rightCol.name},
+					Columns:     []string{leftCol.columnNameO, rightCol.columnNameO},
 					ExplainLine: -1,
 					Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
-						"Columns": fmt.Sprintf("%s and %s", leftCol.name, rightCol.name),
+						"Columns":      columnsText,
+						"LeftCharset":  leftCol.characterSetName,
+						"RightCharset": rightCol.characterSetName,
 					}),
 					Detail: locale.Localize(lang, OptJoinOnColCharsetMismatchDetail, nil),
 				})
 			}
 		}
 
-		exprVisitor := &exprNodeVisitor{
-			checkFunc: func(node parser.ExprNode) bool {
-				bop, ok := node.(*parser.BinaryOperationExpr)
-				if ok {
-					checkBinaryOp(bop)
+		// 3) ON 两侧列类型/字符集是否一致
+		if clause.join.On != nil && (opts.checkType || opts.checkCharset) {
+			checkBinaryOp := func(bop *parser.BinaryOperationExpr) {
+				if bop == nil || bop.L == nil || bop.R == nil {
+					return
 				}
-				return false
-			},
-		}
-		sel.From.TableRefs.On.Accept(exprVisitor)
-	}
+				leftExpr, ok := bop.L.(*parser.ColumnNameExpr)
+				if !ok || leftExpr.Name == nil {
+					return
+				}
+				rightExpr, ok := bop.R.(*parser.ColumnNameExpr)
+				if !ok || rightExpr.Name == nil {
+					return
+				}
 
-	// 检查 USING 中的列
-	for _, using := range sel.From.TableRefs.Using {
-		usingTables := tables.findTablesHaveCol(using)
-		tp := ""
-		charset := ""
-		charsetCol := ""
-		for _, t := range usingTables {
-			if t.info == nil {
-				continue
-			}
-			colNameL := using.GetColumnNameL()
-			col := t.info.columns[colNameL]
-			if col == nil {
-				continue
-			}
-			if checkColType {
-				if tp != "" && tp != col.columnType {
+				leftCol := builder.resolveColumnForClause(clause, leftExpr.Name)
+				rightCol := builder.resolveColumnForClause(clause, rightExpr.Name)
+				if leftCol == nil || rightCol == nil {
+					return
+				}
+				columnsText := fmt.Sprintf("%s and %s", leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL())
+
+				if opts.checkType && !strings.EqualFold(leftCol.dataType, rightCol.dataType) {
 					issues = append(issues, &Issue{
 						ID:          nextIssueID("AST"),
 						Source:      SourceAST,
@@ -711,19 +653,19 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 						Type:        IssueJoinOnColTypeMismatch,
 						Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
 						Clause:      "JOIN_ON",
-						Table:       t.name,
-						Columns:     []string{using.GetColumnNameO()},
+						Table:       tableName,
+						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},
 						ExplainLine: -1,
-						Message:     locale.Localize(lang, OptJoinOnColTypeMismatchMessage, nil),
-						Detail:      locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
+						Message: locale.Localize(lang, OptJoinOnColTypeMismatchMessage, map[string]any{
+							"Columns":   columnsText,
+							"LeftType":  leftCol.dataType,
+							"RightType": rightCol.dataType,
+						}),
+						Detail: locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
 					})
-					break
 				}
-				tp = col.columnType
-			}
-			if checkColCharset {
-				curCharset := col.characterSetName
-				if charset != "" && charset != curCharset {
+
+				if opts.checkCharset && leftCol.characterSetName != "" && rightCol.characterSetName != "" && !strings.EqualFold(leftCol.characterSetName, rightCol.characterSetName) {
 					issues = append(issues, &Issue{
 						ID:          nextIssueID("AST"),
 						Source:      SourceAST,
@@ -731,22 +673,614 @@ func (r *JoinStaticRule) checkOnColTypeAndCharset(ctx *AnalyzeContext, sel *pars
 						Type:        IssueJoinOnColCharsetMismatch,
 						Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
 						Clause:      "JOIN_ON",
-						Table:       t.name,
-						Columns:     []string{col.name, charsetCol},
+						Table:       tableName,
+						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},
 						ExplainLine: -1,
 						Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
-							"Columns": fmt.Sprintf("%s and %s", col.name, charsetCol),
+							"Columns":      columnsText,
+							"LeftCharset":  leftCol.characterSetName,
+							"RightCharset": rightCol.characterSetName,
 						}),
 						Detail: locale.Localize(lang, OptJoinOnColCharsetMismatchDetail, nil),
 					})
-					break
 				}
-				charset = curCharset
-				charsetCol = col.name
+			}
+
+			exprVisitor := &exprNodeVisitor{
+				checkFunc: func(node parser.ExprNode) bool {
+					if bop, ok := node.(*parser.BinaryOperationExpr); ok {
+						checkBinaryOp(bop)
+					}
+					return false
+				},
+			}
+			clause.join.On.Accept(exprVisitor)
+		}
+	}
+
+	return issues
+}
+
+func collectJoinCheckClauses(root parser.ResultSetNode, builder *joinScopeBuilder) []*joinCheckClause {
+	if root == nil || builder == nil {
+		return nil
+	}
+	var clauses []*joinCheckClause
+	var walk func(node parser.ResultSetNode)
+	walk = func(node parser.ResultSetNode) {
+		switch n := node.(type) {
+		case *parser.Join:
+			// 每个 JOIN 子句独立检查：ON/USING 只在该子句的左右两侧解析。
+			if n.Right != nil {
+				clauses = append(clauses, &joinCheckClause{
+					join:       n,
+					leftScope:  builder.buildScope(n.Left),
+					rightScope: builder.buildScope(n.Right),
+				})
+			}
+			walk(n.Left)
+			walk(n.Right)
+		case *parser.TableSource:
+			if nested, ok := n.Source.(*parser.Join); ok {
+				walk(nested)
 			}
 		}
 	}
-	return issues
+	walk(root)
+	return clauses
+}
+
+func (b *joinScopeBuilder) buildScope(node parser.ResultSetNode) *joinScope {
+	if node == nil {
+		return &joinScope{}
+	}
+	if cached, ok := b.scopeCache[node]; ok {
+		return cached
+	}
+
+	scope := &joinScope{}
+	switch n := node.(type) {
+	case *parser.Join:
+		// JOIN 的作用域是左右子树作用域的并集。
+		scope = mergeJoinScopes(b.buildScope(n.Left), b.buildScope(n.Right))
+	case *parser.TableSource:
+		scope = b.buildScopeFromTableSource(n)
+	case *parser.TableName:
+		ts := &parser.TableSource{
+			Source:          n,
+			ActualTableName: n.Name,
+			DBName:          n.Schema,
+		}
+		scope = b.buildScopeFromTableSource(ts)
+	}
+
+	b.scopeCache[node] = scope
+	return scope
+}
+
+func mergeJoinScopes(left, right *joinScope) *joinScope {
+	scope := &joinScope{}
+	if left != nil {
+		scope.sources = append(scope.sources, left.sources...)
+	}
+	if right != nil {
+		scope.sources = append(scope.sources, right.sources...)
+	}
+	return scope
+}
+
+func (b *joinScopeBuilder) buildScopeFromTableSource(ts *parser.TableSource) *joinScope {
+	if ts == nil || ts.Source == nil {
+		return &joinScope{}
+	}
+	switch src := ts.Source.(type) {
+	case *parser.TableName:
+		tableNameL := firstNonEmptyLower(ts.ActualTableName.L, src.Name.L)
+		if cteSource := b.buildCTESource(ts, tableNameL); cteSource != nil {
+			return &joinScope{sources: []*joinScopeSource{cteSource}}
+		}
+		return &joinScope{sources: []*joinScopeSource{b.buildPhysicalSource(ts, src)}}
+	case *parser.SelectStmt, *parser.SetOprStmt:
+		// Derived table 仅在“输出列可映射到单一物理列”时参与检查；
+		// 复杂表达式列不强行推断，避免误报。
+		return &joinScope{sources: []*joinScopeSource{{
+			names:         collectTableSourceNames(ts, ""),
+			mappedColumns: b.buildDerivedMappedColumns(ts.FieldTranslation),
+		}}}
+	case *parser.Join:
+		return b.buildScope(src)
+	default:
+		return &joinScope{}
+	}
+}
+
+func collectTableSourceNames(ts *parser.TableSource, baseNameL string) map[string]bool {
+	names := make(map[string]bool)
+	addName := func(name string) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name != "" {
+			names[name] = true
+		}
+	}
+	addName(baseNameL)
+	if ts == nil {
+		return names
+	}
+	addName(ts.AsName.L)
+	addName(ts.ActualTableName.L)
+	if tn, ok := ts.Source.(*parser.TableName); ok {
+		addName(tn.Name.L)
+	}
+	return names
+}
+
+func (b *joinScopeBuilder) buildCTESource(ts *parser.TableSource, cteNameL string) *joinScopeSource {
+	if b == nil || b.ctx == nil || b.ctx.CTE == nil || cteNameL == "" {
+		return nil
+	}
+	entry := b.ctx.CTE.findByName(cteNameL)
+	if entry == nil {
+		return nil
+	}
+
+	mapped := make(map[string]*joinResolvedColumn)
+	for outColL := range entry.OutputBind {
+		// 仅使用已构建的精确绑定，映射不到物理列时直接跳过。
+		ti, resolvedColL := b.ctx.ResolveCTEColumnToPhysical(cteNameL, outColL)
+		if ti == nil || resolvedColL == "" {
+			continue
+		}
+		col := resolvedColumnFromTableInfo(ti, resolvedColL, outColL)
+		if col != nil {
+			mapped[outColL] = col
+		}
+	}
+	return &joinScopeSource{
+		names:         collectTableSourceNames(ts, cteNameL),
+		mappedColumns: mapped,
+	}
+}
+
+func (b *joinScopeBuilder) buildPhysicalSource(ts *parser.TableSource, tn *parser.TableName) *joinScopeSource {
+	if tn == nil {
+		return &joinScopeSource{names: collectTableSourceNames(ts, "")}
+	}
+	schemaL := firstNonEmptyLower(ts.DBName.L, tn.Schema.L, b.ctx.Schema)
+	tableNameL := firstNonEmptyLower(ts.ActualTableName.L, tn.Name.L)
+	tableNameO := firstNonEmptyString(ts.ActualTableName.O, tn.Name.O)
+
+	source := &joinScopeSource{
+		names:   collectTableSourceNames(ts, tableNameL),
+		schemaL: schemaL,
+	}
+	ti := b.getTableInfo(schemaL, tableNameL, tableNameO)
+	if ti == nil {
+		source.physical = &joinPhysicalSource{
+			schemaL:    schemaL,
+			tableNameL: tableNameL,
+			tableNameO: firstNonEmptyString(tableNameO, tableNameL),
+		}
+		return source
+	}
+
+	metaSchemaL := ""
+	metaTableL := tableNameL
+	metaTableO := firstNonEmptyString(tableNameO, tableNameL)
+	if ti.Meta != nil {
+		metaSchemaL = strings.ToLower(strings.TrimSpace(ti.Meta.Schema))
+		metaTableL = strings.ToLower(strings.TrimSpace(ti.Meta.Name))
+		metaTableO = firstNonEmptyString(ti.Meta.Name, metaTableO)
+	}
+	source.schemaL = firstNonEmptyLower(source.schemaL, metaSchemaL)
+	source.physical = &joinPhysicalSource{
+		tableInfo:  ti,
+		schemaL:    source.schemaL,
+		tableNameL: metaTableL,
+		tableNameO: metaTableO,
+	}
+	source.names[strings.ToLower(metaTableL)] = true
+	return source
+}
+
+func (b *joinScopeBuilder) buildDerivedMappedColumns(fieldTranslations []*parser.FieldTranslator) map[string]*joinResolvedColumn {
+	mapped := make(map[string]*joinResolvedColumn)
+	for _, ft := range fieldTranslations {
+		if ft == nil || ft.Item == nil {
+			continue
+		}
+		outColL := strings.ToLower(strings.TrimSpace(ft.Name.L))
+		if outColL == "" {
+			continue
+		}
+		col := b.resolveExprToColumn(ft.Item)
+		if col != nil {
+			mapped[outColL] = col
+		}
+	}
+	return mapped
+}
+
+// resolveExprToColumn 将派生表输出表达式解析为“可检查的物理列”。
+// 仅支持单列引用表达式，复杂表达式返回 nil（避免误判）。
+func (b *joinScopeBuilder) resolveExprToColumn(expr parser.ExprNode) *joinResolvedColumn {
+	colExpr, ok := expr.(*parser.ColumnNameExpr)
+	if !ok || colExpr.Name == nil {
+		return nil
+	}
+	return b.resolveColumnDirect(colExpr.Name)
+}
+
+// resolveColumnForClause 在“当前 JOIN 子句”的左右作用域内解析列。
+// 顺序：先按 clause 作用域精确匹配，再降级到直接物理解析。
+func (b *joinScopeBuilder) resolveColumnForClause(clause *joinCheckClause, col *parser.ColumnName) *joinResolvedColumn {
+	if clause == nil || col == nil {
+		return nil
+	}
+	if target := resolveColumnBetweenScopes(clause.leftScope, clause.rightScope, col); target != nil {
+		return target
+	}
+	if real := col.RealItem(); real != nil && real != col {
+		if target := resolveColumnBetweenScopes(clause.leftScope, clause.rightScope, real); target != nil {
+			return target
+		}
+	}
+	if target := b.resolveColumnDirect(col); target != nil {
+		return target
+	}
+	if real := col.RealItem(); real != nil && real != col {
+		return b.resolveColumnDirect(real)
+	}
+	return nil
+}
+
+// resolveColumnBetweenScopes 尝试在 JOIN 左右两侧解析列。
+// 若两侧都命中但指向不同物理列，则判定为歧义并返回 nil。
+func resolveColumnBetweenScopes(left, right *joinScope, col *parser.ColumnName) *joinResolvedColumn {
+	leftCol := left.resolveColumn(col)
+	rightCol := right.resolveColumn(col)
+	switch {
+	case leftCol != nil && rightCol == nil:
+		return leftCol
+	case rightCol != nil && leftCol == nil:
+		return rightCol
+	case leftCol != nil && rightCol != nil:
+		// 两侧都能命中时，只接受同一个物理列；否则视为歧义并返回 nil。
+		if leftCol.key() == rightCol.key() {
+			return leftCol
+		}
+	}
+	return nil
+}
+
+// resolveByColumnName 解析 USING 的无表前缀列名。
+// 只在当前作用域内唯一命中时返回结果。
+func (s *joinScope) resolveByColumnName(colNameL string) *joinResolvedColumn {
+	if colNameL == "" {
+		return nil
+	}
+	return s.resolveUnqualified("", colNameL)
+}
+
+// resolveColumn 解析 ON/USING 中的列引用。
+// 有表限定时按表名匹配；无表限定时仅接受唯一候选。
+func (s *joinScope) resolveColumn(col *parser.ColumnName) *joinResolvedColumn {
+	if s == nil || col == nil {
+		return nil
+	}
+	colNameL := col.GetColumnNameL()
+	if colNameL == "" {
+		return nil
+	}
+	schemaL := col.GetSchemaNameL()
+	tableCandidates := uniqueStrings(
+		col.GetOriginalTableNameL(),
+		col.GetResolvedPhysicalTableNameL(),
+	)
+	if len(tableCandidates) == 0 {
+		// 无表限定：仅当当前作用域内唯一命中时才返回。
+		return s.resolveUnqualified(schemaL, colNameL)
+	}
+
+	var candidates []*joinResolvedColumn
+	for _, tableL := range tableCandidates {
+		if target := s.resolveQualified(schemaL, tableL, colNameL); target != nil {
+			candidates = append(candidates, target)
+		}
+	}
+	return pickUniqueResolvedColumn(candidates)
+}
+
+// resolveQualified 在作用域中按 schema/table/column 解析列。
+// 多命中时返回 nil，避免跨表误报。
+func (s *joinScope) resolveQualified(schemaL, tableL, colNameL string) *joinResolvedColumn {
+	if s == nil || tableL == "" || colNameL == "" {
+		return nil
+	}
+	var candidates []*joinResolvedColumn
+	for _, src := range s.sources {
+		if src == nil || !src.matchesTable(schemaL, tableL) {
+			continue
+		}
+		if target := src.resolveColumn(colNameL); target != nil {
+			candidates = append(candidates, target)
+		}
+	}
+	return pickUniqueResolvedColumn(candidates)
+}
+
+// resolveUnqualified 在作用域中按“无表前缀”解析列。
+// 仅当候选唯一时返回。
+func (s *joinScope) resolveUnqualified(schemaL, colNameL string) *joinResolvedColumn {
+	if s == nil || colNameL == "" {
+		return nil
+	}
+	var candidates []*joinResolvedColumn
+	for _, src := range s.sources {
+		if src == nil || !src.matchesSchema(schemaL) {
+			continue
+		}
+		if target := src.resolveColumn(colNameL); target != nil {
+			candidates = append(candidates, target)
+		}
+	}
+	return pickUniqueResolvedColumn(candidates)
+}
+
+func (s *joinScopeSource) matchesSchema(schemaL string) bool {
+	if schemaL == "" {
+		return true
+	}
+	if s == nil || s.schemaL == "" {
+		return false
+	}
+	return strings.EqualFold(schemaL, s.schemaL)
+}
+
+func (s *joinScopeSource) matchesTable(schemaL, tableL string) bool {
+	if s == nil {
+		return false
+	}
+	if tableL == "" || !s.names[tableL] {
+		return false
+	}
+	if schemaL == "" || s.schemaL == "" {
+		return true
+	}
+	return strings.EqualFold(schemaL, s.schemaL)
+}
+
+// resolveColumn 在单个来源节点中解析列：
+// 物理表走 physical 解析，派生/CTE 走 mappedColumns 解析。
+func (s *joinScopeSource) resolveColumn(colNameL string) *joinResolvedColumn {
+	if s == nil {
+		return nil
+	}
+	if colNameL == "" {
+		return nil
+	}
+	if s.physical != nil {
+		return s.physical.resolveColumn(colNameL)
+	}
+	if s.mappedColumns == nil {
+		return nil
+	}
+	if col := s.mappedColumns[colNameL]; col != nil {
+		return col.clone()
+	}
+	return nil
+}
+
+// resolveColumn 在物理表来源中解析列，并补齐来源侧已知的 schema/table 信息。
+func (s *joinPhysicalSource) resolveColumn(colNameL string) *joinResolvedColumn {
+	if s == nil || s.tableInfo == nil {
+		return nil
+	}
+	col := resolvedColumnFromTableInfo(s.tableInfo, colNameL, "")
+	if col == nil {
+		return nil
+	}
+	col.schemaL = firstNonEmptyLower(col.schemaL, s.schemaL)
+	col.tableNameL = firstNonEmptyLower(col.tableNameL, s.tableNameL)
+	col.tableNameO = firstNonEmptyString(col.tableNameO, s.tableNameO)
+	return col
+}
+
+func pickUniqueResolvedColumn(candidates []*joinResolvedColumn) *joinResolvedColumn {
+	if len(candidates) == 0 {
+		return nil
+	}
+	uniq := make(map[string]*joinResolvedColumn)
+	for _, c := range candidates {
+		if c == nil {
+			continue
+		}
+		key := c.key()
+		if key == "" {
+			continue
+		}
+		uniq[key] = c
+	}
+	if len(uniq) != 1 {
+		// 多个不同物理列命中时按歧义处理，宁可不报也不误报。
+		return nil
+	}
+	for _, c := range uniq {
+		return c
+	}
+	return nil
+}
+
+// resolveColumnDirect 直接把列引用解析到底层物理列。
+// 会优先尝试 RealItem 链，处理多层派生表/别名场景。
+func (b *joinScopeBuilder) resolveColumnDirect(col *parser.ColumnName) *joinResolvedColumn {
+	if col == nil {
+		return nil
+	}
+	if real := col.RealItem(); real != nil && real != col {
+		if target := b.resolveColumnDirectNoReal(real); target != nil {
+			return target
+		}
+	}
+	return b.resolveColumnDirectNoReal(col)
+}
+
+// resolveColumnDirectNoReal 不追踪 RealItem，按列上 table 信息直接解析。
+// 主要用于作为 clause 作用域解析失败后的兜底路径。
+func (b *joinScopeBuilder) resolveColumnDirectNoReal(col *parser.ColumnName) *joinResolvedColumn {
+	if b == nil || b.ctx == nil || col == nil {
+		return nil
+	}
+	colNameL := strings.TrimSpace(col.GetColumnNameL())
+	if colNameL == "" {
+		return nil
+	}
+	tableCandidates := uniqueStrings(
+		col.GetResolvedPhysicalTableNameL(),
+		col.GetOriginalTableNameL(),
+	)
+	for _, tableL := range tableCandidates {
+		if ti, resolvedColL := b.ctx.ResolveTableColumnToPhysical(tableL, colNameL); ti != nil && resolvedColL != "" {
+			if target := resolvedColumnFromTableInfo(ti, resolvedColL, col.GetColumnNameO()); target != nil {
+				return target
+			}
+		}
+		if ti := b.ctx.GetTableInfo(tableL); ti != nil {
+			if target := resolvedColumnFromTableInfo(ti, colNameL, col.GetColumnNameO()); target != nil {
+				return target
+			}
+		}
+	}
+
+	tableL := strings.TrimSpace(col.GetTableNameL())
+	if tableL == "" {
+		return nil
+	}
+	schemaL := strings.TrimSpace(col.GetSchemaNameL())
+	ti := b.getTableInfo(schemaL, tableL, col.Table.O)
+	return resolvedColumnFromTableInfo(ti, colNameL, col.GetColumnNameO())
+}
+
+func (b *joinScopeBuilder) getTableInfo(schemaL, tableNameL, tableNameO string) *db.TableInfo {
+	if b == nil || b.ctx == nil {
+		return nil
+	}
+	if tableNameL == "" {
+		tableNameL = strings.ToLower(tableNameO)
+	}
+	if tableNameL == "" {
+		return nil
+	}
+
+	cacheKey := schemaL + "." + tableNameL
+	if ti, ok := b.tableInfoCache[cacheKey]; ok {
+		return ti
+	}
+
+	queryName := firstNonEmptyString(tableNameO, tableNameL)
+	var ti *db.TableInfo
+	if schemaL != "" && b.ctx.DBCtx != nil {
+		info, err := b.ctx.DBCtx.GetTableInfo(schemaL, queryName)
+		if err == nil {
+			ti = info
+		}
+	}
+	if ti == nil {
+		if info := b.ctx.GetTableInfo(tableNameL); info != nil {
+			if schemaL == "" || info.Meta == nil || info.Meta.Schema == "" || strings.EqualFold(info.Meta.Schema, schemaL) {
+				ti = info
+			}
+		}
+	}
+	if ti == nil && b.ctx.DBCtx != nil {
+		schemaForQuery := firstNonEmptyLower(schemaL, b.ctx.Schema)
+		if schemaForQuery != "" {
+			info, err := b.ctx.DBCtx.GetTableInfo(schemaForQuery, queryName)
+			if err == nil {
+				ti = info
+			}
+		}
+	}
+
+	b.tableInfoCache[cacheKey] = ti
+	return ti
+}
+
+// resolvedColumnFromTableInfo 从 TableInfo 中提取列检查所需元信息。
+// 返回值包含类型、字符集、索引可用性等字段，供统一检查逻辑复用。
+func resolvedColumnFromTableInfo(ti *db.TableInfo, colNameL, colNameO string) *joinResolvedColumn {
+	if ti == nil || ti.Meta == nil {
+		return nil
+	}
+	if colNameL == "" {
+		return nil
+	}
+	colMeta := ti.Meta.GetColumn(colNameL)
+	if colMeta == nil {
+		return nil
+	}
+	resolvedColL := firstNonEmptyLower(colMeta.NameL, colNameL)
+	resolvedColO := firstNonEmptyString(colNameO, colMeta.Name, resolvedColL)
+	tableNameO := firstNonEmptyString(ti.Meta.Name, "")
+	tableNameL := strings.ToLower(strings.TrimSpace(tableNameO))
+	return &joinResolvedColumn{
+		tableInfo:        ti,
+		schemaL:          strings.ToLower(strings.TrimSpace(ti.Meta.Schema)),
+		tableNameL:       tableNameL,
+		tableNameO:       firstNonEmptyString(tableNameO, tableNameL),
+		columnNameL:      resolvedColL,
+		columnNameO:      resolvedColO,
+		dataType:         colMeta.GetDataType(),
+		columnType:       colMeta.ColumnType,
+		characterSetName: colMeta.GetCharset(),
+		hasIndex:         hasColumnIndex(ti, resolvedColL),
+	}
+}
+
+func hasColumnIndex(ti *db.TableInfo, colNameL string) bool {
+	if ti == nil {
+		return false
+	}
+	if colNameL == "" {
+		return false
+	}
+	if ti.Meta != nil {
+		if col := ti.Meta.GetColumn(colNameL); col != nil && col.PrimaryKey {
+			return true
+		}
+	}
+	if len(ti.ColIndexes[colNameL]) > 0 {
+		return true
+	}
+	for k, indexes := range ti.ColIndexes {
+		if strings.EqualFold(k, colNameL) && len(indexes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func uniqueStrings(names ...string) []string {
+	uniq := make(map[string]bool, len(names))
+	var result []string
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || uniq[name] {
+			continue
+		}
+		uniq[name] = true
+		result = append(result, name)
+	}
+	return result
+}
+
+func firstNonEmptyString(items ...string) string {
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			return item
+		}
+	}
+	return ""
 }
 
 // columnNameVisitor 收集所有 ColumnName

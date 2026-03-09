@@ -311,15 +311,13 @@ func TestTableMeta_GetColumn(t *testing.T) {
 
 	// Test case insensitive lookup (GetColumn converts to lowercase)
 	col := meta.GetColumn("ID")
-	assert.NotNil(t, col)
-	assert.Equal(t, "id", col.Name)
-
+	assert.Nil(t, col)
 	col = meta.GetColumn("id")
-	assert.NotNil(t, col)
 	assert.Equal(t, "id", col.Name)
 
 	col = meta.GetColumn("Name")
-	assert.NotNil(t, col)
+	assert.Nil(t, col)
+	col = meta.GetColumn("name")
 	assert.Equal(t, "name", col.Name)
 
 	// Test non-existing column

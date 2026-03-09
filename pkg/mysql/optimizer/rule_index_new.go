@@ -41,6 +41,14 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// 1. 提取 conjunct 中的列分类
 	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Config)
 	if cc == nil || (len(cc.eqCols) == 0 && len(cc.inCols) == 0 && len(cc.rangeCols) == 0) {
+		// 如果cc为nil且有warnings，warnings是IssueNotSuitableForIndex，则将warning的Severity改高优先级
+		if cc == nil && len(warnings) > 0 {
+			for _, warning := range warnings {
+				if warning.Type == IssueNotSuitableForIndex {
+					warning.Severity = SeverityWarning
+				}
+			}
+		}
 		return nil, warnings
 	}
 
@@ -942,11 +950,14 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	if len(uncoveredCNFs) == 0 {
 		return nil
 	}
+	tableNameO := pt.GetRealNameO()
+	lang := ctx.Language
 
 	// 使用新算法生成候选索引
 	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, uncoveredCNFs, existingIndexes)
 	if len(candidates) == 0 {
-		return warnings
+		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
+			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonNoCandidate, nil)))}
 	}
 
 	// Phase 1: 快速筛选
@@ -957,18 +968,18 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 	}
 	if len(passed) == 0 {
-		return warnings
+		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
+			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonQuickRejected, nil)))}
 	}
 
 	// Phase 2: 组合代价评估 — 所有候选索引一起评估（支持 index merge）
 	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
-	if combinedCost == nil || combinedCost.TotalCost <= 0 {
-		return warnings
+	if combinedCost == nil || combinedCost.TotalCost <= 0 || len(newVIndexes) == 0 {
+		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
+			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonCostEvaluate, nil)))}
 	}
 
 	// Phase 3: 为每个候选生成建议
-	tableNameO := pt.GetRealNameO()
-	lang := ctx.Language
 	var issues []*Issue
 
 	for i, c := range passed {
@@ -981,32 +992,36 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		c.eliminatesFS = !combinedCost.NeedsSorting
 
 		issueType := IssueFullTableScan
+		severity := SeverityError
 		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
 			issueType = IssueOptIndexScan
+			severity = SeverityWarning
 		}
 
-		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, issueType)
+		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, issueType, severity)
 		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
-		if sug != nil {
-			issue.Suggestions = append(issue.Suggestions, sug)
+		if sug == nil {
+			continue
 		}
+		issue.Suggestions = append(issue.Suggestions, sug)
 		issues = append(issues, issue)
 	}
 
 	if len(issues) == 0 {
-		return warnings
+		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
+			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonNoSuggestion, nil)))}
 	}
 	return issues
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue
-func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, issueType IssueType) *Issue {
+func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, issueType IssueType, severity Severity) *Issue {
 	return &Issue{
 		ID:       nextIssueID("OPT"),
 		Source:   SourceExplain,
 		Category: IssueCategoryIndex,
 		Type:     issueType,
-		Severity: SeverityError,
+		Severity: severity,
 		Clause:   "WHERE",
 		Table:    tableNameO,
 		Message: locale.Localize(lang, OptMissingIndexMessage, map[string]interface{}{
@@ -1016,4 +1031,95 @@ func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, is
 			"Count": len(coversCNFs),
 		}),
 	}
+}
+
+func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable,
+	tableNameO string, uncoveredCNFs []*explain.Conjunct, lang string, reasons []string) *Issue {
+	reasonText := strings.Join(reasons, "; ")
+	if strings.TrimSpace(reasonText) == "" {
+		reasonText = locale.Localize(lang, OptMissingIndexBlockedReasonNoCandidate, nil)
+	}
+	tableNameL := ""
+	issueType := IssueMissingIndexBlocked
+	if pt != nil {
+		tableNameL = pt.GetRealNameL()
+		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() {
+			issueType = IssueFullTableScan
+		}
+	}
+	missingCols := collectUncoveredColumns(uncoveredCNFs, tableNameL)
+	colsText := strings.Join(missingCols, ", ")
+	if strings.TrimSpace(colsText) == "" {
+		colsText = "-"
+	}
+	return &Issue{
+		ID:       nextIssueID("OPT"),
+		Source:   SourceExplain,
+		Category: IssueCategoryIndex,
+		Type:     issueType,
+		Severity: SeverityError,
+		Clause:   "WHERE",
+		Table:    tableNameO,
+		Columns:  missingCols,
+		ExprSQL:  colsText,
+		Message: locale.Localize(lang, OptMissingIndexBlockedMessage, map[string]any{
+			"Table": tableNameO,
+		}),
+		Detail: locale.Localize(lang, OptMissingIndexBlockedDetail, map[string]any{
+			"Count":   len(uncoveredCNFs),
+			"Columns": colsText,
+			"Reasons": reasonText,
+		}),
+	}
+}
+
+func blockedReasonsWithWarnings(warnings []*Issue, fallback string) []string {
+	seen := make(map[string]bool, len(warnings)+1)
+	reasons := make([]string, 0, len(warnings)+1)
+	appendReason := func(text string) {
+		text = strings.TrimSpace(text)
+		if text == "" || seen[text] {
+			return
+		}
+		seen[text] = true
+		reasons = append(reasons, text)
+	}
+
+	for _, warning := range warnings {
+		if warning == nil {
+			continue
+		}
+		appendReason(warning.Message)
+	}
+	appendReason(fallback)
+	return reasons
+}
+
+func collectUncoveredColumns(conjuncts []*explain.Conjunct, tableNameL string) []string {
+	seen := make(map[string]bool)
+	cols := make([]string, 0)
+	for _, conj := range conjuncts {
+		if conj == nil || conj.OpConditions == nil {
+			continue
+		}
+		for _, op := range conj.OpConditions.Data() {
+			if op == nil {
+				continue
+			}
+			colL := strings.TrimSpace(op.ColumnL)
+			if colL == "" {
+				continue
+			}
+			if op.RealTableL != "" && tableNameL != "" && !strings.EqualFold(op.RealTableL, tableNameL) {
+				continue
+			}
+			colL = strings.ToLower(colL)
+			if seen[colL] {
+				continue
+			}
+			seen[colL] = true
+			cols = append(cols, colL)
+		}
+	}
+	return cols
 }

@@ -141,7 +141,7 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 
 	// TableColumnInfo
 	for _, col := range columnStats {
-		colMeta := tableMeta.GetColumn(col.Name)
+		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
 		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,
@@ -324,7 +324,7 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 
 	// TableColumnInfo
 	for _, col := range columnStats {
-		colMeta := tableMeta.GetColumn(col.Name)
+		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
 		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,

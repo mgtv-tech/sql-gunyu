@@ -838,5 +838,23 @@ other = """# 索引评估
 [OptJoinCrossSchemaMessage]
 other = "JOIN 涉及跨库（{{.Schemas}}），禁止跨库 JOIN"
 
+[OptMissingIndexBlockedMessage]
+other = "表 {{.Table}} 的 WHERE 条件存在索引未覆盖，但当前无法产出可执行的索引建议"
+
+[OptMissingIndexBlockedDetail]
+other = "{{.Count}} 个条件组未被索引覆盖，相关列：{{.Columns}}；阻塞原因：{{.Reasons}}"
+
+[OptMissingIndexBlockedReasonNoCandidate]
+other = "当前谓词无法生成可用索引候选"
+
+[OptMissingIndexBlockedReasonQuickRejected]
+other = "所有候选索引在快速校验阶段被淘汰（已被现有索引覆盖或收益不足）"
+
+[OptMissingIndexBlockedReasonCostEvaluate]
+other = "候选索引组合代价评估失败"
+
+[OptMissingIndexBlockedReasonNoSuggestion]
+other = "通过校验后仍无法构建可执行的索引建议"
+
 [OptJoinCrossSchemaDetail]
 other = "跨库 JOIN 会增加系统耦合和运维风险，建议改为同库查询，或先同步数据后再关联"

@@ -69,7 +69,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				ID:       nextIssueID("OPT"),
 				Source:   SourceExplain,
 				Category: IssueCategoryIndex,
-				Type:     IssueIndexNotUsed,
+				Type:     IssueNotSuitableForIndex,
 				Severity: SeverityInfo,
 				Clause:   "WHERE",
 				Table:    pt.GetRealNameO(),
@@ -118,9 +118,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 			cc.rangeCols = append(cc.rangeCols, indexColumn{
 				name: op.ColumnL, selectivity: selectivity, colType: "range", condCode: op.Code,
 			})
-		case explain.OpConditionCodeLikeWild:
-			// 前缀通配符 LIKE 无法利用索引做前缀扫描，但仍作为 range 列纳入候选，
-			// 以便在有其他等值列时组成复合索引（索引可用于过滤等值列后再逐行匹配 LIKE）
+		case explain.OpConditionCodeLike:
 			cc.rangeCols = append(cc.rangeCols, indexColumn{
 				name: op.ColumnL, selectivity: selectivity, colType: "range", condCode: op.Code,
 			})

@@ -130,3 +130,109 @@ func TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled(t *test
 		t.Fatalf("expected issue type %s when table_index is disabled, got %+v", IssueWhereCheckHasIndex, issues)
 	}
 }
+
+func TestWhereAuditRuleAnalyze_DedupOpOnIndexedColumn(t *testing.T) {
+	sql := "SELECT * FROM users WHERE ABS(age) > 1"
+	ctx := newWhereAuditOpAnalyzeContext(t, sql, []string{"age"}, []string{"age"}, false)
+
+	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
+	if got := countIssueType(issues, IssueWhereIndexInvalidOp); got != 1 {
+		t.Fatalf("expected 1 %s issue, got %d (issues=%+v)", IssueWhereIndexInvalidOp, got, issues)
+	}
+	if got := countIssueType(issues, IssueWhereOpOnColumn); got != 0 {
+		t.Fatalf("expected 0 %s issue after dedup, got %d (issues=%+v)", IssueWhereOpOnColumn, got, issues)
+	}
+}
+
+func TestWhereAuditRuleAnalyze_KeepOpOnNonIndexedColumn(t *testing.T) {
+	sql := "SELECT * FROM users WHERE LOWER(name) = 'a'"
+	ctx := newWhereAuditOpAnalyzeContext(t, sql, []string{"name"}, nil, false)
+
+	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
+	if got := countIssueType(issues, IssueWhereIndexInvalidOp); got != 0 {
+		t.Fatalf("expected 0 %s issue on non-index column, got %d (issues=%+v)", IssueWhereIndexInvalidOp, got, issues)
+	}
+	if got := countIssueType(issues, IssueWhereOpOnColumn); got != 1 {
+		t.Fatalf("expected 1 %s issue, got %d (issues=%+v)", IssueWhereOpOnColumn, got, issues)
+	}
+}
+
+func TestWhereAuditRuleAnalyze_KeepOpOnColumnWhenIndexInvalidOpDisabled(t *testing.T) {
+	sql := "SELECT * FROM users WHERE ABS(age) > 1"
+	ctx := newWhereAuditOpAnalyzeContext(t, sql, []string{"age"}, []string{"age"}, true)
+
+	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
+	if got := countIssueType(issues, IssueWhereIndexInvalidOp); got != 0 {
+		t.Fatalf("expected 0 %s issue when rule disabled, got %d (issues=%+v)", IssueWhereIndexInvalidOp, got, issues)
+	}
+	if got := countIssueType(issues, IssueWhereOpOnColumn); got != 1 {
+		t.Fatalf("expected 1 %s issue, got %d (issues=%+v)", IssueWhereOpOnColumn, got, issues)
+	}
+}
+
+func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, indexedColumns []string, disableIndexInvalidOp bool) *AnalyzeContext {
+	t.Helper()
+
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse SQL failed: %v", err)
+	}
+
+	cfg := DefaultOptimizeConfig()
+	cfg.DisabledRules = map[string]bool{
+		"where_audit.no_where":               true,
+		"where_audit.like_fuzzy_match":       true,
+		"where_audit.like_no_wildcard":       true,
+		"where_audit.compare_null":           true,
+		"where_audit.or_diff_table":          true,
+		"where_audit.index_invalid_not":      true,
+		"where_audit.check_has_index":        true,
+		"where_audit.check_index_val_type":   true,
+		"where_audit.combine_index_leftmost": true,
+	}
+	if disableIndexInvalidOp {
+		cfg.DisabledRules["where_audit.index_invalid_op"] = true
+	}
+
+	meta := &db.TableMeta{
+		Name:      "users",
+		ColumnMap: collections.NewMap[string, *db.TableColumnMeta](),
+		Indexes:   collections.NewMap[string, *db.TableIndexMeta](),
+	}
+	for _, col := range columns {
+		meta.ColumnMap.Set(col, &db.TableColumnMeta{Name: col, NameL: col, TableName: "users"})
+	}
+	for _, col := range indexedColumns {
+		idxName := "idx_" + col
+		meta.Indexes.Set(idxName, &db.TableIndexMeta{
+			Table: "users",
+			Name:  idxName,
+			Columns: []*db.IndexColMeta{{
+				IndexName:   idxName,
+				ColumnName:  col,
+				ColumnNameL: col,
+				SeqInIndex:  1,
+			}},
+		})
+	}
+
+	return &AnalyzeContext{
+		SQL:      sql,
+		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language: "en",
+		Config:   cfg,
+		TableInfos: map[string]*db.TableInfo{
+			"users": {Meta: meta},
+		},
+	}
+}
+
+func countIssueType(issues []*Issue, issueType IssueType) int {
+	count := 0
+	for _, issue := range issues {
+		if issue != nil && issue.Type == issueType {
+			count++
+		}
+	}
+	return count
+}

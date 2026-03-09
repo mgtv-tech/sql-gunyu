@@ -51,9 +51,14 @@ type IssueType string
 
 const (
 	// 索引相关
-	IssueFullTableScan       IssueType = "FULL_TABLE_SCAN"
-	IssueOptIndexScan        IssueType = "OPT_INDEX_SCAN"
-	IssueIndexNotUsed        IssueType = "INDEX_NOT_USED"
+	IssueFullTableScan IssueType = "FULL_TABLE_SCAN"
+	IssueOptIndexScan  IssueType = "OPT_INDEX_SCAN"
+	IssueIndexNotUsed  IssueType = "INDEX_NOT_USED"
+	// 存在未覆盖条件，但当前无法给出可执行索引创建建议
+	IssueMissingIndexBlocked IssueType = "MISSING_INDEX_BLOCKED"
+	// 不适合建立索引列类型
+	IssueNotSuitableForIndex IssueType = "NOT_SUITABLE_FOR_INDEX"
+
 	IssuePoorSelectivity     IssueType = "POOR_SELECTIVITY"
 	IssueExplainRowsTooMany  IssueType = "EXPLAIN_ROWS_TOO_MANY"
 	IssueCoveringIndexMissed IssueType = "COVERING_INDEX_MISSED"

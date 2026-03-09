@@ -222,7 +222,7 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		return nil, err
 	}
 	for _, col := range meta.Columns {
-		meta.ColumnMap.Set(col.Name, col)
+		meta.ColumnMap.Set(strings.ToLower(col.Name), col)
 	}
 
 	indexMetaMap, err := GetIndexMeta(ctx, db, schema, table)
