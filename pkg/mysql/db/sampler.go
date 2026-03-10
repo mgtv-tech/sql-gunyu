@@ -191,10 +191,16 @@ func performSampling(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIn
 	}
 }
 
-// performRandomDive is kept for backward compatibility
-// It now calls performSampling with the Random method (MySQL default)
-func performRandomDive(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, numPages int) ([]*PageSample, error) {
-	return performSampling(db, metadata, samplingIndex, numPages, SamplingMethodRandom)
+func newPageSample(pageRows []map[string]any, pageNumber int) *PageSample {
+	if len(pageRows) == 0 {
+		return nil
+	}
+
+	return &PageSample{
+		Rows:        pageRows,
+		PageNumber:  pageNumber,
+		RecordCount: len(pageRows),
+	}
 }
 
 // randomSamplingInteger implements MySQL's Random Dive algorithm for integer indexes
@@ -235,12 +241,8 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -293,12 +295,8 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -337,12 +335,8 @@ func randomSamplingOffset(db *gorm.DB, tableName string, totalRows int64, numPag
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -393,12 +387,8 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -455,12 +445,8 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -497,12 +483,8 @@ func systematicSamplingOffset(db *gorm.DB, tableName string, totalRows int64, nu
 			continue
 		}
 
-		if len(pageRows) > 0 {
-			pageSamples = append(pageSamples, &PageSample{
-				Rows:        pageRows,
-				PageNumber:  i,
-				RecordCount: len(pageRows),
-			})
+		if page := newPageSample(pageRows, i); page != nil {
+			pageSamples = append(pageSamples, page)
 		}
 	}
 
@@ -525,19 +507,4 @@ func sampleTablePagesWithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex 
 	}
 
 	return pageSamples, nil
-}
-
-// flattenPageSamples converts page samples into a flat list of rows
-func flattenPageSamples(pageSamples []PageSample) []map[string]any {
-	totalRows := 0
-	for _, page := range pageSamples {
-		totalRows += len(page.Rows)
-	}
-
-	allRows := make([]map[string]any, 0, totalRows)
-	for _, page := range pageSamples {
-		allRows = append(allRows, page.Rows...)
-	}
-
-	return allRows
 }

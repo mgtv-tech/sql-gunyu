@@ -128,6 +128,7 @@ func (a *Agent) Close()
 - `mysql.WithCharset(charset string)`：覆盖字符集
 - `mysql.WithCollation(collation string)`：覆盖排序规则
 - `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
+- `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
 
 ## 自定义规则与阈值
 

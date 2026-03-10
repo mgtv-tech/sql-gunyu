@@ -623,9 +623,10 @@ type HistogramBucket struct {
 
 // PageSample represents a sampled page of data
 type PageSample struct {
-	Rows        []map[string]any
+	Rows        []map[string]any // @TODO 列存
 	PageNumber  int
 	RecordCount int
+	ApproxBytes int64
 }
 
 type ColumnInfo struct {

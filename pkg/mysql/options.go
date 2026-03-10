@@ -1,6 +1,9 @@
 package mysql
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+import (
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+)
 
 // Option is a function that configures the Agent
 type Option func(*agentOptions)
@@ -12,6 +15,7 @@ type agentOptions struct {
 	schema         string
 	language       string
 	optimizeConfig *optimizer.OptimizeConfig
+	tableCache     *db.TableInfoCacheConfig
 }
 
 // defaultOptions returns the default options
@@ -56,5 +60,12 @@ func WithOptimizeConfig(cfg *optimizer.OptimizeConfig) Option {
 		if cfg != nil {
 			o.optimizeConfig = cfg
 		}
+	}
+}
+
+// WithTableInfoCacheConfig sets shared layered table statistics cache behavior.
+func WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig) Option {
+	return func(o *agentOptions) {
+		o.tableCache = cfg
 	}
 }

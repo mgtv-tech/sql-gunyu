@@ -23,16 +23,22 @@ type DBContext struct {
 	schemaCache *collections.Map[string, *schemaCachedInfo]
 	sysVarCache *collections.Map[string, string]
 	kvCache     *collections.Map[string, any]
+	tableCache  *TableInfoLayeredCache
 	Version     util.MySQLVersion
 }
 
 func NewDBContext(ctx context.Context, db *gorm.DB) *DBContext {
+	return NewDBContextWithTableCache(ctx, db, nil)
+}
+
+func NewDBContextWithTableCache(ctx context.Context, db *gorm.DB, tableCache *TableInfoLayeredCache) *DBContext {
 	return &DBContext{
 		Context:     ctx,
 		db:          db,
 		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
 		sysVarCache: collections.NewMap[string, string](),
 		kvCache:     collections.NewMap[string, any](),
+		tableCache:  tableCache,
 		Version:     *GetMySQLVersion(ctx, db),
 	}
 }
@@ -90,6 +96,13 @@ func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, er
 		info := scm.tables.Get(tableName)
 		if info != nil {
 			if info.updated.Add(time.Hour).After(time.Now()) && info.info.Stats != nil {
+				if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
+					// Local cache can be warm from base layer only. Try to upgrade with sample layer.
+					if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
+						info.info = cached
+						info.updated = time.Now()
+					}
+				}
 				return info.info, nil
 			}
 		}
@@ -107,11 +120,27 @@ func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, er
 		ctx.schemaCache.Set(schemaName, scm)
 	}
 
+	// Prefer process-level shared layered cache before sampling from DB.
+	if ctx.tableCache != nil {
+		if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
+			scm.tables.Set(tableName, &tableCachedInfo{
+				info:    cached,
+				updated: time.Now(),
+			})
+			return cached, nil
+		}
+	}
+
 	// fetch schema
 	ti, err := CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
 	if err != nil {
 		return nil, err
 	}
+
+	if ctx.tableCache != nil {
+		ctx.tableCache.SetTableInfo(schemaName, tableName, ti)
+	}
+
 	scm.tables.Set(tableName, &tableCachedInfo{
 		info:    ti,
 		updated: time.Now(),

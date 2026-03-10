@@ -15,9 +15,10 @@ import (
 
 // Agent is the main entry point for SQL analysis
 type Agent struct {
-	opts      *agentOptions
-	db        *gorm.DB
-	optimizer *optimizer.Optimizer
+	opts       *agentOptions
+	db         *gorm.DB
+	optimizer  *optimizer.Optimizer
+	tableCache *db.TableInfoLayeredCache
 }
 
 // NewAgent creates a new Agent with the given DSN and options
@@ -37,11 +38,17 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 		return nil, err
 	}
 
-	return &Agent{
+	agent := &Agent{
 		opts:      options,
 		db:        connector,
 		optimizer: optimizer.NewOptimizerWithConfig(options.optimizeConfig),
-	}, nil
+	}
+
+	if options.tableCache != nil {
+		agent.tableCache = db.NewTableInfoLayeredCache(options.tableCache)
+	}
+
+	return agent, nil
 }
 
 func getSchemaFromDSN(dsn string) string {
@@ -74,6 +81,9 @@ func newDB(dsn string) (*gorm.DB, error) {
 
 // Close closes the agent and releases resources
 func (a *Agent) Close() {
+	if a.tableCache != nil {
+		a.tableCache.Close()
+	}
 	if a.db != nil {
 		db, err := a.db.DB()
 		if err == nil {
@@ -110,9 +120,23 @@ func (a *Agent) Audit(ctx context.Context, sql string) (*optimizer.OptimizeResul
 	return a.optimizer.Analyze(dbCtx, sql)
 }
 
+func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
+	if a == nil || a.tableCache == nil {
+		return
+	}
+	a.tableCache.InvalidateTable(schemaName, tableName)
+}
+
+func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
+	if a == nil || a.tableCache == nil {
+		return
+	}
+	a.tableCache.InvalidateTableAll(schemaName, tableName)
+}
+
 // newDBContext creates a new DBContext from the agent's options
 func (a *Agent) newDBContext(ctx context.Context) (*db.DBContext, error) {
-	dbCtx := db.NewDBContext(ctx, a.db)
+	dbCtx := db.NewDBContextWithTableCache(ctx, a.db, a.tableCache)
 	dbCtx.Language = a.opts.language
 	dbCtx.Schema = a.opts.schema
 

@@ -13,8 +13,10 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
 
@@ -30,17 +32,19 @@ var fixtureMinRows = map[string]int64{
 }
 
 type auditCase struct {
-	Name        string
-	SQL         string
-	BeforeSQL   []string
-	AfterSQL    []string
-	ExpectIssue []*optimizer.Issue
-	ForbidIssue []string
+	Name          string
+	SQL           string
+	BeforeSQL     []string
+	AfterSQL      []string
+	TouchedTables []string
+	ExpectIssue   []*optimizer.Issue
+	ForbidIssue   []string
 }
 
 type realDBAuditEnv struct {
-	sqlDB *sql.DB
-	agent *mysql.Agent
+	schema string
+	sqlDB  *sql.DB
+	agent  *mysql.Agent
 }
 
 func mustNewRealDBAuditEnv(t *testing.T) *realDBAuditEnv {
@@ -48,19 +52,48 @@ func mustNewRealDBAuditEnv(t *testing.T) *realDBAuditEnv {
 
 	defaultDSN := "root:root@tcp(127.0.0.1:3306)/test_gunyu?charset=utf8mb4&parseTime=True&loc=Local"
 	dsn := mustGetRealDBDSN(t, defaultDSN)
+	dsnCfg, err := gomysql.ParseDSN(dsn)
+	require.NoError(t, err)
 	sqlDB := mustOpenSQLDB(t, dsn)
 
 	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ensureFixtureReady(t, initCtx, sqlDB)
 
-	agent, err := mysql.NewAgent(context.Background(), dsn, mysql.WithLanguage("en"))
+	cacheCfg := db.DefaultTableInfoCacheConfig()
+	agent, err := mysql.NewAgent(
+		context.Background(),
+		dsn,
+		mysql.WithLanguage("en"),
+		mysql.WithTableInfoCacheConfig(cacheCfg),
+	)
 	require.NoError(t, err)
-	t.Cleanup(agent.Close)
 
 	return &realDBAuditEnv{
-		sqlDB: sqlDB,
-		agent: agent,
+		schema: dsnCfg.DBName,
+		sqlDB:  sqlDB,
+		agent:  agent,
+	}
+}
+
+func (env *realDBAuditEnv) Close() {
+	if env == nil {
+		return
+	}
+	if env.agent != nil {
+		env.agent.Close()
+	}
+	if env.sqlDB != nil {
+		_ = env.sqlDB.Close()
+	}
+}
+
+func invalidateTouchedTables(env *realDBAuditEnv, tables []string) {
+	if env == nil || env.agent == nil {
+		return
+	}
+	for _, table := range tables {
+		env.agent.InvalidateTableInfoCache(env.schema, table)
 	}
 }
 
@@ -72,15 +105,22 @@ func runRealDBAuditCase(t *testing.T, env *realDBAuditEnv, c auditCase) {
 
 	if len(c.AfterSQL) > 0 {
 		t.Cleanup(func() {
+			invalidateTouchedTables(env, c.TouchedTables)
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cleanupCancel()
 			if err := execSQLListBestEffort(cleanupCtx, env.sqlDB, c.AfterSQL); err != nil {
 				t.Logf("cleanup after_sql failed: %v", err)
 			}
+			invalidateTouchedTables(env, c.TouchedTables)
 		})
+	}
+	if len(c.BeforeSQL) > 0 || len(c.AfterSQL) > 0 {
+		require.NotEmpty(t, c.TouchedTables, "cases with schema changes must declare touched tables")
+		invalidateTouchedTables(env, c.TouchedTables)
 	}
 
 	execSQLList(t, ctx, env.sqlDB, c.BeforeSQL)
+	invalidateTouchedTables(env, c.TouchedTables)
 
 	t.Logf("SQL: %s", oneLineSQL(c.SQL))
 	result, err := env.agent.Audit(ctx, c.SQL)
@@ -118,8 +158,9 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_city_age_hit ON users",
 			},
-			SQL:         "SELECT id FROM users WHERE city = 'city_0001' AND age = 20",
-			ForbidIssue: []string{"FULL_TABLE_SCAN"},
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE city = 'city_0001' AND age = 20",
+			ForbidIssue:   []string{"FULL_TABLE_SCAN"},
 		}
 		runRealDBAuditCase(t, env, c)
 	})
@@ -134,7 +175,8 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_city_age_miss ON users",
 			},
-			SQL: "SELECT id FROM users WHERE age = 20",
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE age = 20",
 			ExpectIssue: []*optimizer.Issue{
 				{Type: optimizer.IssueWhereCombineIndexLeft},
 				{Type: optimizer.IssueOptIndexScan,
@@ -160,8 +202,9 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_city_age_id_cover ON users",
 			},
-			SQL:         "SELECT id, city, age FROM users WHERE city = 'city_0001' AND age = 20",
-			ForbidIssue: []string{"FULL_TABLE_SCAN"},
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id, city, age FROM users WHERE city = 'city_0001' AND age = 20",
+			ForbidIssue:   []string{"FULL_TABLE_SCAN"},
 		}
 		runRealDBAuditCase(t, env, c)
 	})
@@ -193,8 +236,9 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_age_or_same ON users",
 			},
-			SQL:         "SELECT id FROM users WHERE age = 20 OR age = 21",
-			ForbidIssue: []string{"FULL_TABLE_SCAN"},
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE age = 20 OR age = 21",
+			ForbidIssue:   []string{"FULL_TABLE_SCAN"},
 		}
 		runRealDBAuditCase(t, env, c)
 	})
@@ -209,7 +253,8 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_age_or_cross ON users",
 			},
-			SQL: "SELECT id FROM users WHERE age = 20 OR city = 'city_0001'",
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE age = 20 OR city = 'city_0001'",
 			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueFullTableScan,
 				Suggestions: []*optimizer.Suggestion{{
 					Actions: []*optimizer.SugAction{{
@@ -259,7 +304,8 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_created_at_or_and ON users",
 			},
-			SQL: "SELECT id FROM users WHERE (age = 20 OR age = 21) AND YEAR(created_at) = 2024",
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE (age = 20 OR age = 21) AND YEAR(created_at) = 2024",
 			ExpectIssue: []*optimizer.Issue{
 				{
 					Type: optimizer.IssueWhereIndexInvalidOp,
@@ -320,8 +366,9 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_city_val_type ON users",
 			},
-			SQL:         "SELECT id FROM users WHERE city = 123",
-			ForbidIssue: []string{"FULL_TABLE_SCAN"},
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE city = 123",
+			ForbidIssue:   []string{"FULL_TABLE_SCAN"},
 		}
 		runRealDBAuditCase(t, env, c)
 	})
@@ -368,7 +415,8 @@ func runRealDBAuditIndexWhereCases(t *testing.T, env *realDBAuditEnv) {
 			AfterSQL: []string{
 				"DROP INDEX idx_rt_users_created_at_func ON users",
 			},
-			SQL: "SELECT id FROM users WHERE YEAR(created_at) = 2024",
+			TouchedTables: []string{"users"},
+			SQL:           "SELECT id FROM users WHERE YEAR(created_at) = 2024",
 			ExpectIssue: []*optimizer.Issue{{
 				Type:    optimizer.IssueWhereIndexInvalidOp,
 				Message: "Function or operation on indexed column created_at will invalidate the index"}},
@@ -717,29 +765,43 @@ func runRealDBAuditSQLStyleCases(t *testing.T, env *realDBAuditEnv) {
 	})
 }
 
-func TestRealDBAuditIndexWhere(t *testing.T) {
-	env := mustNewRealDBAuditEnv(t)
-	runRealDBAuditIndexWhereCases(t, env)
+type realDBAuditSuite struct {
+	suite.Suite
+	env *realDBAuditEnv
 }
 
-func TestRealDBAuditSortGroup(t *testing.T) {
-	env := mustNewRealDBAuditEnv(t)
-	runRealDBAuditSortGroupCases(t, env)
+func (s *realDBAuditSuite) SetupSuite() {
+	s.env = mustNewRealDBAuditEnv(s.T())
 }
 
-func TestRealDBAuditJoin(t *testing.T) {
-	env := mustNewRealDBAuditEnv(t)
-	runRealDBAuditJoinCases(t, env)
+func (s *realDBAuditSuite) TearDownSuite() {
+	if s.env != nil {
+		s.env.Close()
+	}
 }
 
-func TestRealDBAuditSubquery(t *testing.T) {
-	env := mustNewRealDBAuditEnv(t)
-	runRealDBAuditSubqueryCases(t, env)
+func (s *realDBAuditSuite) TestIndexWhere() {
+	runRealDBAuditIndexWhereCases(s.T(), s.env)
 }
 
-func TestRealDBAuditSQLStyle(t *testing.T) {
-	env := mustNewRealDBAuditEnv(t)
-	runRealDBAuditSQLStyleCases(t, env)
+func (s *realDBAuditSuite) TestSortGroup() {
+	runRealDBAuditSortGroupCases(s.T(), s.env)
+}
+
+func (s *realDBAuditSuite) TestJoin() {
+	runRealDBAuditJoinCases(s.T(), s.env)
+}
+
+func (s *realDBAuditSuite) TestSubquery() {
+	runRealDBAuditSubqueryCases(s.T(), s.env)
+}
+
+func (s *realDBAuditSuite) TestSQLStyle() {
+	runRealDBAuditSQLStyleCases(s.T(), s.env)
+}
+
+func TestRealDBAuditSuite(t *testing.T) {
+	suite.Run(t, new(realDBAuditSuite))
 }
 
 func assertAuditCase(t *testing.T, c auditCase, result *optimizer.OptimizeResult) {
@@ -1039,9 +1101,6 @@ func mustOpenSQLDB(t *testing.T, dsn string) *sql.DB {
 
 	db, err := sql.Open("mysql", dsn)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = db.Close()
-	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -548,51 +548,6 @@ func unsafeBytesToString(b []byte) string {
 	return *(*string)(unsafe.Pointer(&b))
 }
 
-// describeSamplingMethod returns a human-readable description of the sampling method
-func describeSamplingMethod(samplingIndex *SamplingIndex, version util.MySQLVersion, samplingMethod SamplingMethod) string {
-	if samplingIndex == nil {
-		return "No index (full table scan)"
-	}
-
-	var method string
-
-	// Describe sampling algorithm
-	switch samplingMethod {
-	case SamplingMethodRandom:
-		if version.GEV8() {
-			method = "Random sampling (MySQL 8.0 Random Dive, 100 samples × 1000 rows)"
-		} else {
-			method = "Random sampling (MySQL 5.7 Random Dive, 20 samples × 1000 rows)"
-		}
-	case SamplingMethodSystematic:
-		if version.GEV8() {
-			method = "Systematic sampling (fixed intervals, 100 samples × 1000 rows)"
-		} else {
-			method = "Systematic sampling (fixed intervals, 20 samples × 1000 rows)"
-		}
-	default:
-		method = fmt.Sprintf("Unknown sampling method: %s", samplingMethod)
-	}
-
-	// Add index type info
-	if samplingIndex.LeadingColType() == ColumnDataTypeInt {
-		method += " using integer range queries"
-	} else {
-		method += " using offset-based sampling"
-	}
-
-	// Add index name
-	if samplingIndex.Name != "NO_INDEX" {
-		if samplingIndex.IsComposite {
-			method += fmt.Sprintf(" on composite index '%s'", samplingIndex.Name)
-		} else {
-			method += fmt.Sprintf(" on index '%s'", samplingIndex.Name)
-		}
-	}
-
-	return method
-}
-
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
 func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableStats) []*IndexStats {
 	indexes := make([]*IndexStats, 0, len(metadataIndexes))
