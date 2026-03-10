@@ -6,7 +6,6 @@ import (
 	"unicode"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -80,7 +79,6 @@ func (r *SubqueryRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 // checkAttachedSubqueries 检查附属子查询（依赖子查询、物化子查询）
 func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.ExplainQueryBlock) []*Issue {
 	var issues []*Issue
-	lang := ctx.Language
 
 	// 检查 attached_subqueries（相关子查询等）
 	for _, sub := range qb.AttachedSubqueries {
@@ -101,8 +99,8 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				Table:        tableName,
 				QueryBlockID: sub.Explain.SelectID,
 				PlanPath:     "query_block.attached_subqueries",
-				Message:      locale.Localize(lang, OptDependentSubqueryMessage, nil),
-				Detail:       locale.Localize(lang, OptDependentSubqueryDetail, nil),
+				Message:      ctx.Localize(OptDependentSubqueryMessage, nil),
+				Detail:       ctx.Localize(OptDependentSubqueryDetail, nil),
 			})
 		}
 
@@ -120,10 +118,10 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 					Table:        tableName,
 					QueryBlockID: sub.Explain.SelectID,
 					PlanPath:     "query_block.attached_subqueries",
-					Message: locale.Localize(lang, OptExpensiveMaterializeMessage, map[string]any{
+					Message: ctx.Localize(OptExpensiveMaterializeMessage, map[string]any{
 						"Cost": fmt.Sprintf("%.2f", sub.Explain.CostInfo.QueryCost),
 					}),
-					Detail: locale.Localize(lang, OptExpensiveMaterializeDetail, nil),
+					Detail: ctx.Localize(OptExpensiveMaterializeDetail, nil),
 				})
 			}
 		}
@@ -146,8 +144,8 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				Table:        tableName,
 				QueryBlockID: sub.Explain.SelectID,
 				PlanPath:     "query_block.select_list_subqueries",
-				Message:      locale.Localize(lang, OptSelectListDependentSubqueryMessage, nil),
-				Detail:       locale.Localize(lang, OptSelectListDependentSubqueryDetail, nil),
+				Message:      ctx.Localize(OptSelectListDependentSubqueryMessage, nil),
+				Detail:       ctx.Localize(OptSelectListDependentSubqueryDetail, nil),
 			})
 		}
 	}
@@ -161,8 +159,6 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 	if sel == nil || sel.Where == nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 	walkWhereExpr(sel.Where, func(expr parser.ExprNode) {
 		inExpr, ok := expr.(*parser.PatternInExpr)
@@ -195,10 +191,10 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 			Clause:   "WHERE",
 			Table:    tableName,
 			Columns:  []string{col.GetColumnNameO()},
-			Message: locale.Localize(lang, OptSubqueryToJoinMessage, map[string]any{
+			Message: ctx.Localize(OptSubqueryToJoinMessage, map[string]any{
 				"Table": tableName, "Column": col.GetColumnNameO(),
 			}),
-			Detail: locale.Localize(lang, OptSubqueryToJoinDetail, nil),
+			Detail: ctx.Localize(OptSubqueryToJoinDetail, nil),
 		})
 	})
 
@@ -214,8 +210,6 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 	if sel := getSelectStmt(ctx); sel != nil {
 		tableName = extractFirstTableName(sel)
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 
 	for _, where := range collectWhereExprs(ctx.Stmt) {
@@ -236,25 +230,25 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				Table:       tableName,
 				ExplainLine: -1,
 				ExprSQL:     item.subqueryText,
-				Message:     locale.Localize(lang, OptWhereScalarSubqueryMessage, args),
-				Detail:      locale.Localize(lang, OptWhereScalarSubqueryDetail, args),
+				Message:     ctx.Localize(OptWhereScalarSubqueryMessage, args),
+				Detail:      ctx.Localize(OptWhereScalarSubqueryDetail, args),
 			}
 			issues = append(issues, issue)
 
-			actionSQL := locale.Localize(lang, OptSugWhereScalarSubqueryActionSQL, map[string]any{
+			actionSQL := ctx.Localize(OptSugWhereScalarSubqueryActionSQL, map[string]any{
 				"Op":       item.op,
 				"Subquery": item.subqueryText,
 			})
 			issue.Suggestions = append(issue.Suggestions, &Suggestion{
 				ID:      nextSuggestionID(),
 				IssueID: issue.ID,
-				Message: locale.Localize(lang, OptSugWhereScalarSubqueryMessage, nil),
+				Message: ctx.Localize(OptSugWhereScalarSubqueryMessage, nil),
 				Actions: []*SugAction{{
 					Type:    SugRewriteSQL,
 					SQL:     actionSQL,
-					Message: locale.Localize(lang, OptSugWhereScalarSubqueryActionMessage, nil),
+					Message: ctx.Localize(OptSugWhereScalarSubqueryActionMessage, nil),
 				}},
-				Reason:   locale.Localize(lang, OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op}),
+				Reason:   ctx.Localize(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op}),
 				Priority: r.GetPriority(IssueWhereScalarSubquery, 5),
 			})
 		}
@@ -287,24 +281,24 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					Table:       tableName,
 					ExplainLine: -1,
 					ExprSQL:     subText,
-					Message:     locale.Localize(lang, OptSelectScalarSubqueryMessage, args),
-					Detail:      locale.Localize(lang, OptSelectScalarSubqueryDetail, args),
+					Message:     ctx.Localize(OptSelectScalarSubqueryMessage, args),
+					Detail:      ctx.Localize(OptSelectScalarSubqueryDetail, args),
 				}
 				issues = append(issues, issue)
 
-				actionSQL := locale.Localize(lang, OptSugSelectScalarSubqueryActionSQL, map[string]any{
+				actionSQL := ctx.Localize(OptSugSelectScalarSubqueryActionSQL, map[string]any{
 					"Subquery": subText,
 				})
 				issue.Suggestions = append(issue.Suggestions, &Suggestion{
 					ID:      nextSuggestionID(),
 					IssueID: issue.ID,
-					Message: locale.Localize(lang, OptSugSelectScalarSubqueryMessage, nil),
+					Message: ctx.Localize(OptSugSelectScalarSubqueryMessage, nil),
 					Actions: []*SugAction{{
 						Type:    SugRewriteSQL,
 						SQL:     actionSQL,
-						Message: locale.Localize(lang, OptSugSelectScalarSubqueryActionMessage, nil),
+						Message: ctx.Localize(OptSugSelectScalarSubqueryActionMessage, nil),
 					}},
-					Reason:   locale.Localize(lang, OptSugSelectScalarSubqueryReason, nil),
+					Reason:   ctx.Localize(OptSugSelectScalarSubqueryReason, nil),
 					Priority: r.GetPriority(IssueSelectScalarSubquery, 5),
 				})
 			}
@@ -790,8 +784,6 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 	if depth <= maxDepth {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := ""
 	if sel := getSelectStmt(ctx); sel != nil {
 		tableName = extractFirstTableName(sel)
@@ -809,8 +801,8 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 		Clause:      "SUBQUERY",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptMaxNestedSubqueryMessage, args),
-		Detail:      locale.Localize(lang, OptMaxNestedSubqueryDetail, nil),
+		Message:     ctx.Localize(OptMaxNestedSubqueryMessage, args),
+		Detail:      ctx.Localize(OptMaxNestedSubqueryDetail, nil),
 	}}
 }
 
@@ -832,8 +824,6 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 	if count <= maxCount {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := ""
 	if sel := getSelectStmt(ctx); sel != nil {
 		tableName = extractFirstTableName(sel)
@@ -851,8 +841,8 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 		Clause:      "SUBQUERY",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptMaxSubqueryCountMessage, args),
-		Detail:      locale.Localize(lang, OptMaxSubqueryCountDetail, nil),
+		Message:     ctx.Localize(OptMaxSubqueryCountMessage, args),
+		Detail:      ctx.Localize(OptMaxSubqueryCountDetail, nil),
 	}}
 }
 
@@ -861,8 +851,6 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 	if ctx.Stmt == nil || ctx.TableInfos == nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 
 	for _, where := range collectWhereExprs(ctx.Stmt) {
@@ -935,8 +923,8 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 					Columns:     []string{colNameO},
 					ExplainLine: -1,
 					ExprSQL:     "NOT IN (subquery)",
-					Message:     locale.Localize(lang, OptNotInNullableColumnMessage, args),
-					Detail:      locale.Localize(lang, OptNotInNullableColumnDetail, nil),
+					Message:     ctx.Localize(OptNotInNullableColumnMessage, args),
+					Detail:      ctx.Localize(OptNotInNullableColumnDetail, nil),
 				})
 			}
 		})

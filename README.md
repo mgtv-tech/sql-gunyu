@@ -13,6 +13,7 @@
 
 - `ExplainSQL`：返回标准 EXPLAIN 行信息（适合展示执行计划）
 - `Audit`：返回完整诊断结果（问题、建议、代价对比等）
+- `AnalyzeAST`：纯静态分析（无需数据库连接）
 - 可配置规则阈值、禁用规则、覆盖严重级别与建议优先级
 - 支持多语言文案（默认英文，可切换中文）
 
@@ -38,6 +39,7 @@ import (
 	"fmt"
 	"log"
 
+	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 )
 
@@ -45,8 +47,17 @@ func main() {
 	ctx := context.Background()
 	dsn := "root:root@tcp(127.0.0.1:3306)/test?charset=utf8mb4&parseTime=True&loc=Local"
 
+	catalog, err := sqlgunyu.NewCatalog(
+		sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+		sqlgunyu.WithLanguages("zh", "en"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	agent, err := mysql.NewAgent(ctx, dsn,
-		mysql.WithLanguage("zh"), // 文案语言: "en" / "zh"
+		mysql.WithLocaleCatalog(catalog),
+		mysql.WithDefaultLanguage("en"),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -56,7 +67,7 @@ func main() {
 	sql := `SELECT * FROM users WHERE city LIKE '%York%' LIMIT 1000`
 
 	// 1) 执行计划分析
-	exp, err := agent.ExplainSQL(ctx, sql)
+	exp, err := agent.ExplainSQL(ctx, sql, mysql.WithRequestLanguage("zh"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -64,7 +75,7 @@ func main() {
 	fmt.Println("explain rows:", len(exp.ExplainRows))
 
 	// 2) 审计与优化建议
-	result, err := agent.Audit(ctx, sql)
+	result, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -76,6 +87,13 @@ func main() {
 			}
 		}
 	}
+
+	// 3) 纯 AST 静态分析（无需数据库连接）
+	astResult, err := agent.AnalyzeAST(ctx, sql, mysql.WithRequestLanguage("zh"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("ast issues:", len(astResult.Issues))
 }
 ```
 
@@ -95,7 +113,7 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
 ### 2. 执行计划分析
 
 ```go
-func (a *Agent) ExplainSQL(ctx context.Context, sql string) (*SQLExplainResult, error)
+func (a *Agent) ExplainSQL(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error)
 ```
 
 返回：
@@ -106,7 +124,7 @@ func (a *Agent) ExplainSQL(ctx context.Context, sql string) (*SQLExplainResult, 
 ### 3. SQL 审计（核心）
 
 ```go
-func (a *Agent) Audit(ctx context.Context, sql string) (*optimizer.OptimizeResult, error)
+func (a *Agent) Audit(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
 ```
 
 返回核心字段：
@@ -115,7 +133,18 @@ func (a *Agent) Audit(ctx context.Context, sql string) (*optimizer.OptimizeResul
 - `global_cost`：基于建议后的全局代价对比（如可计算）
 - `tables_analyzed`：参与分析的表
 
-### 4. 释放连接
+### 4. 纯 AST 静态分析
+
+```go
+func (a *Agent) AnalyzeAST(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+```
+
+说明：
+- 不依赖数据库连接
+- 复用当前 `Agent` 的 catalog 和默认语言
+- 支持通过 `WithRequestLanguage(...)` 覆盖单次响应语言
+
+### 5. 释放连接
 
 ```go
 func (a *Agent) Close()
@@ -123,12 +152,16 @@ func (a *Agent) Close()
 
 ## Option 配置项
 
-- `mysql.WithLanguage(lang string)`：文案语言，`"en"` / `"zh"`
+- `mysql.WithDefaultLanguage(lang string)`：设置 Agent 默认语言
+- `mysql.WithLanguage(lang string)`：兼容别名（不推荐，新代码请使用 `WithDefaultLanguage`）
+- `mysql.WithTranslationFiles(files ...string)`：为当前 Agent 加载翻译文件（Agent 级隔离）
+- `mysql.WithLocaleCatalog(cat *i18n.Catalog)`：注入自定义翻译目录
 - `mysql.WithSchema(schema string)`：显式指定 schema（DSN 无 DBName 时建议设置）
 - `mysql.WithCharset(charset string)`：覆盖字符集
 - `mysql.WithCollation(collation string)`：覆盖排序规则
 - `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
 - `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
+- `mysql.WithRequestLanguage(lang string)`：覆盖单次 `ExplainSQL` / `Audit` 的响应语言
 
 ## 自定义规则与阈值
 
@@ -149,26 +182,49 @@ agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 
 ## 多语言说明
 
-默认文案为英文。若需要中文翻译文件，可在程序启动时加载：
+默认文案为英文。推荐在进程启动时用根包初始化支持的数据库与语言，再把 catalog 注入给具体 Agent：
+
+```go
+catalog, err := sqlgunyu.NewCatalog(
+	sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+	sqlgunyu.WithLanguages("en", "zh"),
+)
+
+agent, err := mysql.NewAgent(ctx, dsn,
+	mysql.WithLocaleCatalog(catalog),
+	mysql.WithDefaultLanguage("en"),
+)
+
+resultZH, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
+resultEN, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("en"))
+```
+
+说明：
+- `sqlgunyu.NewCatalog(...)` 会按 `common -> 方言 -> 自定义覆盖` 的顺序加载
+- 一个 `Agent` 可以挂载支持多语言的同一个 catalog
+- 多语言场景不需要为每种语言创建一个 `Agent`
+- 真正输出哪种语言，在单次请求里通过 `WithRequestLanguage(...)` 决定
+- 如果请求未指定语言，则回退到 `WithDefaultLanguage(...)`，最后回退英文
+- 若语言未命中翻译，会回退到内置英文文案
+
+兼容用法仍然保留：
 
 ```go
 import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 
-_ = locale.LoadTranslateFile("pkg/mysql/locale/active.zh.toml")
+_ = locale.LoadTranslateFile("locales/common/zh.toml")
+_ = locale.LoadTranslateFile("locales/mysql/zh.toml")
 ```
 
-然后使用：
-
-```go
-mysql.WithLanguage("zh")
-```
+但这属于全局加载方式，不推荐在多 Agent / 多租户场景继续使用
 
 ## 常见问题
 
 ### 1. 必须连数据库吗？
 
 - `ExplainSQL` / `Audit` 都需要数据库连接（会执行 EXPLAIN）
-- 若只做纯 AST 静态分析，可直接使用 `optimizer.NewOptimizer().AnalyzeAST(...)`
+- 若只做纯 AST 静态分析，优先使用 `agent.AnalyzeAST(...)`
+- `optimizer.NewOptimizer().AnalyzeAST(...)` 属于底层高级接口；若需要多语言 catalog，可传 `optimizer.WithAnalyzeCatalog(...)`
 
 ### 2. DSN 没带库名会怎样？
 

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
 // simpleIndexSuggestion 基于 issue 列信息生成简单索引建议
@@ -15,8 +15,6 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 	if len(indexCols) == 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	indexName := generateIndexName(tableName, indexCols)
 	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)", indexName, tableName, strings.Join(indexCols, ", "))
 	var basis string
@@ -29,16 +27,16 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		ID:      nextSuggestionID(),
 		IssueID: issue.ID,
 		Table:   tableName,
-		Message: locale.Localize(lang, OptSugSimpleIndexMessage, map[string]any{
+		Message: ctx.Localize(OptSugSimpleIndexMessage, map[string]any{
 			"Columns": strings.Join(indexCols, ", "),
 		}),
 		Basis: basis,
 		Actions: []*SugAction{{
 			Type:    SugCreateIndex,
 			SQL:     actionSQL,
-			Message: locale.Localize(lang, OptSugCreateIndexActionMessage, map[string]any{"IndexName": indexName, "Table": tableName}),
+			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]any{"IndexName": indexName, "Table": tableName}),
 		}},
-		Reason:       locale.Localize(lang, OptSugSimpleIndexReason, nil),
+		Reason:       ctx.Localize(OptSugSimpleIndexReason, nil),
 		Priority:     calculatePriority(issue),
 		IndexColumns: indexCols,
 	}}
@@ -77,8 +75,6 @@ func suggestSubqueryToJoin(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
 	if len(issue.Columns) == 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := issue.Table
 	colName := issue.Columns[0]
 
@@ -93,20 +89,19 @@ func suggestSubqueryToJoin(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
 		ID:      nextSuggestionID(),
 		IssueID: issue.ID,
 		Table:   tableName,
-		Message: locale.Localize(lang, OptSugSubqueryToJoinMessage, nil),
+		Message: ctx.Localize(OptSugSubqueryToJoinMessage, nil),
 		Actions: []*SugAction{{
 			Type:    SugRewriteSQL,
 			SQL:     actionSQL,
-			Message: locale.Localize(lang, OptSugSubqueryToJoinActionMessage, nil),
+			Message: ctx.Localize(OptSugSubqueryToJoinActionMessage, nil),
 		}},
-		Reason:   locale.Localize(lang, OptSugSubqueryToJoinReason, nil),
+		Reason:   ctx.Localize(OptSugSubqueryToJoinReason, nil),
 		Priority: 5,
 	}}
 }
 
 // suggestLargeOffsetRewrite 大偏移量 LIMIT 改写建议
 func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
-	lang := ctx.Language
 	tableName := issue.Table
 	if tableName == "" {
 		return nil
@@ -127,13 +122,13 @@ func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion 
 		ID:      nextSuggestionID(),
 		IssueID: issue.ID,
 		Table:   tableName,
-		Message: locale.Localize(lang, OptSugDeferredJoinMessage, nil),
+		Message: ctx.Localize(OptSugDeferredJoinMessage, nil),
 		Actions: []*SugAction{{
 			Type:    SugRewriteSQL,
 			SQL:     deferredDemo,
-			Message: locale.Localize(lang, OptSugDeferredJoinActionMessage, nil),
+			Message: ctx.Localize(OptSugDeferredJoinActionMessage, nil),
 		}},
-		Reason:   locale.Localize(lang, OptSugDeferredJoinReason, nil),
+		Reason:   ctx.Localize(OptSugDeferredJoinReason, nil),
 		Priority: 8,
 	})
 
@@ -143,14 +138,14 @@ func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion 
 		ID:      nextSuggestionID(),
 		IssueID: issue.ID,
 		Table:   tableName,
-		Message: locale.Localize(lang, OptSugCursorPageMessage, nil),
+		Message: ctx.Localize(OptSugCursorPageMessage, nil),
 		Actions: []*SugAction{{
 			Type:    SugRewriteSQL,
 			SQL:     cursorDemo,
-			Message: locale.Localize(lang, OptSugCursorPageActionMessage, nil),
+			Message: ctx.Localize(OptSugCursorPageActionMessage, nil),
 		}},
-		Reason:   locale.Localize(lang, OptSugCursorPageReason, nil),
-		Risk:     locale.Localize(lang, OptSugCursorPageRisk, nil),
+		Reason:   ctx.Localize(OptSugCursorPageReason, nil),
+		Risk:     ctx.Localize(OptSugCursorPageRisk, nil),
 		Priority: 7,
 	})
 
@@ -290,7 +285,7 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 	// 5. 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
 	isLowImprovement := improvement < ctx.Config.MinImprovementPercent
 	if isLowImprovement {
-		markLowImprovementSuggestion(sug, ctx.Language, before, after, improvement, reduced, ctx.Config)
+		markLowImprovementSuggestion(sug, ctx.Catalog, ctx.Language, before, after, improvement, reduced, ctx.Config)
 	}
 
 	// 6. 附加代价对比
@@ -307,15 +302,14 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 	}
 
 	// 8. 索引列数和表索引数量的风险提示
-	lang := ctx.Language
 	if len(indexCols) > 6 {
-		sug.Risk = appendRisk(sug.Risk, locale.Localize(lang, OptCostTooManyIndexCols, map[string]interface{}{
+		sug.Risk = appendRisk(sug.Risk, ctx.Localize(OptCostTooManyIndexCols, map[string]interface{}{
 			"Count": len(indexCols),
 		}))
 		sug.Priority--
 	}
 	if tableInfo.Indexes != nil && len(tableInfo.Indexes) > ctx.Config.MaxIndexesPerTable {
-		sug.Risk = appendRisk(sug.Risk, locale.Localize(lang, OptCostTooManyIndexes, map[string]interface{}{
+		sug.Risk = appendRisk(sug.Risk, ctx.Localize(OptCostTooManyIndexes, map[string]interface{}{
 			"Count": len(tableInfo.Indexes),
 		}))
 	}
@@ -387,7 +381,7 @@ func appendRisk(existing string, msg string) string {
 
 // markLowImprovementSuggestion 将 suggestion 标记为低效建议，降低优先级并追加细粒度原因
 // 保留原始 Message 和 Reason（如覆盖索引信息、ESR/ERS 策略等），在其后追加低效说明
-func markLowImprovementSuggestion(sug *Suggestion, lang string,
+func markLowImprovementSuggestion(sug *Suggestion, catalog *sqli18n.Catalog, lang string,
 	before, after *CostSnapshot, improvement, reduced float64, config *OptimizeConfig) {
 
 	sug.Priority = 1
@@ -396,9 +390,9 @@ func markLowImprovementSuggestion(sug *Suggestion, lang string,
 	// improvement <= 0 表示加索引后代价反而更高或持平，使用"无效果"描述
 	var lowMsg string
 	if improvement <= 0 {
-		lowMsg = locale.Localize(lang, OptSugIndexNoImprovementMessage, nil)
+		lowMsg = sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexNoImprovementMessage, nil)
 	} else {
-		lowMsg = locale.Localize(lang, OptSugIndexLowImprovementMessage, nil)
+		lowMsg = sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexLowImprovementMessage, nil)
 	}
 	if sug.Message != "" {
 		sug.Message = sug.Message + " (" + lowMsg + ")"
@@ -409,28 +403,28 @@ func markLowImprovementSuggestion(sug *Suggestion, lang string,
 	// 构建细粒度原因
 	var lowReasons []string
 	if improvement <= 0 {
-		lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexNoImprovementReason, map[string]interface{}{
+		lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexNoImprovementReason, map[string]interface{}{
 			"Improvement": fmt.Sprintf("%.1f", -improvement),
 		}))
 	} else {
-		lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexLowImprovementReason, map[string]interface{}{
+		lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexLowImprovementReason, map[string]interface{}{
 			"Improvement": fmt.Sprintf("%.1f", improvement),
 			"Threshold":   fmt.Sprintf("%.0f", config.MinImprovementPercent),
 		}))
 	}
 	if before != nil && after != nil {
 		if before.AccessMethod == after.AccessMethod {
-			lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexAccessMethodUnchanged, map[string]interface{}{
+			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexAccessMethodUnchanged, map[string]interface{}{
 				"Method": before.AccessMethod,
 			}))
 		}
 		if reduced < config.MinRowsReducedPercent {
-			lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexRowsNotReduced, map[string]interface{}{
+			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexRowsNotReduced, map[string]interface{}{
 				"RowsReduced": fmt.Sprintf("%.1f", reduced),
 			}))
 		}
 		if before.NeedsSorting && after.NeedsSorting {
-			lowReasons = append(lowReasons, locale.Localize(lang, OptSugIndexStillNeedsSorting, nil))
+			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexStillNeedsSorting, nil))
 		}
 	}
 

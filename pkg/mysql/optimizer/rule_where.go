@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -144,8 +143,6 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 
-	lang := ctx.Language
-
 	// 遍历所有 SELECT（包括子查询）
 	visitor := &selectStmtCollector{}
 	sel.Accept(visitor)
@@ -157,7 +154,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 			tableName := extractTableNameFromNode(s.From.TableRefs.Left)
 			if tableName != "" {
 				severity := r.GetSeverity(IssueWhereNoWhere, SeverityWarning)
-				detail := locale.Localize(lang, OptWhereNoWhereDetail, nil)
+				detail := ctx.Localize(OptWhereNoWhereDetail, nil)
 
 				if ctx.TableInfos != nil {
 					tableNameL := strings.ToLower(tableName)
@@ -167,10 +164,10 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 						args := map[string]any{"Table": tableName, "Rows": rows}
 						if rows > 0 && rows < threshold {
 							severity = SeverityNotice
-							detail = locale.Localize(lang, OptWhereNoWhereSmallTableDetail, args)
+							detail = ctx.Localize(OptWhereNoWhereSmallTableDetail, args)
 						} else if rows >= threshold {
 							severity = SeverityError
-							detail = locale.Localize(lang, OptWhereNoWhereLargeTableDetail, args)
+							detail = ctx.Localize(OptWhereNoWhereLargeTableDetail, args)
 						}
 					}
 				}
@@ -184,7 +181,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 					Clause:      "WHERE",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereNoWhereMessage, nil),
+					Message:     ctx.Localize(OptWhereNoWhereMessage, nil),
 					Detail:      detail,
 				})
 			}
@@ -221,8 +218,8 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 					Clause:      "WHERE",
 					ExplainLine: -1,
 					ExprSQL:     "LIKE " + datum,
-					Message:     locale.Localize(ctx.Language, OptWhereLikeFuzzyMatchMessage, nil),
-					Detail:      locale.Localize(ctx.Language, OptWhereLikeFuzzyMatchDetail, nil),
+					Message:     ctx.Localize(OptWhereLikeFuzzyMatchMessage, nil),
+					Detail:      ctx.Localize(OptWhereLikeFuzzyMatchDetail, nil),
 				}
 				applyIssueFromExpr(issue, like.Expr, "WHERE")
 				issues = append(issues, issue)
@@ -238,8 +235,8 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 					Clause:      "WHERE",
 					ExplainLine: -1,
 					ExprSQL:     "LIKE " + datum,
-					Message:     locale.Localize(ctx.Language, OptWhereLikeNoWildcardMessage, nil),
-					Detail:      locale.Localize(ctx.Language, OptWhereLikeNoWildcardDetail, nil),
+					Message:     ctx.Localize(OptWhereLikeNoWildcardMessage, nil),
+					Detail:      ctx.Localize(OptWhereLikeNoWildcardDetail, nil),
 				}
 				applyIssueFromExpr(issue, like.Expr, "WHERE")
 				issues = append(issues, issue)
@@ -252,7 +249,6 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 
 // checkCompareNull 检查 column = NULL
 func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	lang := ctx.Language
 	var issues []*Issue
 
 	for _, where := range whereExprs {
@@ -289,8 +285,8 @@ func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []pars
 						Clause:      "WHERE",
 						ExplainLine: -1,
 						ExprSQL:     "NULL comparison",
-						Message:     locale.Localize(lang, OptWhereCompareNullMessage, nil),
-						Detail:      locale.Localize(lang, OptWhereCompareNullDetail, nil),
+						Message:     ctx.Localize(OptWhereCompareNullMessage, nil),
+						Detail:      ctx.Localize(OptWhereCompareNullDetail, nil),
 					}
 					applyIssueFromExpr(issue, boe.L, "WHERE")
 					applyIssueFromExpr(issue, boe.R, "WHERE")
@@ -308,8 +304,6 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 	if sel == nil || sel.Where == nil || sel.From == nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	stop := false
 
 	var traverse func(node parser.ExprNode) map[string]struct{}
@@ -389,8 +383,8 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 			Clause:      "WHERE",
 			Table:       extractFirstTableName(sel),
 			ExplainLine: -1,
-			Message:     locale.Localize(lang, OptWhereOrDiffTableMessage, nil),
-			Detail:      locale.Localize(lang, OptWhereOrDiffTableDetail, nil),
+			Message:     ctx.Localize(OptWhereOrDiffTableMessage, nil),
+			Detail:      ctx.Localize(OptWhereOrDiffTableDetail, nil),
 		}}
 	}
 	return nil
@@ -398,7 +392,6 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 
 // checkOpOnColumn 条件列上有函数/运算
 func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	lang := ctx.Language
 	var issues []*Issue
 
 	for _, where := range whereExprs {
@@ -416,8 +409,8 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 							Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
 							Clause:      "WHERE",
 							ExplainLine: -1,
-							Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
-							Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
+							Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+							Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
 						}
 						applyIssueFromExpr(issue, col, "WHERE")
 						issues = append(issues, issue)
@@ -447,8 +440,8 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 						Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
 						Clause:      "WHERE",
 						ExplainLine: -1,
-						Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
-						Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
+						Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+						Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
 					}
 					applyIssueFromExpr(issue, colExpr, "WHERE")
 					issues = append(issues, issue)
@@ -467,8 +460,8 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 						Severity:    r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice),
 						Clause:      "WHERE",
 						ExplainLine: -1,
-						Message:     locale.Localize(lang, OptWhereOpOnColumnMessage, args),
-						Detail:      locale.Localize(lang, OptWhereOpOnColumnDetail, args),
+						Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+						Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
 					}
 					applyIssueFromExpr(issue, col, "WHERE")
 					issues = append(issues, issue)
@@ -481,7 +474,6 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 
 // checkIndexInvalidNot NOT 操作符检查
 func (r *WhereAuditRule) checkIndexInvalidNot(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	lang := ctx.Language
 	var issues []*Issue
 	found := false
 
@@ -532,8 +524,8 @@ func (r *WhereAuditRule) checkIndexInvalidNot(ctx *AnalyzeContext, whereExprs []
 			Clause:      "WHERE",
 			Table:       tableName,
 			ExplainLine: -1,
-			Message:     locale.Localize(lang, OptWhereIndexInvalidNotMessage, nil),
-			Detail:      locale.Localize(lang, OptWhereIndexInvalidNotDetail, nil),
+			Message:     ctx.Localize(OptWhereIndexInvalidNotMessage, nil),
+			Detail:      ctx.Localize(OptWhereIndexInvalidNotDetail, nil),
 		})
 	}
 	return issues
@@ -562,8 +554,8 @@ func (r *WhereAuditRule) checkIndexInvalidOp(ctx *AnalyzeContext, whereExprs []p
 				Severity:    r.GetSeverity(IssueWhereIndexInvalidOp, SeverityWarning),
 				Clause:      "WHERE",
 				ExplainLine: -1,
-				Message:     locale.Localize(ctx.Language, OptWhereIndexInvalidOpMessage, args),
-				Detail:      locale.Localize(ctx.Language, OptWhereIndexInvalidOpDetail, args),
+				Message:     ctx.Localize(OptWhereIndexInvalidOpMessage, args),
+				Detail:      ctx.Localize(OptWhereIndexInvalidOpDetail, args),
 			}
 			applyIssueFromExpr(issue, col, "WHERE")
 			issues = append(issues, issue)
@@ -621,7 +613,6 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 	if checkHasIndex && ctx.HasExplain() && ctx.IsEnabled("table_index") {
 		checkHasIndex = false
 	}
-	lang := ctx.Language
 
 	var issues []*Issue
 
@@ -662,8 +653,8 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
 					Clause:      "WHERE",
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereCheckIndexValTypeMessage, args),
-					Detail:      locale.Localize(lang, OptWhereCheckIndexValTypeDetail, args),
+					Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),
+					Detail:      ctx.Localize(OptWhereCheckIndexValTypeDetail, args),
 				}
 				applyIssueFromExpr(issue, colExpr, "WHERE")
 				issues = append(issues, issue)
@@ -691,8 +682,8 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
 					Clause:      "WHERE",
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereCheckIndexValTypeMessage, args),
-					Detail:      locale.Localize(lang, OptWhereCheckIndexValTypeDetail, args),
+					Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),
+					Detail:      ctx.Localize(OptWhereCheckIndexValTypeDetail, args),
 				}
 				applyIssueFromExpr(issue, colExpr, "WHERE")
 				applyIssueFromExpr(issue, colB, "WHERE")
@@ -896,8 +887,8 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Type:        IssueWhereCheckHasIndex,
 					Severity:    r.GetSeverity(IssueWhereCheckHasIndex, SeverityWarning),
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereCheckHasIndexMessage, args),
-					Detail:      locale.Localize(lang, OptWhereCheckHasIndexDetail, args),
+					Message:     ctx.Localize(OptWhereCheckHasIndexMessage, args),
+					Detail:      ctx.Localize(OptWhereCheckHasIndexDetail, args),
 				})
 			}
 		}
@@ -916,8 +907,6 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 	if ctx.Stmt == nil || ctx.TableInfos == nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := ""
 	if sel := getSelectStmt(ctx); sel != nil {
 		tableName = extractFirstTableName(sel)
@@ -1064,8 +1053,8 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Clause:      "WHERE",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptWhereCombineIndexLeftNotEqMessage, nil),
-				Detail:      locale.Localize(lang, OptWhereCombineIndexLeftNotEqDetail, nil),
+				Message:     ctx.Localize(OptWhereCombineIndexLeftNotEqMessage, nil),
+				Detail:      ctx.Localize(OptWhereCombineIndexLeftNotEqDetail, nil),
 			})
 		}
 		if len(matchPosNot0Indexes) > 0 && len(matchPos0Indexes) == 0 {
@@ -1078,8 +1067,8 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Clause:      "WHERE",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptWhereCombineIndexLeftMessage, nil),
-				Detail:      locale.Localize(lang, OptWhereCombineIndexLeftDetail, nil),
+				Message:     ctx.Localize(OptWhereCombineIndexLeftMessage, nil),
+				Detail:      ctx.Localize(OptWhereCombineIndexLeftDetail, nil),
 			})
 		}
 	}

@@ -4,7 +4,6 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -50,7 +49,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					Severity: SeverityNotice,
 					Clause:   "PLAN",
 					Table:    tableNameO,
-					Message: locale.Localize(ctx.Language, OptSmallTableWarning, map[string]any{
+					Message: ctx.Localize(OptSmallTableWarning, map[string]any{
 						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
 					}),
 				}
@@ -58,7 +57,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					ID:      nextSuggestionID(),
 					IssueID: issueID,
 					Table:   tableNameO,
-					Message: locale.Localize(ctx.Language, OptSmallTableWarning, map[string]any{
+					Message: ctx.Localize(OptSmallTableWarning, map[string]any{
 						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
 					}),
 					Priority: 1,

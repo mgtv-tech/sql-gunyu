@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -73,8 +72,6 @@ func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 	if count <= maxCount {
 		return nil
 	}
-
-	lang := ctx.Language
 	params := map[string]any{
 		"JoinTableCount":    count,
 		"MaxJoinTableCount": maxCount,
@@ -87,8 +84,8 @@ func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 		Severity:    r.GetSeverity(IssueJoinMaxTable, SeverityWarning),
 		Clause:      "JOIN",
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptJoinMaxTableMessage, params),
-		Detail:      locale.Localize(lang, OptJoinMaxTableDetail, nil),
+		Message:     ctx.Localize(OptJoinMaxTableMessage, params),
+		Detail:      ctx.Localize(OptJoinMaxTableDetail, nil),
 	}}
 }
 
@@ -142,8 +139,6 @@ func (r *JoinStaticRule) checkCrossSchema(ctx *AnalyzeContext, sel *parser.Selec
 		schemas = append(schemas, schema)
 	}
 	sort.Strings(schemas)
-
-	lang := ctx.Language
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
 		Source:      SourceAST,
@@ -153,10 +148,10 @@ func (r *JoinStaticRule) checkCrossSchema(ctx *AnalyzeContext, sel *parser.Selec
 		Clause:      "JOIN",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
-		Message: locale.Localize(lang, OptJoinCrossSchemaMessage, map[string]any{
+		Message: ctx.Localize(OptJoinCrossSchemaMessage, map[string]any{
 			"Schemas": strings.Join(schemas, ", "),
 		}),
-		Detail: locale.Localize(lang, OptJoinCrossSchemaDetail, nil),
+		Detail: ctx.Localize(OptJoinCrossSchemaDetail, nil),
 	}}
 }
 
@@ -254,8 +249,6 @@ func (r *JoinStaticRule) checkNoCondition(ctx *AnalyzeContext, sel *parser.Selec
 	if sel.From.TableRefs.On != nil || len(sel.From.TableRefs.Using) > 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -266,8 +259,8 @@ func (r *JoinStaticRule) checkNoCondition(ctx *AnalyzeContext, sel *parser.Selec
 		Clause:      "JOIN_ON",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptJoinNoConditionMessage, nil),
-		Detail:      locale.Localize(lang, OptJoinNoConditionDetail, nil),
+		Message:     ctx.Localize(OptJoinNoConditionMessage, nil),
+		Detail:      ctx.Localize(OptJoinNoConditionDetail, nil),
 	}}
 }
 
@@ -283,7 +276,6 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 
 	for _, col := range visitor.columns {
 		if col.Table.L == "" {
-			lang := ctx.Language
 			return []*Issue{{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -293,8 +285,8 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 				Clause:      "JOIN_ON",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptJoinWhereColNoAliasMessage, nil),
-				Detail:      locale.Localize(lang, OptJoinWhereColNoAliasDetail, nil),
+				Message:     ctx.Localize(OptJoinWhereColNoAliasMessage, nil),
+				Detail:      ctx.Localize(OptJoinWhereColNoAliasDetail, nil),
 			}}
 		}
 	}
@@ -317,7 +309,6 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 			continue
 		}
 		if col.Name.Table.L == "" {
-			lang := ctx.Language
 			return []*Issue{{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -327,8 +318,8 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptJoinFieldNoAliasMessage, nil),
-				Detail:      locale.Localize(lang, OptJoinFieldNoAliasDetail, nil),
+				Message:     ctx.Localize(OptJoinFieldNoAliasMessage, nil),
+				Detail:      ctx.Localize(OptJoinFieldNoAliasDetail, nil),
 			}}
 		}
 	}
@@ -344,7 +335,6 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 
 	for _, field := range sel.Fields.Fields {
 		if field.WildCard != nil {
-			lang := ctx.Language
 			return []*Issue{{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -354,8 +344,8 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptJoinFieldWildcardMessage, nil),
-				Detail:      locale.Localize(lang, OptJoinFieldWildcardDetail, nil),
+				Message:     ctx.Localize(OptJoinFieldWildcardMessage, nil),
+				Detail:      ctx.Localize(OptJoinFieldWildcardDetail, nil),
 			}}
 		}
 	}
@@ -373,7 +363,6 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 	sel.From.TableRefs.On.Accept(visitor)
 
 	if len(visitor.cols) > 0 {
-		lang := ctx.Language
 		return []*Issue{{
 			ID:          nextIssueID("AST"),
 			Source:      SourceAST,
@@ -383,8 +372,8 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 			Clause:      "JOIN_ON",
 			Table:       tableName,
 			ExplainLine: -1,
-			Message:     locale.Localize(lang, OptJoinOnOpColMessage, nil),
-			Detail:      locale.Localize(lang, OptJoinOnOpColDetail, nil),
+			Message:     ctx.Localize(OptJoinOnOpColMessage, nil),
+			Detail:      ctx.Localize(OptJoinOnOpColDetail, nil),
 		}}
 	}
 	return nil
@@ -494,8 +483,6 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 	if len(clauses) == 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	var issues []*Issue
 
@@ -527,11 +514,11 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Table:       target.tableNameO,
 					Columns:     []string{columnO},
 					ExplainLine: -1,
-					Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
+					Message: ctx.Localize(OptJoinOnNotIndexASTMessage, map[string]any{
 						"Table":  target.tableNameO,
 						"Column": columnO,
 					}),
-					Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
+					Detail: ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
 				})
 			}
 		}
@@ -568,11 +555,11 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Table:       target.tableNameO,
 						Columns:     []string{usingColO},
 						ExplainLine: -1,
-						Message: locale.Localize(lang, OptJoinOnNotIndexASTMessage, map[string]any{
+						Message: ctx.Localize(OptJoinOnNotIndexASTMessage, map[string]any{
 							"Table":  target.tableNameO,
 							"Column": usingColO,
 						}),
-						Detail: locale.Localize(lang, OptJoinOnNotIndexASTDetail, nil),
+						Detail: ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
 					})
 				}
 			}
@@ -593,12 +580,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Table:       tableName,
 					Columns:     []string{usingColO},
 					ExplainLine: -1,
-					Message: locale.Localize(lang, OptJoinOnColTypeMismatchMessage, map[string]any{
+					Message: ctx.Localize(OptJoinOnColTypeMismatchMessage, map[string]any{
 						"Columns":   columnsText,
 						"LeftType":  leftCol.columnType,
 						"RightType": rightCol.columnType,
 					}),
-					Detail: locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
+					Detail: ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
 				})
 			}
 
@@ -613,12 +600,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Table:       tableName,
 					Columns:     []string{leftCol.columnNameO, rightCol.columnNameO},
 					ExplainLine: -1,
-					Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
+					Message: ctx.Localize(OptJoinOnColCharsetMismatchMessage, map[string]any{
 						"Columns":      columnsText,
 						"LeftCharset":  leftCol.characterSetName,
 						"RightCharset": rightCol.characterSetName,
 					}),
-					Detail: locale.Localize(lang, OptJoinOnColCharsetMismatchDetail, nil),
+					Detail: ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
 				})
 			}
 		}
@@ -656,12 +643,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Table:       tableName,
 						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},
 						ExplainLine: -1,
-						Message: locale.Localize(lang, OptJoinOnColTypeMismatchMessage, map[string]any{
+						Message: ctx.Localize(OptJoinOnColTypeMismatchMessage, map[string]any{
 							"Columns":   columnsText,
 							"LeftType":  leftCol.dataType,
 							"RightType": rightCol.dataType,
 						}),
-						Detail: locale.Localize(lang, OptJoinOnColTypeMismatchDetail, nil),
+						Detail: ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
 					})
 				}
 
@@ -676,12 +663,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Table:       tableName,
 						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},
 						ExplainLine: -1,
-						Message: locale.Localize(lang, OptJoinOnColCharsetMismatchMessage, map[string]any{
+						Message: ctx.Localize(OptJoinOnColCharsetMismatchMessage, map[string]any{
 							"Columns":      columnsText,
 							"LeftCharset":  leftCol.characterSetName,
 							"RightCharset": rightCol.characterSetName,
 						}),
-						Detail: locale.Localize(lang, OptJoinOnColCharsetMismatchDetail, nil),
+						Detail: ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
 					})
 				}
 			}

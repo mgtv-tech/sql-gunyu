@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -54,8 +53,6 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 	if insertStmt.Table != nil && insertStmt.Table.TableRefs != nil {
 		tableName = extractTableNameFromNode(insertStmt.Table.TableRefs.Left)
 	}
-
-	lang := ctx.Language
 	return []*Issue{{
 		ID:          nextIssueID("DML"),
 		Source:      SourceAST,
@@ -65,8 +62,8 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 		Clause:      "INSERT",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptInsertRequireColsMessage, nil),
-		Detail:      locale.Localize(lang, OptInsertRequireColsDetail, nil),
+		Message:     ctx.Localize(OptInsertRequireColsMessage, nil),
+		Detail:      ctx.Localize(OptInsertRequireColsDetail, nil),
 	}}
 }
 
@@ -150,7 +147,6 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 		if isInsertStmt {
 			clause = "INSERT"
 		}
-		lang := ctx.Language
 		return []*Issue{{
 			ID:          nextIssueID("DML"),
 			Source:      SourceAST,
@@ -161,10 +157,10 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 			Table:       tableName,
 			Columns:     []string{incrColName},
 			ExplainLine: -1,
-			Message: locale.Localize(lang, OptInsertAutoIncrementMessage, map[string]any{
+			Message: ctx.Localize(OptInsertAutoIncrementMessage, map[string]any{
 				"Column": incrColName,
 			}),
-			Detail: locale.Localize(lang, OptInsertAutoIncrementDetail, map[string]any{
+			Detail: ctx.Localize(OptInsertAutoIncrementDetail, map[string]any{
 				"Column": incrColName,
 			}),
 		}}
@@ -185,8 +181,6 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 		lockType == parser.SelectLockForUpdateNoWait ||
 		lockType == parser.SelectLockForUpdateWaitN ||
 		lockType == parser.SelectLockForUpdateSkipLocked {
-
-		lang := ctx.Language
 		tableName := extractFirstTableName(sel)
 		return []*Issue{{
 			ID:          nextIssueID("DML"),
@@ -197,8 +191,8 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 			Clause:      "LOCK",
 			Table:       tableName,
 			ExplainLine: -1,
-			Message:     locale.Localize(lang, OptLockUpdateMessage, nil),
-			Detail:      locale.Localize(lang, OptLockUpdateDetail, nil),
+			Message:     ctx.Localize(OptLockUpdateMessage, nil),
+			Detail:      ctx.Localize(OptLockUpdateDetail, nil),
 		}}
 	}
 
@@ -207,7 +201,6 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 
 // checkUpdateDeleteNoWhere 检查 UPDATE/DELETE 是否缺少 WHERE 条件
 func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
-	lang := ctx.Language
 	tableName := ""
 	statementType := ""
 
@@ -242,7 +235,7 @@ func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
 		Clause:      "WHERE",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptUpdateDeleteNoWhereMessage, args),
-		Detail:      locale.Localize(lang, OptUpdateDeleteNoWhereDetail, args),
+		Message:     ctx.Localize(OptUpdateDeleteNoWhereMessage, args),
+		Detail:      ctx.Localize(OptUpdateDeleteNoWhereDetail, args),
 	}}
 }

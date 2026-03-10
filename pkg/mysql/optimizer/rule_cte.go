@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -62,7 +61,6 @@ func (r *CTERule) checkSingleRefMaterialize(ctx *AnalyzeContext, sel *parser.Sel
 
 		count := refCounts[cteName]
 		if count == 1 {
-			lang := ctx.Language
 			data := map[string]any{"CTEName": cte.Name.O}
 			issues = append(issues, &Issue{
 				ID:       nextIssueID("AST"),
@@ -73,8 +71,8 @@ func (r *CTERule) checkSingleRefMaterialize(ctx *AnalyzeContext, sel *parser.Sel
 				Clause:   "CTE",
 				Table:    cte.Name.O,
 				ExprSQL:  cte.Name.O,
-				Message:  locale.Localize(lang, OptCTESingleRefMaterializeMessage, data),
-				Detail:   locale.Localize(lang, OptCTESingleRefMaterializeDetail, data),
+				Message:  ctx.Localize(OptCTESingleRefMaterializeMessage, data),
+				Detail:   ctx.Localize(OptCTESingleRefMaterializeDetail, data),
 			})
 		}
 	}
@@ -96,7 +94,6 @@ func (r *CTERule) checkRecursiveNoLimit(ctx *AnalyzeContext, sel *parser.SelectS
 		// 检查递归 CTE 是否有 LIMIT 或深度控制
 		hasLimit := cteHasLimitOrDepthControl(cte, sel)
 		if !hasLimit {
-			lang := ctx.Language
 			data := map[string]any{"CTEName": cte.Name.O}
 			issues = append(issues, &Issue{
 				ID:       nextIssueID("AST"),
@@ -107,8 +104,8 @@ func (r *CTERule) checkRecursiveNoLimit(ctx *AnalyzeContext, sel *parser.SelectS
 				Clause:   "CTE",
 				Table:    cte.Name.O,
 				ExprSQL:  cte.Name.O,
-				Message:  locale.Localize(lang, OptCTERecursiveNoLimitMessage, data),
-				Detail:   locale.Localize(lang, OptCTERecursiveNoLimitDetail, data),
+				Message:  ctx.Localize(OptCTERecursiveNoLimitMessage, data),
+				Detail:   ctx.Localize(OptCTERecursiveNoLimitDetail, data),
 			})
 		}
 	}

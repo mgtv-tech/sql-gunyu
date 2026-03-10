@@ -2,7 +2,6 @@ package optimizer
 
 import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
 // SortGroupRule 排序/分组规则
@@ -47,8 +46,6 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 	if rows > 10000 {
 		severity = SeverityError
 	}
-
-	lang := ctx.Language
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
 		ID:          nextIssueID("EXP"),
@@ -59,10 +56,10 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 		Clause:      "PLAN",
 		Table:       tableName,
 		ExplainLine: idx,
-		Message: locale.Localize(lang, OptFilesortMessage, map[string]any{
+		Message: ctx.Localize(OptFilesortMessage, map[string]any{
 			"Table": tableName, "Rows": rows,
 		}),
-		Detail:     locale.Localize(lang, OptFilesortDetail, nil),
+		Detail:     ctx.Localize(OptFilesortDetail, nil),
 		Extra:      "Using filesort",
 		Rows:       rows,
 		AccessType: ta.AccessType,
@@ -76,8 +73,6 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 	if !ta.UsingTemporaryTable {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
 		ID:          nextIssueID("EXP"),
@@ -88,10 +83,10 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 		Clause:      "PLAN",
 		Table:       tableName,
 		ExplainLine: idx,
-		Message: locale.Localize(lang, OptTempTableMessage, map[string]any{
+		Message: ctx.Localize(OptTempTableMessage, map[string]any{
 			"Table": tableName,
 		}),
-		Detail:     locale.Localize(lang, OptTempTableDetail, nil),
+		Detail:     ctx.Localize(OptTempTableDetail, nil),
 		Extra:      "Using temporary",
 		Rows:       ta.RowsExaminedPerScan,
 		AccessType: ta.AccessType,

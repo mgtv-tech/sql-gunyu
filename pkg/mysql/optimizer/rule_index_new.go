@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 )
 
 // 参考DB2（Index Selection in the DB2 Universal Database）和 SQL Server DTA 来生成候选索引
@@ -39,7 +39,7 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	supportsDescIdx := ctx.DBCtx != nil && ctx.DBCtx.Version.GEV8()
 
 	// 1. 提取 conjunct 中的列分类
-	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Config)
+	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Catalog, ctx.Config)
 	if cc == nil || (len(cc.eqCols) == 0 && len(cc.inCols) == 0 && len(cc.rangeCols) == 0) {
 		// 如果cc为nil且有warnings，warnings是IssueNotSuitableForIndex，则将warning的Severity改高优先级
 		if cc == nil && len(warnings) > 0 {
@@ -893,7 +893,7 @@ func estimateMergedCost(costCtx *cost.CostContext, mergedCols []string,
 		if cnfIdx >= len(conjuncts) {
 			continue
 		}
-		cc, _ := classifyColumnsFromConjunct(conjuncts[cnfIdx], pt, tableInfo, tableNameL, "", config)
+		cc, _ := classifyColumnsFromConjunct(conjuncts[cnfIdx], pt, tableInfo, tableNameL, "", nil, config)
 		if cc == nil {
 			continue
 		}
@@ -957,7 +957,7 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, uncoveredCNFs, existingIndexes)
 	if len(candidates) == 0 {
 		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonNoCandidate, nil)))}
+			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoCandidate, nil)))}
 	}
 
 	// Phase 1: 快速筛选
@@ -969,14 +969,14 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 	if len(passed) == 0 {
 		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonQuickRejected, nil)))}
+			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))}
 	}
 
 	// Phase 2: 组合代价评估 — 所有候选索引一起评估（支持 index merge）
 	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
 	if combinedCost == nil || combinedCost.TotalCost <= 0 || len(newVIndexes) == 0 {
 		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonCostEvaluate, nil)))}
+			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonCostEvaluate, nil)))}
 	}
 
 	// Phase 3: 为每个候选生成建议
@@ -998,7 +998,7 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			severity = SeverityWarning
 		}
 
-		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, issueType, severity)
+		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, ctx.Catalog, issueType, severity)
 		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
 		if sug == nil {
 			continue
@@ -1009,13 +1009,13 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	if len(issues) == 0 {
 		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, locale.Localize(lang, OptMissingIndexBlockedReasonNoSuggestion, nil)))}
+			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))}
 	}
 	return issues
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue
-func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, issueType IssueType, severity Severity) *Issue {
+func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, catalog *sqli18n.Catalog, issueType IssueType, severity Severity) *Issue {
 	return &Issue{
 		ID:       nextIssueID("OPT"),
 		Source:   SourceExplain,
@@ -1024,10 +1024,10 @@ func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, is
 		Severity: severity,
 		Clause:   "WHERE",
 		Table:    tableNameO,
-		Message: locale.Localize(lang, OptMissingIndexMessage, map[string]interface{}{
+		Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexMessage, map[string]interface{}{
 			"Table": tableNameO,
 		}),
-		Detail: locale.Localize(lang, OptMissingIndexDetail, map[string]interface{}{
+		Detail: sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexDetail, map[string]interface{}{
 			"Count": len(coversCNFs),
 		}),
 	}
@@ -1037,7 +1037,7 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 	tableNameO string, uncoveredCNFs []*explain.Conjunct, lang string, reasons []string) *Issue {
 	reasonText := strings.Join(reasons, "; ")
 	if strings.TrimSpace(reasonText) == "" {
-		reasonText = locale.Localize(lang, OptMissingIndexBlockedReasonNoCandidate, nil)
+		reasonText = ctx.Localize(OptMissingIndexBlockedReasonNoCandidate, nil)
 	}
 	tableNameL := ""
 	issueType := IssueMissingIndexBlocked
@@ -1062,10 +1062,10 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 		Table:    tableNameO,
 		Columns:  missingCols,
 		ExprSQL:  colsText,
-		Message: locale.Localize(lang, OptMissingIndexBlockedMessage, map[string]any{
+		Message: ctx.Localize(OptMissingIndexBlockedMessage, map[string]any{
 			"Table": tableNameO,
 		}),
-		Detail: locale.Localize(lang, OptMissingIndexBlockedDetail, map[string]any{
+		Detail: ctx.Localize(OptMissingIndexBlockedDetail, map[string]any{
 			"Count":   len(uncoveredCNFs),
 			"Columns": colsText,
 			"Reasons": reasonText,

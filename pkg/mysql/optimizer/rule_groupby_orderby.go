@@ -5,7 +5,6 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -105,8 +104,6 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		maxCols = maxColsWarning
 		severity = SeverityWarning
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -117,10 +114,10 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message: locale.Localize(lang, OptGroupByTooManyItemsMessage, map[string]any{
+		Message: ctx.Localize(OptGroupByTooManyItemsMessage, map[string]any{
 			"Count": len(sel.GroupBy.Items),
 		}),
-		Detail: locale.Localize(lang, OptGroupByTooManyItemsDetail, map[string]any{
+		Detail: ctx.Localize(OptGroupByTooManyItemsDetail, map[string]any{
 			"Max": maxCols,
 		}),
 	}}
@@ -129,7 +126,6 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 // checkGroupByOpOnItem GROUP BY 项使用了函数/运算
 func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
 	var issues []*Issue
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 
 	for _, item := range sel.GroupBy.Items {
@@ -146,8 +142,8 @@ func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *pars
 				Clause:      "GROUP_BY",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptGroupByOpOnItemMessage, nil),
-				Detail:      locale.Localize(lang, OptGroupByOpOnItemDetail, nil),
+				Message:     ctx.Localize(OptGroupByOpOnItemMessage, nil),
+				Detail:      ctx.Localize(OptGroupByOpOnItemDetail, nil),
 			}
 			applyIssueFromExpr(issue, item.Expr, "GROUP_BY")
 			issues = append(issues, issue)
@@ -174,8 +170,6 @@ func (r *GroupByOrderByRule) checkGroupByDiffTable(ctx *AnalyzeContext, sel *par
 	if tableMap.Len() <= 1 {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -186,8 +180,8 @@ func (r *GroupByOrderByRule) checkGroupByDiffTable(ctx *AnalyzeContext, sel *par
 		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptGroupByDiffTableMessage, nil),
-		Detail:      locale.Localize(lang, OptGroupByDiffTableDetail, nil),
+		Message:     ctx.Localize(OptGroupByDiffTableMessage, nil),
+		Detail:      ctx.Localize(OptGroupByDiffTableDetail, nil),
 	}}
 }
 
@@ -207,8 +201,8 @@ func (r *GroupByOrderByRule) checkGroupByConstOrOrdinal(ctx *AnalyzeContext, sel
 				Clause:      "GROUP_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
-				Message:     locale.Localize(ctx.Language, OptGroupByConstOrOrdinalMessage, nil),
-				Detail:      locale.Localize(ctx.Language, OptGroupByConstOrOrdinalDetail, nil),
+				Message:     ctx.Localize(OptGroupByConstOrOrdinalMessage, nil),
+				Detail:      ctx.Localize(OptGroupByConstOrOrdinalDetail, nil),
 			}}
 		}
 	}
@@ -230,8 +224,8 @@ func (r *GroupByOrderByRule) checkGroupByNoOrderBy(ctx *AnalyzeContext, sel *par
 		Clause:      "GROUP_BY",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
-		Message:     locale.Localize(ctx.Language, OptGroupByNoOrderByMessage, nil),
-		Detail:      locale.Localize(ctx.Language, OptGroupByNoOrderByDetail, nil),
+		Message:     ctx.Localize(OptGroupByNoOrderByMessage, nil),
+		Detail:      ctx.Localize(OptGroupByNoOrderByDetail, nil),
 	}}
 }
 
@@ -262,8 +256,6 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		severity = SeverityWarning
 		maxCols = maxColsWarning
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -274,10 +266,10 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		Clause:      "ORDER_BY",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message: locale.Localize(lang, OptOrderByTooManyItemsMessage, map[string]any{
+		Message: ctx.Localize(OptOrderByTooManyItemsMessage, map[string]any{
 			"Count": len(sel.OrderBy.Items),
 		}),
-		Detail: locale.Localize(lang, OptOrderByTooManyItemsDetail, map[string]any{
+		Detail: ctx.Localize(OptOrderByTooManyItemsDetail, map[string]any{
 			"Max": maxCols,
 		}),
 	}}
@@ -286,7 +278,6 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 // checkOrderByOpOnItem ORDER BY 项使用了函数/运算
 func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
 	var issues []*Issue
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 
 	for _, item := range sel.OrderBy.Items {
@@ -303,8 +294,8 @@ func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *pars
 				Clause:      "ORDER_BY",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptOrderByOpOnItemMessage, nil),
-				Detail:      locale.Localize(lang, OptOrderByOpOnItemDetail, nil),
+				Message:     ctx.Localize(OptOrderByOpOnItemMessage, nil),
+				Detail:      ctx.Localize(OptOrderByOpOnItemDetail, nil),
 			}
 			applyIssueFromExpr(issue, item.Expr, "ORDER_BY")
 			issues = append(issues, issue)
@@ -316,7 +307,6 @@ func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *pars
 // checkOrderByConstItem ORDER BY 项使用了常量
 func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
 	var issues []*Issue
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 
 	exprs := []parser.ExprNode{}
@@ -338,8 +328,8 @@ func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *par
 			Clause:      "ORDER_BY",
 			Table:       tableName,
 			ExplainLine: -1,
-			Message:     locale.Localize(lang, OptOrderByConstItemMessage, nil),
-			Detail:      locale.Localize(lang, OptOrderByConstItemDetail, nil),
+			Message:     ctx.Localize(OptOrderByConstItemMessage, nil),
+			Detail:      ctx.Localize(OptOrderByConstItemDetail, nil),
 		})
 	}
 	return issues
@@ -348,7 +338,6 @@ func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *par
 // checkOrderByNotColumn ORDER BY 项不是列引用
 func (r *GroupByOrderByRule) checkOrderByNotColumn(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
 	var issues []*Issue
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 
 	for _, item := range sel.OrderBy.Items {
@@ -374,8 +363,8 @@ func (r *GroupByOrderByRule) checkOrderByNotColumn(ctx *AnalyzeContext, sel *par
 				Clause:      "ORDER_BY",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptOrderByNotColumnMessage, nil),
-				Detail:      locale.Localize(lang, OptOrderByNotColumnDetail, nil),
+				Message:     ctx.Localize(OptOrderByNotColumnMessage, nil),
+				Detail:      ctx.Localize(OptOrderByNotColumnDetail, nil),
 			})
 		}
 	}
@@ -414,8 +403,8 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 				Clause:      "ORDER_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
-				Message:     locale.Localize(ctx.Language, OptOrderByMixedAscDescMessage, nil),
-				Detail:      locale.Localize(ctx.Language, OptOrderByMixedAscDescDetail, nil),
+				Message:     ctx.Localize(OptOrderByMixedAscDescMessage, nil),
+				Detail:      ctx.Localize(OptOrderByMixedAscDescDetail, nil),
 			}}
 		}
 	}
@@ -431,7 +420,6 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 	}
 
 	var issues []*Issue
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	tableNameL := strings.ToLower(tableName)
 	baseTableInfo := ctx.GetTableInfo(tableNameL)
@@ -501,11 +489,11 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 				Table:       tableName,
 				Columns:     []string{col.GetColumnNameO()},
 				ExplainLine: -1,
-				Message: locale.Localize(lang, OptOrderByColumnLengthMessage, map[string]any{
+				Message: ctx.Localize(OptOrderByColumnLengthMessage, map[string]any{
 					"Column": col.GetColumnNameO(),
 					"Length": colMeta.CharacterMaximumLength,
 				}),
-				Detail: locale.Localize(lang, OptOrderByColumnLengthDetail, map[string]any{
+				Detail: ctx.Localize(OptOrderByColumnLengthDetail, map[string]any{
 					"Max": maxLen,
 				}),
 			})

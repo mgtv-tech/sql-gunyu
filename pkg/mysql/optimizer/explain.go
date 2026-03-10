@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
@@ -26,6 +26,11 @@ var explainRowHeaders = []*i18n.Message{
 	{ID: "SQLExplainHeaderFiltered", Other: "Filtered"},
 	{ID: "SQLExplainHeaderScalability", Other: "Scalability"},
 	{ID: "SQLExplainHeaderExtra", Other: "Extra"},
+}
+
+type explainHeaderCacheKey struct {
+	catalog  *sqli18n.Catalog
+	language string
 }
 
 var explainRowHeadersMap sync.Map
@@ -296,14 +301,19 @@ func resolveExplainThresholds(config *OptimizeConfig) ExplainThresholdConfig {
 }
 
 // ExplainRowHeaders returns localized explain row headers.
-func ExplainRowHeaders(language string) []string {
-	header, ok := explainRowHeadersMap.Load(language)
+func ExplainRowHeaders(ctx *db.DBContext) []string {
+	key := explainHeaderCacheKey{
+		catalog:  ctx.GetLocaleCatalog(),
+		language: ctx.GetLanguage(),
+	}
+
+	header, ok := explainRowHeadersMap.Load(key)
 	if !ok {
 		hs := make([]string, 0, len(explainRowHeaders))
 		for _, h := range explainRowHeaders {
-			hs = append(hs, locale.Localize(language, h, nil))
+			hs = append(hs, ctx.Localize(h, nil))
 		}
-		explainRowHeadersMap.Store(language, hs)
+		explainRowHeadersMap.Store(key, hs)
 		header = hs
 	}
 	hs := header.([]string)
@@ -404,26 +414,26 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 		row := &explainRows[i]
 
 		if ex, ok := explainSelectType[row.SelectType.RawValue]; ok {
-			row.SelectType.ToolTip = locale.Localize(ctx.GetLanguage(), ex, nil)
+			row.SelectType.ToolTip = ctx.Localize(ex, nil)
 		}
 		if ex, ok := explainAccessType[row.AccessType.RawValue]; ok {
-			row.AccessType.ToolTip = locale.Localize(ctx.GetLanguage(), ex, nil)
+			row.AccessType.ToolTip = ctx.Localize(ex, nil)
 		}
 		if ex, ok := explainAccessTypeRule[row.AccessType.RawValue]; ok {
 			row.AccessType.Results = append(row.AccessType.Results, &ExplainRuleResult{
 				Level: ex.Level,
-				Msg:   locale.Localize(ctx.GetLanguage(), ex.Msg, nil),
+				Msg:   ctx.Localize(ex.Msg, nil),
 			})
 		}
 
 		tips := make([]string, 0)
 		for k, v := range explainExtra {
 			if strings.Contains(row.Extra.RawValue, k) {
-				tips = append(tips, locale.Localize(ctx.GetLanguage(), v, nil))
+				tips = append(tips, ctx.Localize(v, nil))
 			}
 		}
 		if len(tips) > 0 {
-			joinChar := locale.Localize(ctx.GetLanguage(), explainMessageJoin, nil)
+			joinChar := ctx.Localize(explainMessageJoin, nil)
 			row.Extra.ToolTip = strings.Join(tips, joinChar)
 		}
 
@@ -432,7 +442,7 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 				if strings.Contains(row.Extra.RawValue, matchKey.(string)) {
 					row.Extra.Results = append(row.Extra.Results, &ExplainRuleResult{
 						Level: v.Level,
-						Msg:   locale.Localize(ctx.GetLanguage(), v.Msg, nil),
+						Msg:   ctx.Localize(v.Msg, nil),
 					})
 				}
 			}
@@ -447,7 +457,7 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 			if ok && row.Rows.RawValue > maxRow {
 				row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
 					Level: rule.Level,
-					Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
+					Msg:   ctx.Localize(rule.Msg, nil),
 				})
 			}
 		}
@@ -467,7 +477,7 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 					if row.hasKeys() && row.Filtered < minFilter && row.Rows.RawValue >= maxRow {
 						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
 							Level: rule.Level,
-							Msg: locale.Localize(ctx.GetLanguage(), rule.Msg, map[string]any{
+							Msg: ctx.Localize(rule.Msg, map[string]any{
 								"rows":     row.Rows.RawValue,
 								"filtered": row.Filtered,
 							}),
@@ -477,7 +487,7 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 					if qRows > maxRow {
 						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
 							Level: rule.Level,
-							Msg:   locale.Localize(ctx.GetLanguage(), rule.Msg, nil),
+							Msg:   ctx.Localize(rule.Msg, nil),
 						})
 					}
 				}

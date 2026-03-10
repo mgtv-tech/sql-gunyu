@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 	"gorm.io/gorm"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
@@ -18,7 +20,8 @@ type DBContext struct {
 	Charset   string
 	Collation string
 
-	db *gorm.DB
+	catalog *sqli18n.Catalog
+	db      *gorm.DB
 
 	schemaCache *collections.Map[string, *schemaCachedInfo]
 	sysVarCache *collections.Map[string, string]
@@ -187,6 +190,22 @@ func (ac *DBContext) SetLanguage(language string) *DBContext {
 	}
 	ac.Language = language
 	return ac
+}
+
+func (ac *DBContext) SetLocaleCatalog(catalog *sqli18n.Catalog) *DBContext {
+	ac.catalog = catalog
+	return ac
+}
+
+func (ac *DBContext) GetLocaleCatalog() *sqli18n.Catalog {
+	if ac == nil || ac.catalog == nil {
+		return sqli18n.DefaultCatalog()
+	}
+	return ac.catalog
+}
+
+func (ac *DBContext) Localize(msg *i18n.Message, args map[string]any) string {
+	return sqli18n.LocalizeWithCatalog(ac.GetLocaleCatalog(), ac.GetLanguage(), msg, args)
 }
 
 func (ac *DBContext) SetCharset(charset string) *DBContext {

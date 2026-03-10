@@ -7,7 +7,6 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -124,8 +123,6 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 	if !ta.AccessIsAll() && !ta.AccessIsIndex() {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := pt.GetRealNameO()
 	severity := SeverityWarning
 	if ta.AccessIsAll() && ta.RowsExaminedPerScan > 10000 {
@@ -141,10 +138,10 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
-		Message: locale.Localize(lang, OptJoinFullScanMessage, map[string]any{
+		Message: ctx.Localize(OptJoinFullScanMessage, map[string]any{
 			"Table": tableName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
 		}),
-		Detail:     locale.Localize(lang, OptJoinFullScanDetail, nil),
+		Detail:     ctx.Localize(OptJoinFullScanDetail, nil),
 		AccessType: ta.AccessType,
 		Rows:       ta.RowsExaminedPerScan,
 		Filtered:   ta.Filtered,
@@ -184,7 +181,6 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 		}
 
 		if float64(driverRows) > float64(innerTotalRows)*ctx.Config.DriverTableRowRatio {
-			lang := ctx.Language
 			driverName := driver.GetRealNameO()
 			innerName := inner.GetRealNameO()
 			ratio := fmt.Sprintf("%.1f", float64(driverRows)/float64(innerTotalRows))
@@ -196,11 +192,11 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 				Severity: r.GetSeverity(IssueBadDriverTable, SeverityWarning),
 				Clause:   "JOIN_ORDER",
 				Table:    driverName,
-				Message: locale.Localize(lang, OptBadDriverTableMessage, map[string]any{
+				Message: ctx.Localize(OptBadDriverTableMessage, map[string]any{
 					"Driver": driverName, "DriverRows": driverRows,
 					"Inner": innerName, "InnerRows": innerTotalRows,
 				}),
-				Detail: locale.Localize(lang, OptBadDriverTableDetail, map[string]any{
+				Detail: ctx.Localize(OptBadDriverTableDetail, map[string]any{
 					"Ratio": ratio,
 				}),
 				Rows: driverRows,
@@ -216,8 +212,6 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 	if ta.UsingJoinBuffer == "" {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
 		ID:          nextIssueID("EXP"),
@@ -228,10 +222,10 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
-		Message: locale.Localize(lang, OptJoinBufferMessage, map[string]any{
+		Message: ctx.Localize(OptJoinBufferMessage, map[string]any{
 			"Table": tableName, "Buffer": ta.UsingJoinBuffer,
 		}),
-		Detail:     locale.Localize(lang, OptJoinBufferDetail, nil),
+		Detail:     ctx.Localize(OptJoinBufferDetail, nil),
 		AccessType: ta.AccessType,
 		Extra:      fmt.Sprintf("Using join buffer (%s)", ta.UsingJoinBuffer),
 		Rows:       ta.RowsExaminedPerScan,
@@ -296,8 +290,6 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	if len(groupMap) == 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 	type joinCandidate struct {
 		tableL    string
@@ -371,10 +363,10 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Columns:     cols,
 			ExplainLine: idx,
 			ExprSQL:     strings.Join(cols, ", "),
-			Message: locale.Localize(lang, OptJoinNoIndexMessage, map[string]any{
+			Message: ctx.Localize(OptJoinNoIndexMessage, map[string]any{
 				"Table": c.tableO, "Columns": strings.Join(cols, ", "),
 			}),
-			Detail:     locale.Localize(lang, OptJoinNoIndexDetail, nil),
+			Detail:     ctx.Localize(OptJoinNoIndexDetail, nil),
 			AccessType: ta.AccessType,
 			Rows:       ta.RowsExaminedPerScan,
 		}
@@ -410,8 +402,6 @@ func (r *JoinRule) checkJoinIndexForCTERef(ctx *AnalyzeContext, pt *explain.Virt
 	if cteName == "" {
 		cteName = pt.GetRealNameO()
 	}
-
-	lang := ctx.Language
 	return []*Issue{{
 		ID:          nextIssueID("EXP"),
 		Source:      SourceExplain,
@@ -421,10 +411,10 @@ func (r *JoinRule) checkJoinIndexForCTERef(ctx *AnalyzeContext, pt *explain.Virt
 		Clause:      "JOIN_ON",
 		Table:       cteName,
 		ExplainLine: idx,
-		Message: locale.Localize(lang, OptJoinCTEFullScanMessage, map[string]any{
+		Message: ctx.Localize(OptJoinCTEFullScanMessage, map[string]any{
 			"CTE": cteName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
 		}),
-		Detail:     locale.Localize(lang, OptJoinCTEFullScanDetail, nil),
+		Detail:     ctx.Localize(OptJoinCTEFullScanDetail, nil),
 		AccessType: ta.AccessType,
 		Rows:       ta.RowsExaminedPerScan,
 	}}

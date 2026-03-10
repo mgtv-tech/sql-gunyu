@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -17,6 +18,12 @@ import (
 type Optimizer struct {
 	registry *Registry
 	config   *OptimizeConfig
+}
+
+type AnalyzeOption func(*analyzeOptions)
+
+type analyzeOptions struct {
+	catalog *sqli18n.Catalog
 }
 
 // NewOptimizer 创建优化器
@@ -44,9 +51,15 @@ func (o *Optimizer) Registry() *Registry {
 	return o.registry
 }
 
+func WithAnalyzeCatalog(catalog *sqli18n.Catalog) AnalyzeOption {
+	return func(opts *analyzeOptions) {
+		opts.catalog = catalog
+	}
+}
+
 // AnalyzeAST 静态分析（无需 DB 连接）
 // 仅运行 RequiresAST 的 Rule
-func (o *Optimizer) AnalyzeAST(sql string, lang string) (*OptimizeResult, error) {
+func (o *Optimizer) AnalyzeAST(sql string, lang string, opts ...AnalyzeOption) (*OptimizeResult, error) {
 	// 1. 解析 SQL， @TODO 根据库、表charset和collation来解析
 	tidbStmt, err := parser.ParseOneStmt(sql)
 	if err != nil {
@@ -57,11 +70,21 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string) (*OptimizeResult, error)
 	// 2. 构建 VirtualTable（无需 DB 连接，用于 AST 规则提取索引提示等信息）
 	vtable, _ := explain.NewVirtualTableBuilder().BuildVirtualTable(stmt)
 
+	analyzeOpts := &analyzeOptions{}
+	for _, opt := range opts {
+		opt(analyzeOpts)
+	}
+	catalog := analyzeOpts.catalog
+	if catalog == nil {
+		catalog = sqli18n.NewCatalog()
+	}
+
 	// 3. 构建上下文（无 EXPLAIN 相关字段）
 	ctx := &AnalyzeContext{
 		SQL:      sql,
 		Stmt:     stmt,
 		Language: lang,
+		Catalog:  catalog,
 		VTable:   vtable,
 		CTE:      BuildCTESemantics(vtable, nil),
 		Config:   o.config,
@@ -195,6 +218,7 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 		Stmt:         stmt,
 		Language:     dbCtx.GetLanguage(),
 		Schema:       schema,
+		Catalog:      dbCtx.GetLocaleCatalog(),
 		VTable:       vtable,
 		AllPhyTables: allPhyTables,
 		ExplainJSON:  explainResult,

@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -41,7 +41,7 @@ type classifiedColumns struct {
 // classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group
 // 过滤掉不适合建索引的列（类型、选择性），返回警告 issues
 func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, tableNameL string, lang string, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
+	tableInfo *db.TableInfo, tableNameL string, lang string, catalog *sqli18n.Catalog, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
 
 	cc := &classifiedColumns{}
 	var warnings []*Issue
@@ -75,7 +75,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
 				ExprSQL:  op.ColumnL,
-				Message: locale.Localize(lang, OptUnsupportedColTypeMessage, map[string]interface{}{
+				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptUnsupportedColTypeMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
 				}),
 			})
@@ -96,7 +96,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Table:    pt.GetRealNameO(),
 				Columns:  []string{op.ColumnL},
 				ExprSQL:  op.ColumnL,
-				Message: locale.Localize(lang, OptLowSelectivityColMessage, map[string]interface{}{
+				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptLowSelectivityColMessage, map[string]interface{}{
 					"Table": pt.GetRealNameO(), "Column": op.ColumnL,
 					"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
 				}),
@@ -524,7 +524,6 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// Phase 4: 为每个候选生成建议
 	tableNameO := pt.GetRealNameO()
-	lang := ctx.Language
 	var issues []*Issue
 
 	for i, c := range passed {
@@ -544,7 +543,7 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Severity: SeverityWarning,
 			Clause:   "PLAN",
 			Table:    tableNameO,
-			Message: locale.Localize(lang, OptBetterIndexFoundMessage, map[string]interface{}{
+			Message: ctx.Localize(OptBetterIndexFoundMessage, map[string]interface{}{
 				"Table":       tableNameO,
 				"Improvement": fmt.Sprintf("%.1f", improvement),
 			}),
@@ -784,7 +783,6 @@ func makeHintDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
 	newCandidate *candidateIndex, tableInfo *db.TableInfo) []*Issue {
 
-	lang := ctx.Language
 	tableNameO := pt.GetRealNameO()
 	indexNames := strings.Join(hint.IndexNames, ", ")
 
@@ -795,12 +793,12 @@ func makeHintDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	if hint.HintType == parser.IndexHintForce {
 		return makeForceIndexDecision(ctx, pt, hint, costWithHint, costWithoutHint,
-			costWithNewIndex, newCandidate, lang, tableNameO, indexNames, minImprovement, tableInfo)
+			costWithNewIndex, newCandidate, tableNameO, indexNames, minImprovement, tableInfo)
 	}
 
 	if hint.HintType == parser.IndexHintIgnore {
 		return makeIgnoreIndexDecision(ctx, pt, hint, costWithHint, costWithoutHint,
-			costWithNewIndex, newCandidate, lang, tableNameO, indexNames, minImprovement, tableInfo)
+			costWithNewIndex, newCandidate, tableNameO, indexNames, minImprovement, tableInfo)
 	}
 
 	return nil
@@ -811,7 +809,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	hint *indexHintInfo,
 	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
 	newCandidate *candidateIndex,
-	lang, tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
+	tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
 
 	// 检查新索引是否显著优于 both hint 和 without-hint
 	if costWithNewIndex != nil && newCandidate != nil {
@@ -832,10 +830,10 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			if sug != nil {
 				removeAction := &SugAction{
 					Type:    SugRemoveForce,
-					Message: locale.Localize(lang, OptSugRemoveForceActionMessage, nil),
+					Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
 				}
 				sug.Actions = append([]*SugAction{removeAction}, sug.Actions...)
-				sug.Message = locale.Localize(lang, OptHintRemoveForceNewIndexMessage, map[string]interface{}{
+				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, map[string]interface{}{
 					"Indexes": indexNames,
 				})
 				issue.Message = sug.Message
@@ -851,17 +849,17 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		sug := &Suggestion{
 			ID:    nextSuggestionID(),
 			Table: tableNameO,
-			Message: locale.Localize(lang, OptHintRemoveForceLetOptimizerMessage, map[string]interface{}{
+			Message: ctx.Localize(OptHintRemoveForceLetOptimizerMessage, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
 			Actions: []*SugAction{{
 				Type:    SugRemoveForce,
-				Message: locale.Localize(lang, OptSugRemoveForceActionMessage, nil),
+				Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
 			}},
-			Reason: locale.Localize(lang, OptSugRemoveForceReason, map[string]interface{}{
+			Reason: ctx.Localize(OptSugRemoveForceReason, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
-			Risk:     locale.Localize(lang, OptSugRemoveForceRisk, nil),
+			Risk:     ctx.Localize(OptSugRemoveForceRisk, nil),
 			Cost:     buildCostComparison(costWithHint, costWithoutHint),
 			Priority: 7,
 		}
@@ -873,7 +871,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	sug := &Suggestion{
 		ID:    nextSuggestionID(),
 		Table: tableNameO,
-		Message: locale.Localize(lang, OptHintKeepForceMessage, map[string]interface{}{
+		Message: ctx.Localize(OptHintKeepForceMessage, map[string]interface{}{
 			"Indexes": indexNames,
 		}),
 		Cost:     buildCostComparison(costWithoutHint, costWithHint),
@@ -888,21 +886,21 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	hint *indexHintInfo,
 	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
 	newCandidate *candidateIndex,
-	lang, tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
+	tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
 
 	// 检查去掉 IGNORE 后是否显著更好（被忽略的索引其实有用）
 	if isSignificantlyBetter(costWithoutHint, costWithHint, minImprovement) {
 		sug := &Suggestion{
 			ID:    nextSuggestionID(),
 			Table: tableNameO,
-			Message: locale.Localize(lang, OptHintRemoveIgnoreMessage, map[string]interface{}{
+			Message: ctx.Localize(OptHintRemoveIgnoreMessage, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
 			Actions: []*SugAction{{
 				Type:    SugRewriteSQL,
-				Message: locale.Localize(lang, OptSugRemoveIgnoreActionMessage, nil),
+				Message: ctx.Localize(OptSugRemoveIgnoreActionMessage, nil),
 			}},
-			Reason: locale.Localize(lang, OptSugRemoveIgnoreReason, map[string]interface{}{
+			Reason: ctx.Localize(OptSugRemoveIgnoreReason, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
 			Cost:     buildCostComparison(costWithHint, costWithoutHint),
@@ -926,7 +924,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
 		if sug != nil {
-			sug.Message = locale.Localize(lang, OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
+			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
 				"Indexes": indexNames,
 			})
 			issue.Message = sug.Message
@@ -940,7 +938,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	sug := &Suggestion{
 		ID:    nextSuggestionID(),
 		Table: tableNameO,
-		Message: locale.Localize(lang, OptHintKeepIgnoreMessage, map[string]interface{}{
+		Message: ctx.Localize(OptHintKeepIgnoreMessage, map[string]interface{}{
 			"Indexes": indexNames,
 		}),
 		Cost:     buildCostComparison(costWithoutHint, costWithHint),
@@ -1022,7 +1020,6 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		return nil
 	}
 
-	lang := ctx.Language
 	indexName := generateIndexName(tableNameO, indexCols)
 	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
 		indexName, tableNameO, strings.Join(indexCols, ", "))
@@ -1031,17 +1028,17 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	var reason string
 	switch candidate.candidateType {
 	case "ESR":
-		reason = locale.Localize(lang, OptESRSelectedReason, nil)
+		reason = ctx.Localize(OptESRSelectedReason, nil)
 	case "ERS":
-		reason = locale.Localize(lang, OptERSSelectedReason, nil)
+		reason = ctx.Localize(OptERSSelectedReason, nil)
 	default:
-		reason = locale.Localize(lang, OptSugSimpleIndexReason, nil)
+		reason = ctx.Localize(OptSugSimpleIndexReason, nil)
 	}
 
 	// 覆盖索引列说明
 	coveringCols := sanitizeIndexColumns(candidate.coveringCols)
 	if len(coveringCols) > 0 {
-		reason += "; " + locale.Localize(lang, OptSugCoveringColsReason, map[string]interface{}{
+		reason += "; " + ctx.Localize(OptSugCoveringColsReason, map[string]interface{}{
 			"Columns": strings.Join(coveringCols, ", "),
 		})
 	}
@@ -1052,7 +1049,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
 	}
 	if tableInfo != nil && len(tableInfo.Indexes) >= ctx.Config.MaxIndexesPerTable {
-		risk = locale.Localize(lang, OptSugTooManyIndexesRisk, map[string]interface{}{
+		risk = ctx.Localize(OptSugTooManyIndexesRisk, map[string]interface{}{
 			"Count": len(tableInfo.Indexes),
 		})
 	}
@@ -1071,12 +1068,12 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		ID:      nextSuggestionID(),
 		IssueID: issueID,
 		Table:   tableNameO,
-		Message: locale.Localize(lang, OptSugCreateIndexMessage, nil),
+		Message: ctx.Localize(OptSugCreateIndexMessage, nil),
 		Basis:   basis,
 		Actions: []*SugAction{{
 			Type: SugCreateIndex,
 			SQL:  actionSQL,
-			Message: locale.Localize(lang, OptSugCreateIndexActionMessage, map[string]interface{}{
+			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]interface{}{
 				"IndexName": indexName, "Table": tableNameO,
 			}),
 		}},
@@ -1099,7 +1096,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 			// 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
 			isLowImprovement := improvement < ctx.Config.MinImprovementPercent
 			if isLowImprovement {
-				markLowImprovementSuggestion(sug, lang, before, after, improvement, reduced, ctx.Config)
+				markLowImprovementSuggestion(sug, ctx.Catalog, ctx.Language, before, after, improvement, reduced, ctx.Config)
 			}
 
 			sug.Cost = &CostComparison{

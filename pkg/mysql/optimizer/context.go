@@ -3,20 +3,23 @@ package optimizer
 import (
 	"strings"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 // AnalyzeContext 分析上下文，包含诊断所需的所有信息
 // 静态分析时 VTable/ExplainJSON/CurrentCost/DBCtx 为 nil
 // 动态分析时所有字段都有值
 type AnalyzeContext struct {
-	SQL      string          // 原始 SQL（始终有值）
-	Stmt     parser.StmtNode // 解析后的 AST（始终有值）
-	Language string          // 语言 (en/zh)
-	Schema   string          // 数据库名
+	SQL      string           // 原始 SQL（始终有值）
+	Stmt     parser.StmtNode  // 解析后的 AST（始终有值）
+	Language string           // 语言 (en/zh)
+	Schema   string           // 数据库名
+	Catalog  *sqli18n.Catalog // 文案目录
 
 	// 以下字段仅动态分析时有值
 	VTable       *explain.VirtualTable    // 虚拟表树
@@ -144,6 +147,10 @@ func (ctx *AnalyzeContext) findCTEDef(cteNameL string) *explain.VirtualTable {
 type AdvisorContext struct {
 	*AnalyzeContext
 	Issues []*Issue // 已诊断出的问题
+}
+
+func (ctx *AnalyzeContext) Localize(msg *i18n.Message, args map[string]any) string {
+	return sqli18n.LocalizeWithCatalog(ctx.Catalog, ctx.Language, msg, args)
 }
 
 // dbTableInfoProvider 实现 parser.TableInfoProvider 接口

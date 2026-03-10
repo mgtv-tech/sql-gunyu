@@ -3,7 +3,6 @@ package optimizer
 import (
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -71,8 +70,6 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 	if sel.Fields == nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	for _, field := range sel.Fields.Fields {
 		if field.WildCard != nil {
 			tableName := field.WildCard.Table.O
@@ -89,8 +86,8 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptSelectStarMessage, nil),
-				Detail:      locale.Localize(lang, OptSelectStarDetail, nil),
+				Message:     ctx.Localize(OptSelectStarMessage, nil),
+				Detail:      ctx.Localize(OptSelectStarDetail, nil),
 			}}
 		}
 	}
@@ -102,8 +99,6 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 	if sel.Limit == nil || sel.OrderBy != nil {
 		return nil
 	}
-
-	lang := ctx.Language
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -114,8 +109,8 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 		Clause:      "LIMIT",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptLimitNoOrderByMessage, nil),
-		Detail:      locale.Localize(lang, OptLimitNoOrderByDetail, nil),
+		Message:     ctx.Localize(OptLimitNoOrderByMessage, nil),
+		Detail:      ctx.Localize(OptLimitNoOrderByDetail, nil),
 	}}
 }
 
@@ -130,8 +125,6 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 	if sqlLen <= maxLen {
 		return nil
 	}
-
-	lang := ctx.Language
 	args := map[string]any{"Length": sqlLen, "MaxLength": maxLen}
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
@@ -141,8 +134,8 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 		Severity:    r.GetSeverity(IssueSQLTooLong, SeverityNotice),
 		Clause:      "STATEMENT",
 		ExplainLine: -1,
-		Message:     locale.Localize(lang, OptSQLTooLongMessage, args),
-		Detail:      locale.Localize(lang, OptSQLTooLongDetail, args),
+		Message:     ctx.Localize(OptSQLTooLongMessage, args),
+		Detail:      ctx.Localize(OptSQLTooLongDetail, args),
 	}}
 }
 
@@ -159,8 +152,6 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 	if len(visitor.patternIns) == 0 {
 		return nil
 	}
-
-	lang := ctx.Language
 	maxItems := ctx.Config.MaxWhereInItems
 	checkTooMany := ctx.IsEnabled("sql_style.where_in_too_many") && maxItems > 0
 	checkNoWhere := ctx.IsEnabled("sql_style.where_in_no_where")
@@ -198,8 +189,8 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				Table:       tableName,
 				Columns:     columns,
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptWhereInTooManyMessage, args),
-				Detail:      locale.Localize(lang, OptWhereInTooManyDetail, nil),
+				Message:     ctx.Localize(OptWhereInTooManyMessage, args),
+				Detail:      ctx.Localize(OptWhereInTooManyDetail, nil),
 			})
 		}
 
@@ -219,8 +210,8 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 					Clause:      "SUBQUERY",
 					Table:       extractFirstTableName(inSel),
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptWhereInNoWhereMessage, nil),
-					Detail:      locale.Localize(lang, OptWhereInNoWhereDetail, nil),
+					Message:     ctx.Localize(OptWhereInNoWhereMessage, nil),
+					Detail:      ctx.Localize(OptWhereInNoWhereDetail, nil),
 				})
 			}
 		}
@@ -241,8 +232,6 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 
 	visitor := &limitCollector{}
 	ctx.Stmt.Accept(visitor)
-
-	lang := ctx.Language
 	var issues []*Issue
 	for _, limit := range visitor.limits {
 		if limit.Count == nil {
@@ -265,8 +254,8 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 				Severity:    r.GetSeverity(IssueLimitExceed, SeverityWarning),
 				Clause:      "LIMIT",
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptLimitExceedMessage, args),
-				Detail:      locale.Localize(lang, OptLimitExceedDetail, nil),
+				Message:     ctx.Localize(OptLimitExceedMessage, args),
+				Detail:      ctx.Localize(OptLimitExceedDetail, nil),
 			})
 		}
 	}
@@ -286,8 +275,6 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 	checkExceed := ctx.IsEnabled("sql_style.limit_offset_exceed")
 	warnThreshold := ctx.Config.LargeOffsetWarnThreshold
 	errorThreshold := ctx.Config.LargeOffsetErrorThreshold
-
-	lang := ctx.Language
 	var issues []*Issue
 	for _, sel := range visitor.selects {
 		limit := sel.Limit
@@ -311,8 +298,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 				Severity:    r.GetSeverity(IssueLimitNoUseOffset, SeverityNotice),
 				Clause:      "LIMIT",
 				ExplainLine: -1,
-				Message:     locale.Localize(lang, OptLimitNoUseOffsetMessage, nil),
-				Detail:      locale.Localize(lang, OptLimitNoUseOffsetDetail, nil),
+				Message:     ctx.Localize(OptLimitNoUseOffsetMessage, nil),
+				Detail:      ctx.Localize(OptLimitNoUseOffsetDetail, nil),
 			})
 		}
 
@@ -332,8 +319,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptLimitOffsetExceedMessage, args),
-					Detail:      locale.Localize(lang, OptLimitOffsetExceedDetail, nil),
+					Message:     ctx.Localize(OptLimitOffsetExceedMessage, args),
+					Detail:      ctx.Localize(OptLimitOffsetExceedDetail, nil),
 				})
 			} else if warnThreshold > 0 && offsetVal > warnThreshold {
 				args := map[string]any{
@@ -349,8 +336,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     locale.Localize(lang, OptLimitOffsetExceedMessage, args),
-					Detail:      locale.Localize(lang, OptLimitOffsetExceedDetail, nil),
+					Message:     ctx.Localize(OptLimitOffsetExceedMessage, args),
+					Detail:      ctx.Localize(OptLimitOffsetExceedDetail, nil),
 				})
 			}
 		}
@@ -373,8 +360,6 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 	for _, f := range ctx.Config.ForbiddenFunctions {
 		forbidden[strings.ToLower(f)] = true
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 	visitor := &funcCallCollector{
 		checkFunc: func(node *parser.FuncCallExpr) {
@@ -391,8 +376,8 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 					Table:       tableName,
 					ExplainLine: -1,
 					ExprSQL:     funcName + "(...)",
-					Message:     locale.Localize(lang, OptForbiddenFuncMessage, args),
-					Detail:      locale.Localize(lang, OptForbiddenFuncDetail, args),
+					Message:     ctx.Localize(OptForbiddenFuncMessage, args),
+					Detail:      ctx.Localize(OptForbiddenFuncDetail, args),
 				}
 				for _, arg := range node.Args {
 					applyIssueFromExpr(issue, arg, "FUNCTION_CALL")
@@ -414,8 +399,6 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 	if sel := getSelectStmt(ctx); sel != nil {
 		tableName = extractFirstTableName(sel)
 	}
-
-	lang := ctx.Language
 	var issues []*Issue
 	visitor := &valueExprCollector{
 		checkFunc: func(node *parser.ValueExpr) {
@@ -445,8 +428,8 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 					Table:       tableName,
 					ExplainLine: -1,
 					ExprSQL:     data,
-					Message:     locale.Localize(lang, OptValueStringSpaceMessage, args),
-					Detail:      locale.Localize(lang, OptValueStringSpaceDetail, nil),
+					Message:     ctx.Localize(OptValueStringSpaceMessage, args),
+					Detail:      ctx.Localize(OptValueStringSpaceDetail, nil),
 				})
 			}
 		},
