@@ -72,6 +72,7 @@ func WithLanguage(lang string) Option {
 }
 
 // WithTranslationFiles loads translation files into an agent-scoped catalog.
+// Files are loaded after built-in common/mysql locale files and can override them.
 func WithTranslationFiles(files ...string) Option {
 	return func(o *agentOptions) {
 		o.translationFiles = append(o.translationFiles, files...)

@@ -58,6 +58,26 @@ func TestBuildLocaleCatalogPrefersExplicitCatalog(t *testing.T) {
 	}
 }
 
+func TestBuildLocaleCatalogDefaultIsAgentScopedWithBuiltins(t *testing.T) {
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatalf("build default locale catalog: %v", err)
+	}
+	if catalog == sqli18n.DefaultCatalog() {
+		t.Fatalf("expected agent-scoped catalog instead of shared default catalog")
+	}
+
+	commonMsg := &i18n.Message{ID: "SQLNoSchema", Other: "No schema specified"}
+	if got := catalog.Localize("zh", commonMsg, nil); got != "没有指定schema" {
+		t.Fatalf("unexpected common translation: %q", got)
+	}
+
+	mysqlMsg := &i18n.Message{ID: "SQLExplainAccessTypeAll", Other: "Worst case scenario, full table scan from start to end."}
+	if got := catalog.Localize("zh", mysqlMsg, nil); got != "最坏的情况，从头到尾全表扫描。" {
+		t.Fatalf("unexpected mysql translation: %q", got)
+	}
+}
+
 func TestBuildLocaleCatalogLoadsSplitBuiltins(t *testing.T) {
 	catalog, err := buildLocaleCatalog(&agentOptions{
 		translationFiles: []string{

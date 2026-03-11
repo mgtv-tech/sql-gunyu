@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
@@ -24,7 +25,9 @@ type Agent struct {
 	catalog    *sqli18n.Catalog
 }
 
-// NewAgent creates a new Agent with the given DSN and options
+// NewAgent creates a new Agent with the given DSN and options.
+// If WithLocaleCatalog is not provided, it builds an agent-scoped catalog
+// that loads built-in common/mysql locales to avoid cross-dialect collisions.
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	options := defaultOptions()
 	for _, opt := range opts {
@@ -201,13 +204,20 @@ func buildLocaleCatalog(options *agentOptions) (*sqli18n.Catalog, error) {
 	if options != nil && options.localeCatalog != nil {
 		return options.localeCatalog, nil
 	}
-	if options == nil || len(options.translationFiles) == 0 {
-		return sqli18n.DefaultCatalog(), nil
+
+	// Create an agent-scoped catalog that only loads common + mysql built-ins
+	// to avoid cross-dialect key collisions in the shared default catalog.
+	catalog, err := sqlgunyu.NewCatalog(
+		sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load mysql built-in translations failed: %w", err)
 	}
 
-	catalog := sqli18n.NewCatalog()
-	if err := catalog.LoadTranslateFiles(options.translationFiles...); err != nil {
-		return nil, fmt.Errorf("load translation files failed: %w", err)
+	if options != nil && len(options.translationFiles) > 0 {
+		if err := catalog.LoadTranslateFiles(options.translationFiles...); err != nil {
+			return nil, fmt.Errorf("load translation files failed: %w", err)
+		}
 	}
 	return catalog, nil
 }

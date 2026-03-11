@@ -10,26 +10,23 @@
 //
 // Example usage:
 //
-//  // Initialize with default settings (all dialects and languages)
-//  if err := sqlgunyu.Init(); err != nil {
-//      log.Fatal(err)
-//  }
+//	// Create a custom catalog for one dialect (recommended for runtime isolation)
+//	catalog, err := sqlgunyu.NewCatalog(
+//	    sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+//	    sqlgunyu.WithLanguages("zh", "en"),
+//	)
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //
-//  // Initialize with specific dialects and languages
-//  if err := sqlgunyu.Init(
-//      sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
-//      sqlgunyu.WithLanguages("zh"),
-//  ); err != nil {
-//      log.Fatal(err)
-//  }
-//
-//  // Create a custom catalog
-//  catalog, err := sqlgunyu.NewCatalog(
-//      sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
-//  )
-//  if err != nil {
-//      log.Fatal(err)
-//  }
+//	// Optional: initialize the shared default catalog.
+//	// Prefer explicit dialect/language scopes to avoid loading unnecessary locales.
+//	if err := sqlgunyu.Init(
+//	    sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+//	    sqlgunyu.WithLanguages("zh", "en"),
+//	); err != nil {
+//	    log.Fatal(err)
+//	}
 //
 // Supported dialects:
 // - MySQL
@@ -39,4 +36,5 @@
 //
 // Note: This package embeds locale files for built-in dialects and languages.
 // Custom translation files can be loaded using the WithFiles option.
+// For multi-dialect applications, prefer catalog-per-dialect to avoid key collisions.
 package sqlgunyu

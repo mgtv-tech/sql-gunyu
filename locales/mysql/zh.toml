@@ -266,3 +266,765 @@ other = "列({{.Columns}})缺乏索引"
 # =====================================================
 # Index Evaluation Template
 # =====================================================
+
+
+
+[OptArithOnColDetail]
+other = "WHERE condition performs arithmetic on column {{.Column}}, move the operation to the value side"
+
+[OptArithOnColMessage]
+other = "Arithmetic operation on indexed column {{.Column}} will invalidate the index"
+
+[OptBadDriverTableDetail]
+other = "Driver table rows / driven table rows = {{.Ratio}}, recommend using smaller table as driver"
+
+[OptBadDriverTableMessage]
+other = "Driver table {{.Driver}}({{.DriverRows}} rows) is much larger than driven table {{.Inner}}({{.InnerRows}} rows), consider swapping JOIN order"
+
+[OptBetterIndexFoundMessage]
+other = "Found a better index for table {{.Table}}, improvement {{.Improvement}}%"
+
+[OptCTERecursiveNoLimitDetail]
+other = "Recursive CTE '{{.CTEName}}' does not have a LIMIT clause or explicit depth limit in the recursive member's WHERE condition. This may cause infinite recursion and excessive resource consumption. Consider adding a depth counter column with a WHERE limit, or set cte_max_recursion_depth"
+
+[OptCTERecursiveNoLimitMessage]
+other = "Recursive CTE '{{.CTEName}}' has no LIMIT or termination depth control, risk of infinite recursion"
+
+[OptCTESingleRefMaterializeDetail]
+other = "CTE '{{.CTEName}}' is referenced only once in the query. MySQL materializes CTEs into temporary tables by default. For single-use CTEs, using a derived table (inline subquery) allows the optimizer to merge it into the outer query, potentially improving performance"
+
+[OptCTESingleRefMaterializeMessage]
+other = "CTE '{{.CTEName}}' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+
+[OptCostTooManyIndexCols]
+other = "Too many index columns ({{.Count}} columns), may impact write performance"
+
+[OptCostTooManyIndexes]
+other = "Table already has {{.Count}} indexes, add new indexes with caution"
+
+[OptCoveringIndexMissedDetail]
+other = "Missing columns: {{.MissingCols}}, extending index can avoid table lookups"
+
+[OptCoveringIndexMissedMessage]
+other = "Table {{.Table}} index {{.Key}} does not cover query columns, needs {{.MissingCount}} additional column lookups"
+
+[OptDependentSubqueryDetail]
+other = "Dependent subquery cost = outer rows × subquery cost, recommend rewriting as JOIN"
+
+[OptDependentSubqueryMessage]
+other = "Dependent subquery (DEPENDENT SUBQUERY) detected, executes once per outer row"
+
+[OptERSSelectedReason]
+other = "ERS (Equality-Range-Sort) ordering selected: range filtering reduces scanned rows"
+
+[OptESRSelectedReason]
+other = "ESR (Equality-Sort-Range) ordering selected: eliminates filesort, range conditions filtered via ICP"
+
+[OptExpensiveMaterializeDetail]
+other = "Materialized subquery caches results to a temporary table, significant overhead for large result sets"
+
+[OptExpensiveMaterializeMessage]
+other = "Materialized subquery has high cost ({{.Cost}})"
+
+[OptFilesortDetail]
+other = "Filesort requires extra memory and CPU to sort result set, recommend avoiding via index"
+
+[OptFilesortMessage]
+other = "Query on table {{.Table}} triggered filesort, estimated {{.Rows}} rows to sort"
+
+[OptForbiddenFuncDetail]
+other = "Function {{.Function}} is not allowed by audit rules, consider using an alternative"
+
+[OptForbiddenFuncMessage]
+other = "Function {{.Function}} is forbidden"
+
+[OptForceIndexDetail]
+other = "Using FORCE INDEX({{.Indexes}})"
+
+[OptForceIndexDetailScanRows]
+other = "Using FORCE INDEX({{.Indexes}}), estimated {{.Rows}} rows scanned"
+
+[OptForceIndexMessage]
+other = "Using FORCE INDEX({{.Indexes}}), may prevent optimizer from choosing a better index"
+
+[OptFullTableScanDetail]
+other = "Full table scan reads every row in the table, severely impacts performance for large tables"
+
+[OptFullTableScanMessage]
+other = "Table {{.Table}} performing full table scan, estimated {{.Rows}} rows"
+
+[OptFuncOnColDetail]
+other = "WHERE condition uses function {{.Func}}() on column {{.Column}}, may invalidate the index"
+
+[OptFuncOnColDetailConfirmed]
+other = "WHERE condition uses function {{.Func}}() on column {{.Column}}, may invalidate the index (EXPLAIN confirmed: full table scan)"
+
+[OptFuncOnColMessage]
+other = "Function {{.Func}}() wrapping indexed column {{.Column}} will invalidate the index"
+
+[OptGroupByConstOrOrdinalDetail]
+other = "GROUP BY should use explicit column references; constants or ordinal positions reduce readability and may cause unstable semantics"
+
+[OptGroupByConstOrOrdinalMessage]
+other = "GROUP BY item uses constant or ordinal position"
+
+[OptGroupByDiffTableDetail]
+other = "GROUP BY columns from different tables typically requires temporary table, recommend grouping by columns from a single table"
+
+[OptGroupByDiffTableMessage]
+other = "GROUP BY columns reference multiple tables"
+
+[OptGroupByNoOrderByDetail]
+other = "If result order matters, add explicit ORDER BY (typically using GROUP BY columns) to ensure deterministic output order"
+
+[OptGroupByNoOrderByMessage]
+other = "GROUP BY query has no ORDER BY clause"
+
+[OptGroupByNondeterministicDetail]
+other = "SELECT list contains columns that are neither aggregated nor listed in GROUP BY, which can produce unstable row values"
+
+[OptGroupByNondeterministicMessage]
+other = "Non-deterministic GROUP BY: non-aggregated columns not in GROUP BY ({{.Columns}})"
+
+[OptGroupByOpOnItemDetail]
+other = "GROUP BY with function/arithmetic expressions cannot leverage index for grouping, recommend using plain columns"
+
+[OptGroupByOpOnItemMessage]
+other = "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+
+[OptGroupByTooManyItemsDetail]
+other = "GROUP BY columns exceed threshold (max {{.Max}}), recommend reducing GROUP BY columns or restructuring the query"
+
+[OptGroupByTooManyItemsMessage]
+other = "GROUP BY has {{.Count}} columns, too many items may impact performance"
+
+[OptHintKeepForceMessage]
+other = "FORCE INDEX({{.Indexes}}) is using the optimal index, keep current hint"
+
+[OptHintKeepIgnoreMessage]
+other = "IGNORE INDEX({{.Indexes}}) is correct, other indexes perform better"
+
+[OptHintKeepIgnoreNewIndexMessage]
+other = "Keep IGNORE INDEX({{.Indexes}}) and create a better index"
+
+[OptHintRemoveForceLetOptimizerMessage]
+other = "Remove FORCE INDEX({{.Indexes}}), optimizer can choose a better plan without it"
+
+[OptHintRemoveForceNewIndexMessage]
+other = "Remove FORCE INDEX({{.Indexes}}) and create a better index"
+
+[OptHintRemoveForceUseExistingMessage]
+other = "Remove FORCE INDEX({{.Indexes}}), existing index {{.BetterIndex}} performs better"
+
+[OptHintRemoveIgnoreMessage]
+other = "Remove IGNORE INDEX({{.Indexes}}), the ignored index is effective for this query"
+
+[OptIgnoreIndexDetail]
+other = "Using IGNORE INDEX({{.Indexes}})"
+
+[OptIgnoreIndexDetailFullScan]
+other = "Using IGNORE INDEX({{.Indexes}}), current plan is full table scan, the ignored index may be effective"
+
+[OptIgnoreIndexMessage]
+other = "Using IGNORE INDEX({{.Indexes}}), may prevent using the optimal index"
+
+[OptImplicitConvDetail]
+other = "Column type is {{.DataType}}, value type mismatch, recommend unifying data types"
+
+[OptImplicitConvMessage]
+other = "Implicit type conversion on column {{.Table}}.{{.Column}} may invalidate the index"
+
+[OptIndexNotUsedDetail]
+other = "Candidate indexes: {{.PossibleKeys}}, but the optimizer chose a full table scan"
+
+[OptIndexNotUsedMessage]
+other = "Table {{.Table}} has candidate indexes but none are used"
+
+[OptInsertAutoIncrementDetail]
+other = "Auto-increment column {{.Column}} should not be explicitly set, let the database generate the value automatically"
+
+[OptInsertAutoIncrementMessage]
+other = "INSERT/UPDATE statement explicitly sets auto-increment column {{.Column}}"
+
+[OptInsertRequireColsDetail]
+other = "Always specify target columns in INSERT to avoid breakage when table schema changes"
+
+[OptInsertRequireColsMessage]
+other = "INSERT statement does not specify column list"
+
+[OptJoinBufferDetail]
+other = "Using join buffer indicates driven table JOIN column may lack an index, each JOIN requires buffering driver table data"
+
+[OptJoinBufferMessage]
+other = "Table {{.Table}} JOIN uses join buffer ({{.Buffer}})"
+
+[OptJoinCTEFullScanDetail]
+other = "CTE materialized table lacks auto-generated index for the JOIN condition. Consider: 1) rewrite CTE as derived table to allow MySQL merge optimization; 2) ensure JOIN column types match; 3) reduce CTE result set size"
+
+[OptJoinCTEFullScanMessage]
+other = "CTE {{.CTE}} is full-scanned in JOIN ({{.AccessType}}), estimated {{.Rows}} rows"
+
+[OptJoinFieldNoAliasDetail]
+other = "In JOIN queries, SELECT fields should use table alias prefix to avoid ambiguity and improve readability"
+
+[OptJoinFieldNoAliasMessage]
+other = "JOIN SELECT field lacks table alias prefix"
+
+[OptJoinFieldWildcardDetail]
+other = "SELECT * in JOIN queries reads all columns from all joined tables, increasing IO and network overhead"
+
+[OptJoinFieldWildcardMessage]
+other = "JOIN query uses SELECT *, recommend specifying columns explicitly"
+
+[OptJoinFullScanDetail]
+other = "Table uses full table scan or full index scan, indicating JOIN condition column may lack an index"
+
+[OptJoinFullScanMessage]
+other = "Table {{.Table}} uses {{.AccessType}} access method in JOIN, estimated {{.Rows}} rows"
+
+[OptJoinMaxTableDetail]
+other = "Too many JOIN tables increases query complexity and execution cost, recommend splitting the query or reducing JOIN count"
+
+[OptJoinMaxTableMessage]
+other = "JOIN involves {{.JoinTableCount}} tables, exceeding the maximum of {{.MaxJoinTableCount}}"
+
+[OptJoinNoConditionDetail]
+other = "JOIN without ON condition generates Cartesian product of all rows from both tables, severely impacting performance"
+
+[OptJoinNoConditionMessage]
+other = "JOIN without ON condition, may produce Cartesian product"
+
+[OptJoinNoIndexDetail]
+other = "JOIN columns without index cause full table scan of driven table for each driver table row"
+
+[OptJoinNoIndexMessage]
+other = "Driven table {{.Table}} JOIN columns ({{.Columns}}) lack an index"
+
+[OptJoinOnColCharsetMismatchDetail]
+other = "JOIN ON columns with different character sets trigger implicit conversion, preventing index usage, recommend unifying character sets"
+
+[OptJoinOnColCharsetMismatchMessage]
+other = "JOIN ON columns {{.Columns}} have different character sets ({{.LeftCharset}} vs {{.RightCharset}})"
+
+[OptJoinOnColTypeMismatchDetail]
+other = "JOIN ON columns with different data types trigger implicit conversion, preventing index usage and degrading performance"
+
+[OptJoinOnColTypeMismatchMessage]
+other = "JOIN ON columns {{.Columns}} have different data types ({{.LeftType}} vs {{.RightType}}), may cause implicit conversion"
+
+[OptJoinOnNotIndexASTDetail]
+other = "JOIN ON column without index causes full table scan for each driver table row, recommend creating index"
+
+[OptJoinOnNotIndexASTMessage]
+other = "JOIN ON column {{.Table}}.{{.Column}} lacks an index"
+
+[OptJoinOnOpColDetail]
+other = "Function or arithmetic on JOIN ON column invalidates the index, recommend moving operations to the value side"
+
+[OptJoinOnOpColMessage]
+other = "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+
+[OptJoinWhereColNoAliasDetail]
+other = "In JOIN queries, ON condition columns should use table alias prefix to avoid ambiguity"
+
+[OptJoinWhereColNoAliasMessage]
+other = "JOIN ON condition column lacks table alias prefix"
+
+[OptLeftPrefixDetail]
+other = "Index {{.Index}}({{.IndexCols}}) prefix column {{.FirstCol}} is not used in WHERE condition"
+
+[OptLeftPrefixMessage]
+other = "Composite index {{.Index}} violates leftmost prefix rule"
+
+[OptLikeWildcardDetail]
+other = "LIKE '%...' or LIKE '_...' pattern invalidates the index, consider using fulltext index or rewriting the query"
+
+[OptLikeWildcardMessage]
+other = "LIKE pattern starts with wildcard, cannot use index on column {{.Column}}"
+
+[OptLimitExceedDetail]
+other = "Fetching too many rows at once may cause excessive memory usage and network overhead"
+
+[OptLimitExceedMessage]
+other = "LIMIT value {{.LimitValue}} exceeds maximum {{.MaxLimitValue}}"
+
+[OptLimitNoOrderByDetail]
+other = "LIMIT queries without ORDER BY may return different results under different execution plans"
+
+[OptLimitNoOrderByMessage]
+other = "Using LIMIT without ORDER BY, result set order is indeterminate"
+
+[OptLimitNoUseOffsetDetail]
+other = "OFFSET-based pagination scans and discards rows before the offset, performance degrades as offset grows"
+
+[OptLimitNoUseOffsetMessage]
+other = "LIMIT with OFFSET is not recommended, consider cursor-based pagination"
+
+[OptLimitOffsetExceedDetail]
+other = "Large OFFSET scans and discards many rows, recommend using cursor-based pagination or deferred join"
+
+[OptLimitOffsetExceedMessage]
+other = "LIMIT OFFSET value {{.OffsetValue}} exceeds maximum {{.MaxOffsetValue}}"
+
+[OptLockUpdateDetail]
+other = "FOR UPDATE locks selected rows, may cause lock contention and deadlocks, use with caution"
+
+[OptLockUpdateMessage]
+other = "SELECT statement uses FOR UPDATE lock"
+
+[OptLowSelectivityColMessage]
+other = "Column {{.Table}}.{{.Column}} has low selectivity ({{.Selectivity}}), may not benefit from indexing"
+
+[OptMaxNestedSubqueryDetail]
+other = "Deeply nested subqueries increase query complexity and optimizer overhead, recommend flattening or rewriting as JOIN"
+
+[OptMaxNestedSubqueryMessage]
+other = "Nested subquery depth {{.Layer}} exceeds maximum {{.MaxLayer}}"
+
+[OptMaxSubqueryCountDetail]
+other = "Too many subqueries increase query complexity, recommend splitting or rewriting as JOIN"
+
+[OptMaxSubqueryCountMessage]
+other = "Subquery count {{.Count}} exceeds maximum {{.MaxCount}}"
+
+[OptMissingIndexDetail]
+other = "{{.Count}} condition group(s) have no index coverage, creating composite index can significantly improve query performance"
+
+[OptMissingIndexMessage]
+other = "WHERE conditions on table {{.Table}} lack index coverage, recommend creating index"
+
+[OptNoImprovementMessage]
+other = "Existing indexes on table {{.Table}} are already optimal for this query"
+
+[OptNotInNullableColumnDetail]
+other = "When NOT IN subquery column contains NULL, the NOT IN condition evaluates to UNKNOWN for all rows, recommend using NOT EXISTS or adding IS NOT NULL filter"
+
+[OptNotInNullableColumnMessage]
+other = "NOT IN subquery column {{.Column}} may contain NULL, which may cause empty result"
+
+[OptOrderByColumnLengthDetail]
+other = "Column character length exceeds threshold (max {{.Max}}), sorting on long string columns increases memory and CPU overhead"
+
+[OptOrderByColumnLengthMessage]
+other = "ORDER BY column {{.Column}} has character length {{.Length}}, sorting on long columns is inefficient"
+
+[OptOrderByConstItemDetail]
+other = "ORDER BY constants are not allowed, recommend sorting by explicit columns"
+
+[OptOrderByConstItemMessage]
+other = "ORDER BY item uses constant value"
+
+[OptOrderByMixedAscDescDetail]
+other = "Mixed ORDER BY directions may prevent index-ordered scan on older MySQL versions, consider consistent sort direction or matching composite index"
+
+[OptOrderByMixedAscDescMessage]
+other = "ORDER BY mixes ASC and DESC directions"
+
+[OptOrderByNotColumnDetail]
+other = "ORDER BY with non-column expressions (constants, subqueries, etc.) may produce unexpected results"
+
+[OptOrderByNotColumnMessage]
+other = "ORDER BY item is not a column reference"
+
+[OptOrderByOpOnItemDetail]
+other = "ORDER BY with function/arithmetic expressions cannot leverage index for sorting, recommend using plain columns"
+
+[OptOrderByOpOnItemMessage]
+other = "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+
+[OptOrderByTooManyItemsDetail]
+other = "ORDER BY columns exceed threshold (max {{.Max}}), recommend reducing ORDER BY columns"
+
+[OptOrderByTooManyItemsMessage]
+other = "ORDER BY has {{.Count}} columns, too many items may impact performance"
+
+[OptPoorSelectivityDetail]
+other = "Index {{.Key}} estimated {{.Rows}} rows / total {{.TotalRows}} = {{.Ratio}}%, insufficient selectivity"
+
+[OptPoorSelectivityMessage]
+other = "Table {{.Table}} uses index {{.Key}} but selectivity is poor (scanning {{.Ratio}}% of rows)"
+
+[OptPrefixVariantSelected]
+other = "Prefix variant ({{.Columns}}) selected as optimal with {{.Count}} columns"
+
+[OptSQLTooLongDetail]
+other = "SQL statement is too long ({{.Length}} characters), recommend splitting or simplifying the query"
+
+[OptSQLTooLongMessage]
+other = "SQL length {{.Length}} exceeds maximum {{.MaxLength}}"
+
+[OptSelectListDependentSubqueryDetail]
+other = "Recommend rewriting as JOIN or extracting as independent query"
+
+[OptSelectListDependentSubqueryMessage]
+other = "Dependent subquery in SELECT list, executes once per outer row"
+
+[OptSelectScalarSubqueryDetail]
+other = "Scalar subquery in SELECT is evaluated for each row of the outer query. Consider: 1) rewrite as LEFT JOIN; 2) move subquery to a CTE (WITH clause) if MySQL 8.0+"
+
+[OptSelectScalarSubqueryMessage]
+other = "Scalar subquery in SELECT list: ({{.Subquery}})"
+
+[OptSmallTableWarning]
+other = "Table {{.Table}} has only {{.Rows}} rows, indexing benefit is limited"
+
+[OptSortGroupNoIndexDetail]
+other = "Recommend creating composite index with WHERE equality columns + {{.Type}} columns"
+
+[OptSortGroupNoIndexMessage]
+other = "{{.Type}} columns ({{.Columns}}) not covered by index, causing {{.Effect}}"
+
+[OptSubqueryToJoinDetail]
+other = "Rewriting IN (SELECT ...) as JOIN or EXISTS can utilize indexes for optimization"
+
+[OptSubqueryToJoinMessage]
+other = "IN subquery can be rewritten as JOIN (column: {{.Table}}.{{.Column}})"
+
+[OptSugCoveringColsReason]
+other = "Columns [{{.Columns}}] are included to enable covering index and avoid table lookups"
+
+[OptSugCoveringIndexMessage]
+other = "Extend index to cover SELECT columns, avoiding table lookups"
+
+[OptSugCoveringIndexReason]
+other = "Extend existing index {{.Key}} by adding columns {{.Columns}} to achieve covering index"
+
+[OptSugCreateIndexActionMessage]
+other = "Create index {{.IndexName}} on table {{.Table}}"
+
+[OptSugCreateIndexMessage]
+other = "Create index to cover query conditions"
+
+[OptSugCursorPageActionMessage]
+other = "Rewrite as cursor-based pagination"
+
+[OptSugCursorPageMessage]
+other = "Use cursor-based pagination instead of large offset"
+
+[OptSugCursorPageReason]
+other = "Position by last query's last value, avoiding scanning rows before offset"
+
+[OptSugCursorPageRisk]
+other = "Requires client to maintain cursor state, does not support page jumping"
+
+[OptSugDeferredJoinActionMessage]
+other = "Rewrite as deferred join pattern"
+
+[OptSugDeferredJoinMessage]
+other = "Use deferred join to optimize large offset pagination"
+
+[OptSugDeferredJoinReason]
+other = "Subquery only scans index for primary key, reducing table lookups"
+
+[OptSugFuncRewriteActionMessage]
+other = "Move function/operation from column side to value side"
+
+[OptSugFuncRewriteMessage]
+other = "Rewrite WHERE condition to avoid using function on column {{.Column}}"
+
+[OptSugFuncRewriteReason]
+other = "Moving function/operation from column side to value side allows optimizer to use indexes"
+
+[OptSugIndexAccessMethodUnchanged]
+other = "Access method remains {{.Method}} after adding index, no qualitative change"
+
+[OptSugIndexLowImprovementMessage]
+other = "Index suggested but expected performance improvement is marginal; evaluate based on actual workload"
+
+[OptSugIndexLowImprovementReason]
+other = "Cost improvement is only ~{{.Improvement}}%, below threshold {{.Threshold}}%"
+
+[OptSugIndexNoImprovementMessage]
+other = "Adding this index may have no positive effect; the estimated cost after indexing is not better than before"
+
+[OptSugIndexNoImprovementReason]
+other = "Estimated cost after adding index is ~{{.Improvement}}% worse than before; the index may not be beneficial"
+
+[OptSugIndexReasonEq]
+other = "{{.Column}} (equality condition, selectivity {{.Selectivity}})"
+
+[OptSugIndexReasonGroup]
+other = "{{.Column}} (group)"
+
+[OptSugIndexReasonOrder]
+other = "{{.Column}} (sort)"
+
+[OptSugIndexReasonPrefix]
+other = "Index column selection: "
+
+[OptSugIndexReasonPushdown]
+other = "{{.Column}} (pushdown condition)"
+
+[OptSugIndexReasonRange]
+other = "{{.Column}} (range condition)"
+
+[OptSugIndexRowsNotReduced]
+other = "Row scan reduced by only ~{{.RowsReduced}}%, not significant"
+
+[OptSugIndexStillNeedsSorting]
+other = "Filesort is still required after adding index"
+
+[OptSugRemoveForceActionMessage]
+other = "Remove FORCE INDEX hint"
+
+[OptSugRemoveForceMessage]
+other = "Remove FORCE INDEX and let optimizer choose the index"
+
+[OptSugRemoveForceReason]
+other = "FORCE INDEX({{.Indexes}}) may prevent optimizer from choosing a better index"
+
+[OptSugRemoveForceRisk]
+other = "After removing FORCE INDEX, optimizer may choose different indexes under certain data distributions"
+
+[OptSugRemoveIgnoreActionMessage]
+other = "Remove IGNORE INDEX hint"
+
+[OptSugRemoveIgnoreMessage]
+other = "Remove IGNORE INDEX and allow optimizer to use the ignored index"
+
+[OptSugRemoveIgnoreReason]
+other = "IGNORE INDEX({{.Indexes}}) blocks potentially effective indexes"
+
+[OptSugSelectScalarSubqueryActionMessage]
+other = "Rewrite scalar subquery in SELECT as LEFT JOIN or CTE"
+
+[OptSugSelectScalarSubqueryActionSQL]
+other = "-- Original: SELECT ({{.Subquery}}) ...\\n"
+
+[OptSugSelectScalarSubqueryMessage]
+other = "Rewrite SELECT scalar subquery as LEFT JOIN"
+
+[OptSugSelectScalarSubqueryReason]
+other = "Scalar subquery in SELECT is evaluated per row; rewriting as LEFT JOIN or CTE reduces execution count"
+
+[OptSugSimpleIndexMessage]
+other = "Create index for columns {{.Columns}}"
+
+[OptSugSimpleIndexReason]
+other = "Create index for columns lacking index to improve query performance"
+
+[OptSugSortGroupIndexMessage]
+other = "Create composite index including sort/group columns"
+
+[OptSugSortGroupIndexReason]
+other = "Composite index containing WHERE equality columns + ORDER BY/GROUP BY columns eliminates filesort"
+
+[OptSugSubqueryToJoinActionMessage]
+other = "Rewrite IN subquery as JOIN or EXISTS"
+
+[OptSugSubqueryToJoinMessage]
+other = "Rewrite IN subquery as JOIN"
+
+[OptSugSubqueryToJoinReason]
+other = "JOIN and EXISTS are usually more efficient than IN subquery and can utilize indexes"
+
+[OptSugTooManyIndexesRisk]
+other = "Table currently has {{.Count}} indexes, adding indexes increases write overhead"
+
+[OptSugWhereScalarSubqueryActionMessage]
+other = "Rewrite scalar subquery in WHERE as JOIN or cache in variable"
+
+[OptSugWhereScalarSubqueryActionSQL]
+other = "-- Original: ... {{.Op}} ({{.Subquery}})\\n"
+
+[OptSugWhereScalarSubqueryMessage]
+other = "Rewrite WHERE scalar subquery as JOIN or variable"
+
+[OptSugWhereScalarSubqueryReason]
+other = "Scalar subquery as comparison operand ({{.Op}}) is evaluated row-by-row; rewriting as JOIN or caching into a variable can leverage indexes"
+
+[OptTempTableDetail]
+other = "Temporary tables typically occur with GROUP BY, DISTINCT, or certain ORDER BY scenarios, increasing memory and IO overhead"
+
+[OptTempTableMessage]
+other = "Query on table {{.Table}} uses a temporary table"
+
+[OptUnsupportedColTypeMessage]
+other = "Column {{.Table}}.{{.Column}} type is {{.DataType}}, not suitable for B+Tree index"
+
+[OptUpdateDeleteNoWhereDetail]
+other = "{{.StatementType}} without WHERE may affect all rows, add explicit filter conditions"
+
+[OptUpdateDeleteNoWhereMessage]
+other = "{{.StatementType}} statement has no WHERE clause"
+
+[OptValueStringSpaceDetail]
+other = "String value with leading/trailing spaces may cause unexpected matching results, recommend using TRIM() or removing spaces"
+
+[OptValueStringSpaceMessage]
+other = "String value has leading or trailing spaces: '{{.Value}}'"
+
+[OptWhereCheckHasIndexDetail]
+other = "No index column found in WHERE conditions for table {{.Table}}, columns without index: {{.Columns}}, may cause full table scan, recommend creating appropriate index"
+
+[OptWhereCheckHasIndexMessage]
+other = "WHERE conditions on table {{.Table}} do not hit any index, columns without index: {{.Columns}}"
+
+[OptWhereCheckIndexValTypeDetail]
+other = "Type mismatch between column {{.ColumnName}} and comparison value may cause implicit conversion and invalidate the index"
+
+[OptWhereCheckIndexValTypeMessage]
+other = "Index column {{.ColumnName}} (type {{.ColumnType}}) compared with mismatched value type {{.ValueType}}"
+
+[OptWhereCombineIndexLeftDetail]
+other = "Composite index requires the leftmost column to be present in WHERE condition to be effective"
+
+[OptWhereCombineIndexLeftMessage]
+other = "Composite index leftmost prefix column not used in WHERE condition"
+
+[OptWhereCombineIndexLeftNotEqDetail]
+other = "Composite index leftmost column with inequality (!=, NOT, LIKE '%...') limits index range scan effectiveness"
+
+[OptWhereCombineIndexLeftNotEqMessage]
+other = "Composite index leftmost prefix column uses inequality condition, index effectiveness is limited"
+
+[OptWhereCompareNullDetail]
+other = "NULL comparison with = or != always returns NULL, use IS NULL or IS NOT NULL instead"
+
+[OptWhereCompareNullMessage]
+other = "Comparing column with NULL using = or != operator"
+
+[OptWhereHasSubqueryDetail]
+other = "Subqueries in WHERE clause may degrade performance, consider rewriting as JOIN"
+
+[OptWhereHasSubqueryMessage]
+other = "Subqueries in WHERE clause are not recommended"
+
+[OptWhereInNoWhereDetail]
+other = "IN subquery without WHERE condition may scan the entire table, recommend adding filter conditions"
+
+[OptWhereInNoWhereMessage]
+other = "IN subquery has no WHERE condition"
+
+[OptWhereInTooManyDetail]
+other = "Too many items in IN list may degrade performance, recommend using temporary table or batch processing"
+
+[OptWhereInTooManyMessage]
+other = "WHERE {{.Column}} IN list has {{.ColumnCount}} items, exceeding maximum {{.MaxColumnCount}}"
+
+[OptWhereIndexInvalidNotDetail]
+other = "NOT BETWEEN, NOT IN, NOT LIKE, NOT EXISTS, NOT REGEXP may prevent the optimizer from using indexes"
+
+[OptWhereIndexInvalidNotMessage]
+other = "NOT operator used in WHERE condition, may prevent index usage"
+
+[OptWhereIndexInvalidOpDetail]
+other = "Column {{.Column}} has index, but function or arithmetic operation on it prevents index usage"
+
+[OptWhereIndexInvalidOpMessage]
+other = "Function or operation on indexed column {{.Column}} will invalidate the index"
+
+[OptWhereLikeFuzzyMatchDetail]
+other = "LIKE '%...' or LIKE '_...' pattern invalidates the index, consider using fulltext index or rewriting the query"
+
+[OptWhereLikeFuzzyMatchMessage]
+other = "LIKE pattern starts with wildcard character, cannot use index"
+
+[OptWhereLikeNoWildcardDetail]
+other = "LIKE pattern without wildcard (% or _) is equivalent to = comparison, recommend using = for clarity and performance"
+
+[OptWhereLikeNoWildcardMessage]
+other = "LIKE pattern has no wildcard character, consider using = operator"
+
+[OptWhereOpOnColumnDetail]
+other = "Function or arithmetic operation on column {{.Column}} in WHERE condition may prevent index usage, recommend moving operation to value side"
+
+[OptWhereOpOnColumnMessage]
+other = "Function or operation on WHERE condition column {{.Column}}"
+
+[OptWhereOrDiffTableDetail]
+other = "OR condition with columns from different tables may prevent index usage and cause full table scan"
+
+[OptWhereOrDiffTableMessage]
+other = "OR condition branches reference different tables"
+
+[OptWhereScalarSubqueryDetail]
+other = "Scalar subquery as comparison operand ({{.Op}}) is evaluated row-by-row. Consider: 1) rewrite as JOIN; 2) use EXISTS/IN instead; 3) cache subquery result in a variable if it returns a constant value"
+
+[OptWhereScalarSubqueryMessage]
+other = "Scalar subquery in WHERE: ... {{.Op}} ({{.Subquery}})"
+
+[SQLExplainExtraDistinct]
+other = "MySQL is looking for distinct values, so it stops searching for more rows for the current row combination after it has found the first matching row."
+
+[SQLExplainExtraEndMaterialize]
+other = "Materialized subquery End"
+
+[SQLExplainExtraEndTemporary]
+other = "This indicates temporary table use for the semi-join Duplicate Weedout strategy.End"
+
+[SQLExplainExtraFirstMatch]
+other = "The semi-join FirstMatch join shortcutting strategy is used for tbl_name."
+
+[SQLExplainExtraIndexDiveSkippedDueToFORCE]
+other = "This item applies to NDB tables only. It means that MySQL Cluster is using the Condition Pushdown optimization to improve the efficiency of a direct comparison between a nonindexed column and a constant. In such cases, the condition is 'pushed down' to the cluster's data nodes and is evaluated on all data nodes simultaneously. This eliminates the need to send nonmatching rows over the network, and can speed up such queries by a factor of 5 to 10 times over cases where Condition Pushdown could be but is not used."
+
+[SQLExplainExtraMaterialize]
+other = "Materialized subquery"
+
+[SQLExplainExtraOpenFrmOnly]
+other = "Table files do not need to be opened. The information is already available from the data dictionary."
+
+[SQLExplainExtraOpenFullTable]
+other = "Unoptimized information lookup. Table information must be read from the data dictionary and by reading table files."
+
+[SQLExplainExtraPlanIsntReadyYet]
+other = "This value occurs with EXPLAIN FOR CONNECTION when the optimizer has not finished creating the execution plan for the statement executing in the named connection. If execution plan output comprises multiple lines, any or all of them could have this Extra value, depending on the progress of the optimizer in determining the full execution plan."
+
+[SQLExplainExtraScanned]
+other = "This indicates how many directory scans the server performs when processing a query for INFORMATION_SCHEMA tables."
+
+[SQLExplainExtraSkipOpenTable]
+other = "Tables are read using the Multi-Range Read optimization strategy."
+
+[SQLExplainExtraStartMaterialize]
+other = "Materialized subquery Start"
+
+[SQLExplainExtraStartTemporary]
+other = "This indicates temporary table use for the semi-join Duplicate Weedout strategy.Start"
+
+[SQLExplainExtraUniqueRowNotFound]
+other = "For a query such as SELECT ... FROM tbl_name, no rows satisfy the condition for a UNIQUE index or PRIMARY KEY on the table."
+
+[SQLExplainExtraUsingIndexForGroupBy]
+other = "Similar to the Using index table access method, Using index for group-by indicates that MySQL found an index that can be used to retrieve all columns of a GROUP BY or DISTINCT query without any extra disk access to the actual table. Additionally, the index is used in the most efficient way so that for each group, only a few index entries are read."
+
+[SQLExplainHeaderAccessType]
+other = "AccessType"
+
+[SQLExplainHeaderExtra]
+other = "Extra"
+
+[SQLExplainHeaderFiltered]
+other = "Filtered"
+
+[SQLExplainHeaderID]
+other = "ID"
+
+[SQLExplainHeaderKey]
+other = "Key"
+
+[SQLExplainHeaderKeyLen]
+other = "Key Length"
+
+[SQLExplainHeaderPartitions]
+other = "Partitions"
+
+[SQLExplainHeaderPossibleKeys]
+other = "Possible Keys"
+
+[SQLExplainHeaderRef]
+other = "Ref"
+
+[SQLExplainHeaderRows]
+other = "Rows"
+
+[SQLExplainHeaderScalability]
+other = "Scalability"
+
+[SQLExplainHeaderSelectType]
+other = "Select Type"
+
+[SQLExplainHeaderTable]
+other = "Table"
+

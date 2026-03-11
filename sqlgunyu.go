@@ -9,8 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"golang.org/x/text/language"
+
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 )
 
 // Catalog is the locale catalog used for message localization.

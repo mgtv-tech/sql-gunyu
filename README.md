@@ -39,7 +39,6 @@ import (
 	"fmt"
 	"log"
 
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 )
 
@@ -47,16 +46,7 @@ func main() {
 	ctx := context.Background()
 	dsn := "root:root@tcp(127.0.0.1:3306)/test?charset=utf8mb4&parseTime=True&loc=Local"
 
-	catalog, err := sqlgunyu.NewCatalog(
-		sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
-		sqlgunyu.WithLanguages("zh", "en"),
-	)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	agent, err := mysql.NewAgent(ctx, dsn,
-		mysql.WithLocaleCatalog(catalog),
 		mysql.WithDefaultLanguage("en"),
 	)
 	if err != nil {
@@ -154,8 +144,8 @@ func (a *Agent) Close()
 
 - `mysql.WithDefaultLanguage(lang string)`：设置 Agent 默认语言
 - `mysql.WithLanguage(lang string)`：兼容别名（不推荐，新代码请使用 `WithDefaultLanguage`）
-- `mysql.WithTranslationFiles(files ...string)`：为当前 Agent 加载翻译文件（Agent 级隔离）
-- `mysql.WithLocaleCatalog(cat *i18n.Catalog)`：注入自定义翻译目录
+- `mysql.WithTranslationFiles(files ...string)`：在内置 `common+mysql` 文案之后追加加载翻译文件（Agent 级隔离，可覆盖内置文案）
+- `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`：注入外部构建的 catalog（完全接管 Agent 的文案来源）
 - `mysql.WithSchema(schema string)`：显式指定 schema（DSN 无 DBName 时建议设置）
 - `mysql.WithCharset(charset string)`：覆盖字符集
 - `mysql.WithCollation(collation string)`：覆盖排序规则
@@ -182,7 +172,20 @@ agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 
 ## 多语言说明
 
-默认文案为英文。推荐在进程启动时用根包初始化支持的数据库与语言，再把 catalog 注入给具体 Agent：
+`mysql.NewAgent(...)` 默认会创建 **Agent 级隔离 catalog**，并自动加载：
+- `locales/common/*.toml`
+- `locales/mysql/*.toml`
+
+因此未显式传入 `WithLocaleCatalog(...)` 时，也支持中英文切换：
+
+```go
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithDefaultLanguage("en"))
+
+resultZH, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
+resultEN, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("en"))
+```
+
+若你希望多个 Agent 共享同一个 catalog（例如限制加载语言、统一注入自定义文件），再显式构建并注入：
 
 ```go
 catalog, err := sqlgunyu.NewCatalog(
@@ -194,14 +197,11 @@ agent, err := mysql.NewAgent(ctx, dsn,
 	mysql.WithLocaleCatalog(catalog),
 	mysql.WithDefaultLanguage("en"),
 )
-
-resultZH, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
-resultEN, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("en"))
 ```
 
 说明：
 - `sqlgunyu.NewCatalog(...)` 会按 `common -> 方言 -> 自定义覆盖` 的顺序加载
-- 一个 `Agent` 可以挂载支持多语言的同一个 catalog
+- 可以让多个 `Agent` 共享同一个 catalog
 - 多语言场景不需要为每种语言创建一个 `Agent`
 - 真正输出哪种语言，在单次请求里通过 `WithRequestLanguage(...)` 决定
 - 如果请求未指定语言，则回退到 `WithDefaultLanguage(...)`，最后回退英文
@@ -216,7 +216,7 @@ _ = locale.LoadTranslateFile("locales/common/zh.toml")
 _ = locale.LoadTranslateFile("locales/mysql/zh.toml")
 ```
 
-但这属于全局加载方式，不推荐在多 Agent / 多租户场景继续使用
+但这属于全局共享加载方式，不推荐在多 Agent / 多租户场景继续使用
 
 ## 常见问题
 
