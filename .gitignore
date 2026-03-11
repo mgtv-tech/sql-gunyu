@@ -1,1 +1,39 @@
 .vscode
+.idea
+.claude
+.qoder
+.windsurf
+.cursor
+
+
+
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+*.swp
+*.swo
+*~
+.project
+.settings/
+.vs/
+
+# Build output
+/bin/
+/out/
+/build/
+/dist/
+vendor/
+
+# Test
+coverage/
+*.out
+
+# Logs
+*.log
+
+# Environment
+.env
+.env.local

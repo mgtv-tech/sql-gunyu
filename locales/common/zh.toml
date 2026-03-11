@@ -1,0 +1,611 @@
+# SQL Rule Type
+[SQLRuleTypeDMLConvention]
+other = "DML规范"
+
+[SQLRuleTypeSQLConvention]
+other = "SQL规范"
+
+# SQL Parse Errors
+[SQLParse]
+other = "SQL解析失败"
+
+[SQLNoSchema]
+other = "没有指定schema"
+
+[SQLNoTable]
+other = "没有指定表"
+
+# SQL Length Rules
+[SQLRuleLengthDesc]
+other = "SQL长度超过阈值"
+
+[SQLRuleLengthAnnotation]
+other = "SQL长度超过阈值"
+
+[SQLRuleLengthMessage]
+other = "SQL长度是{{.Length}}个字符，超过阈值{{.MaxLength}}个字符，请拆分成多个SQL"
+
+[SQLRuleLengthParamDesc]
+other = "最大允许的SQL长度"
+
+# SQL Limit Rules
+[SQLRuleLimitDesc]
+other = "SQL中limit检查"
+
+[SQLRuleLimitAnnotation]
+other = "SQL中limit检查"
+
+[SQLRuleLimitExceedMaxLimitDesc]
+other = "SQL中limit值超过阈值"
+
+[SQLRuleLimitExceedMaxLimitAnnotation]
+other = "SQL中limit值超过阈值"
+
+[SQLRuleLimitExceedMaxLimitMessage]
+other = "limit值{{.LimitValue}}超过DBA建议的最大限制值{{.MaxLimitValue}}，如果查询的扫描行数很大，可能会导致优化器选择错误的索引甚至不走索引， LIMIT限制行数可以确保数据库处理可管理的大小块数据，提高查询执行速度，具体规则阈值可以根据业务需求调整。"
+
+[SQLRuleLimitExceedMaxLimitParamDesc]
+other = "最大允许的limit值"
+
+[SQLRuleLimitNoUseOffsetDesc]
+other = "不建议使用offset来实现分页查询，offset分页可能导致性能和索引失效问题"
+
+[SQLRuleLimitNoUseOffsetAnnotation]
+other = "不建议使用offset来实现分页查询，offset分页可能导致性能和索引失效问题"
+
+[SQLRuleLimitNoUseOffsetMessage]
+other = "不建议使用offset来实现分页查询，offset分页可能导致性能和索引失效问题，请使用其他唯一索引或游标来实现分页。"
+
+[SQLRuleLimitOffsetExceedMaxOffsetDesc]
+other = "SQL中offset值超过阈值"
+
+[SQLRuleLimitOffsetExceedMaxOffsetAnnotation]
+other = "SQL中offset值超过阈值，offset过大时会导致查询性能下降。"
+
+[SQLRuleLimitOffsetExceedMaxOffsetMessage]
+other = "offset值{{.OffsetValue}}超过DBA建议的最大限制值{{.MaxOffsetValue}}，offset过大时会导致查询性能下降。"
+
+[SQLRuleLimitOffsetExceedMaxOffsetParamDesc]
+other = "最大允许的offset值"
+
+[SQLRuleLimitOffsetExceedMaxOffsetParamWarn]
+other = "最大允许的offset值，超过该值时会触发告警"
+
+[SQLRuleLimitOffsetExceedMaxOffsetParamError]
+other = "最大允许的offset值，超过该值时会触发错误"
+
+# Forbidden Function Rules
+[SQLRuleForbidFuncDesc]
+other = "禁止使用的函数"
+
+[SQLRuleForbidFuncAnnotation]
+other = "禁止使用的函数，（函数名使用小写）"
+
+[SQLRuleForbidFuncMessage]
+other = "禁止使用函数{{.Function}}"
+
+# String Value Rules
+[SQLRuleValueExprStringSpaceDesc]
+other = "常量字符串有空格前缀或后缀"
+
+[SQLRuleValueExprStringSpaceAnnotation]
+other = "常量字符串有空格前缀或后缀"
+
+[SQLRuleValueExprStringSpaceMessage]
+other = "常量字符串{{.Value}}有空格前缀或后缀，建议去掉空格"
+
+# DDL Temp Table Rules
+[SQLRuleDDLCreateTempTableDesc]
+other = "禁止创建临时表"
+
+[SQLRuleDDLCreateTempTableAnnotation]
+other = "禁止创建临时表"
+
+[SQLRuleDDLCreateTempTableMessage]
+other = "禁止创建临时表"
+
+# DML Auto Increment Rules
+[SQLRuleDMLNotAllowInsertAutoincrementDesc]
+other = "禁止手动修改自增字段值"
+
+[SQLRuleDMLNotAllowInsertAutoincrementAnnotation]
+other = "手动赋值可能会造成数据空洞，主键冲突"
+
+[SQLRuleDMLNotAllowInsertAutoincrementMessage]
+other = "禁止手动修改自增字段{{.Column}}的值"
+
+# No Where Rules
+[SQLRuleNoWhereDesc]
+other = "没有使用where条件"
+
+[SQLRuleNoWhereAnnotation]
+other = "缺少where条件将导致全表扫描"
+
+[SQLRuleNoWhereMessage]
+other = "缺少where条件将导致全表扫描，请添加where条件"
+
+# Where Fuzzy Match Rules
+[SQLRuleWhereFuzzyMatchDesc]
+other = "where条件中存在模糊匹配"
+
+[SQLRuleWhereFuzzyMatchAnnotation]
+other = "where条件中存在模糊匹配"
+
+[SQLRuleWhereFuzzyMatchMessage]
+other = "where条件中存在模糊匹配"
+
+[SQLRuleWhereLikeNoWildcardDesc]
+other = "where条件中存在like，且没有使用通配符"
+
+[SQLRuleWhereLikeNoWildcardAnnotation]
+other = "where条件中存在like，且没有使用通配符"
+
+[SQLRuleWhereLikeNoWildcardMessage]
+other = "where条件的like中没有使用通配符，建议将like改成等号"
+
+# Where Index Invalid Op Rules
+[SQLRuleWhereIndexInvalidOpIndexDesc]
+other = "索引字段使用函数操作"
+
+[SQLRuleWhereIndexInvalidOpIndexAnnotation]
+other = "索引字段使用函数操作"
+
+[SQLRuleWhereIndexInvalidOpIndexMessage]
+other = "索引字段{{.Column}}使用函数操作，将导致索引失效"
+
+[SQLRuleWhereIndexInvalidOpNotIndexDesc]
+other = "反向查询无法使用索引"
+
+[SQLRuleWhereIndexInvalidOpNotIndexAnnotation]
+other = "反向查询无法使用索引"
+
+[SQLRuleWhereIndexInvalidOpNotIndexMessage]
+other = "反向查询无法使用索引，使用LEFT JOIN代替NOT IN或NOT EXISTS"
+
+# Where Op Column Rules
+[SQLRuleWhereOpColumnDesc]
+other = "最好不要对条件字段使用函数或导致索引失效的操作符"
+
+[SQLRuleWhereOpColumnAnnotation]
+other = "最好不要对条件字段使用函数或导致索引失效的操作符"
+
+[SQLRuleWhereOpColumnMessage]
+other = "最好不要对条件字段{{.Column}}使用函数或导致索引失效的操作符操作"
+
+# Where Or Diff Table Rules
+[SQLRuleWhereOrDiffTableDesc]
+other = "多表关联，where条件中不同表的字段存在or"
+
+[SQLRuleWhereOrDiffTableAnnotation]
+other = "多表关联，where条件中不同表的字段存在or"
+
+[SQLRuleWhereOrDiffTableMessage]
+other = "当 OR 条件中涉及不同表的字段时，数据库在处理这些条件时很难有效使用索引，可能会产生笛卡尔积，建议使用union改写"
+
+# Where Compare Null Rules
+[SQLRuleWhereCompareNullDesc]
+other = "禁止WHERE子句中使用NULL值比较"
+
+[SQLRuleWhereCompareNullAnnotation]
+other = "禁止WHERE子句中使用NULL值比较"
+
+[SQLRuleWhereCompareNullMessage]
+other = "NULL在数据库中属于特殊值，无法与普通值进行比较"
+
+# Where Check Has Index Column Rules
+[SQLRuleWhereCheckHasIndexColumnDesc]
+other = "where条件中必须使用主键列或者索引列"
+
+[SQLRuleWhereCheckHasIndexColumnAnnotation]
+other = "where条件中必须使用主键列或者索引列"
+
+[SQLRuleWhereCheckHasIndexColumnMessage]
+other = "where条件中使用主键列或者索引列，查询才会有使用索引的可能"
+
+# Where Check Index Col Val Type Rules
+[SQLRuleWhereCheckIndexColValTypeDesc]
+other = "where条件中列和值类型不匹配，可能导致索引失效"
+
+[SQLRuleWhereCheckIndexColValTypeAnnotation]
+other = "where条件中列和值类型不匹配，可能导致索引失效"
+
+[SQLRuleWhereCheckIndexColValTypeMessage]
+other = "where条件中列类型不匹配，可能导致索引失效，请检查({{.ColumnName}}, {{.ColumnType}})和({{.ValueName}}, {{.ValueType}})的类型"
+
+# Where Meaningless Condition Rules
+[SQLRuleWhereMeaninglessConditionDesc]
+other = "存在无意义条件"
+
+[SQLRuleWhereMeaninglessConditionAnnotation]
+other = "存在无意义条件"
+
+[SQLRuleWhereMeaninglessConditionMessage]
+other = "无意义条件 : {{.Condition}}"
+
+# Where Combine Index Rules
+[SQLRuleWhereCombineIndexDesc]
+other = "where条件中使用复合索引"
+
+[SQLRuleWhereCombineIndexAnnotation]
+other = "where条件中使用复合索引"
+
+[SQLRuleWhereCombineIndexMessage]
+other = "where条件中使用复合索引{{.Index}}"
+
+[SQLRuleWhereCombineIndexLeftMostDesc]
+other = "where条件中使用的复合索引需要使用最左列"
+
+[SQLRuleWhereCombineIndexLeftMostAnnotation]
+other = "where条件中使用的复合索引需要使用最左列"
+
+[SQLRuleWhereCombineIndexLeftMostMessage]
+other = "索引通常遵循最左前缀匹配原则，如果联合索引没有使用首字段，将导致索引失效"
+
+[SQLRuleWhereCombineIndexLeftMostNotEqDesc]
+other = "where条件中使用的复合索引最左列不是等值操作"
+
+[SQLRuleWhereCombineIndexLeftMostNotEqAnnotation]
+other = "where条件中使用的复合索引最左列不是等值操作"
+
+[SQLRuleWhereCombineIndexLeftMostNotEqMessage]
+other = "where条件中使用的复合索引最左列不是等值操作，将导致索引失效"
+
+# Where No SubQuery Rules
+[SQLRuleWhereNoSubQueryDesc]
+other = "不推荐在where条件中使用子查询"
+
+[SQLRuleWhereNoSubQueryAnnotation]
+other = "不推荐在where条件中使用子查询"
+
+[SQLRuleWhereNoSubQueryMessage]
+other = "不推荐在where条件中使用子查询"
+
+# Where No Scalar Subquery Rules
+[SQLRuleWhereNoScalarSubqueryDesc]
+other = "不建议在where条件中使用标量子查询"
+
+[SQLRuleWhereNoScalarSubqueryAnnotation]
+other = "不建议在where条件中使用标量子查询"
+
+[SQLRuleWhereNoScalarSubqueryMessage]
+other = "不建议在where条件中使用标量子查询"
+
+# Max Nested Subquery Rules
+[SQLRuleMaxNestedSubqueryDesc]
+other = "嵌套子查询层数超过阈值"
+
+[SQLRuleMaxNestedSubqueryAnnotation]
+other = "嵌套子查询层数超过阈值"
+
+[SQLRuleMaxNestedSubqueryMessage]
+other = "嵌套子查询层数超过{{.Layer}}层"
+
+[SQLRuleMaxNestedSubqueryParamDesc]
+other = "最大允许的嵌套子查询层数"
+
+# Max Subquery Rules
+[SQLRuleMaxSubqueryDesc]
+other = "子查询数量超过阈值"
+
+[SQLRuleMaxSubqueryAnnotation]
+other = "子查询数量超过阈值"
+
+[SQLRuleMaxSubqueryMessage]
+other = "子查询数量超过{{.SubqueryCount}}个"
+
+[SQLRuleMaxSubqueryParamDesc]
+other = "最大允许的子查询数量"
+
+# Subquery Not In Null Rules
+[SQLRuleSubqueryNotInNullDesc]
+other = "not in 子查询中可能有空值"
+
+[SQLRuleSubqueryNotInNullAnnotation]
+other = "not in 子查询中可能有NULL，可能导致判断结果为空"
+
+[SQLRuleSubqueryNotInNullMessage]
+other = "not in 子查询中可能有NULL({{.Column}}可能包含NULL)，可能导致判断结果为空"
+
+# Join Rules
+[SQLRuleJoinMaxTableDesc]
+other = "表连接数量超过限制"
+
+[SQLRuleJoinMaxTableAnnotation]
+other = "表连接数量超过限制"
+
+[SQLRuleJoinMaxTableMessage]
+other = "join表连接数量{{.JoinTableCount}}超过最大限制{{.MaxJoinTableCount}}"
+
+[SQLRuleJoinMaxTableParamDesc]
+other = "最大允许的join表数量"
+
+[SQLRuleJoinWhereColNoAliasDesc]
+other = "多表连接，select条件中的字段前要带表别名"
+
+[SQLRuleJoinWhereColNoAliasAnnotation]
+other = "多表连接，select条件中的字段前要带表别名"
+
+[SQLRuleJoinWhereColNoAliasMessage]
+other = "多表连接时，字段前须带表别名，可以避免sql歧义"
+
+[SQLRuleJoinFieldNoAliasDesc]
+other = "多表连接，select的字段前要带表别名"
+
+[SQLRuleJoinFieldNoAliasAnnotation]
+other = "多表连接，select的字段前要带表别名"
+
+[SQLRuleJoinFieldNoAliasMessage]
+other = "表连接时，字段前带表别名，可以避免sql歧义"
+
+[SQLRuleJoinFieldHasWildcardDesc]
+other = "多表连接，select的字段不能使用通配符"
+
+[SQLRuleJoinFieldHasWildcardAnnotation]
+other = "多表连接，select的字段不能使用通配符"
+
+[SQLRuleJoinFieldHasWildcardMessage]
+other = "多表连接时，字段不能使用通配符"
+
+[SQLRuleJoinNoJoinConditionDesc]
+other = "多表连接，where条件中没有join条件"
+
+[SQLRuleJoinNoJoinConditionAnnotation]
+other = "多表连接，where条件中没有join条件"
+
+[SQLRuleJoinNoJoinConditionMessage]
+other = "多表连接时，where条件中没有join条件"
+
+[SQLRuleJoinOnNotIndexDesc]
+other = "表连接，on条件中没有使用索引字段"
+
+[SQLRuleJoinOnNotIndexAnnotation]
+other = "表连接，on条件中没有使用索引字段"
+
+[SQLRuleJoinOnNotIndexMessage]
+other = "表连接时，on条件中没有使用索引字段，表{{.Table}}的{{.Column}}字段不是索引"
+
+[SQLRuleJoinOnNotIndexOpColDesc]
+other = "表连接，on条件中存在函数或其他操作"
+
+[SQLRuleJoinOnNotIndexOpColAnnotation]
+other = "表连接，on条件中存在函数或其他操作"
+
+[SQLRuleJoinOnNotIndexOpColMessage]
+other = "表连接时，on条件中存在函数或其他操作"
+
+[SQLRuleJoinOnColTypeDesc]
+other = "表连接，on条件中存在不同类型的字段"
+
+[SQLRuleJoinOnColTypeAnnotation]
+other = "表连接，on条件中存在不同类型的字段"
+
+[SQLRuleJoinOnColTypeMessage]
+other = "表连接时，on条件中存在不同类型的字段"
+
+[SQLRuleJoinOnColCharsetDesc]
+other = "表连接，条件字段charset不同，可能导致索引失效"
+
+[SQLRuleJoinOnColCharsetAnnotation]
+other = "表连接，条件字段charset不同，可能导致索引失效"
+
+[SQLRuleJoinOnColCharsetMessage]
+other = "表连接时，charset不同会产生隐式类型转换，轻则导致索引失效，重则导致关联条件结果不符合预期"
+
+# Group By Rules
+[SQLRuleGroupbyDesc]
+other = "不建议使用group by"
+
+[SQLRuleGroupbyAnnotation]
+other = "group by影响查询性能"
+
+[SQLRuleGroupbyMessage]
+other = "不建议使用group by"
+
+[SQLRuleGroupbyTooManyItemDesc]
+other = "group by子句中列数量超过阈值"
+
+[SQLRuleGroupbyTooManyItemAnnotation]
+other = "group by子句中列数量超过阈值"
+
+[SQLRuleGroupbyTooManyItemMessage]
+other = "group by子句中列数量超过{{.ColumnCount}}个"
+
+[SQLRuleGroupbyTooManyItemParamDesc]
+other = "最大允许的group by子句中列数量"
+
+[SQLRuleGroupbyOpOnItemDesc]
+other = "group by子句中存在函数或其他操作"
+
+[SQLRuleGroupbyOpOnItemAnnotation]
+other = "group by子句中存在函数或其他操作"
+
+[SQLRuleGroupbyOpOnItemMessage]
+other = "group by子句中存在函数或其他操作，分组需要计算表达式或函数的值，这会增加额外的计算开销；使用表达式或函数后，数据库无法有效利用索引进行排序或分组，这会导致全表扫描或增加临时表的使用，进一步降低性能。"
+
+[SQLRuleGroupbyDiffTableDesc]
+other = "group by字段来自不同表"
+
+[SQLRuleGroupbyDiffTableAnnotation]
+other = "group by字段来自不同表"
+
+[SQLRuleGroupbyDiffTableMessage]
+other = "group by字段来自不同表会无法有效利用索引导致使用临时文件"
+
+# Select Wildcard Rules
+[SQLRuleSelectWildcardDesc]
+other = "不建议使用select *"
+
+[SQLRuleSelectWildcardAnnotation]
+other = "当表结构变更时，使用*通配符选择所有列将导致查询行为会发生更改，与业务期望不符，同时查询出无用字段会带来不必要的磁盘I/O，以及网络开销，大幅度降低查询效率。"
+
+[SQLRuleSelectWildcardMessage]
+other = "不建议使用select *"
+
+# DML Lock Update Rules
+[SQLRuleDMLLockUpdateDesc]
+other = "不建议使用悲观锁判定，即select for update"
+
+[SQLRuleDMLLockUpdateAnnotation]
+other = "手动加锁可能导致锁等待、死锁等性能问题"
+
+[SQLRuleDMLLockUpdateMessage]
+other = "不建议使用悲观锁判定，即select for update，手动加锁可能导致锁等待、死锁等性能问题"
+
+# Where In Rules
+[SQLRuleWhereInDesc]
+other = "where语句中in检查"
+
+[SQLRuleWhereInAnnotation]
+other = "where语句中in检查"
+
+[SQLRuleWhereInTooManyItemDesc]
+other = "where语句中in检查，in子句中列数量超过阈值"
+
+[SQLRuleWhereInTooManyItemAnnotation]
+other = "where语句中in检查，in子句中列数量超过阈值"
+
+[SQLRuleWhereInTooManyItemMessage]
+other = "where语句中in检查，in子句中列数量超过{{.ColumnCount}}个，超过阈值{{.MaxColumnCount}}，可能导致全表扫描"
+
+[SQLRuleWhereInTooManyItemParamDesc]
+other = "最大允许的in子句中列数量"
+
+[SQLRuleWhereInSubqueryNoWhereDesc]
+other = "in子句中存在子查询，且子查询中没有where条件"
+
+[SQLRuleWhereInSubqueryNoWhereAnnotation]
+other = "in子句中存在子查询，且子查询中没有where条件"
+
+[SQLRuleWhereInSubqueryNoWhereMessage]
+other = "in子句中存在子查询，且子查询中没有where条件"
+
+# Order By Rules
+[SQLRuleOrderbyDesc]
+other = "不建议使用order by"
+
+[SQLRuleOrderbyAnnotation]
+other = "order by影响查询性能"
+
+[SQLRuleOrderbyMessage]
+other = "不建议使用order by"
+
+[SQLRuleOrderbyTooManyItemDesc]
+other = "order by子句中列数量超过阈值"
+
+[SQLRuleOrderbyTooManyItemAnnotation]
+other = "order by子句中列数量超过阈值"
+
+[SQLRuleOrderbyTooManyItemMessage]
+other = "order by子句中列数量超过{{.ColumnCount}}个"
+
+[SQLRuleOrderbyTooManyItemParamDesc]
+other = "最大允许的order by子句中列数量"
+
+[SQLRuleOrderbyOpOnItemDesc]
+other = "order by子句中存在函数或其他操作"
+
+[SQLRuleOrderbyOpOnItemAnnotation]
+other = "order by子句中存在函数或其他操作"
+
+[SQLRuleOrderbyOpOnItemMessage]
+other = "order by子句中存在函数或其他操作，排序需要计算表达式或函数的值，这会增加额外的计算开销；使用表达式或函数后，数据库无法有效利用索引进行排序，这会导致全表扫描或增加临时表的使用，进一步降低性能。"
+
+[SQLRuleOrderbyNotColumnDesc]
+other = "order by 中出现非基于列的排序"
+
+[SQLRuleOrderbyNotColumnAnnotation]
+other = "order by 中出现非基于列的排序"
+
+[SQLRuleOrderbyNotColumnMessage]
+other = "order by 中出现非基于列的排序"
+
+[SQLRuleOrderbyCheckColumnLengthDesc]
+other = "不建议对长字段排序"
+
+[SQLRuleOrderbyCheckColumnLengthAnnotation]
+other = "对长字段进行order by会产生较大的排序开销，增加磁盘IO，可能使用临时表导致内存增加，无法有效利用索引"
+
+[SQLRuleOrderbyCheckColumnLengthMessage]
+other = "对长字段进行order by会产生较大的排序开销，增加磁盘IO，可能使用临时表导致内存增加，无法有效利用索引"
+
+# =====================================================
+# EXPLAIN Output Translations
+# =====================================================
+
+# Explain Select Type
+[IndexEvaluationTemplate]
+other = """# 索引评估
+
+> **优化建议只能作为参考，需要研发决定如何优化。**
+
+----
+
+{{range .Suggestion}}
+## 库表 {{.Table}} ({{.Schema}}.{{.RawTable}})
+
+
+### 1.现状分析
+
+{{range .Diagnosis}}- {{.}}
+{{end}}
+
+
+
+### 2.优化建议
+
+{{if .Optimize}}
+{{range .Optimize}}
+{{.Problem}}
+{{range joinTextAndSQL .Text .SQL}}- {{.}}
+{{end}}
+{{end}}
+{{else}}
+暂时无法给出建议。
+{{end}}
+
+### 3.表基本信息
+- 表的总行数：{{.TableInfo.Rows}}
+- 列信息：{{range .TableInfo.Columns}}
+  - {{.}}{{end}}
+- 索引信息：{{range .TableInfo.Indexes}}
+  - {{.}}{{end}}
+
+{{if .Warnings}}
+### 4.其他信息
+{{range .Warnings}}
+- {{.}}{{end}}
+{{end}}
+
+{{end}}
+----
+
+## 说明
+
+- 列选择率： 公式（`100 * 列基数/总行数`），列选择率越高表示过滤性更好，更适合创建索引。
+- 创建新索引的逻辑： 提取出SQL中公共的等值列、范围列、排序和分组列，再对他们根据选择率进行排序，依次从高到低选择这些列来创建新索引。
+
+"""
+
+[OptJoinCrossSchemaMessage]
+other = "JOIN 涉及跨库（{{.Schemas}}），禁止跨库 JOIN"
+
+[OptMissingIndexBlockedMessage]
+other = "表 {{.Table}} 的 WHERE 条件存在索引未覆盖，但当前无法产出可执行的索引建议"
+
+[OptMissingIndexBlockedDetail]
+other = "{{.Count}} 个条件组未被索引覆盖，相关列：{{.Columns}}；阻塞原因：{{.Reasons}}"
+
+[OptMissingIndexBlockedReasonNoCandidate]
+other = "当前谓词无法生成可用索引候选"
+
+[OptMissingIndexBlockedReasonQuickRejected]
+other = "所有候选索引在快速校验阶段被淘汰（已被现有索引覆盖或收益不足）"
+
+[OptMissingIndexBlockedReasonCostEvaluate]
+other = "候选索引组合代价评估失败"
+
+[OptMissingIndexBlockedReasonNoSuggestion]
+other = "通过校验后仍无法构建可执行的索引建议"
+
+[OptJoinCrossSchemaDetail]
+other = "跨库 JOIN 会增加系统耦合和运维风险，建议改为同库查询，或先同步数据后再关联"

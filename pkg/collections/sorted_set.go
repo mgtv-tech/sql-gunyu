@@ -1,34 +1,34 @@
 package collections
 
-type OrderedSet[T comparable] struct {
+type SortedSet[T comparable] struct {
 	indexMap map[T]int
 	items    []T
 }
 
-func NewOrderedSet[T comparable]() *OrderedSet[T] {
-	return &OrderedSet[T]{
+func NewSortedSet[T comparable]() *SortedSet[T] {
+	return &SortedSet[T]{
 		indexMap: make(map[T]int),
 		items:    make([]T, 0),
 	}
 }
 
-func (s *OrderedSet[T]) Add(item T) {
+func (s *SortedSet[T]) Add(item T) {
 	if _, exists := s.indexMap[item]; !exists {
 		s.indexMap[item] = len(s.items)
 		s.items = append(s.items, item)
 	}
 }
 
-func (s *OrderedSet[T]) Contains(item T) bool {
+func (s *SortedSet[T]) Contains(item T) bool {
 	_, exists := s.indexMap[item]
 	return exists
 }
 
-func (s *OrderedSet[T]) Len() int {
+func (s *SortedSet[T]) Len() int {
 	return len(s.items)
 }
 
-func (s *OrderedSet[T]) Get(index int) T {
+func (s *SortedSet[T]) Get(index int) T {
 	if s == nil || index < 0 || index >= len(s.items) {
 		var t T
 		return t
@@ -36,18 +36,18 @@ func (s *OrderedSet[T]) Get(index int) T {
 	return s.items[index]
 }
 
-func (s *OrderedSet[T]) At(index int) *T {
+func (s *SortedSet[T]) At(index int) *T {
 	if index < 0 || index >= len(s.items) {
 		return nil
 	}
 	return &s.items[index]
 }
 
-func (s *OrderedSet[T]) Items() []T {
+func (s *SortedSet[T]) Items() []T {
 	return s.items
 }
 
-func (s *OrderedSet[T]) Remove(item T) bool {
+func (s *SortedSet[T]) Remove(item T) bool {
 	index, exists := s.indexMap[item]
 	if !exists {
 		return false
@@ -63,7 +63,7 @@ func (s *OrderedSet[T]) Remove(item T) bool {
 	return true
 }
 
-func (s *OrderedSet[T]) Clear() {
+func (s *SortedSet[T]) Clear() {
 	s.indexMap = make(map[T]int)
 	s.items = make([]T, 0)
 }
@@ -145,4 +145,16 @@ func (sm *SortedMap[K, V]) Len() int {
 		return 0
 	}
 	return len(sm.keys)
+}
+
+// Range : break when fn return false
+func (sm *SortedMap[K, V]) Range(fn func(key K, value V) bool) {
+	if sm == nil {
+		return
+	}
+	for _, k := range sm.keys {
+		if !fn(k, sm.values[k]) {
+			break
+		}
+	}
 }

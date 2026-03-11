@@ -1,0 +1,1212 @@
+package optimizer
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+)
+
+// indexColumn 候选索引列
+type indexColumn struct {
+	name        string
+	selectivity float64
+	colType     string // eq, range, order, group, select, pushdown
+	condCode    explain.OpConditionCode
+}
+
+// classifiedColumns 从 conjuncts 中分类出的列
+type classifiedColumns struct {
+	eqCols     []indexColumn // 等值列，按选择性降序
+	inCols     []indexColumn // IN 列，按选择性降序（MySQL 视为多个单点等值范围，不截断 key part 链）
+	rangeCols  []indexColumn // 范围列，按选择性降序
+	sortCols   []indexColumn // ORDER BY 列，保持原序
+	groupCols  []indexColumn // GROUP BY 列，保持原序
+	selectCols []indexColumn // SELECT 列（排除已在上述分类中的列）
+
+	// @TODO: JOIN 列，暂时建议两个索引，一个针对join列，一个针对条件列。
+	// 我认为对于驱动表，join列没有任何意义，反而截断了后面的range列。
+	// 对于被驱动表，（等值，join）还是（join，等值）理论上是一样的，取决于哪个列的基数更高。
+	// 所以都创建索引，让优化器决定谁是驱动表和被驱动表，避免由于索引缺失固定了路径。
+	// joinCols   []indexColumn // JOIN 列，保持原序。
+}
+
+// classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group
+// 过滤掉不适合建索引的列（类型、选择性），返回警告 issues
+func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.VirtualTable,
+	tableInfo *db.TableInfo, tableNameL string, lang string, catalog *sqli18n.Catalog, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
+
+	cc := &classifiedColumns{}
+	var warnings []*Issue
+	seen := make(map[string]explain.OpConditionCode)
+
+	// 从 conjuncts 收集等值和范围条件列
+	if conjunct.OpConditions == nil {
+		return cc, warnings
+	}
+
+	for _, op := range conjunct.OpConditions.Data() {
+		if op.RealTableL != "" && !strings.EqualFold(op.RealTableL, tableNameL) {
+			continue
+		}
+		colNameL := op.ColumnL
+		code, ok := seen[colNameL]
+		if op.Pushdown || (ok && code <= op.Code) {
+			continue
+		}
+
+		// 列类型校验
+		dataType := getColumnDataType(tableInfo, colNameL)
+		if isUnsupportedIndexColumnType(dataType) {
+			warnings = append(warnings, &Issue{
+				ID:       nextIssueID("OPT"),
+				Source:   SourceExplain,
+				Category: IssueCategoryIndex,
+				Type:     IssueNotSuitableForIndex,
+				Severity: SeverityInfo,
+				Clause:   "WHERE",
+				Table:    pt.GetRealNameO(),
+				Columns:  []string{op.ColumnL},
+				ExprSQL:  op.ColumnL,
+				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptUnsupportedColTypeMessage, map[string]interface{}{
+					"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
+				}),
+			})
+			continue
+		}
+
+		// 列选择性校验
+		selectivity := getColumnSelectivity(tableInfo, colNameL)
+		if config != nil && config.MinColumnSelectivity > 0 &&
+			selectivity < config.MinColumnSelectivity {
+			warnings = append(warnings, &Issue{
+				ID:       nextIssueID("OPT"),
+				Source:   SourceExplain,
+				Category: IssueCategoryIndex,
+				Type:     IssuePoorSelectivity,
+				Severity: SeverityInfo,
+				Clause:   "WHERE",
+				Table:    pt.GetRealNameO(),
+				Columns:  []string{op.ColumnL},
+				ExprSQL:  op.ColumnL,
+				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptLowSelectivityColMessage, map[string]interface{}{
+					"Table": pt.GetRealNameO(), "Column": op.ColumnL,
+					"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
+				}),
+			})
+			continue
+		}
+
+		seen[colNameL] = op.Code
+		switch op.Code {
+		case explain.OpConditionCodeEq:
+			cc.eqCols = append(cc.eqCols, indexColumn{
+				name: op.ColumnL, selectivity: selectivity, colType: "eq", condCode: op.Code,
+			})
+		case explain.OpConditionCodeIn:
+			cc.inCols = append(cc.inCols, indexColumn{
+				name: op.ColumnL, selectivity: selectivity, colType: "in", condCode: op.Code,
+			})
+		case explain.OpConditionCodeRange:
+			cc.rangeCols = append(cc.rangeCols, indexColumn{
+				name: op.ColumnL, selectivity: selectivity, colType: "range", condCode: op.Code,
+			})
+		case explain.OpConditionCodeLike:
+			cc.rangeCols = append(cc.rangeCols, indexColumn{
+				name: op.ColumnL, selectivity: selectivity, colType: "range", condCode: op.Code,
+			})
+		}
+	}
+
+	// 等值列按选择性降序排序
+	sort.Slice(cc.eqCols, func(i, j int) bool {
+		return cc.eqCols[i].selectivity > cc.eqCols[j].selectivity
+	})
+
+	// IN 列按选择性降序排序
+	sort.Slice(cc.inCols, func(i, j int) bool {
+		return cc.inCols[i].selectivity > cc.inCols[j].selectivity
+	})
+
+	// 范围列按选择性降序排序
+	sort.Slice(cc.rangeCols, func(i, j int) bool {
+		return cc.rangeCols[i].selectivity > cc.rangeCols[j].selectivity
+	})
+
+	// 收集 ORDER BY 列
+	if pt.OrderFields != nil {
+		for _, f := range pt.OrderFields.All() {
+			if f.Column == nil {
+				continue
+			}
+			tbl := f.Table()
+			if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
+				continue
+			}
+			colName := f.Name()
+			colType := "order"
+			if f.FieldType&explain.VFieldOrderDesc != 0 {
+				colType = "order_desc"
+			}
+			cc.sortCols = append(cc.sortCols, indexColumn{
+				name: colName, colType: colType,
+			})
+		}
+	}
+
+	// 收集 GROUP BY 列（仅当没有 ORDER BY 时）
+	if len(cc.sortCols) == 0 && pt.GroupFields != nil {
+		for _, f := range pt.GroupFields.All() {
+			if f.Column == nil {
+				continue
+			}
+			tbl := f.Table()
+			if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
+				continue
+			}
+			colName := f.Name()
+			cc.groupCols = append(cc.groupCols, indexColumn{
+				name: colName, colType: "group",
+			})
+		}
+	}
+
+	// 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
+	collectSelectCols(cc, pt, tableInfo, tableNameL, seen)
+
+	return cc, warnings
+}
+
+// collectSelectCols 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
+func collectSelectCols(cc *classifiedColumns, pt *explain.VirtualTable,
+	tableInfo *db.TableInfo, tableNameL string, seen map[string]explain.OpConditionCode) {
+	if pt.SelectFields == nil {
+		return
+	}
+	for _, f := range pt.SelectFields.All() {
+		if f.Column != nil {
+			tbl := f.Table()
+			if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
+				continue
+			}
+			colNameL := f.Name()
+			if _, ok := seen[colNameL]; ok {
+				continue
+			}
+			dataType := getColumnDataType(tableInfo, colNameL)
+			if isUnsupportedIndexColumnType(dataType) {
+				continue
+			}
+			seen[colNameL] = explain.OpConditionCodeOther
+			cc.selectCols = append(cc.selectCols, indexColumn{
+				name: colNameL, colType: "select",
+			})
+		} else if len(f.Columns) > 0 {
+			for _, col := range f.Columns {
+				tbl := col.GetTableNameL()
+				if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
+					continue
+				}
+				colNameL := col.GetColumnNameL()
+				if _, ok := seen[colNameL]; ok {
+					continue
+				}
+				dataType := getColumnDataType(tableInfo, colNameL)
+				if isUnsupportedIndexColumnType(dataType) {
+					continue
+				}
+				seen[colNameL] = explain.OpConditionCodeOther
+				cc.selectCols = append(cc.selectCols, indexColumn{
+					name: colNameL, colType: "select",
+				})
+			}
+		}
+	}
+}
+
+// getCoveringColumns 获取剩余的 order/group/select 列使索引成为覆盖索引
+// InnoDB 二级索引叶子节点隐式包含主键列，因此跳过 PK 列以节省索引列名额
+func getCoveringColumns(cols []string, table *explain.VirtualTable, maxCols int) []string {
+	seen := collections.NewSet[string]()
+	for _, col := range cols {
+		seen.Add(col)
+	}
+	unseen := []string{}
+	for _, val := range table.AllColumns.Items() {
+		// PK 列已隐式包含在二级索引中，无需显式追加
+		if table.PKColumns != nil && table.PKColumns.Contains(val) {
+			continue
+		}
+		if !seen.Contains(val) {
+			seen.Add(val)
+			unseen = append(unseen, val)
+		}
+		if seen.Len() > maxCols {
+			break
+		}
+	}
+	if len(unseen)+len(cols) > maxCols {
+		return nil
+	}
+	return unseen
+}
+
+// ==================== ESR/ERS 候选生成 ====================
+
+// isPKColumn 检查列名是否为主键列
+func isPKColumn(table *explain.VirtualTable, colName string) bool {
+	if table == nil || table.PKColumns == nil || table.PKColumns.Len() == 0 {
+		return false
+	}
+	return table.PKColumns.Contains(strings.ToLower(colName))
+}
+
+// allColumnsPK 检查分类后的条件列是否全部为 PK 列
+// 当所有 eq/in/range 列都是 PK 列时，聚簇索引已经最优，无需生成二级索引候选
+func allColumnsPK(table *explain.VirtualTable, cc *classifiedColumns) bool {
+	if table == nil || table.PKColumns == nil || table.PKColumns.Len() == 0 {
+		return false
+	}
+	for _, c := range cc.eqCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	for _, c := range cc.inCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	for _, c := range cc.rangeCols {
+		if !isPKColumn(table, c.name) {
+			return false
+		}
+	}
+	return true
+}
+
+// generateESRCandidate ESR: [等值列] + [排序列] + [范围列]
+func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+	cols := generateESRCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
+
+	// 尝试追加覆盖索引列
+	maxCols := 10
+	if config != nil && config.MaxIndexColumns > 0 {
+		maxCols = config.MaxIndexColumns
+	}
+	return cols, getCoveringColumns(cols, table, maxCols)
+}
+
+// generateESRCandidateWithoutRecovering EISR: [等值列] + [IN列] + [排序列] + [范围列]
+// IN 列放在等值列之后，MySQL 将 IN 视为多个单点等值范围，不截断 key part 链
+// 排序列后面仍然加上范围列，是为了索引scan的时候能够进行过滤
+func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
+	var cols []string
+	seen := make(map[string]bool)
+
+	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
+	for _, c := range cc.eqCols {
+		nameL := strings.ToLower(c.name)
+		if !seen[nameL] && !isPKColumn(table, c.name) {
+			cols = append(cols, c.name)
+			seen[nameL] = true
+		}
+	}
+
+	// IN 列（跳过 PK 列）
+	for _, c := range cc.inCols {
+		nameL := strings.ToLower(c.name)
+		if !seen[nameL] && !isPKColumn(table, c.name) {
+			cols = append(cols, c.name)
+			seen[nameL] = true
+		}
+	}
+
+	// 物理约束：
+	// - 单个 B+Tree 索引只能提供一种线性有序性
+	// - 不可能同时完全满足 GROUP BY 与 ORDER BY 的顺序需求
+	sortCols := cc.sortCols
+	if len(sortCols) == 0 {
+		sortCols = cc.groupCols
+	} else {
+		if len(cc.groupCols) > 0 {
+			// // 检查GROUP列和ORDER列是否一致
+			// allEqual := true
+			// if len(cc.groupCols) != len(cc.sortCols) {
+			// 	allEqual = false
+			// } else {
+			// 	for i := 0; i < len(cc.groupCols); i++ {
+			// 		if cc.groupCols[i].name != cc.sortCols[i].name {
+			// 			allEqual = false
+			// 			break
+			// 		}
+			// 	}
+			// }
+			// if !allEqual {
+			// 	// ORDER BY 优先（典型 Top-N / 展示型查询），该场景下，避免 filesort 的收益通常远大于hash group 或 temp table 的额外开销：
+			// 	// - 存在 LIMIT
+			// 	// - ORDER BY 索引顺序可用（order_prefix_len > 0）
+			// 	// - ORDER 索引能够显著减少参与排序的行数
+			// 	//
+			// 	// GROUP BY 优先（分析 / 聚合型查询），该场景下，使用索引顺序进行 streaming aggregation 可显著降低内存与 CPU 成本
+			// 	// - GROUP BY 基数较高（group_cardinality_ratio 高）
+			// 	// - 或聚合函数计算成本较重（如 SUM/AVG/复杂表达式）
+			// 	//
+			// 	// 成本模型兜底，当以上规则均无法明确决策时，对以下候选索引进行完整成本评估：
+			// 	//  1. GROUP 优先索引
+			// 	//  2. ORDER 优先索引
+			// 	//  3. 纯过滤索引（ER）
+			// 	// @TODO
+			// }
+		}
+	}
+	for i, c := range sortCols {
+		nameL := strings.ToLower(c.name)
+		if seen[nameL] {
+			continue
+		}
+		// InnoDB 二级索引 B+Tree key 为 (index_cols, pk_cols)，PK 列已隐式包含：
+		// - 有 eq/in 前缀时：相同 key 值内按 PK 排序，ORDER BY pk 隐式满足
+		// - 无 eq/in 前缀时：显式添加 PK sort 列与聚簇索引冗余
+		if isPKColumn(table, c.name) {
+			continue
+		}
+		// MySQL < 8.0: 遇到排序方向变化时截断
+		if !supportsDescIdx && i > 0 {
+			prevDesc := sortCols[i-1].colType == "order_desc"
+			currDesc := c.colType == "order_desc"
+			if prevDesc != currDesc {
+				break
+			}
+		}
+		cols = append(cols, c.name)
+		seen[nameL] = true
+	}
+
+	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
+	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
+		if !isPKColumn(table, best.name) {
+			cols = append(cols, best.name)
+			seen[strings.ToLower(best.name)] = true
+		}
+	}
+	return cols
+}
+
+// generateERSCandidate ERS: [等值列] + [范围列(最多1个)] + [排序列]
+func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+	cols := generateERSCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
+
+	// 尝试追加覆盖索引列
+	maxCols := 10
+	if config != nil && config.MaxIndexColumns > 0 {
+		maxCols = config.MaxIndexColumns
+	}
+	return cols, getCoveringColumns(cols, table, maxCols)
+}
+
+// generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围列(最多1个)] + [排序列]
+func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
+	var cols []string
+	seen := make(map[string]bool)
+
+	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
+	for _, c := range cc.eqCols {
+		nameL := strings.ToLower(c.name)
+		if !seen[nameL] && !isPKColumn(table, c.name) {
+			cols = append(cols, c.name)
+			seen[nameL] = true
+		}
+	}
+
+	// IN 列（跳过 PK 列）
+	for _, c := range cc.inCols {
+		nameL := strings.ToLower(c.name)
+		if !seen[nameL] && !isPKColumn(table, c.name) {
+			cols = append(cols, c.name)
+			seen[nameL] = true
+		}
+	}
+
+	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
+	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
+		if !isPKColumn(table, best.name) {
+			cols = append(cols, best.name)
+			seen[strings.ToLower(best.name)] = true
+		}
+	}
+
+	// 排序/分组列
+	sortCols := cc.sortCols
+	if len(sortCols) == 0 {
+		sortCols = cc.groupCols
+	}
+	for i, c := range sortCols {
+		nameL := strings.ToLower(c.name)
+		if seen[nameL] {
+			continue
+		}
+		// InnoDB 二级索引 B+Tree key 为 (index_cols, pk_cols)，PK 列已隐式包含：
+		// - 有 eq/in 前缀时：相同 key 值内按 PK 排序，ORDER BY pk 隐式满足
+		// - 无 eq/in 前缀时：显式添加 PK sort 列与聚簇索引冗余
+		if isPKColumn(table, c.name) {
+			continue
+		}
+		if !supportsDescIdx && i > 0 {
+			prevDesc := sortCols[i-1].colType == "order_desc"
+			currDesc := c.colType == "order_desc"
+			if prevDesc != currDesc {
+				break
+			}
+		}
+		cols = append(cols, c.name)
+		seen[nameL] = true
+	}
+	return cols
+}
+
+// handleOptimizationScenario 处理索引优化场景（新算法，DB2/DTA 风格）
+// 所有 CNF 都有索引覆盖，但可能存在更优方案
+// 1. 按每个 conjunct 生成候选索引（快速代价估算）
+// 2. 去重、前缀剪枝、贪心集合覆盖
+// 3. quickValidateCandidate 快速筛选有价值的候选
+// 4. evaluateCombinedCandidates 将所有候选一起做完整代价评估
+// 5. 对通过校验的候选生成建议
+func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
+	tableInfo *db.TableInfo, allCNFs []*explain.Conjunct, existingIndexes []*db.VirtualIndex) []*Issue {
+
+	if len(allCNFs) == 0 || tableInfo == nil {
+		return nil
+	}
+
+	// 前置检查：扫描行数太少，跳过
+	if pt.TableAccess != nil && pt.TableAccess.RowsExaminedPerScan < ctx.Config.FullScanRowThreshold {
+		return nil
+	}
+
+	// 生成候选索引（快速代价估算 + 去重 + 剪枝 + 贪心集合覆盖）
+	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, allCNFs, existingIndexes)
+	if len(candidates) == 0 {
+		return warnings
+	}
+
+	// Phase 1: 快速筛选 — 用 FastEstimate 淘汰明显无价值的候选
+	var passed []*candidateIndex
+	for _, c := range candidates {
+		if quickValidateCandidate(ctx, c, allCNFs, existingIndexes, pt, tableInfo) {
+			passed = append(passed, c)
+		}
+	}
+	if len(passed) == 0 {
+		return warnings
+	}
+
+	// Phase 2: 组合代价评估 — 将所有候选索引与现有索引一起评估
+	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
+	if combinedCost == nil || combinedCost.TotalCost <= 0 {
+		return warnings
+	}
+
+	// Phase 3: 用组合代价与 per-table baseline 做整体校验
+	// 不再提前中断，低效建议会在 buildIndexSuggestion 中被标记为低优先级
+	improvement := float64(0)
+	baselineCost := computeTableBaselineCost(ctx, pt, tableInfo)
+	if baselineCost != nil && baselineCost.TotalCost > 0 {
+		improvement = improvementPercent(baselineCost.TotalCost, combinedCost.TotalCost)
+	}
+
+	// Phase 4: 为每个候选生成建议
+	tableNameO := pt.GetRealNameO()
+	var issues []*Issue
+
+	for i, c := range passed {
+		if i >= len(newVIndexes) {
+			break
+		}
+
+		c.QueryCost = combinedCost
+		c.vIndex = newVIndexes[i]
+		c.eliminatesFS = !combinedCost.NeedsSorting
+
+		issue := &Issue{
+			ID:       nextIssueID("OPT"),
+			Source:   SourceExplain,
+			Category: IssueCategoryIndex,
+			Type:     IssuePoorSelectivity,
+			Severity: SeverityWarning,
+			Clause:   "PLAN",
+			Table:    tableNameO,
+			Message: ctx.Localize(OptBetterIndexFoundMessage, map[string]interface{}{
+				"Table":       tableNameO,
+				"Improvement": fmt.Sprintf("%.1f", improvement),
+			}),
+		}
+
+		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
+		if sug != nil {
+			issue.Suggestions = append(issue.Suggestions, sug)
+		}
+		issues = append(issues, issue)
+	}
+
+	if len(issues) == 0 {
+		return warnings
+	}
+	return issues
+}
+
+// buildCandidateIndexFromVirtualIndex 将现有 VirtualIndex 转换为 CandidateIndex，
+// 根据 conjunct 中的条件和 VirtualTable 的 ORDER BY/GROUP BY 信息判断每列类型，用于 FastEstimate 比较
+func buildCandidateIndexFromVirtualIndex(idx *db.VirtualIndex, conj *explain.Conjunct,
+	tableNameL string, table *explain.VirtualTable) *cost.CandidateIndex {
+	if idx == nil || len(idx.ColumnsL) == 0 {
+		return nil
+	}
+
+	// 构建 conjunct 中列的操作类型查找表
+	eqCols := make(map[string]bool)
+	inCols := make(map[string]bool)
+	rangeCols := make(map[string]bool)
+	if conj != nil && conj.OpConditions != nil {
+		for _, op := range conj.OpConditions.Data() {
+			if op.RealTableL != "" && !strings.EqualFold(op.RealTableL, tableNameL) {
+				continue
+			}
+			colL := strings.ToLower(op.ColumnL)
+			switch op.Code {
+			case explain.OpConditionCodeEq:
+				eqCols[colL] = true
+			case explain.OpConditionCodeIn:
+				inCols[colL] = true
+			case explain.OpConditionCodeRange:
+				rangeCols[colL] = true
+			}
+		}
+	}
+
+	// 构建 ORDER BY / GROUP BY 列查找表
+	sortCols := make(map[string]bool)
+	groupCols := make(map[string]bool)
+	if table != nil {
+		if table.OrderFields != nil {
+			table.OrderFields.ForEach(func(f *explain.VirtualField) bool {
+				if name := f.Name(); name != "" {
+					sortCols[name] = true
+				}
+				return true
+			})
+		}
+		if table.GroupFields != nil {
+			table.GroupFields.ForEach(func(f *explain.VirtualField) bool {
+				if name := f.Name(); name != "" {
+					groupCols[name] = true
+				}
+				return true
+			})
+		}
+	}
+
+	var cols []cost.CandidateIndexColumn
+	for _, colL := range idx.ColumnsL {
+		var colType cost.CandidateIndexColumnType
+		switch {
+		case eqCols[colL]:
+			colType = cost.CandidateIndexColumnTypeEq
+		case inCols[colL]:
+			colType = cost.CandidateIndexColumnTypeIn
+		case rangeCols[colL]:
+			colType = cost.CandidateIndexColumnTypeRange
+		case groupCols[colL]:
+			colType = cost.CandidateIndexColumnTypeGroup
+		case sortCols[colL]:
+			colType = cost.CandidateIndexColumnTypeSort
+		default:
+			// 索引列不在条件/排序/分组中，作为尾部列不再贡献
+			colType = cost.CandidateIndexColumnTypeSort
+		}
+		cols = append(cols, cost.CandidateIndexColumn{
+			NameL: colL,
+			Type:  colType,
+		})
+	}
+
+	return &cost.CandidateIndex{Columns: cols}
+}
+
+// quickValidateCandidate 快速校验候选索引是否值得保留（不做完整代价评估）
+// 1. 检查候选是否被现有索引覆盖（前缀或完全匹配）→ false
+// 2. 用 FastEstimate 比较候选与覆盖相同 CNF 的最优现有索引 → 改善不显著 false
+func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
+	cnfs []*explain.Conjunct, existingIndexes []*db.VirtualIndex,
+	pt *explain.VirtualTable, tableInfo *db.TableInfo) bool {
+
+	tableNameL := pt.GetRealNameL()
+
+	// 检查候选索引是否被现有索引覆盖（候选是现有索引的前缀或完全匹配）
+	candidateColsL := toLowerSlice(c.columnNames)
+	for _, idx := range existingIndexes {
+		if isPrefixOfL(candidateColsL, idx.ColumnsL) {
+			return false
+		}
+	}
+
+	// 逐 CNF 检查：候选覆盖的每个 CNF 都必须有足够好的现有索引，才拒绝候选。
+	// 只要有任何一个 CNF 没有现有索引覆盖或候选对其有显著改善，候选就通过。
+	costCtx := buildCostContext(ctx)
+	allCNFsCoveredWell := true
+	for _, cnfIdx := range c.sourceCNFIdxs {
+		if cnfIdx < 0 || cnfIdx >= len(cnfs) {
+			continue
+		}
+		conj := cnfs[cnfIdx]
+
+		// 找到覆盖此 CNF 的最优现有索引代价
+		bestExistingCostForCNF := 0.0
+		for _, idx := range existingIndexes {
+			if !strings.EqualFold(idx.TableL, tableNameL) {
+				continue
+			}
+			if !indexCoversConjunct(idx, conj, tableNameL) {
+				continue
+			}
+			existingCI := buildCandidateIndexFromVirtualIndex(idx, conj, tableNameL, pt)
+			if existingCI == nil || len(existingCI.Columns) == 0 {
+				continue
+			}
+			existingSel := cost.FastEstimateSelectivityForCandidate(costCtx, existingCI, tableInfo)
+			existingFastCost := cost.FastEstimateForCandidate(costCtx, existingCI, conj, tableInfo, pt, existingSel)
+			if bestExistingCostForCNF == 0 || existingFastCost < bestExistingCostForCNF {
+				bestExistingCostForCNF = existingFastCost
+			}
+		}
+
+		// 此 CNF 没有现有索引覆盖，候选有价值
+		if bestExistingCostForCNF == 0 {
+			allCNFsCoveredWell = false
+			break
+		}
+
+		// 候选对此 CNF 有显著改善，候选有价值
+		if c.fastCost > 0 {
+			improvement := improvementPercent(bestExistingCostForCNF, c.fastCost)
+			if improvement >= ctx.Config.MinImprovementPercent {
+				allCNFsCoveredWell = false
+				break
+			}
+		}
+	}
+
+	return !allCNFsCoveredWell
+}
+
+// evaluateCombinedCandidates 将所有候选索引与现有索引一起评估，返回组合代价和对应的 VirtualIndex 列表
+// 这样 cost model 可以发现 index merge 等多索引协同的执行计划
+func evaluateCombinedCandidates(ctx *AdvisorContext, candidates []*candidateIndex,
+	pt *explain.VirtualTable, tableInfo *db.TableInfo) (*cost.QueryCost, []*db.VirtualIndex) {
+
+	if len(candidates) == 0 || tableInfo == nil || tableInfo.Stats == nil {
+		return nil, nil
+	}
+
+	tableName := pt.GetRealNameO()
+	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+	allIndexes := make([]*db.VirtualIndex, len(existingIndexes), len(existingIndexes)+len(candidates))
+	copy(allIndexes, existingIndexes)
+
+	var newVIndexes []*db.VirtualIndex
+	for _, c := range candidates {
+		vIndex, err := db.CreateVirtualIndex(tableName, c.columnNames, tableInfo.Stats, false)
+		if err != nil {
+			continue
+		}
+		allIndexes = append(allIndexes, vIndex)
+		newVIndexes = append(newVIndexes, vIndex)
+	}
+
+	if len(newVIndexes) == 0 {
+		return nil, nil
+	}
+
+	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
+	opts := cost.DefaultCostEstimateOptions()
+	opts.PriorVirtualIndex = true
+	opts.IncludeSortGroupCost = true
+
+	qc := cost.EstimateCost80ForNewIndex(ctx.DBCtx, allIndexes, pt, *tim, opts)
+	return qc, newVIndexes
+}
+
+// ==================== 场景 3: 索引提示 ====================
+
+// evaluateCostWithIndexes 用指定的索引集合评估查询代价
+func evaluateCostWithIndexes(ctx *AdvisorContext, indexes []*db.VirtualIndex,
+	pt *explain.VirtualTable, tableInfo *db.TableInfo,
+	priorVirtual bool) *cost.QueryCost {
+
+	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
+	opts := cost.DefaultCostEstimateOptions()
+	opts.IncludeSortGroupCost = true
+	opts.PriorVirtualIndex = priorVirtual
+	return cost.EstimateCost80ForNewIndex(ctx.DBCtx, indexes, pt, *tim, opts)
+}
+
+// filterIndexes 根据 hint 过滤索引列表
+// keep=true: 只保留 hint 中的索引 (FORCE INDEX 语义)
+// keep=false: 排除 hint 中的索引 (IGNORE INDEX 语义)
+func filterIndexes(allIndexes []*db.VirtualIndex, hint *indexHintInfo, keep bool) []*db.VirtualIndex {
+	var result []*db.VirtualIndex
+	for _, idx := range allIndexes {
+		isHintIdx := false
+		for _, hintName := range hint.IndexNames {
+			if strings.EqualFold(idx.Name, hintName) {
+				isHintIdx = true
+				break
+			}
+		}
+		if keep == isHintIdx {
+			result = append(result, idx)
+		}
+	}
+	return result
+}
+
+// makeHintDecision 根据三个 cost 值和 hint 类型生成建议
+func makeHintDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
+	hint *indexHintInfo,
+	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
+	newCandidate *candidateIndex, tableInfo *db.TableInfo) []*Issue {
+
+	tableNameO := pt.GetRealNameO()
+	indexNames := strings.Join(hint.IndexNames, ", ")
+
+	minImprovement := 5.0
+	if ctx.Config != nil {
+		minImprovement = ctx.Config.MinImprovementPercent
+	}
+
+	if hint.HintType == parser.IndexHintForce {
+		return makeForceIndexDecision(ctx, pt, hint, costWithHint, costWithoutHint,
+			costWithNewIndex, newCandidate, tableNameO, indexNames, minImprovement, tableInfo)
+	}
+
+	if hint.HintType == parser.IndexHintIgnore {
+		return makeIgnoreIndexDecision(ctx, pt, hint, costWithHint, costWithoutHint,
+			costWithNewIndex, newCandidate, tableNameO, indexNames, minImprovement, tableInfo)
+	}
+
+	return nil
+}
+
+// makeForceIndexDecision FORCE INDEX 决策逻辑
+func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
+	hint *indexHintInfo,
+	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
+	newCandidate *candidateIndex,
+	tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
+
+	// 检查新索引是否显著优于 both hint 和 without-hint
+	if costWithNewIndex != nil && newCandidate != nil {
+		newBetterThanHint := isSignificantlyBetter(costWithNewIndex, costWithHint, minImprovement)
+		newBetterThanWithout := isSignificantlyBetter(costWithNewIndex, costWithoutHint, minImprovement)
+		if newBetterThanHint && newBetterThanWithout {
+			// 新索引最优 → 去掉 FORCE + 创建新索引
+			issue := &Issue{
+				ID:       nextIssueID("OPT"),
+				Source:   SourceExplain,
+				Category: IssueCategoryIndex,
+				Type:     IssueBadForceIndex,
+				Severity: SeverityWarning,
+				Clause:   "INDEX_HINT",
+				Table:    tableNameO,
+			}
+			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
+			if sug != nil {
+				removeAction := &SugAction{
+					Type:    SugRemoveForce,
+					Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
+				}
+				sug.Actions = append([]*SugAction{removeAction}, sug.Actions...)
+				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, map[string]interface{}{
+					"Indexes": indexNames,
+				})
+				issue.Message = sug.Message
+				issue.Detail = sug.Reason
+				issue.Suggestions = append(issue.Suggestions, sug)
+				return []*Issue{issue}
+			}
+		}
+	}
+
+	// 检查去掉 FORCE 后是否显著更好
+	if isSignificantlyBetter(costWithoutHint, costWithHint, minImprovement) {
+		sug := &Suggestion{
+			ID:    nextSuggestionID(),
+			Table: tableNameO,
+			Message: ctx.Localize(OptHintRemoveForceLetOptimizerMessage, map[string]interface{}{
+				"Indexes": indexNames,
+			}),
+			Actions: []*SugAction{{
+				Type:    SugRemoveForce,
+				Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
+			}},
+			Reason: ctx.Localize(OptSugRemoveForceReason, map[string]interface{}{
+				"Indexes": indexNames,
+			}),
+			Risk:     ctx.Localize(OptSugRemoveForceRisk, nil),
+			Cost:     buildCostComparison(costWithHint, costWithoutHint),
+			Priority: 7,
+		}
+		issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
+		return []*Issue{issue}
+	}
+
+	// FORCE 有效或无显著差异 → 保持
+	sug := &Suggestion{
+		ID:    nextSuggestionID(),
+		Table: tableNameO,
+		Message: ctx.Localize(OptHintKeepForceMessage, map[string]interface{}{
+			"Indexes": indexNames,
+		}),
+		Cost:     buildCostComparison(costWithoutHint, costWithHint),
+		Priority: 3,
+	}
+	issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
+	return []*Issue{issue}
+}
+
+// makeIgnoreIndexDecision IGNORE INDEX 决策逻辑
+func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
+	hint *indexHintInfo,
+	costWithHint, costWithoutHint, costWithNewIndex *cost.QueryCost,
+	newCandidate *candidateIndex,
+	tableNameO, indexNames string, minImprovement float64, tableInfo *db.TableInfo) []*Issue {
+
+	// 检查去掉 IGNORE 后是否显著更好（被忽略的索引其实有用）
+	if isSignificantlyBetter(costWithoutHint, costWithHint, minImprovement) {
+		sug := &Suggestion{
+			ID:    nextSuggestionID(),
+			Table: tableNameO,
+			Message: ctx.Localize(OptHintRemoveIgnoreMessage, map[string]interface{}{
+				"Indexes": indexNames,
+			}),
+			Actions: []*SugAction{{
+				Type:    SugRewriteSQL,
+				Message: ctx.Localize(OptSugRemoveIgnoreActionMessage, nil),
+			}},
+			Reason: ctx.Localize(OptSugRemoveIgnoreReason, map[string]interface{}{
+				"Indexes": indexNames,
+			}),
+			Cost:     buildCostComparison(costWithHint, costWithoutHint),
+			Priority: 6,
+		}
+		issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
+		return []*Issue{issue}
+	}
+
+	// 检查保持 IGNORE + 新索引是否显著更好
+	if costWithNewIndex != nil && newCandidate != nil &&
+		isSignificantlyBetter(costWithNewIndex, costWithHint, minImprovement) {
+		issue := &Issue{
+			ID:       nextIssueID("OPT"),
+			Source:   SourceExplain,
+			Category: IssueCategoryIndex,
+			Type:     IssueBadIgnoreIndex,
+			Severity: SeverityWarning,
+			Clause:   "INDEX_HINT",
+			Table:    tableNameO,
+		}
+		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
+		if sug != nil {
+			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
+				"Indexes": indexNames,
+			})
+			issue.Message = sug.Message
+			issue.Detail = sug.Reason
+			issue.Suggestions = append(issue.Suggestions, sug)
+			return []*Issue{issue}
+		}
+	}
+
+	// IGNORE 合理 → 保持
+	sug := &Suggestion{
+		ID:    nextSuggestionID(),
+		Table: tableNameO,
+		Message: ctx.Localize(OptHintKeepIgnoreMessage, map[string]interface{}{
+			"Indexes": indexNames,
+		}),
+		Cost:     buildCostComparison(costWithoutHint, costWithHint),
+		Priority: 3,
+	}
+	issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
+	return []*Issue{issue}
+}
+
+func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, message, detail string, sug *Suggestion) *Issue {
+	issue := &Issue{
+		ID:       nextIssueID("OPT"),
+		Source:   SourceExplain,
+		Category: IssueCategoryIndex,
+		Type:     issueType,
+		Severity: severity,
+		Clause:   "INDEX_HINT",
+		Table:    table,
+		Message:  message,
+		Detail:   detail,
+	}
+	if sug != nil {
+		sug.IssueID = issue.ID
+		if sug.Table == "" {
+			sug.Table = table
+		}
+		issue.Suggestions = append(issue.Suggestions, sug)
+	}
+	return issue
+}
+
+// buildCostComparison 从优化前后的 QueryCost 构建 CostComparison
+// Improvement > 0 表示 after 比 before 更优（代价降低）
+func buildCostComparison(before, after *cost.QueryCost) *CostComparison {
+	if before == nil || after == nil {
+		return nil
+	}
+	improvement := improvementPercent(before.TotalCost, after.TotalCost)
+	return &CostComparison{
+		Before:      *costSnapshotFromQueryCost(before),
+		After:       *costSnapshotFromQueryCost(after),
+		Improvement: improvement,
+		RowsReduced: rowsReduced(before, after),
+	}
+}
+
+// isSignificantlyBetter 判断 a 的 cost 是否显著优于 b
+// 当 a 相比 b 有 >= minImprovement% 的改善时返回 true
+func isSignificantlyBetter(a, b *cost.QueryCost, minImprovement float64) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	improvement := improvementPercent(b.TotalCost, a.TotalCost)
+	return improvement >= minImprovement
+}
+
+// improvementPercent 计算从 oldCost 到 newCost 的性能提升百分比
+// 使用公式 (oldCost/newCost - 1) * 100，当任一值 <= 0 时返回 0
+func improvementPercent(oldCost, newCost float64) float64 {
+	if oldCost <= 0 || newCost <= 0 {
+		return 0
+	}
+	return (oldCost/newCost - 1) * 100
+}
+
+// ==================== 辅助函数 ====================
+
+// buildIndexSuggestion 构建索引建议
+// pt 和 tableInfo 用于计算 per-table baseline 代价，避免在 JOIN/子查询中与全局代价混淆
+func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
+	candidate *candidateIndex, relatedIssue *Issue,
+	pt *explain.VirtualTable, tableInfo *db.TableInfo) *Suggestion {
+
+	if candidate == nil || len(candidate.columnNames) == 0 {
+		return nil
+	}
+	indexCols := sanitizeIndexColumns(candidate.columnNames)
+	if len(indexCols) == 0 {
+		return nil
+	}
+
+	indexName := generateIndexName(tableNameO, indexCols)
+	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
+		indexName, tableNameO, strings.Join(indexCols, ", "))
+
+	// 构建理由
+	var reason string
+	switch candidate.candidateType {
+	case "ESR":
+		reason = ctx.Localize(OptESRSelectedReason, nil)
+	case "ERS":
+		reason = ctx.Localize(OptERSSelectedReason, nil)
+	default:
+		reason = ctx.Localize(OptSugSimpleIndexReason, nil)
+	}
+
+	// 覆盖索引列说明
+	coveringCols := sanitizeIndexColumns(candidate.coveringCols)
+	if len(coveringCols) > 0 {
+		reason += "; " + ctx.Localize(OptSugCoveringColsReason, map[string]interface{}{
+			"Columns": strings.Join(coveringCols, ", "),
+		})
+	}
+
+	// 风险检查
+	risk := ""
+	if tableInfo == nil {
+		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
+	}
+	if tableInfo != nil && len(tableInfo.Indexes) >= ctx.Config.MaxIndexesPerTable {
+		risk = ctx.Localize(OptSugTooManyIndexesRisk, map[string]interface{}{
+			"Count": len(tableInfo.Indexes),
+		})
+	}
+
+	issueID := ""
+	if relatedIssue != nil {
+		issueID = relatedIssue.ID
+	}
+
+	basis := ""
+	if tableInfo != nil {
+		basis = buildIndexBasis(tableInfo, indexCols)
+	}
+
+	sug := &Suggestion{
+		ID:      nextSuggestionID(),
+		IssueID: issueID,
+		Table:   tableNameO,
+		Message: ctx.Localize(OptSugCreateIndexMessage, nil),
+		Basis:   basis,
+		Actions: []*SugAction{{
+			Type: SugCreateIndex,
+			SQL:  actionSQL,
+			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]interface{}{
+				"IndexName": indexName, "Table": tableNameO,
+			}),
+		}},
+		Reason:       reason,
+		Risk:         risk,
+		Priority:     8,
+		IndexColumns: indexCols,
+	}
+
+	// 附加代价对比：使用 per-table baseline 而非全局 ctx.CurrentCost，
+	// 避免在 JOIN/子查询中将全局代价与单表代价混淆
+	if candidate.QueryCost != nil && pt != nil && tableInfo != nil {
+		baselineCost := computeTableBaselineCost(ctx, pt, tableInfo)
+		if baselineCost != nil && baselineCost.TotalCost > 0 {
+			improvement := improvementPercent(baselineCost.TotalCost, candidate.QueryCost.TotalCost)
+			reduced := rowsReduced(baselineCost, candidate.QueryCost)
+			before := costSnapshotFromQueryCost(baselineCost)
+			after := costSnapshotFromQueryCost(candidate.QueryCost)
+
+			// 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
+			isLowImprovement := improvement < ctx.Config.MinImprovementPercent
+			if isLowImprovement {
+				markLowImprovementSuggestion(sug, ctx.Catalog, ctx.Language, before, after, improvement, reduced, ctx.Config)
+			}
+
+			sug.Cost = &CostComparison{
+				Before:      *before,
+				After:       *after,
+				Improvement: improvement,
+				RowsReduced: reduced,
+			}
+
+			if improvement >= 100 {
+				sug.Priority = 10
+			}
+		}
+	}
+
+	return sug
+}
+
+// computeTableBaselineCost 计算单表使用现有索引的 baseline 代价
+// 用于 per-table 代价对比，避免全局代价与单表代价混淆
+func computeTableBaselineCost(ctx *AdvisorContext, pt *explain.VirtualTable, tableInfo *db.TableInfo) *cost.QueryCost {
+	if ctx == nil || pt == nil || tableInfo == nil {
+		return nil
+	}
+	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+	return evaluateCostWithIndexes(ctx, existingIndexes, pt, tableInfo, false)
+}
+
+// columnsEqual 比较两个列名切片是否相同
+func columnsEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !strings.EqualFold(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// estimateRangeFilterSelectivity 根据条件类型和列 NDV 估算范围列的过滤选择率（越小=过滤越好）
+// - IN:       min(defaultInListSize / NDV, IN_MAX_FILTER)，IN 条件通常只匹配少量值
+// - Range:    COND_FILTER_INEQUALITY (0.3333)，>, <, >=, <=, BETWEEN 的默认估计
+// - LikeWild: COND_FILTER_INEQUALITY，前缀通配符 LIKE 无法做前缀扫描，保守估计
+func estimateRangeFilterSelectivity(col indexColumn, tableRows int64) float64 {
+	const defaultInListSize = 5 // SQL 指纹中 IN 列表的启发式大小
+
+	switch col.condCode {
+	case explain.OpConditionCodeIn:
+		ndv := int64(0)
+		if col.selectivity > 0 && tableRows > 0 {
+			// selectivity = NDV / tableRows → NDV = selectivity * tableRows
+			ndv = int64(col.selectivity * float64(tableRows))
+		}
+		if ndv > 1 {
+			sel := float64(defaultInListSize) / float64(ndv)
+			if sel > cost.IN_MAX_FILTER {
+				sel = cost.IN_MAX_FILTER
+			}
+			return sel
+		}
+		return cost.COND_FILTER_EQUALITY // NDV 未知时 fallback
+
+	case explain.OpConditionCodeRange:
+		return cost.COND_FILTER_INEQUALITY
+
+	case explain.OpConditionCodeLikeWild:
+		return cost.COND_FILTER_INEQUALITY
+
+	default:
+		return cost.COND_FILTER_INEQUALITY
+	}
+}
+
+// selectBestRangeColumn 从 rangeCols 中选择估算成本最低的未出现范围列
+// 返回选中的 indexColumn 和是否找到；未找到时返回零值和 false
+// 这里有个需要注意的地方，如果针对此SQL优化，则要根据range的值来估算哪个列更优；但是如果是针对整个SQL的指纹进行估算，则使用列的选择率；
+// 这里选择后者
+func selectBestRangeColumn(rangeCols []indexColumn, seen map[string]bool, tableRows int64) (indexColumn, bool) {
+	bestSel := 2.0 // 大于任何合法选择率
+	var best indexColumn
+	found := false
+	for _, c := range rangeCols {
+		nameL := strings.ToLower(c.name)
+		if seen[nameL] {
+			continue
+		}
+		sel := estimateRangeFilterSelectivity(c, tableRows)
+		if sel < bestSel {
+			bestSel = sel
+			best = c
+			found = true
+		}
+	}
+	return best, found
+}
+
+// getColumnSelectivity 获取列的区分度
+// @TODO 改正成选择性 1/NDV
+func getColumnSelectivity(tableInfo *db.TableInfo, colNameL string) float64 {
+	if tableInfo == nil {
+		return 0
+	}
+
+	stats := tableInfo.GetColumnStats(colNameL)
+	if stats == nil || tableInfo.GetTableRows() == 0 {
+		return 0
+	}
+
+	sel := float64(stats.GetDistinctCount()) / float64(tableInfo.GetTableRows())
+	return math.Max(1, sel)
+}
