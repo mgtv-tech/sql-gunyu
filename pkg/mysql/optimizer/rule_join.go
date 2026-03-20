@@ -14,6 +14,11 @@ import (
 // 通过 EXPLAIN 结果分析 JOIN 相关问题，并生成索引建议
 type JoinRule struct{ BaseRule }
 
+type joinAnalysisTarget struct {
+	table       *explain.VirtualTable
+	explainLine int
+}
+
 func (r *JoinRule) Name() string { return "join" }
 func (r *JoinRule) SubRules() []string {
 	return []string{"full_scan", "driver_table", "buffer", "no_index"}
@@ -30,52 +35,35 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		return &RuleResult{Rule: r.Name()}
 	}
 
-	// 从 EXPLAIN JSON 获取执行顺序：第一个是驱动表，后续是被驱动表
-	joinOrder := explain.GetExplainJoinOrder(ctx.ExplainJSON)
-	tableByName := make(map[string]*explain.VirtualTable, len(allTables)*3)
-	for _, pt := range allTables {
-		for _, name := range joinLookupNames(pt) {
-			if name == "" {
-				continue
-			}
-			if _, exists := tableByName[name]; !exists {
-				tableByName[name] = pt
-			}
-		}
+	targets, explainedTables := orderJoinAnalysisTargets(allTables, explain.GetExplainJoinOrder(ctx.ExplainJSON))
+	if len(targets) == 0 {
+		return &RuleResult{Rule: r.Name()}
 	}
-
-	// 按 EXPLAIN 执行顺序匹配 VirtualTable
-	var orderedTables []*explain.VirtualTable
-	for _, name := range joinOrder {
-		if pt, ok := tableByName[name]; ok {
-			orderedTables = append(orderedTables, pt)
-		}
-	}
-	if len(orderedTables) <= 1 {
-		orderedTables = allTables
+	if len(explainedTables) == 0 {
+		explainedTables = allTables
 	}
 
 	result := &RuleResult{Rule: r.Name()}
 
-	// orderedTables[0] 是驱动表，orderedTables[1:] 是被驱动表
+	// EXPLAIN 执行顺序中的首表是驱动表，后续是被驱动表。
 	// 但是可能一种情况是：A join B，A的join字段没有索引，B的join字段有索引，
 	// 所以A只能是驱动表，而实际B作为驱动表更优，所以最好两个表都做检查
-	for i := 0; i < len(orderedTables); i++ {
-		pt := orderedTables[i]
+	for _, target := range targets {
+		pt := target.table
 		if pt.TableAccess == nil {
 			continue
 		}
 
 		var joinBufferIssues []*Issue
 		if ctx.IsEnabled("join.buffer") {
-			joinBufferIssues = r.checkJoinBuffer(ctx, pt, i)
+			joinBufferIssues = r.checkJoinBuffer(ctx, pt, target.explainLine)
 			result.Issues = append(result.Issues, joinBufferIssues...)
 		}
 
 		// checkJoinIndex + 内联索引建议
 		var joinIssues []*Issue
 		if ctx.IsEnabled("join.no_index") {
-			joinIssues = r.checkJoinIndex(ctx, pt, i)
+			joinIssues = r.checkJoinIndex(ctx, pt, target.explainLine)
 			result.Issues = append(result.Issues, joinIssues...)
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
@@ -88,15 +76,68 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			}
 		}
 		if ctx.IsEnabled("join.full_scan") && !shouldSuppressJoinFullScan(joinIssues, joinBufferIssues) {
-			result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, i)...)
+			result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, target.explainLine)...)
 		}
 	}
 
 	// 检查驱动表选择
-	if ctx.IsEnabled("join.driver_table") && len(orderedTables) > 1 {
-		result.Issues = append(result.Issues, r.checkDriverTable(ctx, orderedTables)...)
+	if ctx.IsEnabled("join.driver_table") && len(explainedTables) > 1 {
+		result.Issues = append(result.Issues, r.checkDriverTable(ctx, explainedTables)...)
 	}
 	return result
+}
+
+func orderJoinAnalysisTargets(allTables []*explain.VirtualTable, joinOrder []string) ([]joinAnalysisTarget, []*explain.VirtualTable) {
+	if len(allTables) == 0 {
+		return nil, nil
+	}
+
+	used := make([]bool, len(allTables))
+	targets := make([]joinAnalysisTarget, 0, len(allTables))
+	explainedTables := make([]*explain.VirtualTable, 0, len(joinOrder))
+
+	for pos, name := range joinOrder {
+		idx := findJoinTableByExplainName(allTables, used, name)
+		if idx < 0 {
+			continue
+		}
+		used[idx] = true
+		targets = append(targets, joinAnalysisTarget{
+			table:       allTables[idx],
+			explainLine: pos + 1,
+		})
+		explainedTables = append(explainedTables, allTables[idx])
+	}
+
+	for i, pt := range allTables {
+		if used[i] {
+			continue
+		}
+		targets = append(targets, joinAnalysisTarget{
+			table:       pt,
+			explainLine: -1,
+		})
+	}
+
+	return targets, explainedTables
+}
+
+func findJoinTableByExplainName(allTables []*explain.VirtualTable, used []bool, name string) int {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return -1
+	}
+	for i, pt := range allTables {
+		if used[i] || pt == nil {
+			continue
+		}
+		for _, candidate := range joinLookupNames(pt) {
+			if candidate == name {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func shouldSuppressJoinFullScan(indexIssues, bufferIssues []*Issue) bool {
@@ -340,15 +381,8 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 
 	for _, c := range selected {
 		cols := c.cols
-		// 检查该组 JOIN 列是否有索引
-		hasIndex := false
-		for _, col := range cols {
-			if colIndexes, ok := c.tableInfo.ColIndexes[strings.ToLower(col)]; ok && len(colIndexes) > 0 {
-				hasIndex = true
-				break
-			}
-		}
-		if hasIndex {
+		uncoverCols := joinColumnsUnCoveredByIndex(c.tableInfo, cols)
+		if len(uncoverCols) == 0 {
 			continue
 		}
 
@@ -360,11 +394,11 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Severity:    r.GetSeverity(IssueJoinNoIndex, SeverityError),
 			Clause:      "JOIN_ON",
 			Table:       c.tableO,
-			Columns:     cols,
+			Columns:     uncoverCols,
 			ExplainLine: idx,
 			ExprSQL:     strings.Join(cols, ", "),
 			Message: ctx.Localize(OptJoinNoIndexMessage, map[string]any{
-				"Table": c.tableO, "Columns": strings.Join(cols, ", "),
+				"Table": c.tableO, "Columns": strings.Join(uncoverCols, ", "),
 			}),
 			Detail:     ctx.Localize(OptJoinNoIndexDetail, nil),
 			AccessType: ta.AccessType,
@@ -610,4 +644,44 @@ func isJoinColumnsPrefix(shortCols, longCols []string) bool {
 		}
 	}
 	return true
+}
+
+func joinColumnsUnCoveredByIndex(tableInfo *db.TableInfo, cols []string) []string {
+	if tableInfo == nil || len(cols) == 0 {
+		return cols
+	}
+
+	joinSet := make(map[string]struct{}, len(cols))
+	for _, col := range cols {
+		joinSet[strings.ToLower(col)] = struct{}{}
+	}
+
+	isPrefixCover := func(idxes []*db.TableIndexInfo, col string) bool {
+		for _, idx := range idxes {
+			for _, idxCol := range idx.GetColumnsL() {
+				if idxCol == col {
+					return true
+				}
+				if _, ok := joinSet[idxCol]; !ok {
+					break
+				}
+			}
+		}
+		return false
+	}
+
+	uncoverCols := make([]string, 0, len(cols))
+	for _, col := range cols {
+		col = strings.ToLower(col)
+		idxes := tableInfo.GetIndexesByFirstCol(col)
+		if len(idxes) > 0 {
+			continue
+		}
+		idxes = tableInfo.GetIndexesByCol(col)
+		if isPrefixCover(idxes, col) {
+			continue
+		}
+		uncoverCols = append(uncoverCols, col)
+	}
+	return uncoverCols
 }

@@ -32,8 +32,17 @@ type TableInfo struct {
 	// Partition *ast.PartitionOptions
 	Columns            []*TableColumnInfo
 	ColIndexes         map[string][]*TableIndexInfo
+	FirstColIndexes    map[string][]*TableIndexInfo
 	CompositeIndexCols map[string][]*TableIndexInfo
 	Indexes            []*TableIndexInfo
+}
+
+func (ti *TableInfo) GetIndexesByCol(colNameL string) []*TableIndexInfo {
+	return ti.ColIndexes[colNameL]
+}
+
+func (ti *TableInfo) GetIndexesByFirstCol(colNameL string) []*TableIndexInfo {
+	return ti.FirstColIndexes[colNameL]
 }
 
 func (ti *TableInfo) GetColumn(colNameL string) *TableColumnMeta {
@@ -248,9 +257,32 @@ func NewTableInfo(meta *TableMeta) *TableInfo {
 		Meta:               meta,
 		Columns:            make([]*TableColumnInfo, 0),
 		ColIndexes:         make(map[string][]*TableIndexInfo),
+		FirstColIndexes:    make(map[string][]*TableIndexInfo),
 		CompositeIndexCols: make(map[string][]*TableIndexInfo),
 		Indexes:            make([]*TableIndexInfo, 0),
 	}
+}
+
+func buildTableInfo(meta *TableMeta, stats *TableStats, pageConfig *PageConfig, columns []*TableColumnInfo, indexes []*TableIndexInfo) *TableInfo {
+	ti := NewTableInfo(meta)
+	ti.Stats = stats
+	ti.PageConfig = pageConfig
+	ti.Columns = append(ti.Columns, columns...)
+	ti.Indexes = append(ti.Indexes, indexes...)
+
+	for _, index := range ti.Indexes {
+		if index == nil || index.Meta == nil {
+			continue
+		}
+		ti.FirstColIndexes[index.GetFirstColumnL()] = append(ti.FirstColIndexes[index.GetFirstColumnL()], index)
+		for _, col := range index.Meta.Columns {
+			ti.ColIndexes[col.ColumnNameL] = append(ti.ColIndexes[col.ColumnNameL], index)
+			if len(index.Meta.Columns) > 1 {
+				ti.CompositeIndexCols[col.ColumnNameL] = append(ti.CompositeIndexCols[col.ColumnNameL], index)
+			}
+		}
+	}
+	return ti
 }
 
 type TableColumnInfo struct {

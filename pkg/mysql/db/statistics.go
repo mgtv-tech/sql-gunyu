@@ -129,43 +129,29 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	// Convert metadata indexes to IndexStats
 	stats.Indexes = convertToIndexStats(indexMeta, stats)
 
-	tableInfo := &TableInfo{
-		Meta:               tableMeta,
-		Stats:              stats,
-		PageConfig:         pageConfig,
-		Columns:            make([]*TableColumnInfo, 0),
-		Indexes:            make([]*TableIndexInfo, 0),
-		ColIndexes:         make(map[string][]*TableIndexInfo),
-		CompositeIndexCols: make(map[string][]*TableIndexInfo),
-	}
+	columns := make([]*TableColumnInfo, 0, len(columnStats))
 
 	// TableColumnInfo
 	for _, col := range columnStats {
 		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
-		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
+		columns = append(columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,
 		})
 	}
 
+	indexes := make([]*TableIndexInfo, 0, len(stats.Indexes))
+
 	// TableIndexInfo
 	for _, index := range stats.Indexes {
 		meta := indexMetaMap.Get(index.Name)
-		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
+		indexes = append(indexes, &TableIndexInfo{
 			Meta:  meta,
 			Stats: index,
 		})
 	}
-	for _, index := range tableInfo.Indexes {
-		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
-			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
-			}
-		}
-	}
 
-	return tableInfo, nil
+	return buildTableInfo(tableMeta, stats, pageConfig, columns, indexes), nil
 }
 
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
@@ -181,37 +167,23 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 		return nil, fmt.Errorf("failed to get index metadata: %w", err)
 	}
 
-	tableInfo := &TableInfo{
-		Meta:               tableMeta,
-		Columns:            make([]*TableColumnInfo, 0),
-		Indexes:            make([]*TableIndexInfo, 0),
-		ColIndexes:         make(map[string][]*TableIndexInfo),
-		CompositeIndexCols: make(map[string][]*TableIndexInfo),
-	}
+	columns := make([]*TableColumnInfo, 0, len(tableMeta.Columns))
 
 	// TableColumnInfo
 	for _, col := range tableMeta.Columns {
-		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
+		columns = append(columns, &TableColumnInfo{
 			Meta: col,
 		})
 	}
 
+	indexes := make([]*TableIndexInfo, 0)
 	indexMeta.Each(func(key string, value *TableIndexMeta) {
-		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
+		indexes = append(indexes, &TableIndexInfo{
 			Meta: value,
 		})
 	})
 
-	for _, index := range tableInfo.Indexes {
-		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
-			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
-			}
-		}
-	}
-
-	return tableInfo, nil
+	return buildTableInfo(tableMeta, nil, nil, columns, indexes), nil
 }
 
 func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *gorm.DB, meta *TableInfo, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
@@ -312,44 +284,29 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
 
-	tableInfo := &TableInfo{
-		Meta:               tableMeta,
-		Stats:              stats,
-		PageConfig:         pageConfig,
-		Columns:            make([]*TableColumnInfo, 0),
-		Indexes:            make([]*TableIndexInfo, 0),
-		ColIndexes:         make(map[string][]*TableIndexInfo),
-		CompositeIndexCols: make(map[string][]*TableIndexInfo),
-	}
+	columns := make([]*TableColumnInfo, 0, len(columnStats))
 
 	// TableColumnInfo
 	for _, col := range columnStats {
 		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
-		tableInfo.Columns = append(tableInfo.Columns, &TableColumnInfo{
+		columns = append(columns, &TableColumnInfo{
 			Meta:  colMeta,
 			Stats: col,
 		})
 	}
 
+	indexes := make([]*TableIndexInfo, 0, len(stats.Indexes))
+
 	// TableIndexInfo
 	for _, index := range stats.Indexes {
 		meta := indexMetaMap.Get(index.Name)
-		tableInfo.Indexes = append(tableInfo.Indexes, &TableIndexInfo{
+		indexes = append(indexes, &TableIndexInfo{
 			Meta:  meta,
 			Stats: index,
 		})
 	}
 
-	for _, index := range tableInfo.Indexes {
-		for _, col := range index.Meta.Columns {
-			tableInfo.ColIndexes[col.ColumnNameL] = append(tableInfo.ColIndexes[col.ColumnNameL], index)
-			if len(index.Meta.Columns) > 1 {
-				tableInfo.CompositeIndexCols[col.ColumnNameL] = append(tableInfo.CompositeIndexCols[col.ColumnNameL], index)
-			}
-		}
-	}
-
-	return tableInfo, nil
+	return buildTableInfo(tableMeta, stats, pageConfig, columns, indexes), nil
 }
 
 // calculateColumnStatsFromPages computes statistics by simulating MySQL's algorithm:
