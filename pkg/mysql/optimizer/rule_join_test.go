@@ -67,6 +67,89 @@ func TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinNoIndexExists(t *testing.T
 	}
 }
 
+func TestJoinRuleAnalyzeKeepsUnmatchedJoinTablesAndUsesExplainLines(t *testing.T) {
+	root := explain.NewVirtualTable(parser.CIStr{}, explain.VTableSubquery, nil)
+
+	left := newJoinRulePhysicalTable("users", "ref", 10)
+	right := newJoinRulePhysicalTable("orders", "ALL", 20000)
+	root.AddChild(left)
+	root.AddChild(right)
+
+	sub := explain.NewVirtualTable(parser.CIStr{}, explain.VTableSubquery, nil)
+	payments := newJoinRulePhysicalTable("payments", "ALL", 15000)
+	refunds := newJoinRulePhysicalTable("refunds", "ALL", 18000)
+	sub.AddChild(payments)
+	sub.AddChild(refunds)
+	root.WhereSubs = append(root.WhereSubs, sub)
+
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		VTable:   root,
+		ExplainJSON: &explain.ExplainResult{
+			QueryBlock: &explain.ExplainQueryBlock{
+				NestedLoop: []*explain.ExplainNestedLoopItem{
+					{Table: &explain.ExplainTableAccess{TableName: "users"}},
+					{Table: &explain.ExplainTableAccess{TableName: "orders"}},
+				},
+			},
+		},
+	}
+
+	result := (&JoinRule{}).Analyze(ctx)
+
+	if got := countIssueType(result.Issues, IssueJoinFullScan); got != 3 {
+		t.Fatalf("expected 3 %s issues, got %d", IssueJoinFullScan, got)
+	}
+
+	ordersIssue := findIssueByTableAndType(result.Issues, "orders", IssueJoinFullScan)
+	if ordersIssue == nil {
+		t.Fatalf("expected %s issue for orders", IssueJoinFullScan)
+	}
+	if ordersIssue.ExplainLine != 2 {
+		t.Fatalf("orders ExplainLine = %d, want 2", ordersIssue.ExplainLine)
+	}
+
+	paymentsIssue := findIssueByTableAndType(result.Issues, "payments", IssueJoinFullScan)
+	if paymentsIssue == nil {
+		t.Fatalf("expected %s issue for payments", IssueJoinFullScan)
+	}
+	if paymentsIssue.ExplainLine != -1 {
+		t.Fatalf("payments ExplainLine = %d, want -1", paymentsIssue.ExplainLine)
+	}
+
+	refundsIssue := findIssueByTableAndType(result.Issues, "refunds", IssueJoinFullScan)
+	if refundsIssue == nil {
+		t.Fatalf("expected %s issue for refunds", IssueJoinFullScan)
+	}
+	if refundsIssue.ExplainLine != -1 {
+		t.Fatalf("refunds ExplainLine = %d, want -1", refundsIssue.ExplainLine)
+	}
+}
+
+func newJoinRulePhysicalTable(name string, accessType string, rows int64) *explain.VirtualTable {
+	vt := explain.NewVirtualTable(parser.NewCIStr(name), explain.VTablePhysical, nil)
+	vt.RealName = parser.NewCIStr(name)
+	vt.TableAccess = &explain.ExplainTableAccess{
+		TableName:           name,
+		AccessType:          accessType,
+		RowsExaminedPerScan: rows,
+	}
+	return vt
+}
+
+func findIssueByTableAndType(issues []*Issue, table string, issueType IssueType) *Issue {
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		if issue.Type == issueType && issue.Table == table {
+			return issue
+		}
+	}
+	return nil
+}
+
 func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[string]*db.TableInfo) (*AnalyzeContext, *explain.VirtualTable) {
 	root := explain.NewVirtualTable(parser.CIStr{}, explain.VTableSubquery, nil)
 

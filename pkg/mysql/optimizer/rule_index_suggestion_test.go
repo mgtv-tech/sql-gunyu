@@ -233,3 +233,162 @@ func TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered(t *testing.T) {
 		t.Fatalf("prefix-covered candidates should be removed, got: %+v", got)
 	}
 }
+
+func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing.T) {
+	rule := &JoinRule{}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{
+		AccessType:          "ALL",
+		RowsExaminedPerScan: 1000,
+	}
+	pt.JoinFields = explain.NewVirtualFieldSet()
+
+	addJoinField := func(joinID int, col string) {
+		vf := explain.NewVirtualField(&parser.ColumnName{
+			Table: parser.NewCIStr("logs"),
+			Name:  parser.NewCIStr(col),
+		}, explain.VFieldJoinOn)
+		vf.JoinID = joinID
+		pt.JoinFields.Add(vf)
+	}
+	addJoinField(1, "a")
+	addJoinField(1, "b")
+
+	idxA := newTableIndexInfo("idx_a", "logs", "a")
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				Indexes: []*db.TableIndexInfo{idxA},
+				ColIndexes: map[string][]*db.TableIndexInfo{
+					"a": {idxA},
+				},
+				CompositeIndexCols: map[string][]*db.TableIndexInfo{},
+			},
+		},
+	}
+
+	issues := rule.checkJoinIndex(ctx, pt, 0)
+	if len(issues) != 1 {
+		t.Fatalf("expected 1 issue, got %d", len(issues))
+	}
+	if got := strings.ToLower(strings.Join(issues[0].Columns, ",")); got != "a,b" {
+		t.Fatalf("issue columns = %q, want %q", got, "a,b")
+	}
+}
+
+func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossIndexes(t *testing.T) {
+	rule := &JoinRule{}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{
+		AccessType:          "ALL",
+		RowsExaminedPerScan: 1000,
+	}
+	pt.JoinFields = explain.NewVirtualFieldSet()
+
+	addJoinField := func(joinID int, col string) {
+		vf := explain.NewVirtualField(&parser.ColumnName{
+			Table: parser.NewCIStr("logs"),
+			Name:  parser.NewCIStr(col),
+		}, explain.VFieldJoinOn)
+		vf.JoinID = joinID
+		pt.JoinFields.Add(vf)
+	}
+	addJoinField(1, "a")
+	addJoinField(1, "b")
+	addJoinField(1, "c")
+
+	idxAB := newTableIndexInfo("idx_a_b", "logs", "a", "b")
+	idxBC := newTableIndexInfo("idx_b_c", "logs", "b", "c")
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				Indexes: []*db.TableIndexInfo{idxAB, idxBC},
+				ColIndexes: map[string][]*db.TableIndexInfo{
+					"a": {idxAB},
+					"b": {idxAB, idxBC},
+					"c": {idxBC},
+				},
+				CompositeIndexCols: map[string][]*db.TableIndexInfo{
+					"a": {idxAB},
+					"b": {idxAB, idxBC},
+					"c": {idxBC},
+				},
+			},
+		},
+	}
+
+	issues := rule.checkJoinIndex(ctx, pt, 0)
+	if len(issues) != 0 {
+		t.Fatalf("expected 0 issues, got %d", len(issues))
+	}
+}
+
+func TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentOrder(t *testing.T) {
+	rule := &JoinRule{}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{
+		AccessType:          "ALL",
+		RowsExaminedPerScan: 1000,
+	}
+	pt.JoinFields = explain.NewVirtualFieldSet()
+
+	addJoinField := func(joinID int, col string) {
+		vf := explain.NewVirtualField(&parser.ColumnName{
+			Table: parser.NewCIStr("logs"),
+			Name:  parser.NewCIStr(col),
+		}, explain.VFieldJoinOn)
+		vf.JoinID = joinID
+		pt.JoinFields.Add(vf)
+	}
+	addJoinField(1, "a")
+	addJoinField(1, "b")
+
+	idxBA := newTableIndexInfo("idx_b_a", "logs", "b", "a")
+	ctx := &AnalyzeContext{
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				Indexes: []*db.TableIndexInfo{idxBA},
+				ColIndexes: map[string][]*db.TableIndexInfo{
+					"a": {idxBA},
+					"b": {idxBA},
+				},
+				CompositeIndexCols: map[string][]*db.TableIndexInfo{
+					"a": {idxBA},
+					"b": {idxBA},
+				},
+			},
+		},
+	}
+
+	issues := rule.checkJoinIndex(ctx, pt, 0)
+	if len(issues) != 0 {
+		t.Fatalf("expected 0 issues, got %d", len(issues))
+	}
+}
+
+func newTableIndexInfo(name string, table string, cols ...string) *db.TableIndexInfo {
+	indexCols := make([]*db.IndexColMeta, 0, len(cols))
+	for _, col := range cols {
+		indexCols = append(indexCols, &db.IndexColMeta{
+			IndexName:   name,
+			ColumnName:  col,
+			ColumnNameL: strings.ToLower(col),
+		})
+	}
+	return &db.TableIndexInfo{
+		Meta: &db.TableIndexMeta{
+			Table:   table,
+			Name:    name,
+			Columns: indexCols,
+		},
+	}
+}
