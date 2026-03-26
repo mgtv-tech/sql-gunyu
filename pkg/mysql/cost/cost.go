@@ -59,10 +59,7 @@ func (tim *TableInfoMap) Len() int {
 
 func (tim *TableInfoMap) GetTableStat(tableName string) *db.TableStats {
 	ti := tim.TableInfos[tableName]
-	if ti != nil {
-		return ti.Stats
-	}
-	return nil
+	return ti.GetStats()
 }
 
 func (tim *TableInfoMap) GetTableInfo(tableName string) *db.TableInfo {
@@ -149,7 +146,7 @@ func EstimateCost80ForAllIndex(ctx *db.DBContext, vIndexes []*db.VirtualIndex, t
 	// 从统计信息Map中查找对应表的统计信息
 	tinfo := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
 	if tinfo != nil {
-		indexes = append(indexes, db.TableIndexesInfo2VirtualIndexes(tinfo.Indexes)...)
+		indexes = append(indexes, tinfo.GetVirtualIndexes()...)
 	}
 
 	return estimateCost80ForNewIndex(costCtx, indexes, table, tableInfo, opts)
@@ -716,7 +713,7 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 			}
 		}
 
-		bufferPoolSize := tableInfo.GetStats().GetBufferPoolSize()
+		bufferPoolSize := tableInfo.GetBufferPoolSize()
 
 		//  MySQL 二级索引回表成本计算 ： (rows + ranges) × page_read_cost(1.0)
 		// (rows + ranges) × (in_memory_ratio × 0.25 + (1 - in_memory_ratio) × 1.0)
@@ -828,7 +825,7 @@ func estimateIndexScanCost80(ctx *CostContext, index *db.VirtualIndex, tableInfo
 	}
 
 	// Get buffer pool size and data file length for memory estimation
-	bufferPoolSize := tableInfo.GetStats().GetBufferPoolSize()
+	bufferPoolSize := tableInfo.GetBufferPoolSize()
 	if bufferPoolSize <= 0 {
 		bufferPoolSize = defaultMemoryBufferSize80
 	}
@@ -916,7 +913,7 @@ func estimateTableScanCost80(ctx *CostContext, tableInfo *db.TableInfo,
 	// - MEMORY_BLOCK_READ_COST = 0.25 (data in buffer pool)
 	// - IO_BLOCK_READ_COST = 1.0 (data on disk)
 	// We use MemoryBlockReadCost80 assuming data is mostly in buffer pool.
-	bufferPoolSize := tableInfo.GetStats().GetBufferPoolSize()
+	bufferPoolSize := tableInfo.GetBufferPoolSize()
 	readCost := pageReadCost(ctx, float64(tableInfo.GetTotalPages()), tableInfo.GetDataLength(), bufferPoolSize)
 
 	// eval_cost: CPU cost to evaluate all scanned rows

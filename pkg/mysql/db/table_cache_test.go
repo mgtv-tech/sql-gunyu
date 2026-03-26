@@ -1,11 +1,14 @@
 package db
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 )
 
 func buildTestTableInfoWithSamples(recordCount int) *TableInfo {
@@ -59,6 +62,65 @@ func TestTableInfoLayeredCache_BaseAndSampleHit(t *testing.T) {
 	require.NotNil(t, again)
 	assert.Len(t, again.Stats.PageSamples, 1)
 	assert.Zero(t, ti.Stats.PageSamples[0].ApproxBytes)
+}
+
+func TestTableInfoLayeredCache_SetTableInfoSharesCallerData(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	ti := buildTestTableInfoWithSamples(10)
+	cache.SetTableInfo("test", "users", ti)
+
+	ti.Stats.Columns[0].DistinctCount = 7
+	ti.Stats.PageSamples[0].Rows[0]["id"] = 99
+
+	got, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	require.NotNil(t, got)
+	require.NotNil(t, got.Stats)
+	require.Len(t, got.Stats.Columns, 1)
+	require.Len(t, got.Stats.PageSamples, 1)
+	assert.Equal(t, int64(7), got.Stats.Columns[0].DistinctCount)
+	assert.Equal(t, 99, got.Stats.PageSamples[0].Rows[0]["id"])
+}
+
+func TestTableInfoLayeredCache_ReturnedInfoSharesCacheData(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
+
+	got, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	require.NotNil(t, got)
+	require.NotNil(t, got.Stats)
+	got.Stats.Columns[0].DistinctCount = 3
+	got.Stats.PageSamples[0].Rows[0]["id"] = 42
+
+	again, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	require.NotNil(t, again)
+	require.NotNil(t, again.Stats)
+	assert.Equal(t, int64(3), again.Stats.Columns[0].DistinctCount)
+	assert.Equal(t, 42, again.Stats.PageSamples[0].Rows[0]["id"])
 }
 
 func TestTableInfoLayeredCache_SkipLargeSampleEntry(t *testing.T) {
@@ -221,7 +283,7 @@ func TestTableInfoLayeredCache_InvalidateTable(t *testing.T) {
 	cache.samples.mu.Lock()
 	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
 	cache.samples.mu.Unlock()
-	assert.True(t, sampleStillCached)
+	assert.False(t, sampleStillCached)
 }
 
 func TestTableInfoLayeredCache_InvalidateTableAll(t *testing.T) {
@@ -250,6 +312,132 @@ func TestTableInfoLayeredCache_InvalidateTableAll(t *testing.T) {
 	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
 	cache.samples.mu.Unlock()
 	assert.False(t, sampleStillCached)
+}
+
+func TestTableInfoLayeredCache_SetTableInfoClearsStaleSamples(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
+
+	baseOnly := buildTestTableInfoWithSamples(10)
+	baseOnly.Stats.PageSamples = nil
+	cache.SetTableInfo("test", "users", baseOnly)
+
+	got, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	require.NotNil(t, got)
+	require.NotNil(t, got.Stats)
+	assert.Len(t, got.Stats.PageSamples, 0)
+
+	require.NotNil(t, cache.samples)
+	cache.samples.mu.Lock()
+	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
+	cache.samples.mu.Unlock()
+	assert.False(t, sampleStillCached)
+}
+
+func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              20 * time.Millisecond,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	ti := buildTestTableInfoWithSamples(10)
+	cache.SetTableInfo("test", "users", ti)
+
+	schemaTables := collections.NewMap[string, *tableCachedInfo]()
+	schemaTables.Set("users", &tableCachedInfo{
+		info:    shallowCloneTableInfo(ti),
+		updated: time.Now(),
+	})
+	schemaTables.Get("users").info.Stats.PageSamples = nil
+
+	dbCtx := &DBContext{
+		Context:     context.Background(),
+		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+		tableCache:  cache,
+	}
+	dbCtx.schemaCache.Set("test", &schemaCachedInfo{tables: schemaTables})
+
+	got, err := dbCtx.GetTableInfo("test", "users")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.NotNil(t, got.Stats)
+	assert.Len(t, got.Stats.PageSamples, 1)
+
+	local := dbCtx.schemaCache.Get("test").tables.Get("users")
+	require.NotNil(t, local)
+	require.NotNil(t, local.info)
+	require.NotNil(t, local.info.Stats)
+	assert.Len(t, local.info.Stats.PageSamples, 1)
+
+	time.Sleep(30 * time.Millisecond)
+
+	again, err := dbCtx.GetTableInfo("test", "users")
+	require.NoError(t, err)
+	require.NotNil(t, again)
+	require.NotNil(t, again.Stats)
+	assert.Len(t, again.Stats.PageSamples, 1)
+}
+
+func TestDBContext_GetTableInfoWithSamples_UsesSharedCacheSamples(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	ti := buildTestTableInfoWithSamples(10)
+	cache.SetTableInfo("test", "users", ti)
+
+	schemaTables := collections.NewMap[string, *tableCachedInfo]()
+	schemaTables.Set("users", &tableCachedInfo{
+		info:    shallowCloneTableInfo(ti),
+		updated: time.Now(),
+	})
+	schemaTables.Get("users").info.Stats.PageSamples = nil
+
+	dbCtx := &DBContext{
+		Context:     context.Background(),
+		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+		tableCache:  cache,
+	}
+	dbCtx.schemaCache.Set("test", &schemaCachedInfo{tables: schemaTables})
+
+	got, err := dbCtx.GetTableInfoWithSamples("test", "users")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.NotNil(t, got.Stats)
+	assert.Len(t, got.Stats.PageSamples, 1)
+
+	local := dbCtx.schemaCache.Get("test").tables.Get("users")
+	require.NotNil(t, local)
+	require.NotNil(t, local.info)
+	require.NotNil(t, local.info.Stats)
+	assert.Len(t, local.info.Stats.PageSamples, 1)
 }
 
 func TestTableInfoLayeredCache_BackgroundSweep(t *testing.T) {

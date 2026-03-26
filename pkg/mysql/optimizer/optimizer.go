@@ -3,6 +3,7 @@ package optimizer
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -191,16 +192,16 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 		return nil, fmt.Errorf("build virtual table failed: %w", err)
 	}
 
-	// 4. 收集所有物理表的 TableInfo
-	tableInfos := provider.getTableInfos()
+	// 4. 收集所有物理表的 TableInfo。
+	// provider 可能只为 SELECT * / PK 推导拿到了 base metadata，这里统一升级到
+	// 带 samples 的版本，供后续 cost / rule 分析复用。
 	allPhyTables := vtable.AllPhysicalTables()
+	tableInfos := make(map[string]*db.TableInfo, len(allPhyTables))
 	for _, pt := range allPhyTables {
 		tableName := pt.GetRealNameL()
-		if _, ok := tableInfos[tableName]; !ok {
-			info, err := dbCtx.GetTableInfo(schema, tableName)
-			if err == nil && info != nil {
-				tableInfos[tableName] = info
-			}
+		info, err := dbCtx.GetTableInfoWithSamples(schema, tableName)
+		if err == nil && info != nil {
+			tableInfos[tableName] = info
 		}
 	}
 
@@ -482,10 +483,11 @@ func getSelectStmt(ctx *AnalyzeContext) *parser.SelectStmt {
 	return sel
 }
 
-// computeGlobalCostComparison 基于所有建议的新索引，计算全局代价对比
+// computeGlobalCostComparison 基于每个 Issue 中成本提升最大的索引建议，计算全局代价对比
 // Before = ctx.CurrentCost（EXPLAIN 的真实全局代价）
 // After = ctx.CurrentCost - Σ(per_table_baseline - per_table_optimized)
-// 即用真实全局代价作为基准，减去每个表的 per-table 估算节省量
+// 即用真实全局代价作为基准，减去每个表的 per-table 估算节省量。
+// Issue.Suggestions 语义为 OR，因此同一个 Issue 仅选择一条索引建议参与全局估算。
 func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComparison {
 	if ctx == nil || ctx.CurrentCost == nil || ctx.CurrentCost.TotalCost <= 0 || ctx.VTable == nil {
 		return nil
@@ -499,20 +501,16 @@ func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComp
 	var newIndexes []tableIndex
 	seen := make(map[string]bool)
 	for _, issue := range issues {
-		for _, sug := range issue.Suggestions {
-			if len(sug.IndexColumns) == 0 || sug.Table == "" {
-				continue
-			}
-			if !sug.HasIndexAction() {
-				continue
-			}
-			key := strings.ToLower(sug.Table) + "|" + strings.Join(sug.IndexColumns, ",")
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			newIndexes = append(newIndexes, tableIndex{table: sug.Table, columns: sug.IndexColumns})
+		sug := selectBestSuggestionForGlobalCost(issue)
+		if sug == nil {
+			continue
 		}
+		key := strings.ToLower(sug.Table) + "|" + strings.Join(sug.IndexColumns, ",")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		newIndexes = append(newIndexes, tableIndex{table: sug.Table, columns: sug.IndexColumns})
 	}
 	if len(newIndexes) == 0 {
 		return nil
@@ -532,7 +530,7 @@ func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComp
 
 	for tableL, indexes := range tableNewIndexes {
 		tableInfo := ctx.TableInfos[tableL]
-		if tableInfo == nil || tableInfo.Stats == nil {
+		if tableInfo == nil || !tableInfo.HasStats() {
 			continue
 		}
 
@@ -544,7 +542,7 @@ func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComp
 		advCtx := &AdvisorContext{AnalyzeContext: ctx}
 
 		// baseline: 仅现有索引
-		existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+		existingIndexes := tableInfo.GetVirtualIndexes()
 		baselineCost := evaluateCostWithIndexes(advCtx, existingIndexes, pt, tableInfo, false)
 		if baselineCost == nil || baselineCost.TotalCost <= 0 {
 			continue
@@ -554,7 +552,7 @@ func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComp
 		allIndexes := make([]*db.VirtualIndex, len(existingIndexes))
 		copy(allIndexes, existingIndexes)
 		for _, idx := range indexes {
-			vIndex, err := db.CreateVirtualIndex(idx.table, idx.columns, tableInfo.Stats, false)
+			vIndex, err := tableInfo.BuildVirtualIndex(idx.table, idx.columns, false)
 			if err != nil {
 				continue
 			}
@@ -607,6 +605,45 @@ func computeGlobalCostComparison(ctx *AnalyzeContext, issues []*Issue) *CostComp
 		Improvement: improvement,
 		RowsReduced: reduced,
 	}
+}
+
+func selectBestSuggestionForGlobalCost(issue *Issue) *Suggestion {
+	if issue == nil {
+		return nil
+	}
+
+	var best *Suggestion
+	bestDelta := math.Inf(-1)
+	bestImprovement := math.Inf(-1)
+
+	var fallback *Suggestion
+
+	for _, sug := range issue.Suggestions {
+		if sug == nil || len(sug.IndexColumns) == 0 || sug.Table == "" || !sug.HasIndexAction() {
+			continue
+		}
+		if fallback == nil || sug.Priority > fallback.Priority {
+			fallback = sug
+		}
+		if sug.Cost == nil {
+			continue
+		}
+
+		delta := sug.Cost.Before.TotalCost - sug.Cost.After.TotalCost
+		improvement := sug.Cost.Improvement
+		if delta > bestDelta ||
+			(delta == bestDelta && improvement > bestImprovement) ||
+			(delta == bestDelta && improvement == bestImprovement && best != nil && sug.Priority > best.Priority) {
+			best = sug
+			bestDelta = delta
+			bestImprovement = improvement
+		}
+	}
+
+	if best != nil {
+		return best
+	}
+	return fallback
 }
 
 // findVTableForTable 在 VirtualTable 树中查找指定表名的物理表

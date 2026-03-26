@@ -734,7 +734,7 @@ func valueInRange(value, lower, upper any) bool {
 // ==============================================================================
 
 // indexStatsToVirtualIndex converts IndexStats to VirtualIndex for cost calculation
-func indexStatsToVirtualIndex(tableO string, idx *db.IndexStats, tableStats *db.TableStats) *db.VirtualIndex {
+func indexStatsToVirtualIndex(tableO string, idx *db.IndexStats) *db.VirtualIndex {
 	if idx == nil {
 		return nil
 	}

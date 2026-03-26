@@ -35,6 +35,11 @@ type TableInfo struct {
 	FirstColIndexes    map[string][]*TableIndexInfo
 	CompositeIndexCols map[string][]*TableIndexInfo
 	Indexes            []*TableIndexInfo
+
+	columnNames       []string
+	columnNamesL      []string
+	primaryKeyColumns []string
+	autoIncrementCol  *TableColumnMeta
 }
 
 func (ti *TableInfo) GetIndexesByCol(colNameL string) []*TableIndexInfo {
@@ -52,6 +57,139 @@ func (ti *TableInfo) GetColumn(colNameL string) *TableColumnMeta {
 	return ti.Meta.GetColumn(colNameL)
 }
 
+func (ti *TableInfo) GetSchemaName() string {
+	if ti == nil || ti.Meta == nil {
+		return ""
+	}
+	return ti.Meta.Schema
+}
+
+func (ti *TableInfo) GetSchemaNameL() string {
+	return strings.ToLower(ti.GetSchemaName())
+}
+
+func (ti *TableInfo) GetTableName() string {
+	if ti == nil || ti.Meta == nil {
+		return ""
+	}
+	return ti.Meta.Name
+}
+
+func (ti *TableInfo) HasStats() bool {
+	return ti != nil && ti.Stats != nil
+}
+
+func (ti *TableInfo) GetBufferPoolSize() int64 {
+	if ti == nil || ti.Stats == nil {
+		return 0
+	}
+	return ti.Stats.GetBufferPoolSize()
+}
+
+func (ti *TableInfo) GetIndexStats() []*IndexStats {
+	if ti == nil || ti.Stats == nil {
+		return nil
+	}
+	return ti.Stats.GetIndexes()
+}
+
+func (ti *TableInfo) HasPageSamples() bool {
+	return ti != nil && ti.Stats != nil && len(ti.Stats.PageSamples) > 0
+}
+
+func (ti *TableInfo) GetPageSampleCount() int {
+	if ti == nil || ti.Stats == nil {
+		return 0
+	}
+	return len(ti.Stats.PageSamples)
+}
+
+func (ti *TableInfo) GetIndexCount() int {
+	if ti == nil {
+		return 0
+	}
+	return len(ti.Indexes)
+}
+
+func (ti *TableInfo) GetVirtualIndexes() []*VirtualIndex {
+	if ti == nil {
+		return nil
+	}
+	return TableIndexesInfo2VirtualIndexes(ti.Indexes)
+}
+
+func (ti *TableInfo) BuildVirtualIndex(tableName string, columns []string, isUnique bool) (*VirtualIndex, error) {
+	return CreateVirtualIndex(tableName, columns, ti.GetStats(), isUnique)
+}
+
+func (ti *TableInfo) GetColumnNames() []string {
+	if ti == nil {
+		return nil
+	}
+	ti.ensureDerivedCaches()
+	return ti.columnNames
+}
+
+func (ti *TableInfo) GetColumnNamesL() []string {
+	if ti == nil {
+		return nil
+	}
+	ti.ensureDerivedCaches()
+	return ti.columnNamesL
+}
+
+func (ti *TableInfo) GetAutoIncrementColumn() *TableColumnMeta {
+	if ti == nil {
+		return nil
+	}
+	ti.ensureDerivedCaches()
+	return ti.autoIncrementCol
+}
+
+func (ti *TableInfo) GetIndexMetasByFirstCol(colNameL string) []*TableIndexMeta {
+	if ti == nil || ti.Meta == nil {
+		return nil
+	}
+	return ti.Meta.GetIndexByCol(colNameL)
+}
+
+func (ti *TableInfo) GetCompositeIndexMetasByCol(colNameL string) []*TableIndexMeta {
+	if ti == nil || ti.Meta == nil || ti.Meta.Indexes == nil {
+		return nil
+	}
+	var result []*TableIndexMeta
+	ti.Meta.Indexes.Each(func(key string, value *TableIndexMeta) {
+		if len(value.Columns) <= 1 {
+			return
+		}
+		for _, col := range value.Columns {
+			if strings.EqualFold(col.ColumnNameL, colNameL) || strings.EqualFold(col.ColumnName, colNameL) {
+				result = append(result, value)
+				return
+			}
+		}
+	})
+	return result
+}
+
+func (ti *TableInfo) HasIndexOnColumn(colNameL string) bool {
+	if ti == nil || colNameL == "" {
+		return false
+	}
+	if col := ti.GetColumn(colNameL); col != nil && col.PrimaryKey {
+		return true
+	}
+	if len(ti.GetIndexesByCol(colNameL)) > 0 {
+		return true
+	}
+	for key, indexes := range ti.ColIndexes {
+		if strings.EqualFold(key, colNameL) && len(indexes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (ti *TableInfo) GetTableColumns(schema, tableName string) []string {
 	if ti.Meta == nil {
 		return nil
@@ -59,11 +197,8 @@ func (ti *TableInfo) GetTableColumns(schema, tableName string) []string {
 	if (schema != "" && !strings.EqualFold(schema, ti.Meta.Schema)) || (tableName != "" && !strings.EqualFold(tableName, ti.Meta.Name)) {
 		return nil
 	}
-	cols := []string{}
-	for _, col := range ti.Columns {
-		cols = append(cols, strings.ToLower(col.Meta.Name))
-	}
-	return cols
+	ti.ensureDerivedCaches()
+	return ti.columnNamesL
 }
 
 func (ti *TableInfo) GetPrimaryKeyColumns(schema, tableName string) []string {
@@ -73,17 +208,12 @@ func (ti *TableInfo) GetPrimaryKeyColumns(schema, tableName string) []string {
 	if (schema != "" && !strings.EqualFold(schema, ti.Meta.Schema)) || (tableName != "" && !strings.EqualFold(tableName, ti.Meta.Name)) {
 		return nil
 	}
-	var pkCols []string
-	for _, col := range ti.Meta.Columns {
-		if col.PrimaryKey {
-			pkCols = append(pkCols, strings.ToLower(col.Name))
-		}
-	}
-	return pkCols
+	ti.ensureDerivedCaches()
+	return ti.primaryKeyColumns
 }
 
 func (ti *TableInfo) GetTableNameL() string {
-	return strings.ToLower(ti.Meta.Name)
+	return strings.ToLower(strings.TrimSpace(ti.GetTableName()))
 }
 
 func (ti *TableInfo) GetPageConfig() *PageConfig {
@@ -269,6 +399,7 @@ func buildTableInfo(meta *TableMeta, stats *TableStats, pageConfig *PageConfig, 
 	ti.PageConfig = pageConfig
 	ti.Columns = append(ti.Columns, columns...)
 	ti.Indexes = append(ti.Indexes, indexes...)
+	ti.initDerivedCaches()
 
 	for _, index := range ti.Indexes {
 		if index == nil || index.Meta == nil {
@@ -283,6 +414,41 @@ func buildTableInfo(meta *TableMeta, stats *TableStats, pageConfig *PageConfig, 
 		}
 	}
 	return ti
+}
+
+func (ti *TableInfo) initDerivedCaches() {
+	if ti == nil {
+		return
+	}
+
+	ti.columnNames = make([]string, 0, len(ti.Columns))
+	ti.columnNamesL = make([]string, 0, len(ti.Columns))
+	ti.primaryKeyColumns = make([]string, 0)
+	ti.autoIncrementCol = nil
+
+	for _, col := range ti.Columns {
+		if col == nil || col.Meta == nil {
+			continue
+		}
+		ti.columnNames = append(ti.columnNames, col.Meta.Name)
+		ti.columnNamesL = append(ti.columnNamesL, col.Meta.NameL)
+		if col.Meta.PrimaryKey {
+			ti.primaryKeyColumns = append(ti.primaryKeyColumns, col.Meta.NameL)
+		}
+		if ti.autoIncrementCol == nil && col.Meta.AutoIncrement {
+			ti.autoIncrementCol = col.Meta
+		}
+	}
+}
+
+func (ti *TableInfo) ensureDerivedCaches() {
+	if ti == nil {
+		return
+	}
+	if ti.columnNames != nil || ti.columnNamesL != nil || ti.primaryKeyColumns != nil || len(ti.Columns) == 0 {
+		return
+	}
+	ti.initDerivedCaches()
 }
 
 type TableColumnInfo struct {
@@ -369,6 +535,17 @@ type TableMeta struct {
 }
 
 func (t *TableMeta) GetColumn(nameL string) *TableColumnMeta {
+	if t == nil {
+		return nil
+	}
+	if t.ColumnMap == nil {
+		for _, col := range t.Columns {
+			if col != nil && (col.NameL == nameL || strings.EqualFold(col.Name, nameL)) {
+				return col
+			}
+		}
+		return nil
+	}
 	return t.ColumnMap.Get((nameL))
 }
 
@@ -540,7 +717,7 @@ type TableStats struct {
 	columnsMap        *collections.Map[string, *ColumnStats]
 	Indexes           []*IndexStats         // Index information
 	Histograms        map[string]*Histogram // MySQL 8.0+ only
-	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation
+	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation; treat as read-only when sourced from cache
 	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
 }
 

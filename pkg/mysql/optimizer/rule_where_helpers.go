@@ -345,7 +345,7 @@ func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.
 	}
 	// If no table qualifier, try all tables
 	for _, ti := range ctx.TableInfos {
-		if ti.Meta != nil && ti.Meta.GetColumn(col.Name.Name.L) != nil {
+		if ti.GetColumn(col.Name.Name.L) != nil {
 			return ti
 		}
 	}
@@ -441,37 +441,18 @@ func columnBelongsToTable(ctx *AnalyzeContext, col *parser.ColumnNameExpr, table
 	if ti == nil {
 		return false
 	}
-	if ti.Meta == nil {
-		return false
-	}
-	return strings.EqualFold(ti.Meta.Name, tableNameL)
+	return strings.EqualFold(ti.GetTableName(), tableNameL)
 }
 
 // isIndexColumn checks if a column is an index column in the given table
 func isIndexColumn(tableInfo *db.TableInfo, colNameL string) bool {
-	if tableInfo == nil || tableInfo.Meta == nil {
+	if tableInfo == nil {
 		return false
 	}
-	idxCols := tableInfo.Meta.GetIndexByCol(colNameL)
-	return len(idxCols) > 0
+	return len(tableInfo.GetIndexMetasByFirstCol(colNameL)) > 0
 }
 
 // getCompositeIndexes returns composite indexes that contain the given column
 func getCompositeIndexes(tableInfo *db.TableInfo, colNameL string) []*db.TableIndexMeta {
-	if tableInfo == nil || tableInfo.Meta == nil || tableInfo.Meta.Indexes == nil {
-		return nil
-	}
-	var result []*db.TableIndexMeta
-	tableInfo.Meta.Indexes.Each(func(key string, value *db.TableIndexMeta) {
-		if len(value.Columns) <= 1 {
-			return
-		}
-		for _, col := range value.Columns {
-			if strings.EqualFold(col.ColumnNameL, colNameL) || strings.EqualFold(col.ColumnName, colNameL) {
-				result = append(result, value)
-				return
-			}
-		}
-	})
-	return result
+	return tableInfo.GetCompositeIndexMetasByCol(colNameL)
 }

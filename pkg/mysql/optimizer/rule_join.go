@@ -529,8 +529,8 @@ func tableInfoName(ctx *AnalyzeContext, ti *db.TableInfo) (string, string) {
 	if ti == nil {
 		return "", ""
 	}
-	if ti.Meta != nil && ti.Meta.Name != "" {
-		return strings.ToLower(ti.Meta.Name), ti.Meta.Name
+	if tableName := ti.GetTableName(); tableName != "" {
+		return ti.GetTableNameL(), tableName
 	}
 	if ctx != nil {
 		for name, tableInfo := range ctx.TableInfos {

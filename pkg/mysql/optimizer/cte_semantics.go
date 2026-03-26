@@ -217,6 +217,15 @@ func firstNonEmptyLower(items ...string) string {
 	return ""
 }
 
+func firstNonEmpty(itemsL ...string) string {
+	for _, item := range itemsL {
+		if item != "" {
+			return item
+		}
+	}
+	return ""
+}
+
 func (s *CTESemantics) findByName(nameL string) *CTEEntry {
 	if s == nil {
 		return nil

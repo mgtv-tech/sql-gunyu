@@ -82,6 +82,22 @@ func (ctx *AnalyzeContext) ResolveCTEColumnToPhysical(tableNameL, colNameL strin
 		}
 	}
 
+	if cteDef := ctx.findCTEDef(tableNameL); cteDef != nil {
+		for _, field := range cteDef.SelectFields.All() {
+			if field == nil || field.Column == nil || !strings.EqualFold(field.Alias(), colNameL) {
+				continue
+			}
+			bindingTableL := field.Table()
+			bindingColL := field.Name()
+			if bindingTableL == "" || bindingColL == "" {
+				continue
+			}
+			if ti := ctx.GetTableInfo(bindingTableL); ti != nil {
+				return ti, bindingColL
+			}
+		}
+	}
+
 	return nil, ""
 }
 
@@ -156,73 +172,56 @@ func (ctx *AnalyzeContext) Localize(msg *i18n.Message, args map[string]any) stri
 // dbTableInfoProvider 实现 parser.TableInfoProvider 接口
 // 用于 VirtualTableBuilder 构建时获取表列信息
 type dbTableInfoProvider struct {
-	dbCtx      *db.DBContext
-	schema     string
-	tableInfos map[string]*db.TableInfo // 缓存获取到的表信息
+	dbCtx  *db.DBContext
+	schema string
 }
 
 func newDBTableInfoProvider(dbCtx *db.DBContext, schema string) *dbTableInfoProvider {
 	return &dbTableInfoProvider{
-		dbCtx:      dbCtx,
-		schema:     schema,
-		tableInfos: make(map[string]*db.TableInfo),
+		dbCtx:  dbCtx,
+		schema: schema,
 	}
 }
 
 // GetTableColumns 实现 parser.TableInfoProvider
 func (p *dbTableInfoProvider) GetTableColumns(schema, tableName string) []string {
-	s := schema
-	if s == "" {
-		s = p.schema
-	}
-
-	key := strings.ToLower(tableName)
-	if info, ok := p.tableInfos[key]; ok {
-		return tableInfoToColumns(info)
-	}
-
-	info, err := p.dbCtx.GetTableInfo(s, tableName)
-	if err != nil || info == nil {
+	info := p.getBaseTableInfo(schema, tableName)
+	if info == nil {
 		return nil
 	}
-	p.tableInfos[key] = info
 	return tableInfoToColumns(info)
 }
 
 // GetPrimaryKeyColumns 实现 parser.TableInfoProvider
 func (p *dbTableInfoProvider) GetPrimaryKeyColumns(schema, tableName string) []string {
+	info := p.getBaseTableInfo(schema, tableName)
+	if info == nil {
+		return nil
+	}
 	s := schema
 	if s == "" {
 		s = p.schema
 	}
-
-	key := strings.ToLower(tableName)
-	if info, ok := p.tableInfos[key]; ok {
-		return info.GetPrimaryKeyColumns(s, tableName)
-	}
-
-	info, err := p.dbCtx.GetTableInfo(s, tableName)
-	if err != nil || info == nil {
-		return nil
-	}
-	p.tableInfos[key] = info
 	return info.GetPrimaryKeyColumns(s, tableName)
 }
 
-// getTableInfos 返回已缓存的表信息
-func (p *dbTableInfoProvider) getTableInfos() map[string]*db.TableInfo {
-	return p.tableInfos
+func (p *dbTableInfoProvider) getBaseTableInfo(schema, tableName string) *db.TableInfo {
+	if p == nil || p.dbCtx == nil || tableName == "" {
+		return nil
+	}
+	s := schema
+	if s == "" {
+		s = p.schema
+	}
+	info, err := p.dbCtx.GetTableInfoBase(s, tableName)
+	if err != nil || info == nil {
+		return nil
+	}
+	return info
 }
 
 func tableInfoToColumns(info *db.TableInfo) []string {
-	if info == nil || info.Meta == nil {
-		return nil
-	}
-	cols := make([]string, 0, len(info.Meta.Columns))
-	for _, c := range info.Meta.Columns {
-		cols = append(cols, c.Name)
-	}
-	return cols
+	return info.GetColumnNames()
 }
 
 // costSnapshotFromQueryCost 从 QueryCost 构建 CostSnapshot

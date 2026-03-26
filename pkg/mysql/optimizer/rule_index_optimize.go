@@ -711,18 +711,18 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 func evaluateCombinedCandidates(ctx *AdvisorContext, candidates []*candidateIndex,
 	pt *explain.VirtualTable, tableInfo *db.TableInfo) (*cost.QueryCost, []*db.VirtualIndex) {
 
-	if len(candidates) == 0 || tableInfo == nil || tableInfo.Stats == nil {
+	if len(candidates) == 0 || tableInfo == nil || !tableInfo.HasStats() {
 		return nil, nil
 	}
 
 	tableName := pt.GetRealNameO()
-	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+	existingIndexes := tableInfo.GetVirtualIndexes()
 	allIndexes := make([]*db.VirtualIndex, len(existingIndexes), len(existingIndexes)+len(candidates))
 	copy(allIndexes, existingIndexes)
 
 	var newVIndexes []*db.VirtualIndex
 	for _, c := range candidates {
-		vIndex, err := db.CreateVirtualIndex(tableName, c.columnNames, tableInfo.Stats, false)
+		vIndex, err := tableInfo.BuildVirtualIndex(tableName, c.columnNames, false)
 		if err != nil {
 			continue
 		}
@@ -1048,9 +1048,9 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if tableInfo == nil {
 		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
 	}
-	if tableInfo != nil && len(tableInfo.Indexes) >= ctx.Config.MaxIndexesPerTable {
+	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.Config.MaxIndexesPerTable {
 		risk = ctx.Localize(OptSugTooManyIndexesRisk, map[string]interface{}{
-			"Count": len(tableInfo.Indexes),
+			"Count": tableInfo.GetIndexCount(),
 		})
 	}
 
@@ -1121,7 +1121,7 @@ func computeTableBaselineCost(ctx *AdvisorContext, pt *explain.VirtualTable, tab
 	if ctx == nil || pt == nil || tableInfo == nil {
 		return nil
 	}
-	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+	existingIndexes := tableInfo.GetVirtualIndexes()
 	return evaluateCostWithIndexes(ctx, existingIndexes, pt, tableInfo, false)
 }
 

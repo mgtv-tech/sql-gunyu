@@ -132,10 +132,7 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 
 	// 数据文件大小和 buffer pool 大小
 	dataFileLength := tableInfo.GetDataLength()
-	bufferPoolSize := int64(0)
-	if tableInfo.Stats != nil {
-		bufferPoolSize = tableInfo.Stats.GetBufferPoolSize()
-	}
+	bufferPoolSize := tableInfo.GetBufferPoolSize()
 
 	// 判断访问方式：第一列是 Eq/Join/In → ref；否则 → range
 	isRef := index.Columns[0].Type == CandidateIndexColumnTypeEq ||

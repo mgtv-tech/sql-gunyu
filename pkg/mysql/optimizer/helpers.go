@@ -115,13 +115,11 @@ func isUnsupportedIndexColumnType(dataType string) bool {
 
 // getColumnDataType 获取列的数据类型
 func getColumnDataType(tableInfo *db.TableInfo, colNameL string) string {
-	if tableInfo == nil || tableInfo.Meta == nil {
+	if tableInfo == nil {
 		return ""
 	}
-	for _, col := range tableInfo.Meta.Columns {
-		if col.NameL == colNameL {
-			return col.DataType
-		}
+	if col := tableInfo.GetColumn(colNameL); col != nil {
+		return col.DataType
 	}
 	return ""
 }
