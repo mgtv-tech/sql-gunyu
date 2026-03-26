@@ -625,10 +625,10 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 			return
 		}
 		table := getTable(colExpr)
-		if table == nil || table.Meta == nil {
+		if table == nil {
 			return
 		}
-		col := table.Meta.GetColumn(colExpr.Name.GetColumnNameL())
+		col := table.GetColumn(colExpr.Name.GetColumnNameL())
 		if col == nil {
 			return
 		}
@@ -661,10 +661,10 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 			}
 		} else if colB, ok := value.(*parser.ColumnNameExpr); ok {
 			tableB := getTable(colB)
-			if tableB == nil || tableB.Meta == nil {
+			if tableB == nil {
 				return
 			}
-			colBMeta := tableB.Meta.GetColumn(colB.Name.GetColumnNameL())
+			colBMeta := tableB.GetColumn(colB.Name.GetColumnNameL())
 			if colBMeta == nil {
 				return
 			}
@@ -726,10 +726,10 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 			return false
 		}
 		ti := getTable(col)
-		if ti == nil || ti.Meta == nil {
+		if ti == nil {
 			return false
 		}
-		return len(ti.Meta.GetIndexByCol(col.Name.GetColumnNameL())) > 0
+		return len(ti.GetIndexMetasByFirstCol(col.Name.GetColumnNameL())) > 0
 	}
 
 	// unknownQualifiedColumn 返回“带表限定但无法解析到任何表”的列名（保守处理）
@@ -862,7 +862,7 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 		phyTables := collectPhyTablesWithWhere(ctx.Stmt)
 		for _, pt := range phyTables {
 			ti := ctx.GetTableInfo(pt.TableNameL)
-			if ti == nil || ti.Meta == nil {
+			if ti == nil {
 				continue
 			}
 			if ok, noIdxCols := checkIndexForTable(pt.Where, pt.TableNameL); !ok {

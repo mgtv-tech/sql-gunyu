@@ -162,10 +162,6 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
-	indexMeta, err := GetIndexMeta(ctx, db, database, table)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get index metadata: %w", err)
-	}
 
 	columns := make([]*TableColumnInfo, 0, len(tableMeta.Columns))
 
@@ -177,7 +173,7 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 	}
 
 	indexes := make([]*TableIndexInfo, 0)
-	indexMeta.Each(func(key string, value *TableIndexMeta) {
+	tableMeta.Indexes.Each(func(key string, value *TableIndexMeta) {
 		indexes = append(indexes, &TableIndexInfo{
 			Meta: value,
 		})

@@ -228,7 +228,7 @@ func estimateEqualitySelectivityWithIndex(columnNameL string, value any, tableIn
 
 // estimateSelectivityFromIndexStats estimates selectivity using index statistics (records_per_key)
 func estimateSelectivityFromIndexStats(columnNameL string, tableInfo *db.TableInfo) (float64, bool) {
-	indexes := tableInfo.GetStats().GetIndexes()
+	indexes := tableInfo.GetIndexStats()
 	if len(indexes) == 0 {
 		return 0.0, false
 	}

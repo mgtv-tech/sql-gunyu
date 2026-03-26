@@ -442,23 +442,23 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 			if tableL == "" {
 				continue
 			}
-			if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(strings.ToLower(tableL), colNameL); ti != nil && ti.Meta != nil && resolvedColL != "" {
-				if cm := ti.Meta.GetColumn(resolvedColL); cm != nil {
+			if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(strings.ToLower(tableL), colNameL); ti != nil && resolvedColL != "" {
+				if cm := ti.GetColumn(resolvedColL); cm != nil {
 					return cm
 				}
 			}
 		}
 
 		// 2) FROM 首表是物理表
-		if baseTableInfo != nil && baseTableInfo.Meta != nil {
-			if cm := baseTableInfo.Meta.GetColumn(colNameL); cm != nil {
+		if baseTableInfo != nil {
+			if cm := baseTableInfo.GetColumn(colNameL); cm != nil {
 				return cm
 			}
 		}
 
 		// 3) FROM 首表是 CTE 时，尝试映射到底层物理列
-		if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(tableNameL, colNameL); ti != nil && ti.Meta != nil && resolvedColL != "" {
-			if cm := ti.Meta.GetColumn(resolvedColL); cm != nil {
+		if ti, resolvedColL := ctx.ResolveTableColumnToPhysical(tableNameL, colNameL); ti != nil && resolvedColL != "" {
+			if cm := ti.GetColumn(resolvedColL); cm != nil {
 				return cm
 			}
 		}

@@ -209,7 +209,7 @@ type Issue struct {
 	Filtered     float64 `json:"filtered,omitempty"`      // 过滤比例
 	Extra        string  `json:"extra,omitempty"`         // EXPLAIN Extra 字段
 
-	// 关联建议（一个问题可有多条建议）
+	// 关联建议（一个问题可有多条建议，OR关系）
 	Suggestions []*Suggestion `json:"suggestions,omitempty"`
 }
 
@@ -326,7 +326,7 @@ type Suggestion struct {
 	Table    string          `json:"table"`
 	Message  string          `json:"message"`
 	Basis    string          `json:"basis"`
-	Actions  []*SugAction    `json:"actions"`
+	Actions  []*SugAction    `json:"actions"` // Action是AND关系
 	Reason   string          `json:"reason"`
 	Risk     string          `json:"risk"`
 	Cost     *CostComparison `json:"cost"`

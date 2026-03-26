@@ -56,6 +56,17 @@ type tableCachedInfo struct {
 	updated time.Time
 }
 
+type tableInfoDetail uint8
+
+const (
+	// 只返回元数据：Meta + Columns + Indexes，不加载 Stats / PageSamples
+	tableInfoDetailBase tableInfoDetail = iota
+	// 返回元数据加统计信息，适合规则和 cost 读取 rows/index/histogram，但不保证 PageSamples
+	tableInfoDetailStats
+	// 返回完整信息，包含 PageSamples，只给 what-if / sample 依赖路径用
+	tableInfoDetailSamples
+)
+
 func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, error) {
 	scm := ctx.schemaCache.Get(schemaName)
 	if scm != nil {
@@ -93,20 +104,46 @@ func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, er
 	return meta, nil
 }
 
+// GetTableInfo returns table metadata plus column/index statistics.
+// Use this for callers that need stats but do not require raw sampled pages.
 func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, error) {
+	return ctx.getTableInfo(schemaName, tableName, tableInfoDetailStats)
+}
+
+// GetTableInfoBase returns only metadata needed for schema-aware features
+// such as column expansion and PK lookup. It intentionally skips stats/samples.
+func (ctx *DBContext) GetTableInfoBase(schemaName, tableName string) (*TableInfo, error) {
+	return ctx.getTableInfo(schemaName, tableName, tableInfoDetailBase)
+}
+
+// GetTableInfoWithSamples returns full metadata, statistics, and sampled pages.
+// Use this only for cost/index what-if paths that depend on PageSamples.
+func (ctx *DBContext) GetTableInfoWithSamples(schemaName, tableName string) (*TableInfo, error) {
+	return ctx.getTableInfo(schemaName, tableName, tableInfoDetailSamples)
+}
+
+func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInfoDetail) (*TableInfo, error) {
 	scm := ctx.schemaCache.Get(schemaName)
+	var baseHint *TableInfo
 	if scm != nil {
 		info := scm.tables.Get(tableName)
 		if info != nil {
-			if info.updated.Add(time.Hour).After(time.Now()) && info.info.Stats != nil {
-				if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
-					// Local cache can be warm from base layer only. Try to upgrade with sample layer.
+			if info.updated.Add(time.Hour).After(time.Now()) && info.info != nil {
+				if tableInfoSatisfiesDetail(info.info, detail) {
+					return info.info, nil
+				}
+
+				baseHint = info.info
+				if ctx.tableCache != nil {
 					if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
 						info.info = cached
 						info.updated = time.Now()
+						if tableInfoSatisfiesDetail(cached, detail) {
+							return cached, nil
+						}
+						baseHint = cached
 					}
 				}
-				return info.info, nil
 			}
 		}
 	}
@@ -123,19 +160,48 @@ func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, er
 		ctx.schemaCache.Set(schemaName, scm)
 	}
 
-	// Prefer process-level shared layered cache before sampling from DB.
 	if ctx.tableCache != nil {
 		if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
+			if tableInfoSatisfiesDetail(cached, detail) {
+				scm.tables.Set(tableName, &tableCachedInfo{
+					info:    cached,
+					updated: time.Now(),
+				})
+				return cached, nil
+			}
+			baseHint = cached
 			scm.tables.Set(tableName, &tableCachedInfo{
-				info:    cached,
+				info:    baseHint,
 				updated: time.Now(),
 			})
-			return cached, nil
 		}
 	}
 
-	// fetch schema
-	ti, err := CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
+	if detail != tableInfoDetailBase && tableInfoHasBaseMetadata(baseHint) {
+		ti, err := CollectTableStatsByTableMetaWithHistogramConfig(
+			ctx.Context, ctx.db, baseHint, ctx.Version, SamplingMethodRandom, nil,
+		)
+		if err == nil && ti != nil {
+			if ctx.tableCache != nil {
+				ctx.tableCache.SetTableInfo(schemaName, tableName, ti)
+			}
+			scm.tables.Set(tableName, &tableCachedInfo{
+				info:    ti,
+				updated: time.Now(),
+			})
+			return ti, nil
+		}
+	}
+
+	var (
+		ti  *TableInfo
+		err error
+	)
+	if detail == tableInfoDetailBase {
+		ti, err = CollectTableInfoWithoutStats(ctx.Context, ctx.db, schemaName, tableName)
+	} else {
+		ti, err = CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +215,27 @@ func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, er
 		updated: time.Now(),
 	})
 	return ti, nil
+}
+
+func tableInfoSatisfiesDetail(info *TableInfo, detail tableInfoDetail) bool {
+	if info == nil {
+		return false
+	}
+
+	switch detail {
+	case tableInfoDetailBase:
+		return tableInfoHasBaseMetadata(info)
+	case tableInfoDetailStats:
+		return tableInfoHasBaseMetadata(info) && info.Stats != nil
+	case tableInfoDetailSamples:
+		return tableInfoHasBaseMetadata(info) && info.Stats != nil && len(info.Stats.PageSamples) > 0
+	default:
+		return false
+	}
+}
+
+func tableInfoHasBaseMetadata(info *TableInfo) bool {
+	return info != nil && info.Meta != nil && len(info.Columns) > 0
 }
 
 func (ctx *DBContext) GetCtx() context.Context {

@@ -250,6 +250,15 @@ func shallowCloneTableInfo(src *TableInfo) *TableInfo {
 	return &dst
 }
 
+func clonePageSamplesHeader(samples []*PageSample) []*PageSample {
+	if len(samples) == 0 {
+		return nil
+	}
+	dup := make([]*PageSample, len(samples))
+	copy(dup, samples)
+	return dup
+}
+
 func sampledRows(pages []*PageSample) int {
 	total := 0
 	for _, p := range pages {
@@ -258,15 +267,6 @@ func sampledRows(pages []*PageSample) int {
 		}
 	}
 	return total
-}
-
-func clonePageSamplesHeader(samples []*PageSample) []*PageSample {
-	if len(samples) == 0 {
-		return nil
-	}
-	dup := make([]*PageSample, len(samples))
-	copy(dup, samples)
-	return dup
 }
 
 // estimatePageSamplesBytes estimates retained memory for sampled pages.
@@ -590,6 +590,9 @@ func (c *TableInfoLayeredCache) SetTableInfo(schemaName, tableName string, ti *T
 	now := time.Now()
 	key := tableCacheKey(schemaName, tableName)
 
+	if c.samples != nil {
+		c.samples.delete(key)
+	}
 	base := shallowCloneTableInfo(ti)
 	if base != nil && base.Stats != nil {
 		base.Stats.PageSamples = nil
@@ -612,18 +615,13 @@ func (c *TableInfoLayeredCache) InvalidateTable(schemaName, tableName string) {
 
 	key := tableCacheKey(schemaName, tableName)
 	c.base.delete(key)
-}
-
-func (c *TableInfoLayeredCache) InvalidateTableAll(schemaName, tableName string) {
-	if c == nil {
-		return
-	}
-
-	key := tableCacheKey(schemaName, tableName)
-	c.base.delete(key)
 	if c.samples != nil {
 		c.samples.delete(key)
 	}
+}
+
+func (c *TableInfoLayeredCache) InvalidateTableAll(schemaName, tableName string) {
+	c.InvalidateTable(schemaName, tableName)
 }
 
 func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {

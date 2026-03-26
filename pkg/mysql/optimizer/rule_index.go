@@ -67,7 +67,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 
-		existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+		existingIndexes := tableInfo.GetVirtualIndexes()
 
 		hints := collectIndexHintsFromVTable(ctx.VTable, tableNameL)
 		if len(hints) > 0 {
@@ -134,7 +134,7 @@ func classifyCNFs(pt *explain.VirtualTable, tableInfo *db.TableInfo,
 func handleHintScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, hints []*indexHintInfo, allIndexes []*db.VirtualIndex) []*Issue {
 
-	if tableInfo == nil || tableInfo.Stats == nil {
+	if tableInfo == nil || !tableInfo.HasStats() {
 		return nil
 	}
 

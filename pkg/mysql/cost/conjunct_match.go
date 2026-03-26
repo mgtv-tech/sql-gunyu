@@ -324,7 +324,7 @@ func indexDiveEqualForConjunct(conjunct *explain.Conjunct, match *indexMatched,
 	tableInfo *db.TableInfo) float64 {
 	if conjunct == nil || match == nil || tableInfo == nil ||
 		match.MatchedPrefixLen == 0 ||
-		len(tableInfo.GetStats().GetPageSamples()) == 0 {
+		!tableInfo.HasPageSamples() {
 		return 0
 	}
 

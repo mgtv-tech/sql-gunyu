@@ -418,7 +418,6 @@ type joinPhysicalSource struct {
 }
 
 type joinResolvedColumn struct {
-	tableInfo        *db.TableInfo
 	schemaL          string
 	tableNameL       string
 	tableNameO       string
@@ -850,22 +849,18 @@ func (b *joinScopeBuilder) buildPhysicalSource(ts *parser.TableSource, tn *parse
 		return source
 	}
 
-	metaSchemaL := ""
-	metaTableL := tableNameL
 	metaTableO := firstNonEmptyString(tableNameO, tableNameL)
-	if ti.Meta != nil {
-		metaSchemaL = strings.ToLower(strings.TrimSpace(ti.Meta.Schema))
-		metaTableL = strings.ToLower(strings.TrimSpace(ti.Meta.Name))
-		metaTableO = firstNonEmptyString(ti.Meta.Name, metaTableO)
-	}
-	source.schemaL = firstNonEmptyLower(source.schemaL, metaSchemaL)
+	metaSchemaL := ti.GetSchemaNameL()
+	metaTableL := firstNonEmpty(ti.GetTableNameL(), tableNameL)
+	metaTableO = firstNonEmptyString(ti.GetTableName(), metaTableO)
+	source.schemaL = firstNonEmpty(source.schemaL, metaSchemaL)
 	source.physical = &joinPhysicalSource{
 		tableInfo:  ti,
 		schemaL:    source.schemaL,
 		tableNameL: metaTableL,
 		tableNameO: metaTableO,
 	}
-	source.names[strings.ToLower(metaTableL)] = true
+	source.names[metaTableL] = true
 	return source
 }
 
@@ -1166,14 +1161,14 @@ func (b *joinScopeBuilder) getTableInfo(schemaL, tableNameL, tableNameO string) 
 	queryName := firstNonEmptyString(tableNameO, tableNameL)
 	var ti *db.TableInfo
 	if schemaL != "" && b.ctx.DBCtx != nil {
-		info, err := b.ctx.DBCtx.GetTableInfo(schemaL, queryName)
+		info, err := b.ctx.DBCtx.GetTableInfoBase(schemaL, queryName)
 		if err == nil {
 			ti = info
 		}
 	}
 	if ti == nil {
 		if info := b.ctx.GetTableInfo(tableNameL); info != nil {
-			if schemaL == "" || info.Meta == nil || info.Meta.Schema == "" || strings.EqualFold(info.Meta.Schema, schemaL) {
+			if schemaL == "" || info.GetSchemaName() == "" || strings.EqualFold(info.GetSchemaName(), schemaL) {
 				ti = info
 			}
 		}
@@ -1181,7 +1176,7 @@ func (b *joinScopeBuilder) getTableInfo(schemaL, tableNameL, tableNameO string) 
 	if ti == nil && b.ctx.DBCtx != nil {
 		schemaForQuery := firstNonEmptyLower(schemaL, b.ctx.Schema)
 		if schemaForQuery != "" {
-			info, err := b.ctx.DBCtx.GetTableInfo(schemaForQuery, queryName)
+			info, err := b.ctx.DBCtx.GetTableInfoBase(schemaForQuery, queryName)
 			if err == nil {
 				ti = info
 			}
@@ -1195,23 +1190,22 @@ func (b *joinScopeBuilder) getTableInfo(schemaL, tableNameL, tableNameO string) 
 // resolvedColumnFromTableInfo 从 TableInfo 中提取列检查所需元信息。
 // 返回值包含类型、字符集、索引可用性等字段，供统一检查逻辑复用。
 func resolvedColumnFromTableInfo(ti *db.TableInfo, colNameL, colNameO string) *joinResolvedColumn {
-	if ti == nil || ti.Meta == nil {
+	if ti == nil {
 		return nil
 	}
 	if colNameL == "" {
 		return nil
 	}
-	colMeta := ti.Meta.GetColumn(colNameL)
+	colMeta := ti.GetColumn(colNameL)
 	if colMeta == nil {
 		return nil
 	}
 	resolvedColL := firstNonEmptyLower(colMeta.NameL, colNameL)
 	resolvedColO := firstNonEmptyString(colNameO, colMeta.Name, resolvedColL)
-	tableNameO := firstNonEmptyString(ti.Meta.Name, "")
+	tableNameO := firstNonEmptyString(ti.GetTableName(), "")
 	tableNameL := strings.ToLower(strings.TrimSpace(tableNameO))
 	return &joinResolvedColumn{
-		tableInfo:        ti,
-		schemaL:          strings.ToLower(strings.TrimSpace(ti.Meta.Schema)),
+		schemaL:          strings.ToLower((ti.GetSchemaName())),
 		tableNameL:       tableNameL,
 		tableNameO:       firstNonEmptyString(tableNameO, tableNameL),
 		columnNameL:      resolvedColL,
@@ -1219,31 +1213,8 @@ func resolvedColumnFromTableInfo(ti *db.TableInfo, colNameL, colNameO string) *j
 		dataType:         colMeta.GetDataType(),
 		columnType:       colMeta.ColumnType,
 		characterSetName: colMeta.GetCharset(),
-		hasIndex:         hasColumnIndex(ti, resolvedColL),
+		hasIndex:         ti.HasIndexOnColumn(resolvedColL),
 	}
-}
-
-func hasColumnIndex(ti *db.TableInfo, colNameL string) bool {
-	if ti == nil {
-		return false
-	}
-	if colNameL == "" {
-		return false
-	}
-	if ti.Meta != nil {
-		if col := ti.Meta.GetColumn(colNameL); col != nil && col.PrimaryKey {
-			return true
-		}
-	}
-	if len(ti.ColIndexes[colNameL]) > 0 {
-		return true
-	}
-	for k, indexes := range ti.ColIndexes {
-		if strings.EqualFold(k, colNameL) && len(indexes) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func uniqueStrings(names ...string) []string {

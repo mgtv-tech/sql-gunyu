@@ -896,19 +896,15 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 
 			tableNameL := strings.ToLower(fromTableName)
 			tableInfo, resolvedColNameL := ctx.ResolveTableColumnToPhysical(tableNameL, colNameL)
-			if tableInfo == nil || resolvedColNameL == "" || tableInfo.Meta == nil {
+			if tableInfo == nil || resolvedColNameL == "" {
 				return
 			}
 
 			isNullableCol := ""
 
 			// 检查列是否可为 NULL
-			for _, col := range tableInfo.Meta.Columns {
-				if strings.EqualFold(col.Name, resolvedColNameL) || strings.EqualFold(col.NameL, resolvedColNameL) {
-					if col.IsNullable {
-						isNullableCol = col.Name
-					}
-				}
+			if col := tableInfo.GetColumn(resolvedColNameL); col != nil && col.IsNullable {
+				isNullableCol = col.Name
 			}
 			if isNullableCol != "" {
 				args := map[string]any{"Column": isNullableCol}

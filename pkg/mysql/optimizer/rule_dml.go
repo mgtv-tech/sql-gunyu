@@ -120,23 +120,16 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 	}
 
 	// 查找自增列
-	var incrColName string
-	for _, col := range tableInfo.Columns {
-		if col.Meta != nil && col.Meta.AutoIncrement {
-			incrColName = col.Meta.Name
-			break
-		}
-	}
-	if incrColName == "" {
+	incrCol := tableInfo.GetAutoIncrementColumn()
+	if incrCol == nil {
 		return nil
 	}
+	incrColName := incrCol.Name
 
 	// INSERT 且未指定列时，隐含所有列
 	if isInsertStmt && checkCols.Len() == 0 {
-		for _, col := range tableInfo.Columns {
-			if col.Meta != nil {
-				checkCols.Add(col.Meta.NameL)
-			}
+		for _, colNameL := range tableInfo.GetColumnNamesL() {
+			checkCols.Add(colNameL)
 		}
 	}
 

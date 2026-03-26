@@ -235,18 +235,18 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 
 	// 获取表信息
 	tableInfo := ctx.GetTableInfo(strings.ToLower(sug.Table))
-	if tableInfo == nil || tableInfo.Stats == nil {
+	if tableInfo == nil || !tableInfo.HasStats() {
 		return sug
 	}
 
 	// 1. 构建 VirtualIndex
-	vIndex, err := db.CreateVirtualIndex(sug.Table, indexCols, tableInfo.Stats, false)
+	vIndex, err := tableInfo.BuildVirtualIndex(sug.Table, indexCols, false)
 	if err != nil {
 		return sug
 	}
 
 	// 2. 收集现有索引 + 新虚拟索引
-	existingIndexes := db.TableIndexesInfo2VirtualIndexes(tableInfo.Indexes)
+	existingIndexes := tableInfo.GetVirtualIndexes()
 	allIndexes := make([]*db.VirtualIndex, len(existingIndexes)+1)
 	copy(allIndexes, existingIndexes)
 	allIndexes[len(existingIndexes)] = vIndex
@@ -308,9 +308,9 @@ func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
 		}))
 		sug.Priority--
 	}
-	if tableInfo.Indexes != nil && len(tableInfo.Indexes) > ctx.Config.MaxIndexesPerTable {
+	if tableInfo.GetIndexCount() > ctx.Config.MaxIndexesPerTable {
 		sug.Risk = appendRisk(sug.Risk, ctx.Localize(OptCostTooManyIndexes, map[string]interface{}{
-			"Count": len(tableInfo.Indexes),
+			"Count": tableInfo.GetIndexCount(),
 		}))
 	}
 

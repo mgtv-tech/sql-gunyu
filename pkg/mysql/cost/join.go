@@ -184,7 +184,7 @@ func evaluateTableAccessForJoin(ctx *CostContext, tableName, alias string, joinC
 
 	// Check existing indexes
 	if tableInfo != nil {
-		existingIndexes := tableInfo.GetStats().GetIndexes()
+		existingIndexes := tableInfo.GetIndexStats()
 		for _, idx := range existingIndexes {
 			if len(idx.Columns) == 0 {
 				continue
@@ -218,7 +218,7 @@ func evaluateTableAccessForJoin(ctx *CostContext, tableName, alias string, joinC
 				if bestIndex == nil ||
 					accessType < bestAccessType ||
 					(accessType == bestAccessType && avgRowsPerKey < bestAvgRowsPerKey) {
-					bestIndex = indexStatsToVirtualIndex(tableName, idx, tableInfo.GetStats())
+					bestIndex = indexStatsToVirtualIndex(tableName, idx)
 					bestAccessType = accessType
 					bestAvgRowsPerKey = avgRowsPerKey
 					isVirtualIndex = false
