@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
@@ -75,6 +76,61 @@ func TestBuildLocaleCatalogDefaultIsAgentScopedWithBuiltins(t *testing.T) {
 	mysqlMsg := &i18n.Message{ID: "SQLExplainAccessTypeAll", Other: "Worst case scenario, full table scan from start to end."}
 	if got := catalog.Localize("zh", mysqlMsg, nil); got != "最坏的情况，从头到尾全表扫描。" {
 		t.Fatalf("unexpected mysql translation: %q", got)
+	}
+}
+
+func TestBuildLocaleCatalogChineseOptimizerTranslations(t *testing.T) {
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatalf("build default locale catalog: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		msg     *i18n.Message
+		data    map[string]any
+		want    string
+		notWant string
+	}{
+		{
+			name:    "filesort",
+			msg:     optimizer.OptFilesortMessage,
+			data:    map[string]any{"Table": "orders", "Rows": 123},
+			want:    "触发 filesort",
+			notWant: "triggered filesort",
+		},
+		{
+			name:    "missing index",
+			msg:     optimizer.OptMissingIndexMessage,
+			data:    map[string]any{"Table": "orders"},
+			want:    "缺少索引覆盖",
+			notWant: "lack index coverage",
+		},
+		{
+			name:    "create index suggestion",
+			msg:     optimizer.OptSugCreateIndexMessage,
+			want:    "创建索引",
+			notWant: "Create index",
+		},
+		{
+			name:    "where index check",
+			msg:     optimizer.OptWhereCheckHasIndexMessage,
+			data:    map[string]any{"Table": "orders", "Columns": "user_id"},
+			want:    "未命中任何索引",
+			notWant: "do not hit any index",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := catalog.Localize("zh", tt.msg, tt.data)
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("localized message = %q, want it to contain %q", got, tt.want)
+			}
+			if strings.Contains(got, tt.notWant) {
+				t.Fatalf("localized message = %q, should not contain English fallback %q", got, tt.notWant)
+			}
+		})
 	}
 }
 

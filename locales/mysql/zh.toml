@@ -270,761 +270,760 @@ other = "列({{.Columns}})缺乏索引"
 
 
 [OptArithOnColDetail]
-other = "WHERE condition performs arithmetic on column {{.Column}}, move the operation to the value side"
+other = "WHERE 条件对列 {{.Column}} 做了算术运算，建议把运算移到常量侧"
 
 [OptArithOnColMessage]
-other = "Arithmetic operation on indexed column {{.Column}} will invalidate the index"
+other = "索引列 {{.Column}} 上存在算术运算，会导致索引失效"
 
 [OptBadDriverTableDetail]
-other = "Driver table rows / driven table rows = {{.Ratio}}, recommend using smaller table as driver"
+other = "驱动表行数 / 被驱动表行数 = {{.Ratio}}，建议优先使用较小的表作为驱动表"
 
 [OptBadDriverTableMessage]
-other = "Driver table {{.Driver}}({{.DriverRows}} rows) is much larger than driven table {{.Inner}}({{.InnerRows}} rows), consider swapping JOIN order"
+other = "驱动表 {{.Driver}}（{{.DriverRows}} 行）明显大于被驱动表 {{.Inner}}（{{.InnerRows}} 行），建议调整 JOIN 顺序"
 
 [OptBetterIndexFoundMessage]
-other = "Found a better index for table {{.Table}}, improvement {{.Improvement}}%"
+other = "表 {{.Table}} 存在更优索引，预计提升 {{.Improvement}}%"
 
 [OptCTERecursiveNoLimitDetail]
-other = "Recursive CTE '{{.CTEName}}' does not have a LIMIT clause or explicit depth limit in the recursive member's WHERE condition. This may cause infinite recursion and excessive resource consumption. Consider adding a depth counter column with a WHERE limit, or set cte_max_recursion_depth"
+other = "递归 CTE '{{.CTEName}}' 没有 LIMIT 子句，也没有在递归成员的 WHERE 条件中限制深度，可能导致无限递归和资源消耗过高。建议增加深度计数字段并在 WHERE 中限制，或设置 cte_max_recursion_depth"
 
 [OptCTERecursiveNoLimitMessage]
-other = "Recursive CTE '{{.CTEName}}' has no LIMIT or termination depth control, risk of infinite recursion"
+other = "递归 CTE '{{.CTEName}}' 缺少 LIMIT 或终止深度控制，存在无限递归风险"
 
 [OptCTESingleRefMaterializeDetail]
-other = "CTE '{{.CTEName}}' is referenced only once in the query. MySQL materializes CTEs into temporary tables by default. For single-use CTEs, using a derived table (inline subquery) allows the optimizer to merge it into the outer query, potentially improving performance"
+other = "CTE '{{.CTEName}}' 在查询中只被引用一次。MySQL 默认可能将 CTE 物化为临时表；对于只使用一次的 CTE，改写为派生表（内联子查询）有机会让优化器合并到外层查询中，从而提升性能"
 
 [OptCTESingleRefMaterializeMessage]
-other = "CTE '{{.CTEName}}' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+other = "CTE '{{.CTEName}}' 只被引用一次但发生物化，建议改写为派生表（子查询）以避免物化开销"
 
 [OptCostTooManyIndexCols]
-other = "Too many index columns ({{.Count}} columns), may impact write performance"
+other = "索引列过多（{{.Count}} 列），可能影响写入性能"
 
 [OptCostTooManyIndexes]
-other = "Table already has {{.Count}} indexes, add new indexes with caution"
+other = "表上已有 {{.Count}} 个索引，新增索引需谨慎评估"
 
 [OptCoveringIndexMissedDetail]
-other = "Missing columns: {{.MissingCols}}, extending index can avoid table lookups"
+other = "缺少列：{{.MissingCols}}，扩展索引可避免回表"
 
 [OptCoveringIndexMissedMessage]
-other = "Table {{.Table}} index {{.Key}} does not cover query columns, needs {{.MissingCount}} additional column lookups"
+other = "表 {{.Table}} 的索引 {{.Key}} 未覆盖查询列，需要额外回表读取 {{.MissingCount}} 个列"
 
 [OptDependentSubqueryDetail]
-other = "Dependent subquery cost = outer rows × subquery cost, recommend rewriting as JOIN"
+other = "依赖子查询的成本 = 外层行数 × 子查询成本，建议改写为 JOIN"
 
 [OptDependentSubqueryMessage]
-other = "Dependent subquery (DEPENDENT SUBQUERY) detected, executes once per outer row"
+other = "检测到依赖子查询（DEPENDENT SUBQUERY），会对外层每一行执行一次"
 
 [OptERSSelectedReason]
-other = "ERS (Equality-Range-Sort) ordering selected: range filtering reduces scanned rows"
+other = "选择 ERS（等值-范围-排序）顺序：范围过滤可以减少扫描行数"
 
 [OptESRSelectedReason]
-other = "ESR (Equality-Sort-Range) ordering selected: eliminates filesort, range conditions filtered via ICP"
+other = "选择 ESR（等值-排序-范围）顺序：可消除 filesort，范围条件通过 ICP 过滤"
 
 [OptExpensiveMaterializeDetail]
-other = "Materialized subquery caches results to a temporary table, significant overhead for large result sets"
+other = "物化子查询会把结果缓存到临时表中，大结果集场景开销较高"
 
 [OptExpensiveMaterializeMessage]
-other = "Materialized subquery has high cost ({{.Cost}})"
+other = "物化子查询成本较高（{{.Cost}}）"
 
 [OptFilesortDetail]
-other = "Filesort requires extra memory and CPU to sort result set, recommend avoiding via index"
+other = "Filesort 需要额外内存和 CPU 对结果集排序，建议通过索引避免"
 
 [OptFilesortMessage]
-other = "Query on table {{.Table}} triggered filesort, estimated {{.Rows}} rows to sort"
+other = "表 {{.Table}} 的查询触发 filesort，预计需要排序 {{.Rows}} 行"
 
 [OptForbiddenFuncDetail]
-other = "Function {{.Function}} is not allowed by audit rules, consider using an alternative"
+other = "函数 {{.Function}} 不符合审核规则，建议使用替代方案"
 
 [OptForbiddenFuncMessage]
-other = "Function {{.Function}} is forbidden"
+other = "禁止使用函数 {{.Function}}"
 
 [OptForceIndexDetail]
-other = "Using FORCE INDEX({{.Indexes}})"
+other = "使用了 FORCE INDEX({{.Indexes}})"
 
 [OptForceIndexDetailScanRows]
-other = "Using FORCE INDEX({{.Indexes}}), estimated {{.Rows}} rows scanned"
+other = "使用了 FORCE INDEX({{.Indexes}})，预计扫描 {{.Rows}} 行"
 
 [OptForceIndexMessage]
-other = "Using FORCE INDEX({{.Indexes}}), may prevent optimizer from choosing a better index"
+other = "使用 FORCE INDEX({{.Indexes}}) 可能阻止优化器选择更优索引"
 
 [OptFullTableScanDetail]
-other = "Full table scan reads every row in the table, severely impacts performance for large tables"
+other = "全表扫描会读取表中每一行数据，在大表上会严重影响性能"
 
 [OptFullTableScanMessage]
-other = "Table {{.Table}} performing full table scan, estimated {{.Rows}} rows"
+other = "表 {{.Table}} 正在执行全表扫描，预计扫描 {{.Rows}} 行"
 
 [OptFuncOnColDetail]
-other = "WHERE condition uses function {{.Func}}() on column {{.Column}}, may invalidate the index"
+other = "WHERE 条件在列 {{.Column}} 上使用函数 {{.Func}}()，可能导致索引失效"
 
 [OptFuncOnColDetailConfirmed]
-other = "WHERE condition uses function {{.Func}}() on column {{.Column}}, may invalidate the index (EXPLAIN confirmed: full table scan)"
+other = "WHERE 条件在列 {{.Column}} 上使用函数 {{.Func}}()，可能导致索引失效（EXPLAIN 已确认发生全表扫描）"
 
 [OptFuncOnColMessage]
-other = "Function {{.Func}}() wrapping indexed column {{.Column}} will invalidate the index"
+other = "函数 {{.Func}}() 包裹索引列 {{.Column}} 会导致索引失效"
 
 [OptGroupByConstOrOrdinalDetail]
-other = "GROUP BY should use explicit column references; constants or ordinal positions reduce readability and may cause unstable semantics"
+other = "GROUP BY 建议使用明确的列引用；常量或序号会降低可读性，并可能带来不稳定语义"
 
 [OptGroupByConstOrOrdinalMessage]
-other = "GROUP BY item uses constant or ordinal position"
+other = "GROUP BY 项使用了常量或序号位置"
 
 [OptGroupByDiffTableDetail]
-other = "GROUP BY columns from different tables typically requires temporary table, recommend grouping by columns from a single table"
+other = "GROUP BY 使用来自不同表的列通常需要临时表，建议尽量按单表列分组"
 
 [OptGroupByDiffTableMessage]
-other = "GROUP BY columns reference multiple tables"
+other = "GROUP BY 列引用了多个表"
 
 [OptGroupByNoOrderByDetail]
-other = "If result order matters, add explicit ORDER BY (typically using GROUP BY columns) to ensure deterministic output order"
+other = "如果结果顺序有业务含义，请显式增加 ORDER BY（通常使用 GROUP BY 列）以保证输出顺序确定"
 
 [OptGroupByNoOrderByMessage]
-other = "GROUP BY query has no ORDER BY clause"
+other = "GROUP BY 查询缺少 ORDER BY 子句"
 
 [OptGroupByNondeterministicDetail]
-other = "SELECT list contains columns that are neither aggregated nor listed in GROUP BY, which can produce unstable row values"
+other = "SELECT 列表中包含既未聚合、也未出现在 GROUP BY 中的列，可能产生不稳定的行值"
 
 [OptGroupByNondeterministicMessage]
-other = "Non-deterministic GROUP BY: non-aggregated columns not in GROUP BY ({{.Columns}})"
+other = "GROUP BY 结果不确定：非聚合列未出现在 GROUP BY 中（{{.Columns}}）"
 
 [OptGroupByOpOnItemDetail]
-other = "GROUP BY with function/arithmetic expressions cannot leverage index for grouping, recommend using plain columns"
+other = "GROUP BY 使用函数或算术表达式时无法利用索引分组，建议使用原始列"
 
 [OptGroupByOpOnItemMessage]
-other = "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+other = "GROUP BY 项使用函数或算术运算，可能无法使用索引"
 
 [OptGroupByTooManyItemsDetail]
-other = "GROUP BY columns exceed threshold (max {{.Max}}), recommend reducing GROUP BY columns or restructuring the query"
+other = "GROUP BY 列数量超过阈值（最大 {{.Max}}），建议减少分组列或重构查询"
 
 [OptGroupByTooManyItemsMessage]
-other = "GROUP BY has {{.Count}} columns, too many items may impact performance"
+other = "GROUP BY 包含 {{.Count}} 个列，列数过多可能影响性能"
 
 [OptHintKeepForceMessage]
-other = "FORCE INDEX({{.Indexes}}) is using the optimal index, keep current hint"
+other = "FORCE INDEX({{.Indexes}}) 已使用最优索引，可保留当前 hint"
 
 [OptHintKeepIgnoreMessage]
-other = "IGNORE INDEX({{.Indexes}}) is correct, other indexes perform better"
+other = "IGNORE INDEX({{.Indexes}}) 设置合理，其他索引表现更优"
 
 [OptHintKeepIgnoreNewIndexMessage]
-other = "Keep IGNORE INDEX({{.Indexes}}) and create a better index"
+other = "保留 IGNORE INDEX({{.Indexes}})，并创建更优索引"
 
 [OptHintRemoveForceLetOptimizerMessage]
-other = "Remove FORCE INDEX({{.Indexes}}), optimizer can choose a better plan without it"
+other = "移除 FORCE INDEX({{.Indexes}})，优化器可在没有 hint 时选择更优执行计划"
 
 [OptHintRemoveForceNewIndexMessage]
-other = "Remove FORCE INDEX({{.Indexes}}) and create a better index"
+other = "移除 FORCE INDEX({{.Indexes}})，并创建更优索引"
 
 [OptHintRemoveForceUseExistingMessage]
-other = "Remove FORCE INDEX({{.Indexes}}), existing index {{.BetterIndex}} performs better"
+other = "移除 FORCE INDEX({{.Indexes}})，已有索引 {{.BetterIndex}} 表现更优"
 
 [OptHintRemoveIgnoreMessage]
-other = "Remove IGNORE INDEX({{.Indexes}}), the ignored index is effective for this query"
+other = "移除 IGNORE INDEX({{.Indexes}})，被忽略的索引对该查询有效"
 
 [OptIgnoreIndexDetail]
-other = "Using IGNORE INDEX({{.Indexes}})"
+other = "使用了 IGNORE INDEX({{.Indexes}})"
 
 [OptIgnoreIndexDetailFullScan]
-other = "Using IGNORE INDEX({{.Indexes}}), current plan is full table scan, the ignored index may be effective"
+other = "使用了 IGNORE INDEX({{.Indexes}})，当前计划为全表扫描，被忽略的索引可能有效"
 
 [OptIgnoreIndexMessage]
-other = "Using IGNORE INDEX({{.Indexes}}), may prevent using the optimal index"
+other = "使用 IGNORE INDEX({{.Indexes}}) 可能阻止使用最优索引"
 
 [OptImplicitConvDetail]
-other = "Column type is {{.DataType}}, value type mismatch, recommend unifying data types"
+other = "列类型为 {{.DataType}}，与比较值类型不匹配，建议统一数据类型"
 
 [OptImplicitConvMessage]
-other = "Implicit type conversion on column {{.Table}}.{{.Column}} may invalidate the index"
+other = "列 {{.Table}}.{{.Column}} 存在隐式类型转换，可能导致索引失效"
 
 [OptIndexNotUsedDetail]
-other = "Candidate indexes: {{.PossibleKeys}}, but the optimizer chose a full table scan"
+other = "候选索引：{{.PossibleKeys}}，但优化器选择了全表扫描"
 
 [OptIndexNotUsedMessage]
-other = "Table {{.Table}} has candidate indexes but none are used"
+other = "表 {{.Table}} 存在候选索引，但实际未使用"
 
 [OptInsertAutoIncrementDetail]
-other = "Auto-increment column {{.Column}} should not be explicitly set, let the database generate the value automatically"
+other = "自增列 {{.Column}} 不应显式赋值，建议由数据库自动生成"
 
 [OptInsertAutoIncrementMessage]
-other = "INSERT/UPDATE statement explicitly sets auto-increment column {{.Column}}"
+other = "INSERT/UPDATE 语句显式设置了自增列 {{.Column}}"
 
 [OptInsertRequireColsDetail]
-other = "Always specify target columns in INSERT to avoid breakage when table schema changes"
+other = "INSERT 建议始终指定目标列，避免表结构变更后语义异常"
 
 [OptInsertRequireColsMessage]
-other = "INSERT statement does not specify column list"
+other = "INSERT 语句未指定列列表"
 
 [OptJoinBufferDetail]
-other = "Using join buffer indicates driven table JOIN column may lack an index, each JOIN requires buffering driver table data"
+other = "使用 join buffer 通常表示被驱动表 JOIN 列可能缺少索引，每次 JOIN 都需要缓存驱动表数据"
 
 [OptJoinBufferMessage]
-other = "Table {{.Table}} JOIN uses join buffer ({{.Buffer}})"
+other = "表 {{.Table}} 的 JOIN 使用了 join buffer（{{.Buffer}}）"
 
 [OptJoinCTEFullScanDetail]
-other = "CTE materialized table lacks auto-generated index for the JOIN condition. Consider: 1) rewrite CTE as derived table to allow MySQL merge optimization; 2) ensure JOIN column types match; 3) reduce CTE result set size"
+other = "CTE 物化表缺少适用于 JOIN 条件的自动索引。建议：1）将 CTE 改写为派生表以便 MySQL 合并优化；2）确保 JOIN 列类型一致；3）减少 CTE 结果集大小"
 
 [OptJoinCTEFullScanMessage]
-other = "CTE {{.CTE}} is full-scanned in JOIN ({{.AccessType}}), estimated {{.Rows}} rows"
+other = "CTE {{.CTE}} 在 JOIN 中发生全量扫描（{{.AccessType}}），预计扫描 {{.Rows}} 行"
 
 [OptJoinFieldNoAliasDetail]
-other = "In JOIN queries, SELECT fields should use table alias prefix to avoid ambiguity and improve readability"
+other = "JOIN 查询中 SELECT 字段建议带表别名前缀，避免歧义并提升可读性"
 
 [OptJoinFieldNoAliasMessage]
-other = "JOIN SELECT field lacks table alias prefix"
+other = "JOIN 查询的 SELECT 字段缺少表别名前缀"
 
 [OptJoinFieldWildcardDetail]
-other = "SELECT * in JOIN queries reads all columns from all joined tables, increasing IO and network overhead"
+other = "JOIN 查询中的 SELECT * 会读取所有关联表的全部列，增加 IO 与网络开销"
 
 [OptJoinFieldWildcardMessage]
-other = "JOIN query uses SELECT *, recommend specifying columns explicitly"
+other = "JOIN 查询使用了 SELECT *，建议显式指定列"
 
 [OptJoinFullScanDetail]
-other = "Table uses full table scan or full index scan, indicating JOIN condition column may lack an index"
+other = "表使用全表扫描或全索引扫描，说明 JOIN 条件列可能缺少索引"
 
 [OptJoinFullScanMessage]
-other = "Table {{.Table}} uses {{.AccessType}} access method in JOIN, estimated {{.Rows}} rows"
+other = "表 {{.Table}} 在 JOIN 中使用 {{.AccessType}} 访问方式，预计扫描 {{.Rows}} 行"
 
 [OptJoinMaxTableDetail]
-other = "Too many JOIN tables increases query complexity and execution cost, recommend splitting the query or reducing JOIN count"
+other = "JOIN 表数量过多会增加查询复杂度和执行成本，建议拆分查询或减少 JOIN 数量"
 
 [OptJoinMaxTableMessage]
-other = "JOIN involves {{.JoinTableCount}} tables, exceeding the maximum of {{.MaxJoinTableCount}}"
+other = "JOIN 涉及 {{.JoinTableCount}} 张表，超过最大限制 {{.MaxJoinTableCount}}"
 
 [OptJoinNoConditionDetail]
-other = "JOIN without ON condition generates Cartesian product of all rows from both tables, severely impacting performance"
+other = "JOIN 缺少 ON 条件会产生笛卡尔积，严重影响性能"
 
 [OptJoinNoConditionMessage]
-other = "JOIN without ON condition, may produce Cartesian product"
+other = "JOIN 缺少 ON 条件，可能产生笛卡尔积"
 
 [OptJoinNoIndexDetail]
-other = "JOIN columns without index cause full table scan of driven table for each driver table row"
+other = "JOIN 列缺少索引会导致每条驱动表记录都触发被驱动表全表扫描"
 
 [OptJoinNoIndexMessage]
-other = "Driven table {{.Table}} JOIN columns ({{.Columns}}) lack an index"
+other = "被驱动表 {{.Table}} 的 JOIN 列（{{.Columns}}）缺少索引"
 
 [OptJoinOnColCharsetMismatchDetail]
-other = "JOIN ON columns with different character sets trigger implicit conversion, preventing index usage, recommend unifying character sets"
+other = "JOIN ON 列字符集不同会触发隐式转换，导致无法使用索引，建议统一字符集"
 
 [OptJoinOnColCharsetMismatchMessage]
-other = "JOIN ON columns {{.Columns}} have different character sets ({{.LeftCharset}} vs {{.RightCharset}})"
+other = "JOIN ON 列 {{.Columns}} 字符集不一致（{{.LeftCharset}} vs {{.RightCharset}}）"
 
 [OptJoinOnColTypeMismatchDetail]
-other = "JOIN ON columns with different data types trigger implicit conversion, preventing index usage and degrading performance"
+other = "JOIN ON 列数据类型不同会触发隐式转换，阻止索引使用并降低性能"
 
 [OptJoinOnColTypeMismatchMessage]
-other = "JOIN ON columns {{.Columns}} have different data types ({{.LeftType}} vs {{.RightType}}), may cause implicit conversion"
+other = "JOIN ON 列 {{.Columns}} 数据类型不同（{{.LeftType}} vs {{.RightType}}），可能发生隐式转换"
 
 [OptJoinOnNotIndexASTDetail]
-other = "JOIN ON column without index causes full table scan for each driver table row, recommend creating index"
+other = "JOIN ON 列缺少索引会导致每条驱动表记录都触发全表扫描，建议创建索引"
 
 [OptJoinOnNotIndexASTMessage]
-other = "JOIN ON column {{.Table}}.{{.Column}} lacks an index"
+other = "JOIN ON 列 {{.Table}}.{{.Column}} 缺少索引"
 
 [OptJoinOnOpColDetail]
-other = "Function or arithmetic on JOIN ON column invalidates the index, recommend moving operations to the value side"
+other = "JOIN ON 列上存在函数或算术运算会导致索引失效，建议把运算移到常量侧"
 
 [OptJoinOnOpColMessage]
-other = "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+other = "JOIN ON 条件对列使用了函数或算术运算，可能无法使用索引"
 
 [OptJoinWhereColNoAliasDetail]
-other = "In JOIN queries, ON condition columns should use table alias prefix to avoid ambiguity"
+other = "JOIN 查询中 ON 条件列建议带表别名前缀，避免歧义"
 
 [OptJoinWhereColNoAliasMessage]
-other = "JOIN ON condition column lacks table alias prefix"
+other = "JOIN ON 条件列缺少表别名前缀"
 
 [OptLeftPrefixDetail]
-other = "Index {{.Index}}({{.IndexCols}}) prefix column {{.FirstCol}} is not used in WHERE condition"
+other = "索引 {{.Index}}({{.IndexCols}}) 的前缀列 {{.FirstCol}} 未在 WHERE 条件中使用"
 
 [OptLeftPrefixMessage]
-other = "Composite index {{.Index}} violates leftmost prefix rule"
+other = "联合索引 {{.Index}} 不符合最左前缀原则"
 
 [OptLikeWildcardDetail]
-other = "LIKE '%...' or LIKE '_...' pattern invalidates the index, consider using fulltext index or rewriting the query"
+other = "LIKE '%...' 或 LIKE '_...' 模式会导致索引失效，建议考虑全文索引或改写查询"
 
 [OptLikeWildcardMessage]
-other = "LIKE pattern starts with wildcard, cannot use index on column {{.Column}}"
+other = "LIKE 模式以通配符开头，无法使用列 {{.Column}} 上的索引"
 
 [OptLimitExceedDetail]
-other = "Fetching too many rows at once may cause excessive memory usage and network overhead"
+other = "一次获取过多行可能造成内存和网络开销过高"
 
 [OptLimitExceedMessage]
-other = "LIMIT value {{.LimitValue}} exceeds maximum {{.MaxLimitValue}}"
+other = "LIMIT 值 {{.LimitValue}} 超过最大值 {{.MaxLimitValue}}"
 
 [OptLimitNoOrderByDetail]
-other = "LIMIT queries without ORDER BY may return different results under different execution plans"
+other = "LIMIT 查询缺少 ORDER BY 时，不同执行计划可能返回不同顺序的结果"
 
 [OptLimitNoOrderByMessage]
-other = "Using LIMIT without ORDER BY, result set order is indeterminate"
+other = "使用 LIMIT 但缺少 ORDER BY，结果顺序不确定"
 
 [OptLimitNoUseOffsetDetail]
-other = "OFFSET-based pagination scans and discards rows before the offset, performance degrades as offset grows"
+other = "OFFSET 分页会先扫描并丢弃偏移量之前的行，偏移越大性能越差"
 
 [OptLimitNoUseOffsetMessage]
-other = "LIMIT with OFFSET is not recommended, consider cursor-based pagination"
+other = "不建议使用 LIMIT OFFSET，建议改用游标分页"
 
 [OptLimitOffsetExceedDetail]
-other = "Large OFFSET scans and discards many rows, recommend using cursor-based pagination or deferred join"
+other = "过大的 OFFSET 会扫描并丢弃大量行，建议使用游标分页或延迟关联"
 
 [OptLimitOffsetExceedMessage]
-other = "LIMIT OFFSET value {{.OffsetValue}} exceeds maximum {{.MaxOffsetValue}}"
+other = "LIMIT OFFSET 值 {{.OffsetValue}} 超过最大值 {{.MaxOffsetValue}}"
 
 [OptLockUpdateDetail]
-other = "FOR UPDATE locks selected rows, may cause lock contention and deadlocks, use with caution"
+other = "FOR UPDATE 会锁定选中行，可能引发锁等待和死锁，请谨慎使用"
 
 [OptLockUpdateMessage]
-other = "SELECT statement uses FOR UPDATE lock"
+other = "SELECT 语句使用了 FOR UPDATE 锁"
 
 [OptLowSelectivityColMessage]
-other = "Column {{.Table}}.{{.Column}} has low selectivity ({{.Selectivity}}), may not benefit from indexing"
+other = "列 {{.Table}}.{{.Column}} 选择度较低（{{.Selectivity}}），创建索引收益可能有限"
 
 [OptMaxNestedSubqueryDetail]
-other = "Deeply nested subqueries increase query complexity and optimizer overhead, recommend flattening or rewriting as JOIN"
+other = "过深的嵌套子查询会增加查询复杂度和优化器开销，建议展开或改写为 JOIN"
 
 [OptMaxNestedSubqueryMessage]
-other = "Nested subquery depth {{.Layer}} exceeds maximum {{.MaxLayer}}"
+other = "嵌套子查询深度 {{.Layer}} 超过最大值 {{.MaxLayer}}"
 
 [OptMaxSubqueryCountDetail]
-other = "Too many subqueries increase query complexity, recommend splitting or rewriting as JOIN"
+other = "子查询过多会增加查询复杂度，建议拆分查询或改写为 JOIN"
 
 [OptMaxSubqueryCountMessage]
-other = "Subquery count {{.Count}} exceeds maximum {{.MaxCount}}"
+other = "子查询数量 {{.Count}} 超过最大值 {{.MaxCount}}"
 
 [OptMissingIndexDetail]
-other = "{{.Count}} condition group(s) have no index coverage, creating composite index can significantly improve query performance"
+other = "{{.Count}} 组条件缺少索引覆盖，创建联合索引可显著提升查询性能"
 
 [OptMissingIndexMessage]
-other = "WHERE conditions on table {{.Table}} lack index coverage, recommend creating index"
+other = "表 {{.Table}} 的 WHERE 条件缺少索引覆盖，建议创建索引"
 
 [OptNoImprovementMessage]
-other = "Existing indexes on table {{.Table}} are already optimal for this query"
+other = "表 {{.Table}} 上的现有索引已适合该查询，无需新增索引"
 
 [OptNotInNullableColumnDetail]
-other = "When NOT IN subquery column contains NULL, the NOT IN condition evaluates to UNKNOWN for all rows, recommend using NOT EXISTS or adding IS NOT NULL filter"
+other = "当 NOT IN 子查询列包含 NULL 时，NOT IN 条件对所有行都会计算为 UNKNOWN，建议改用 NOT EXISTS 或增加 IS NOT NULL 过滤"
 
 [OptNotInNullableColumnMessage]
-other = "NOT IN subquery column {{.Column}} may contain NULL, which may cause empty result"
+other = "NOT IN 子查询列 {{.Column}} 可能包含 NULL，可能导致结果为空"
 
 [OptOrderByColumnLengthDetail]
-other = "Column character length exceeds threshold (max {{.Max}}), sorting on long string columns increases memory and CPU overhead"
+other = "列字符长度超过阈值（最大 {{.Max}}），长字符串列排序会增加内存和 CPU 开销"
 
 [OptOrderByColumnLengthMessage]
-other = "ORDER BY column {{.Column}} has character length {{.Length}}, sorting on long columns is inefficient"
+other = "ORDER BY 列 {{.Column}} 字符长度为 {{.Length}}，长列排序效率较低"
 
 [OptOrderByConstItemDetail]
-other = "ORDER BY constants are not allowed, recommend sorting by explicit columns"
+other = "不建议在 ORDER BY 中使用常量，建议按明确列排序"
 
 [OptOrderByConstItemMessage]
-other = "ORDER BY item uses constant value"
+other = "ORDER BY 项使用了常量值"
 
 [OptOrderByMixedAscDescDetail]
-other = "Mixed ORDER BY directions may prevent index-ordered scan on older MySQL versions, consider consistent sort direction or matching composite index"
+other = "混合 ASC/DESC 排序在较旧 MySQL 版本中可能无法按索引顺序扫描，建议使用一致排序方向或匹配的联合索引"
 
 [OptOrderByMixedAscDescMessage]
-other = "ORDER BY mixes ASC and DESC directions"
+other = "ORDER BY 混用了 ASC 和 DESC 排序方向"
 
 [OptOrderByNotColumnDetail]
-other = "ORDER BY with non-column expressions (constants, subqueries, etc.) may produce unexpected results"
+other = "ORDER BY 使用非列表达式（常量、子查询等）可能产生非预期结果"
 
 [OptOrderByNotColumnMessage]
-other = "ORDER BY item is not a column reference"
+other = "ORDER BY 项不是列引用"
 
 [OptOrderByOpOnItemDetail]
-other = "ORDER BY with function/arithmetic expressions cannot leverage index for sorting, recommend using plain columns"
+other = "ORDER BY 使用函数或算术表达式时无法利用索引排序，建议使用原始列"
 
 [OptOrderByOpOnItemMessage]
-other = "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+other = "ORDER BY 项使用函数或算术运算，可能无法使用索引"
 
 [OptOrderByTooManyItemsDetail]
-other = "ORDER BY columns exceed threshold (max {{.Max}}), recommend reducing ORDER BY columns"
+other = "ORDER BY 列数量超过阈值（最大 {{.Max}}），建议减少排序列"
 
 [OptOrderByTooManyItemsMessage]
-other = "ORDER BY has {{.Count}} columns, too many items may impact performance"
+other = "ORDER BY 包含 {{.Count}} 个列，列数过多可能影响性能"
 
 [OptPoorSelectivityDetail]
-other = "Index {{.Key}} estimated {{.Rows}} rows / total {{.TotalRows}} = {{.Ratio}}%, insufficient selectivity"
+other = "索引 {{.Key}} 预计扫描 {{.Rows}} 行 / 总计 {{.TotalRows}} 行 = {{.Ratio}}%，选择度不足"
 
 [OptPoorSelectivityMessage]
-other = "Table {{.Table}} uses index {{.Key}} but selectivity is poor (scanning {{.Ratio}}% of rows)"
+other = "表 {{.Table}} 使用索引 {{.Key}}，但选择度较差（扫描 {{.Ratio}}% 的行）"
 
 [OptPrefixVariantSelected]
-other = "Prefix variant ({{.Columns}}) selected as optimal with {{.Count}} columns"
+other = "已选择前缀组合（{{.Columns}}）作为最优方案，共 {{.Count}} 个列"
 
 [OptSQLTooLongDetail]
-other = "SQL statement is too long ({{.Length}} characters), recommend splitting or simplifying the query"
+other = "SQL 语句过长（{{.Length}} 个字符），建议拆分或简化查询"
 
 [OptSQLTooLongMessage]
-other = "SQL length {{.Length}} exceeds maximum {{.MaxLength}}"
+other = "SQL 长度 {{.Length}} 超过最大值 {{.MaxLength}}"
 
 [OptSelectListDependentSubqueryDetail]
-other = "Recommend rewriting as JOIN or extracting as independent query"
+other = "建议改写为 JOIN，或抽取为独立查询"
 
 [OptSelectListDependentSubqueryMessage]
-other = "Dependent subquery in SELECT list, executes once per outer row"
+other = "SELECT 列表中存在依赖子查询，会对外层每一行执行一次"
 
 [OptSelectScalarSubqueryDetail]
-other = "Scalar subquery in SELECT is evaluated for each row of the outer query. Consider: 1) rewrite as LEFT JOIN; 2) move subquery to a CTE (WITH clause) if MySQL 8.0+"
+other = "SELECT 中的标量子查询会对外层查询的每一行求值。建议：1）改写为 LEFT JOIN；2）MySQL 8.0+ 可将子查询移到 CTE（WITH 子句）"
 
 [OptSelectScalarSubqueryMessage]
-other = "Scalar subquery in SELECT list: ({{.Subquery}})"
+other = "SELECT 列表中存在标量子查询：({{.Subquery}})"
 
 [OptSmallTableWarning]
-other = "Table {{.Table}} has only {{.Rows}} rows, indexing benefit is limited"
+other = "表 {{.Table}} 只有 {{.Rows}} 行，创建索引收益有限"
 
 [OptSortGroupNoIndexDetail]
-other = "Recommend creating composite index with WHERE equality columns + {{.Type}} columns"
+other = "建议创建由 WHERE 等值列 + {{.Type}} 列组成的联合索引"
 
 [OptSortGroupNoIndexMessage]
-other = "{{.Type}} columns ({{.Columns}}) not covered by index, causing {{.Effect}}"
+other = "{{.Type}} 列（{{.Columns}}）未被索引覆盖，导致 {{.Effect}}"
 
 [OptSubqueryToJoinDetail]
-other = "Rewriting IN (SELECT ...) as JOIN or EXISTS can utilize indexes for optimization"
+other = "将 IN (SELECT ...) 改写为 JOIN 或 EXISTS，可利用索引进行优化"
 
 [OptSubqueryToJoinMessage]
-other = "IN subquery can be rewritten as JOIN (column: {{.Table}}.{{.Column}})"
+other = "IN 子查询可改写为 JOIN（列：{{.Table}}.{{.Column}}）"
 
 [OptSugCoveringColsReason]
-other = "Columns [{{.Columns}}] are included to enable covering index and avoid table lookups"
+other = "包含列 [{{.Columns}}] 可形成覆盖索引并避免回表"
 
 [OptSugCoveringIndexMessage]
-other = "Extend index to cover SELECT columns, avoiding table lookups"
+other = "扩展索引以覆盖 SELECT 列，避免回表"
 
 [OptSugCoveringIndexReason]
-other = "Extend existing index {{.Key}} by adding columns {{.Columns}} to achieve covering index"
+other = "在现有索引 {{.Key}} 上追加列 {{.Columns}}，形成覆盖索引"
 
 [OptSugCreateIndexActionMessage]
-other = "Create index {{.IndexName}} on table {{.Table}}"
+other = "在表 {{.Table}} 上创建索引 {{.IndexName}}"
 
 [OptSugCreateIndexMessage]
-other = "Create index to cover query conditions"
+other = "创建索引以覆盖查询条件"
 
 [OptSugCursorPageActionMessage]
-other = "Rewrite as cursor-based pagination"
+other = "改写为游标分页"
 
 [OptSugCursorPageMessage]
-other = "Use cursor-based pagination instead of large offset"
+other = "使用游标分页替代大偏移量分页"
 
 [OptSugCursorPageReason]
-other = "Position by last query's last value, avoiding scanning rows before offset"
+other = "根据上次查询的最后一个值定位，避免扫描偏移量之前的行"
 
 [OptSugCursorPageRisk]
-other = "Requires client to maintain cursor state, does not support page jumping"
+other = "需要客户端维护游标状态，不支持直接跳页"
 
 [OptSugDeferredJoinActionMessage]
-other = "Rewrite as deferred join pattern"
+other = "改写为延迟关联模式"
 
 [OptSugDeferredJoinMessage]
-other = "Use deferred join to optimize large offset pagination"
+other = "使用延迟关联优化大偏移量分页"
 
 [OptSugDeferredJoinReason]
-other = "Subquery only scans index for primary key, reducing table lookups"
+other = "子查询只通过索引扫描主键，减少回表读取"
 
 [OptSugFuncRewriteActionMessage]
-other = "Move function/operation from column side to value side"
+other = "将函数或运算从列侧移到值侧"
 
 [OptSugFuncRewriteMessage]
-other = "Rewrite WHERE condition to avoid using function on column {{.Column}}"
+other = "改写 WHERE 条件，避免在列 {{.Column}} 上使用函数"
 
 [OptSugFuncRewriteReason]
-other = "Moving function/operation from column side to value side allows optimizer to use indexes"
+other = "把函数或运算从列侧移到值侧后，优化器可以使用索引"
 
 [OptSugIndexAccessMethodUnchanged]
-other = "Access method remains {{.Method}} after adding index, no qualitative change"
+other = "新增索引后访问方式仍为 {{.Method}}，没有本质变化"
 
 [OptSugIndexLowImprovementMessage]
-other = "Index suggested but expected performance improvement is marginal; evaluate based on actual workload"
+other = "可以考虑索引建议，但预期性能提升有限，请结合实际负载评估"
 
 [OptSugIndexLowImprovementReason]
-other = "Cost improvement is only ~{{.Improvement}}%, below threshold {{.Threshold}}%"
+other = "成本仅改善约 {{.Improvement}}%，低于阈值 {{.Threshold}}%"
 
 [OptSugIndexNoImprovementMessage]
-other = "Adding this index may have no positive effect; the estimated cost after indexing is not better than before"
+other = "新增该索引可能没有正向收益；加索引后的预估成本并未优于当前方案"
 
 [OptSugIndexNoImprovementReason]
-other = "Estimated cost after adding index is ~{{.Improvement}}% worse than before; the index may not be beneficial"
+other = "新增索引后的预估成本比当前方案差约 {{.Improvement}}%，该索引可能没有收益"
 
 [OptSugIndexReasonEq]
-other = "{{.Column}} (equality condition, selectivity {{.Selectivity}})"
+other = "{{.Column}}（等值条件，选择度 {{.Selectivity}}）"
 
 [OptSugIndexReasonGroup]
-other = "{{.Column}} (group)"
+other = "{{.Column}}（分组列）"
 
 [OptSugIndexReasonOrder]
-other = "{{.Column}} (sort)"
+other = "{{.Column}}（排序列）"
 
 [OptSugIndexReasonPrefix]
-other = "Index column selection: "
+other = "索引列选择："
 
 [OptSugIndexReasonPushdown]
-other = "{{.Column}} (pushdown condition)"
+other = "{{.Column}}（下推条件）"
 
 [OptSugIndexReasonRange]
-other = "{{.Column}} (range condition)"
+other = "{{.Column}}（范围条件）"
 
 [OptSugIndexRowsNotReduced]
-other = "Row scan reduced by only ~{{.RowsReduced}}%, not significant"
+other = "扫描行数仅减少约 {{.RowsReduced}}%，改善不明显"
 
 [OptSugIndexStillNeedsSorting]
-other = "Filesort is still required after adding index"
+other = "新增索引后仍然需要 filesort"
 
 [OptSugRemoveForceActionMessage]
-other = "Remove FORCE INDEX hint"
+other = "移除 FORCE INDEX 提示"
 
 [OptSugRemoveForceMessage]
-other = "Remove FORCE INDEX and let optimizer choose the index"
+other = "移除 FORCE INDEX，让优化器自行选择索引"
 
 [OptSugRemoveForceReason]
-other = "FORCE INDEX({{.Indexes}}) may prevent optimizer from choosing a better index"
+other = "FORCE INDEX({{.Indexes}}) 可能阻止优化器选择更优索引"
 
 [OptSugRemoveForceRisk]
-other = "After removing FORCE INDEX, optimizer may choose different indexes under certain data distributions"
+other = "移除 FORCE INDEX 后，在特定数据分布下优化器可能选择不同索引"
 
 [OptSugRemoveIgnoreActionMessage]
-other = "Remove IGNORE INDEX hint"
+other = "移除 IGNORE INDEX 提示"
 
 [OptSugRemoveIgnoreMessage]
-other = "Remove IGNORE INDEX and allow optimizer to use the ignored index"
+other = "移除 IGNORE INDEX，允许优化器使用被忽略的索引"
 
 [OptSugRemoveIgnoreReason]
-other = "IGNORE INDEX({{.Indexes}}) blocks potentially effective indexes"
+other = "IGNORE INDEX({{.Indexes}}) 会屏蔽可能有效的索引"
 
 [OptSugSelectScalarSubqueryActionMessage]
-other = "Rewrite scalar subquery in SELECT as LEFT JOIN or CTE"
+other = "将 SELECT 中的标量子查询改写为 LEFT JOIN 或 CTE"
 
 [OptSugSelectScalarSubqueryActionSQL]
-other = "-- Original: SELECT ({{.Subquery}}) ...\\n"
+other = "-- 原 SQL：SELECT ({{.Subquery}}) ...\\n"
 
 [OptSugSelectScalarSubqueryMessage]
-other = "Rewrite SELECT scalar subquery as LEFT JOIN"
+other = "将 SELECT 标量子查询改写为 LEFT JOIN"
 
 [OptSugSelectScalarSubqueryReason]
-other = "Scalar subquery in SELECT is evaluated per row; rewriting as LEFT JOIN or CTE reduces execution count"
+other = "SELECT 中的标量子查询会逐行求值；改写为 LEFT JOIN 或 CTE 可减少执行次数"
 
 [OptSugSimpleIndexMessage]
-other = "Create index for columns {{.Columns}}"
+other = "为列 {{.Columns}} 创建索引"
 
 [OptSugSimpleIndexReason]
-other = "Create index for columns lacking index to improve query performance"
+other = "为缺少索引的列创建索引，以提升查询性能"
 
 [OptSugSortGroupIndexMessage]
-other = "Create composite index including sort/group columns"
+other = "创建包含排序或分组列的联合索引"
 
 [OptSugSortGroupIndexReason]
-other = "Composite index containing WHERE equality columns + ORDER BY/GROUP BY columns eliminates filesort"
+other = "包含 WHERE 等值列 + ORDER BY/GROUP BY 列的联合索引可消除 filesort"
 
 [OptSugSubqueryToJoinActionMessage]
-other = "Rewrite IN subquery as JOIN or EXISTS"
+other = "将 IN 子查询改写为 JOIN 或 EXISTS"
 
 [OptSugSubqueryToJoinMessage]
-other = "Rewrite IN subquery as JOIN"
+other = "将 IN 子查询改写为 JOIN"
 
 [OptSugSubqueryToJoinReason]
-other = "JOIN and EXISTS are usually more efficient than IN subquery and can utilize indexes"
+other = "JOIN 和 EXISTS 通常比 IN 子查询更高效，并且可以利用索引"
 
 [OptSugTooManyIndexesRisk]
-other = "Table currently has {{.Count}} indexes, adding indexes increases write overhead"
+other = "表当前已有 {{.Count}} 个索引，继续新增索引会增加写入开销"
 
 [OptSugWhereScalarSubqueryActionMessage]
-other = "Rewrite scalar subquery in WHERE as JOIN or cache in variable"
+other = "将 WHERE 中的标量子查询改写为 JOIN，或缓存到变量"
 
 [OptSugWhereScalarSubqueryActionSQL]
-other = "-- Original: ... {{.Op}} ({{.Subquery}})\\n"
+other = "-- 原 SQL：... {{.Op}} ({{.Subquery}})\\n"
 
 [OptSugWhereScalarSubqueryMessage]
-other = "Rewrite WHERE scalar subquery as JOIN or variable"
+other = "将 WHERE 标量子查询改写为 JOIN 或变量"
 
 [OptSugWhereScalarSubqueryReason]
-other = "Scalar subquery as comparison operand ({{.Op}}) is evaluated row-by-row; rewriting as JOIN or caching into a variable can leverage indexes"
+other = "作为比较操作数（{{.Op}}）的标量子查询会逐行求值；改写为 JOIN 或缓存到变量后可利用索引"
 
 [OptTempTableDetail]
-other = "Temporary tables typically occur with GROUP BY, DISTINCT, or certain ORDER BY scenarios, increasing memory and IO overhead"
+other = "临时表通常出现在 GROUP BY、DISTINCT 或某些 ORDER BY 场景中，会增加内存和 IO 开销"
 
 [OptTempTableMessage]
-other = "Query on table {{.Table}} uses a temporary table"
+other = "表 {{.Table}} 的查询使用了临时表"
 
 [OptUnsupportedColTypeMessage]
-other = "Column {{.Table}}.{{.Column}} type is {{.DataType}}, not suitable for B+Tree index"
+other = "列 {{.Table}}.{{.Column}} 类型为 {{.DataType}}，不适合创建 B+Tree 索引"
 
 [OptUpdateDeleteNoWhereDetail]
-other = "{{.StatementType}} without WHERE may affect all rows, add explicit filter conditions"
+other = "{{.StatementType}} 缺少 WHERE 可能影响所有行，请增加明确的过滤条件"
 
 [OptUpdateDeleteNoWhereMessage]
-other = "{{.StatementType}} statement has no WHERE clause"
+other = "{{.StatementType}} 语句缺少 WHERE 条件"
 
 [OptValueStringSpaceDetail]
-other = "String value with leading/trailing spaces may cause unexpected matching results, recommend using TRIM() or removing spaces"
+other = "字符串值存在前后空格，可能导致非预期匹配结果，建议使用 TRIM() 或移除空格"
 
 [OptValueStringSpaceMessage]
-other = "String value has leading or trailing spaces: '{{.Value}}'"
+other = "字符串值存在前导或尾随空格：'{{.Value}}'"
 
 [OptWhereCheckHasIndexDetail]
-other = "No index column found in WHERE conditions for table {{.Table}}, columns without index: {{.Columns}}, may cause full table scan, recommend creating appropriate index"
+other = "表 {{.Table}} 的 WHERE 条件未包含索引列，未建索引列：{{.Columns}}，可能导致全表扫描，建议创建合适索引"
 
 [OptWhereCheckHasIndexMessage]
-other = "WHERE conditions on table {{.Table}} do not hit any index, columns without index: {{.Columns}}"
+other = "表 {{.Table}} 的 WHERE 条件未命中任何索引，未建索引列：{{.Columns}}"
 
 [OptWhereCheckIndexValTypeDetail]
-other = "Type mismatch between column {{.ColumnName}} and comparison value may cause implicit conversion and invalidate the index"
+other = "列 {{.ColumnName}} 与比较值类型不匹配，可能触发隐式转换并导致索引失效"
 
 [OptWhereCheckIndexValTypeMessage]
-other = "Index column {{.ColumnName}} (type {{.ColumnType}}) compared with mismatched value type {{.ValueType}}"
+other = "索引列 {{.ColumnName}}（类型 {{.ColumnType}}）与不匹配的值类型 {{.ValueType}} 比较"
 
 [OptWhereCombineIndexLeftDetail]
-other = "Composite index requires the leftmost column to be present in WHERE condition to be effective"
+other = "联合索引需要最左列出现在 WHERE 条件中才能有效使用"
 
 [OptWhereCombineIndexLeftMessage]
-other = "Composite index leftmost prefix column not used in WHERE condition"
+other = "联合索引最左前缀列未在 WHERE 条件中使用"
 
 [OptWhereCombineIndexLeftNotEqDetail]
-other = "Composite index leftmost column with inequality (!=, NOT, LIKE '%...') limits index range scan effectiveness"
+other = "联合索引最左列使用不等值条件（!=、NOT、LIKE '%...'）会限制索引范围扫描效果"
 
 [OptWhereCombineIndexLeftNotEqMessage]
-other = "Composite index leftmost prefix column uses inequality condition, index effectiveness is limited"
+other = "联合索引最左前缀列使用了不等值条件，索引效果受限"
 
 [OptWhereCompareNullDetail]
-other = "NULL comparison with = or != always returns NULL, use IS NULL or IS NOT NULL instead"
+other = "使用 = 或 != 与 NULL 比较总是返回 NULL，应改用 IS NULL 或 IS NOT NULL"
 
 [OptWhereCompareNullMessage]
-other = "Comparing column with NULL using = or != operator"
+other = "使用 = 或 != 操作符将列与 NULL 比较"
 
 [OptWhereHasSubqueryDetail]
-other = "Subqueries in WHERE clause may degrade performance, consider rewriting as JOIN"
+other = "WHERE 子句中的子查询可能降低性能，建议改写为 JOIN"
 
 [OptWhereHasSubqueryMessage]
-other = "Subqueries in WHERE clause are not recommended"
+other = "不建议在 WHERE 子句中使用子查询"
 
 [OptWhereInNoWhereDetail]
-other = "IN subquery without WHERE condition may scan the entire table, recommend adding filter conditions"
+other = "IN 子查询缺少 WHERE 条件可能扫描整张表，建议增加过滤条件"
 
 [OptWhereInNoWhereMessage]
-other = "IN subquery has no WHERE condition"
+other = "IN 子查询缺少 WHERE 条件"
 
 [OptWhereInTooManyDetail]
-other = "Too many items in IN list may degrade performance, recommend using temporary table or batch processing"
+other = "IN 列表项过多可能降低性能，建议使用临时表或分批处理"
 
 [OptWhereInTooManyMessage]
-other = "WHERE {{.Column}} IN list has {{.ColumnCount}} items, exceeding maximum {{.MaxColumnCount}}"
+other = "WHERE {{.Column}} IN 列表包含 {{.ColumnCount}} 项，超过最大值 {{.MaxColumnCount}}"
 
 [OptWhereIndexInvalidNotDetail]
-other = "NOT BETWEEN, NOT IN, NOT LIKE, NOT EXISTS, NOT REGEXP may prevent the optimizer from using indexes"
+other = "NOT BETWEEN、NOT IN、NOT LIKE、NOT EXISTS、NOT REGEXP 可能阻止优化器使用索引"
 
 [OptWhereIndexInvalidNotMessage]
-other = "NOT operator used in WHERE condition, may prevent index usage"
+other = "WHERE 条件使用了 NOT 操作符，可能无法使用索引"
 
 [OptWhereIndexInvalidOpDetail]
-other = "Column {{.Column}} has index, but function or arithmetic operation on it prevents index usage"
+other = "列 {{.Column}} 已有索引，但其上的函数或算术运算阻止了索引使用"
 
 [OptWhereIndexInvalidOpMessage]
-other = "Function or operation on indexed column {{.Column}} will invalidate the index"
+other = "索引列 {{.Column}} 上的函数或运算会导致索引失效"
 
 [OptWhereLikeFuzzyMatchDetail]
-other = "LIKE '%...' or LIKE '_...' pattern invalidates the index, consider using fulltext index or rewriting the query"
+other = "LIKE '%...' 或 LIKE '_...' 模式会导致索引失效，建议考虑全文索引或改写查询"
 
 [OptWhereLikeFuzzyMatchMessage]
-other = "LIKE pattern starts with wildcard character, cannot use index"
+other = "LIKE 模式以通配符开头，无法使用索引"
 
 [OptWhereLikeNoWildcardDetail]
-other = "LIKE pattern without wildcard (% or _) is equivalent to = comparison, recommend using = for clarity and performance"
+other = "不含通配符（% 或 _）的 LIKE 等价于 = 比较，建议使用 = 以提升可读性和性能"
 
 [OptWhereLikeNoWildcardMessage]
-other = "LIKE pattern has no wildcard character, consider using = operator"
+other = "LIKE 模式不含通配符，建议改用 = 操作符"
 
 [OptWhereOpOnColumnDetail]
-other = "Function or arithmetic operation on column {{.Column}} in WHERE condition may prevent index usage, recommend moving operation to value side"
+other = "WHERE 条件中列 {{.Column}} 上的函数或算术运算可能阻止索引使用，建议把运算移到值侧"
 
 [OptWhereOpOnColumnMessage]
-other = "Function or operation on WHERE condition column {{.Column}}"
+other = "WHERE 条件列 {{.Column}} 上存在函数或运算"
 
 [OptWhereOrDiffTableDetail]
-other = "OR condition with columns from different tables may prevent index usage and cause full table scan"
+other = "OR 条件分支引用不同表的列，可能无法使用索引并导致全表扫描"
 
 [OptWhereOrDiffTableMessage]
-other = "OR condition branches reference different tables"
+other = "OR 条件分支引用了不同表"
 
 [OptWhereScalarSubqueryDetail]
-other = "Scalar subquery as comparison operand ({{.Op}}) is evaluated row-by-row. Consider: 1) rewrite as JOIN; 2) use EXISTS/IN instead; 3) cache subquery result in a variable if it returns a constant value"
+other = "作为比较操作数（{{.Op}}）的标量子查询会逐行求值。建议：1）改写为 JOIN；2）改用 EXISTS/IN；3）如果子查询返回常量值，可缓存到变量"
 
 [OptWhereScalarSubqueryMessage]
-other = "Scalar subquery in WHERE: ... {{.Op}} ({{.Subquery}})"
+other = "WHERE 中存在标量子查询：... {{.Op}} ({{.Subquery}})"
 
 [SQLExplainExtraDistinct]
-other = "MySQL is looking for distinct values, so it stops searching for more rows for the current row combination after it has found the first matching row."
+other = "MySQL 正在查找不同值；找到当前行组合的第一条匹配记录后，会停止继续查找更多行。"
 
 [SQLExplainExtraEndMaterialize]
-other = "Materialized subquery End"
+other = "物化子查询结束"
 
 [SQLExplainExtraEndTemporary]
-other = "This indicates temporary table use for the semi-join Duplicate Weedout strategy.End"
+other = "表示半连接 Duplicate Weedout 策略使用临时表结束。"
 
 [SQLExplainExtraFirstMatch]
-other = "The semi-join FirstMatch join shortcutting strategy is used for tbl_name."
+other = "对 tbl_name 使用半连接 FirstMatch 快捷连接策略。"
 
 [SQLExplainExtraIndexDiveSkippedDueToFORCE]
-other = "This item applies to NDB tables only. It means that MySQL Cluster is using the Condition Pushdown optimization to improve the efficiency of a direct comparison between a nonindexed column and a constant. In such cases, the condition is 'pushed down' to the cluster's data nodes and is evaluated on all data nodes simultaneously. This eliminates the need to send nonmatching rows over the network, and can speed up such queries by a factor of 5 to 10 times over cases where Condition Pushdown could be but is not used."
+other = "仅适用于 NDB 表，表示 MySQL Cluster 使用条件下推优化，提高非索引列与常量直接比较的效率。条件会下推到集群数据节点并在所有数据节点同时求值，从而避免在网络上传输不匹配的行。"
 
 [SQLExplainExtraMaterialize]
-other = "Materialized subquery"
+other = "物化子查询"
 
 [SQLExplainExtraOpenFrmOnly]
-other = "Table files do not need to be opened. The information is already available from the data dictionary."
+other = "无需打开表文件，相关信息已可从数据字典获取。"
 
 [SQLExplainExtraOpenFullTable]
-other = "Unoptimized information lookup. Table information must be read from the data dictionary and by reading table files."
+other = "未优化的信息查找，需要从数据字典和表文件中读取表信息。"
 
 [SQLExplainExtraPlanIsntReadyYet]
-other = "This value occurs with EXPLAIN FOR CONNECTION when the optimizer has not finished creating the execution plan for the statement executing in the named connection. If execution plan output comprises multiple lines, any or all of them could have this Extra value, depending on the progress of the optimizer in determining the full execution plan."
+other = "在 EXPLAIN FOR CONNECTION 中出现，表示优化器尚未为指定连接中正在执行的语句完成执行计划生成。若执行计划输出多行，其中一行或多行都可能出现该 Extra 值。"
 
 [SQLExplainExtraScanned]
-other = "This indicates how many directory scans the server performs when processing a query for INFORMATION_SCHEMA tables."
+other = "表示服务器处理 INFORMATION_SCHEMA 表查询时执行的目录扫描次数。"
 
 [SQLExplainExtraSkipOpenTable]
-other = "Tables are read using the Multi-Range Read optimization strategy."
+other = "使用 Multi-Range Read 优化策略读取表。"
 
 [SQLExplainExtraStartMaterialize]
-other = "Materialized subquery Start"
+other = "物化子查询开始"
 
 [SQLExplainExtraStartTemporary]
-other = "This indicates temporary table use for the semi-join Duplicate Weedout strategy.Start"
+other = "表示半连接 Duplicate Weedout 策略使用临时表开始。"
 
 [SQLExplainExtraUniqueRowNotFound]
-other = "For a query such as SELECT ... FROM tbl_name, no rows satisfy the condition for a UNIQUE index or PRIMARY KEY on the table."
+other = "对于类似 SELECT ... FROM tbl_name 的查询，表上的 UNIQUE 索引或 PRIMARY KEY 没有找到满足条件的行。"
 
 [SQLExplainExtraUsingIndexForGroupBy]
-other = "Similar to the Using index table access method, Using index for group-by indicates that MySQL found an index that can be used to retrieve all columns of a GROUP BY or DISTINCT query without any extra disk access to the actual table. Additionally, the index is used in the most efficient way so that for each group, only a few index entries are read."
+other = "类似 Using index 访问方式，Using index for group-by 表示 MySQL 找到了可用于 GROUP BY 或 DISTINCT 查询的索引，无需额外访问实际数据表即可取得全部列；同时每个分组只需读取少量索引项。"
 
 [SQLExplainHeaderAccessType]
-other = "AccessType"
+other = "访问类型"
 
 [SQLExplainHeaderExtra]
-other = "Extra"
+other = "附加信息"
 
 [SQLExplainHeaderFiltered]
-other = "Filtered"
+other = "过滤率"
 
 [SQLExplainHeaderID]
 other = "ID"
 
 [SQLExplainHeaderKey]
-other = "Key"
+other = "实际使用索引"
 
 [SQLExplainHeaderKeyLen]
-other = "Key Length"
+other = "索引长度"
 
 [SQLExplainHeaderPartitions]
-other = "Partitions"
+other = "分区"
 
 [SQLExplainHeaderPossibleKeys]
-other = "Possible Keys"
+other = "候选索引"
 
 [SQLExplainHeaderRef]
-other = "Ref"
+other = "引用列"
 
 [SQLExplainHeaderRows]
-other = "Rows"
+other = "扫描行数"
 
 [SQLExplainHeaderScalability]
-other = "Scalability"
+other = "可扩展性"
 
 [SQLExplainHeaderSelectType]
-other = "Select Type"
+other = "查询类型"
 
 [SQLExplainHeaderTable]
-other = "Table"
-
+other = "表"
