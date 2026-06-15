@@ -68,9 +68,6 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string, opts ...AnalyzeOption) (
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
 
-	// 2. 构建 VirtualTable（无需 DB 连接，用于 AST 规则提取索引提示等信息）
-	vtable, _ := explain.NewVirtualTableBuilder().BuildVirtualTable(stmt)
-
 	analyzeOpts := &analyzeOptions{}
 	for _, opt := range opts {
 		opt(analyzeOpts)
@@ -80,7 +77,18 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string, opts ...AnalyzeOption) (
 		catalog = sqli18n.NewCatalog()
 	}
 
-	// 3. 构建上下文（无 EXPLAIN 相关字段）
+	return o.analyzeASTStmt(sql, stmt, lang, catalog)
+}
+
+func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
+	if catalog == nil {
+		catalog = sqli18n.NewCatalog()
+	}
+
+	// 构建 VirtualTable（无需 DB 连接，用于 AST 规则提取索引提示等信息）
+	vtable, _ := explain.NewVirtualTableBuilder().BuildVirtualTable(stmt)
+
+	// 构建上下文（无 EXPLAIN 相关字段）
 	ctx := &AnalyzeContext{
 		SQL:      sql,
 		Stmt:     stmt,
@@ -91,7 +99,7 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string, opts ...AnalyzeOption) (
 		Config:   o.config,
 	}
 
-	// 4. 只运行 RequiresAST 的 Rule
+	// 只运行 RequiresAST 的 Rule
 	var results []*RuleResult
 	for _, rule := range o.registry.Rules() {
 		if !ctx.IsEnabled(rule.Name()) {
@@ -103,7 +111,6 @@ func (o *Optimizer) AnalyzeAST(sql string, lang string, opts ...AnalyzeOption) (
 		}
 	}
 
-	// 5. 组装结果
 	issues := flattenRuleResults(results)
 	populateIssueLocations(sql, issues)
 	issues = deduplicateIssues(issues)
@@ -128,8 +135,17 @@ func (o *Optimizer) AnalyzeExplain(dbCtx *db.DBContext, sql string) ([]ExplainRo
 // Analyze 融合分析：静态分析 + 动态验证
 // 静态分析发现的问题会经过动态分析验证和增强
 func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, error) {
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		return nil, fmt.Errorf("parse SQL failed: %w", err)
+	}
+	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	if !supportsExplainAnalysis(stmt) {
+		return o.analyzeASTStmt(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx))
+	}
+
 	// 1. 准备完整上下文（包含 AST + EXPLAIN + TableInfo + Cost）
-	ctx, err := o.prepareExplainContext(dbCtx, sql)
+	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt)
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +195,10 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 		return nil, fmt.Errorf("parse SQL failed: %w", err)
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	return o.prepareExplainContextWithStmt(dbCtx, sql, stmt)
+}
+
+func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql string, stmt parser.StmtNode) (*AnalyzeContext, error) {
 	schema := dbCtx.Schema
 
 	// 2. 创建 TableInfoProvider（用于 VirtualTableBuilder 的 SELECT * 展开）
@@ -229,6 +249,29 @@ func (o *Optimizer) prepareExplainContext(dbCtx *db.DBContext, sql string) (*Ana
 		CTE:          BuildCTESemantics(vtable, explainResult),
 		Config:       o.config,
 	}, nil
+}
+
+func supportsExplainAnalysis(stmt parser.StmtNode) bool {
+	switch stmt.(type) {
+	case *parser.SelectStmt, *parser.DeleteStmt, *parser.UpdateStmt, *parser.InsertStmt, *parser.SetOprStmt:
+		return true
+	default:
+		return false
+	}
+}
+
+func dbCtxLanguage(dbCtx *db.DBContext) string {
+	if dbCtx == nil {
+		return ""
+	}
+	return dbCtx.GetLanguage()
+}
+
+func dbCtxCatalog(dbCtx *db.DBContext) *sqli18n.Catalog {
+	if dbCtx == nil {
+		return nil
+	}
+	return dbCtx.GetLocaleCatalog()
 }
 
 // executeExplainJSON 执行 EXPLAIN FORMAT=JSON 并解析结果
