@@ -29,6 +29,8 @@ vendor/
 
 # Test
 coverage/
+tests/globalcost/results
+tests/mysql/workloads/results
 *.out
 
 # Logs

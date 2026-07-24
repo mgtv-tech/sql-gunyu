@@ -1,6 +1,9 @@
 package optimizer
 
 import (
+	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -42,70 +45,46 @@ func TestDeduplicateIssuesMergeSuggestions(t *testing.T) {
 	}
 }
 
-func TestSelectBestSuggestionForGlobalCostPrefersLargestDelta(t *testing.T) {
-	issue := &Issue{
-		Suggestions: []*Suggestion{
-			{
-				ID:           "SUG100",
-				Table:        "orders",
-				IndexColumns: []string{"user_id"},
-				Actions:      []*SugAction{{Type: SugCreateIndex}},
-				Priority:     6,
-				Cost: &CostComparison{
-					Before:      CostSnapshot{TotalCost: 100},
-					After:       CostSnapshot{TotalCost: 70},
-					Improvement: improvementPercent(100, 70),
-				},
-			},
-			{
-				ID:           "SUG101",
-				Table:        "orders",
-				IndexColumns: []string{"status"},
-				Actions:      []*SugAction{{Type: SugCreateIndex}},
-				Priority:     5,
-				Cost: &CostComparison{
-					Before:      CostSnapshot{TotalCost: 100},
-					After:       CostSnapshot{TotalCost: 40},
-					Improvement: improvementPercent(100, 40),
-				},
-			},
-		},
+func TestSuggestionDoesNotExposeLegacyCost(t *testing.T) {
+	if _, ok := reflect.TypeOf(Suggestion{}).FieldByName("Cost"); ok {
+		t.Fatal("Suggestion still exposes legacy Cost field")
 	}
 
-	got := selectBestSuggestionForGlobalCost(issue)
-	if got == nil {
-		t.Fatal("expected best suggestion, got nil")
+	suggestion := &Suggestion{
+		ID:      "SUG_CREATE",
+		Actions: []*SugAction{{Type: SugCreateIndex}},
 	}
-	if got.ID != "SUG101" {
-		t.Fatalf("expected suggestion SUG101, got %s", got.ID)
+	payload, err := json.Marshal(suggestion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), `"cost"`) {
+		t.Fatalf("Suggestion serialized legacy cost: %s", payload)
 	}
 }
 
-func TestSelectBestSuggestionForGlobalCostFallsBackWhenCostMissing(t *testing.T) {
-	issue := &Issue{
-		Suggestions: []*Suggestion{
-			{
-				ID:           "SUG100",
-				Table:        "orders",
-				IndexColumns: []string{"user_id"},
-				Actions:      []*SugAction{{Type: SugCreateIndex}},
-				Priority:     4,
-			},
-			{
-				ID:           "SUG101",
-				Table:        "orders",
-				IndexColumns: []string{"status"},
-				Actions:      []*SugAction{{Type: SugCreateIndex}},
-				Priority:     8,
-			},
+func TestOptimizeResultSerializesOnlySeparatedCostViews(t *testing.T) {
+	result := &OptimizeResult{
+		NativeExplain: &NativeExplainBaseline{Engine: "MYSQL", QueryCost: 12},
+		WhatIf: &WhatIfEvaluation{
+			Status: StatusEvaluatedImproved,
+			Scope:  ScopeWholeQuery,
+			Model:  CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
 		},
 	}
 
-	got := selectBestSuggestionForGlobalCost(issue)
-	if got == nil {
-		t.Fatal("expected fallback suggestion, got nil")
+	payload, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got.ID != "SUG101" {
-		t.Fatalf("expected highest-priority fallback SUG101, got %s", got.ID)
+	for _, field := range []string{`"native_explain"`, `"what_if"`} {
+		if !strings.Contains(string(payload), field) {
+			t.Fatalf("OptimizeResult JSON missing %s: %s", field, payload)
+		}
+	}
+	for _, field := range []string{`"current_cost"`, `"global_cost"`, `"native_projection"`} {
+		if strings.Contains(string(payload), field) {
+			t.Fatalf("OptimizeResult JSON contains removed field %s: %s", field, payload)
+		}
 	}
 }

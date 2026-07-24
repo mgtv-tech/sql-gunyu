@@ -1,0 +1,176 @@
+{
+  "format_version": 1,
+  "case": "recursive_cte_linear_termination",
+  "before": {
+    "plan_digest": "582c24241dfbf51f",
+    "startup_cost": 4.9,
+    "total_cost": 4.9,
+    "output_rows": 10,
+    "rows_examined": 19,
+    "confidence": 0.7,
+    "used_indexes": [],
+    "warnings": [
+      "recursive member cardinality uses a heuristic growth estimate"
+    ],
+    "root": {
+      "operator": "RECURSIVE_CTE_MATERIALIZE",
+      "startup_cost": 4.9,
+      "run_cost": 0,
+      "total_cost": 4.9,
+      "output_rows": 10,
+      "cost_rows": 0,
+      "rows_examined": 19,
+      "row_width": 100,
+      "pipeline": false,
+      "properties": {
+        "materialized": true
+      },
+      "used_indexes": [],
+      "details": {
+        "cte": "seq",
+        "cte_max_recursion_depth": 1000,
+        "delta_rows": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "estimated_iterations": 9,
+        "iterations": 9,
+        "memory_limit_bytes": 16777216,
+        "spilled_to_disk": false,
+        "strategy": "RECURSIVE_MATERIALIZED",
+        "termination": "linear_predicate_bound",
+        "total_rows": 10,
+        "union_distinct": false
+      },
+      "children": [
+        {
+          "operator": "VALUES",
+          "startup_cost": 0,
+          "run_cost": 0.1,
+          "total_cost": 0.1,
+          "output_rows": 1,
+          "cost_rows": 0,
+          "rows_examined": 0,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "rows": 1
+          }
+        },
+        {
+          "operator": "FILTER",
+          "startup_cost": 0,
+          "run_cost": 0.1,
+          "total_cost": 0.1,
+          "output_rows": 1,
+          "cost_rows": 0,
+          "rows_examined": 1,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "per_delta_row": true,
+            "recursive_member": true
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "582c24241dfbf51f",
+    "startup_cost": 4.9,
+    "total_cost": 4.9,
+    "output_rows": 10,
+    "rows_examined": 19,
+    "confidence": 0.7,
+    "used_indexes": [],
+    "warnings": [
+      "recursive member cardinality uses a heuristic growth estimate"
+    ],
+    "root": {
+      "operator": "RECURSIVE_CTE_MATERIALIZE",
+      "startup_cost": 4.9,
+      "run_cost": 0,
+      "total_cost": 4.9,
+      "output_rows": 10,
+      "cost_rows": 0,
+      "rows_examined": 19,
+      "row_width": 100,
+      "pipeline": false,
+      "properties": {
+        "materialized": true
+      },
+      "used_indexes": [],
+      "details": {
+        "cte": "seq",
+        "cte_max_recursion_depth": 1000,
+        "delta_rows": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "estimated_iterations": 9,
+        "iterations": 9,
+        "memory_limit_bytes": 16777216,
+        "spilled_to_disk": false,
+        "strategy": "RECURSIVE_MATERIALIZED",
+        "termination": "linear_predicate_bound",
+        "total_rows": 10,
+        "union_distinct": false
+      },
+      "children": [
+        {
+          "operator": "VALUES",
+          "startup_cost": 0,
+          "run_cost": 0.1,
+          "total_cost": 0.1,
+          "output_rows": 1,
+          "cost_rows": 0,
+          "rows_examined": 0,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "rows": 1
+          }
+        },
+        {
+          "operator": "FILTER",
+          "startup_cost": 0,
+          "run_cost": 0.1,
+          "total_cost": 0.1,
+          "output_rows": 1,
+          "cost_rows": 0,
+          "rows_examined": 1,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "per_delta_row": true,
+            "recursive_member": true
+          }
+        }
+      ]
+    }
+  }
+}

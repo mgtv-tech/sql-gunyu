@@ -683,5 +683,13 @@ func joinColumnsUnCoveredByIndex(tableInfo *db.TableInfo, cols []string) []strin
 		}
 		uncoverCols = append(uncoverCols, col)
 	}
-	return uncoverCols
+	if len(uncoverCols) == 0 {
+		return nil
+	}
+	// A multi-column equi-join needs a lookup design that represents the whole
+	// join key. Recommending only the individually uncovered suffix (for example
+	// b when only idx(a) exists for JOIN ON a=? AND b=?) would produce another
+	// incomplete lookup index. Existing prefixes may still combine across
+	// multiple indexes; only emit the complete key when coverage is incomplete.
+	return append([]string(nil), cols...)
 }

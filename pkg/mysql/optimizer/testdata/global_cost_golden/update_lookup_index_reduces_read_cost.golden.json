@@ -1,0 +1,146 @@
+{
+  "format_version": 1,
+  "case": "update_lookup_index_reduces_read_cost",
+  "before": {
+    "plan_digest": "4e0dc8431158aeef",
+    "startup_cost": 10276,
+    "total_cost": 10276,
+    "output_rows": 100,
+    "rows_examined": 100000,
+    "confidence": 0.6,
+    "used_indexes": [],
+    "warnings": [
+      "DML write cost uses page, index-height, locking, and logging heuristics"
+    ],
+    "root": {
+      "operator": "UPDATE",
+      "startup_cost": 10276,
+      "run_cost": 0,
+      "total_cost": 10276,
+      "output_rows": 100,
+      "cost_rows": 0,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "affected_rows": 100,
+        "maintained_indexes": 0,
+        "read_cost": 10250,
+        "table": "orders",
+        "target_writes": [
+          {
+            "affected_rows": 100,
+            "alias": "orders",
+            "maintained_indexes": 0,
+            "table": "orders",
+            "unique_checks": 0,
+            "write_cost": 26
+          }
+        ],
+        "unique_checks": 0,
+        "write_cost": 26
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 100,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "orders",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "cd1456bf10bc5564",
+    "startup_cost": 37.868421,
+    "total_cost": 37.868421,
+    "output_rows": 100,
+    "rows_examined": 100,
+    "confidence": 0.6,
+    "used_indexes": [
+      "orders.idx_orders_tenant_id"
+    ],
+    "warnings": [
+      "DML write cost uses page, index-height, locking, and logging heuristics"
+    ],
+    "root": {
+      "operator": "UPDATE",
+      "startup_cost": 37.868421,
+      "run_cost": 0,
+      "total_cost": 37.868421,
+      "output_rows": 100,
+      "cost_rows": 0,
+      "rows_examined": 100,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [
+        "orders.idx_orders_tenant_id"
+      ],
+      "details": {
+        "affected_rows": 100,
+        "maintained_indexes": 0,
+        "read_cost": 11.868421,
+        "table": "orders",
+        "target_writes": [
+          {
+            "affected_rows": 100,
+            "alias": "orders",
+            "maintained_indexes": 0,
+            "table": "orders",
+            "unique_checks": 0,
+            "write_cost": 26
+          }
+        ],
+        "unique_checks": 0,
+        "write_cost": 26
+      },
+      "children": [
+        {
+          "operator": "INDEX_SCAN",
+          "startup_cost": 1.186842,
+          "run_cost": 10.681579,
+          "total_cost": 11.868421,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "ordering": [
+              {
+                "table": "orders",
+                "column": "tenant_id",
+                "direction": "ASC"
+              }
+            ]
+          },
+          "used_indexes": [
+            "orders.idx_orders_tenant_id"
+          ],
+          "details": {
+            "access_method": "ref",
+            "alias": "orders",
+            "index_used": "idx_orders_tenant_id",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

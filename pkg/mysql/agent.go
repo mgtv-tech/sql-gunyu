@@ -12,17 +12,19 @@ import (
 
 	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
 
 // Agent is the main entry point for SQL analysis
 type Agent struct {
-	opts       *agentOptions
-	db         *gorm.DB
-	optimizer  *optimizer.Optimizer
-	tableCache *db.TableInfoLayeredCache
-	catalog    *sqli18n.Catalog
+	opts              *agentOptions
+	db                *gorm.DB
+	optimizer         *optimizer.Optimizer
+	tableCache        *db.TableInfoLayeredCache
+	optimizationCache *cost.SharedOptimizationCache
+	catalog           *sqli18n.Catalog
 }
 
 // NewAgent creates a new Agent with the given DSN and options.
@@ -59,6 +61,13 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	if options.tableCache != nil {
 		agent.tableCache = db.NewTableInfoLayeredCache(options.tableCache)
 	}
+	if options.optimizationCache != nil {
+		agent.optimizationCache, err = cost.NewSharedOptimizationCache(options.optimizationCache)
+		if err != nil {
+			agent.Close()
+			return nil, err
+		}
+	}
 
 	return agent, nil
 }
@@ -93,6 +102,9 @@ func newDB(dsn string) (*gorm.DB, error) {
 
 // Close closes the agent and releases resources
 func (a *Agent) Close() {
+	if a.optimizationCache != nil {
+		_ = a.optimizationCache.Close()
+	}
 	if a.tableCache != nil {
 		a.tableCache.Close()
 	}
@@ -104,14 +116,15 @@ func (a *Agent) Close() {
 	}
 }
 
-// ExplainSQL analyzes and explains the given SQL.
-func (a *Agent) ExplainSQL(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error) {
+// Explain executes traditional EXPLAIN and returns normalized, localized plan
+// rows without running audit rules or what-if optimization.
+func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error) {
 	dbCtx, err := a.newDBContext(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := a.optimizer.AnalyzeExplain(dbCtx, sql)
+	rows, err := a.optimizer.ExplainRows(dbCtx, sql)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +136,15 @@ func (a *Agent) ExplainSQL(ctx context.Context, sql string, opts ...RequestOptio
 	}, nil
 }
 
-// Audit analyzes the given SQL and returns optimization suggestions.
-func (a *Agent) Audit(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
+// Analyze performs connected SQL analysis using AST rules, read-only metadata,
+// native EXPLAIN, and internal whole-query what-if planning. It never executes
+// the supplied statement or generated DDL/DML suggestions.
+//
+// The returned NativeExplain contains database-native facts for the current
+// physical plan. WhatIf contains Baseline and Candidate estimates in one
+// SQL_GUNYU_INTERNAL cost space. Callers must inspect WhatIf.Status before using
+// its estimates and must not compare their absolute values with MySQL query_cost.
+func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	dbCtx, err := a.newDBContext(ctx, opts...)
 	if err != nil {
 		return nil, err
@@ -132,17 +152,21 @@ func (a *Agent) Audit(ctx context.Context, sql string, opts ...RequestOption) (*
 	return a.optimizer.Analyze(dbCtx, sql)
 }
 
-// AnalyzeAST analyzes the given SQL without connecting to the database.
-func (a *Agent) AnalyzeAST(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
+// AnalyzeStatic analyzes SQL text without querying database metadata or
+// executing EXPLAIN. Its result contains AST-provable Issues but no
+// NativeExplain or WhatIf evaluation. The context is accepted for symmetry with
+// connected entry points but is not consumed by the current synchronous parser.
+func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	_ = ctx
 
-	return a.optimizer.AnalyzeAST(
+	return a.optimizer.AnalyzeStatic(
 		sql,
 		a.resolveLanguage(opts...),
 		optimizer.WithAnalyzeCatalog(a.catalog),
 	)
 }
 
+// InvalidateTableInfoCache removes the sampled metadata entry for one table.
 func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
 	if a == nil || a.tableCache == nil {
 		return
@@ -150,6 +174,7 @@ func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
 	a.tableCache.InvalidateTable(schemaName, tableName)
 }
 
+// InvalidateTableCacheAll removes all cached metadata levels for one table.
 func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
 	if a == nil || a.tableCache == nil {
 		return
@@ -163,6 +188,9 @@ func (a *Agent) newDBContext(ctx context.Context, opts ...RequestOption) (*db.DB
 	dbCtx.Language = a.resolveLanguage(opts...)
 	dbCtx.Schema = a.opts.schema
 	dbCtx.SetLocaleCatalog(a.catalog)
+	if a.optimizationCache != nil {
+		dbCtx.SetContextKV(cost.OptimizationCacheContextKey, a.optimizationCache)
+	}
 
 	// 如果未显式设置 charset/collation，则从 schema 获取
 	if a.opts.charset != "" {
@@ -222,9 +250,12 @@ func buildLocaleCatalog(options *agentOptions) (*sqli18n.Catalog, error) {
 	return catalog, nil
 }
 
-// SQLExplainResult represents the result of an SQL explain
+// SQLExplainResult contains normalized rows returned by traditional EXPLAIN.
 type SQLExplainResult struct {
-	SQL               string                 `json:"sql"`
-	ExplainRowHeaders []string               `json:"explainRowHeaders"`
-	ExplainRows       []optimizer.ExplainRow `json:"explainRows"`
+	// SQL is the original statement supplied by the caller.
+	SQL string `json:"sql"`
+	// ExplainRowHeaders contains localized column labels for ExplainRows.
+	ExplainRowHeaders []string `json:"explainRowHeaders"`
+	// ExplainRows contains normalized native EXPLAIN rows in execution order.
+	ExplainRows []optimizer.ExplainRow `json:"explainRows"`
 }

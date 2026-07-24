@@ -1299,6 +1299,7 @@ func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
 
 	// Find lower bound frequency
 	if lowerBound != nil {
+		lowerFound := false
 		for i, bucket := range hist.Buckets {
 			if compareValues(lowerBound, bucket.UpperBound) <= 0 {
 				var prevFreq float64
@@ -1314,13 +1315,19 @@ func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
 					fraction := estimateFractionInBucket(lowerBound, bucket.LowerBound, bucket.UpperBound)
 					lowerFreq = prevFreq + bucketFreq*fraction
 				}
+				lowerFound = true
 				break
 			}
+		}
+		if !lowerFound {
+			// Lower bound is beyond the histogram maximum: no rows remain.
+			lowerFreq = hist.Buckets[len(hist.Buckets)-1].Frequency
 		}
 	}
 
 	// Find upper bound frequency
 	if upperBound != nil {
+		upperFound := false
 		for i, bucket := range hist.Buckets {
 			if compareValues(upperBound, bucket.UpperBound) <= 0 {
 				var prevFreq float64
@@ -1335,10 +1342,11 @@ func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
 					fraction := estimateFractionInBucket(upperBound, bucket.LowerBound, bucket.UpperBound)
 					upperFreq = prevFreq + bucketFreq*fraction
 				}
+				upperFound = true
 				break
 			}
 		}
-		if upperFreq == 0 && len(hist.Buckets) > 0 {
+		if !upperFound && compareValues(upperBound, hist.Buckets[len(hist.Buckets)-1].UpperBound) > 0 {
 			// Upper bound beyond histogram range
 			upperFreq = hist.Buckets[len(hist.Buckets)-1].Frequency
 		}
@@ -1423,10 +1431,11 @@ func estimateRangeWithMinMax(lower, upper, minVal, maxVal any) float64 {
 	}
 
 	if upperFloat <= lowerFloat {
-		// Minimum selectivity: 0.001 (0.1%)
-		// Rationale: Even for upper <= lower, we return a small
-		// positive selectivity to avoid division by zero.
-		return 0.001
+		// The requested range does not overlap the sampled min/max.
+		// Callers clamp the resulting row estimate to one row, matching
+		// MySQL's non-zero records_in_range floor without inventing 0.1%
+		// of a large table.
+		return 0
 	}
 
 	selectivity := (upperFloat - lowerFloat) / totalRange

@@ -3,6 +3,8 @@ package db
 import (
 	"fmt"
 	"math"
+	"sort"
+	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
@@ -204,6 +206,12 @@ func calculateIndexStatistics(indexName string, columns []string, tableStats *Ta
 	if indexStats.Selectivity > 1.0 {
 		indexStats.Selectivity = 1.0
 	}
+	indexStats.ClusterFactor, indexStats.ClusterFactorValid = estimateIndexClusterFactor(columns, tableStats.PageSamples)
+	if strings.EqualFold(indexName, "PRIMARY") {
+		indexStats.IsPrimary = true
+		indexStats.ClusterFactor = 0
+		indexStats.ClusterFactorValid = true
+	}
 
 	// TreeHeight = ceil(log(IndexPages) / log(avgFanout))
 	// Assume an average B+Tree fan-out of ~100 for non-leaf (internal) pages.
@@ -315,8 +323,9 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 			}
 		}
 
-		// Create a set to store distinct prefix combinations
-		distinctSet := make(map[string]struct{})
+		// Count prefix combinations so unseen values can be estimated from
+		// sample coverage rather than by multiplying distinct/page by pages.
+		prefixFrequencies := make(map[string]int)
 
 		// Iterate through all sampled rows
 		for _, page := range pageSamples {
@@ -339,13 +348,13 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 				if allColsPresent {
 					// Construct composite key: "val1|val2|val3"
 					key := strings.Join(keyParts, "|")
-					distinctSet[key] = struct{}{}
+					prefixFrequencies[key]++
 				}
 			}
 		}
 
 		// Observed distinct count in sampled data
-		observedDistinct := int64(len(distinctSet))
+		observedDistinct := int64(len(prefixFrequencies))
 
 		// Calculate theoretical maximum cardinality for this prefix
 		// by multiplying individual column cardinalities
@@ -364,15 +373,9 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 			theoreticalMax = totalRows
 		}
 
-		// Apply MySQL's extrapolation formula:
-		// estimated_cardinality = observed_distinct * (total_pages / sampled_pages)
-		//
-		// IMPORTANT: When sampledPages >= totalPages, we have sampled the entire table
-		// (or more), so the observed distinct count is the actual count.
-		// Only extrapolate when sampledPages < totalPages.
-		//
-		// SATURATION CHECK: If observedDistinct is close to theoreticalMax (>= 80%),
-		// the sample has likely seen all possible combinations. Don't extrapolate.
+		// Saturated low-cardinality prefixes are exact. Otherwise use the same
+		// coverage estimator as column statistics; linear page scaling badly
+		// overestimates repeated composite keys.
 		isSaturated := float64(observedDistinct) >= float64(theoreticalMax)*0.8
 		if sampledPages >= totalPages || isSaturated {
 			// Full or over-sampling, or saturated: use observed count directly
@@ -382,8 +385,10 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 				estimatedCard = theoreticalMax
 			}
 		} else {
-			// Partial sampling: extrapolate to full table
-			estimatedCard = observedDistinct * totalPages / sampledPages
+			estimatedCard = estimateDistinctFromSampleFrequencies(prefixFrequencies, totalRows)
+			if estimatedCard > theoreticalMax {
+				estimatedCard = theoreticalMax
+			}
 		}
 
 		// Cap at total rows (can't have more distinct values than rows)
@@ -420,6 +425,7 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 	if indexStats.Selectivity > 1.0 {
 		indexStats.Selectivity = 1.0
 	}
+	indexStats.ClusterFactor, indexStats.ClusterFactorValid = estimateIndexClusterFactor(columns, pageSamples)
 
 	// Estimate index pages using calculated entries per page based on index column sizes
 	avgEntriesPerPage := estimateIndexEntriesPerPage(columns, pageSamples)
@@ -439,6 +445,89 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 	}
 
 	return indexStats
+}
+
+type sampledIndexLocation struct {
+	key  string
+	page int
+}
+
+// estimateIndexClusterFactor estimates the correlation between index-key order
+// and physical page order. It deliberately uses only sampled page identities;
+// when the sample cannot distinguish at least two pages the value is unknown.
+func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64, bool) {
+	if len(columns) == 0 || len(pages) == 0 {
+		return 0, false
+	}
+	locations := make([]sampledIndexLocation, 0)
+	distinctPages := make(map[int]struct{})
+	for pagePosition, page := range pages {
+		if page == nil {
+			continue
+		}
+		pageNumber := page.PageNumber
+		if pageNumber == 0 {
+			pageNumber = pagePosition + 1
+		}
+		for _, row := range page.Rows {
+			parts := make([]string, 0, len(columns))
+			complete := true
+			for _, column := range columns {
+				value, ok := row[column]
+				if !ok {
+					value, ok = row[strings.ToLower(column)]
+				}
+				if !ok {
+					complete = false
+					break
+				}
+				parts = append(parts, sortableSampleValue(value))
+			}
+			if complete {
+				locations = append(locations, sampledIndexLocation{key: strings.Join(parts, "\x00"), page: pageNumber})
+				distinctPages[pageNumber] = struct{}{}
+			}
+		}
+	}
+	if len(locations) < 3 || len(distinctPages) < 2 {
+		return 0, false
+	}
+	sort.SliceStable(locations, func(i, j int) bool {
+		if locations[i].key == locations[j].key {
+			return locations[i].page < locations[j].page
+		}
+		return locations[i].key < locations[j].key
+	})
+	transitions := 0
+	for i := 1; i < len(locations); i++ {
+		if locations[i].page != locations[i-1].page {
+			transitions++
+		}
+	}
+	ideal := len(distinctPages) - 1
+	worst := len(locations) - 1
+	if worst <= ideal {
+		return 0, true
+	}
+	factor := float64(transitions-ideal) / float64(worst-ideal)
+	return math.Max(0, math.Min(factor, 1)), true
+}
+
+func sortableSampleValue(value any) string {
+	text := fmt.Sprint(value)
+	if raw, ok := value.([]byte); ok {
+		text = string(raw)
+	}
+	if number, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
+		bits := math.Float64bits(number)
+		if bits&(uint64(1)<<63) != 0 {
+			bits = ^bits
+		} else {
+			bits ^= uint64(1) << 63
+		}
+		return fmt.Sprintf("n:%016x", bits)
+	}
+	return "s:" + text
 }
 
 // estimateIndexEntriesPerPageFromColumnStats calculates entries per page using column statistics

@@ -1,0 +1,171 @@
+{
+  "format_version": 1,
+  "case": "left_join_preserves_outer_rows",
+  "before": {
+    "plan_digest": "bccf71beb14aa772",
+    "startup_cost": 10250,
+    "total_cost": 1010260.25,
+    "output_rows": 1000,
+    "rows_examined": 100100,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "table u cardinality uses heuristic predicate estimates",
+      "table o cardinality uses heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "LEFT_OUTER_JOIN",
+      "startup_cost": 10250,
+      "run_cost": 1000010.25,
+      "total_cost": 1010260.25,
+      "output_rows": 1000,
+      "cost_rows": 10000000,
+      "rows_examined": 100100,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "algorithm": "HASH_JOIN",
+        "inner_table": "o",
+        "null_extended_rows": 0,
+        "predicates": [
+          "u.id=o.user_id"
+        ],
+        "preserved_table": "u",
+        "residuals": []
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10.25,
+          "total_cost": 10.25,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 100000,
+          "cost_rows": 100000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "o",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "3bc61cc94c15be40",
+    "startup_cost": 7.732892,
+    "total_cost": 188.482892,
+    "output_rows": 1000,
+    "rows_examined": 1100,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_user_id"
+    ],
+    "warnings": [
+      "table u cardinality uses heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "LEFT_OUTER_JOIN",
+      "startup_cost": 7.732892,
+      "run_cost": 180.75,
+      "total_cost": 188.482892,
+      "output_rows": 1000,
+      "cost_rows": 1000,
+      "rows_examined": 1100,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [
+        "orders.idx_orders_user_id"
+      ],
+      "details": {
+        "algorithm": "BKA",
+        "inner_table": "o",
+        "null_extended_rows": 0,
+        "predicates": [
+          "u.id=o.user_id"
+        ],
+        "preserved_table": "u",
+        "residuals": []
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10.25,
+          "total_cost": 10.25,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "MULTI_RANGE_READ",
+          "startup_cost": 0.25,
+          "run_cost": 170.5,
+          "total_cost": 170.75,
+          "output_rows": 1000,
+          "cost_rows": 1000,
+          "rows_examined": 1000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "parameterized_by": [
+              "u.id"
+            ]
+          },
+          "used_indexes": [
+            "orders.idx_orders_user_id"
+          ],
+          "details": {
+            "alias": "o",
+            "batch_count": 1,
+            "batch_rows": 100,
+            "constant_keys": [],
+            "index_used": "idx_orders_user_id",
+            "matched_prefix": 1,
+            "mrr_page_cost_source": "engine_cost+buffer_pool",
+            "mrr_pages": 18,
+            "rows_per_lookup": 10,
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

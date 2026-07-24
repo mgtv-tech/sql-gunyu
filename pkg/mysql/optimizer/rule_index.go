@@ -130,7 +130,7 @@ func classifyCNFs(pt *explain.VirtualTable, tableInfo *db.TableInfo,
 
 // handleHintScenario 处理索引提示场景
 // 对每个 hint 做三路代价比较: costWithHint / costWithoutHint / costWithNewIndex
-// 决策结果附带 CostComparison，量化 hint 对查询代价的影响
+// 决策结果生成结构化候选，由整查询 what-if 统一量化 hint 对查询代价的影响
 func handleHintScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, hints []*indexHintInfo, allIndexes []*db.VirtualIndex) []*Issue {
 
@@ -145,7 +145,8 @@ func handleHintScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		hintIndexes := filterIndexes(allIndexes, hint, hint.HintType == parser.IndexHintForce)
 		var costWithHint *cost.QueryCost
 		if len(hintIndexes) > 0 {
-			costWithHint = evaluateCostWithIndexes(ctx, hintIndexes, pt, tableInfo, false)
+			costWithHint = evaluateCostWithIndexes(ctx, hintIndexes, pt, tableInfo,
+				hint.HintType == parser.IndexHintForce)
 		}
 
 		// Step 2: costWithoutHint — 用全部索引（优化器自由选择）

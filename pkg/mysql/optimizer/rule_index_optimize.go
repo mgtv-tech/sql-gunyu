@@ -477,8 +477,7 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 // 1. 按每个 conjunct 生成候选索引（快速代价估算）
 // 2. 去重、前缀剪枝、贪心集合覆盖
 // 3. quickValidateCandidate 快速筛选有价值的候选
-// 4. evaluateCombinedCandidates 将所有候选一起做完整代价评估
-// 5. 对通过校验的候选生成建议
+// 4. 对通过校验的候选生成建议；完整收益由 WhatIf 统一评估
 func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, allCNFs []*explain.Conjunct, existingIndexes []*db.VirtualIndex) []*Issue {
 
@@ -508,33 +507,12 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		return warnings
 	}
 
-	// Phase 2: 组合代价评估 — 将所有候选索引与现有索引一起评估
-	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
-	if combinedCost == nil || combinedCost.TotalCost <= 0 {
-		return warnings
-	}
-
-	// Phase 3: 用组合代价与 per-table baseline 做整体校验
-	// 不再提前中断，低效建议会在 buildIndexSuggestion 中被标记为低优先级
-	improvement := float64(0)
-	baselineCost := computeTableBaselineCost(ctx, pt, tableInfo)
-	if baselineCost != nil && baselineCost.TotalCost > 0 {
-		improvement = improvementPercent(baselineCost.TotalCost, combinedCost.TotalCost)
-	}
-
-	// Phase 4: 为每个候选生成建议
+	// Phase 2: 为每个候选生成建议。局部访问路径成本不再用于 CREATE INDEX
+	// 的展示或优先级；WhatIf 会对完整 SQL 和候选组合重新优化。
 	tableNameO := pt.GetRealNameO()
 	var issues []*Issue
 
-	for i, c := range passed {
-		if i >= len(newVIndexes) {
-			break
-		}
-
-		c.QueryCost = combinedCost
-		c.vIndex = newVIndexes[i]
-		c.eliminatesFS = !combinedCost.NeedsSorting
-
+	for _, c := range passed {
 		issue := &Issue{
 			ID:       nextIssueID("OPT"),
 			Source:   SourceExplain,
@@ -544,12 +522,11 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Clause:   "PLAN",
 			Table:    tableNameO,
 			Message: ctx.Localize(OptBetterIndexFoundMessage, map[string]interface{}{
-				"Table":       tableNameO,
-				"Improvement": fmt.Sprintf("%.1f", improvement),
+				"Table": tableNameO,
 			}),
 		}
 
-		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
+		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
 		if sug != nil {
 			issue.Suggestions = append(issue.Suggestions, sug)
 		}
@@ -706,43 +683,6 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 	return !allCNFsCoveredWell
 }
 
-// evaluateCombinedCandidates 将所有候选索引与现有索引一起评估，返回组合代价和对应的 VirtualIndex 列表
-// 这样 cost model 可以发现 index merge 等多索引协同的执行计划
-func evaluateCombinedCandidates(ctx *AdvisorContext, candidates []*candidateIndex,
-	pt *explain.VirtualTable, tableInfo *db.TableInfo) (*cost.QueryCost, []*db.VirtualIndex) {
-
-	if len(candidates) == 0 || tableInfo == nil || !tableInfo.HasStats() {
-		return nil, nil
-	}
-
-	tableName := pt.GetRealNameO()
-	existingIndexes := tableInfo.GetVirtualIndexes()
-	allIndexes := make([]*db.VirtualIndex, len(existingIndexes), len(existingIndexes)+len(candidates))
-	copy(allIndexes, existingIndexes)
-
-	var newVIndexes []*db.VirtualIndex
-	for _, c := range candidates {
-		vIndex, err := tableInfo.BuildVirtualIndex(tableName, c.columnNames, false)
-		if err != nil {
-			continue
-		}
-		allIndexes = append(allIndexes, vIndex)
-		newVIndexes = append(newVIndexes, vIndex)
-	}
-
-	if len(newVIndexes) == 0 {
-		return nil, nil
-	}
-
-	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
-	opts := cost.DefaultCostEstimateOptions()
-	opts.PriorVirtualIndex = true
-	opts.IncludeSortGroupCost = true
-
-	qc := cost.EstimateCost80ForNewIndex(ctx.DBCtx, allIndexes, pt, *tim, opts)
-	return qc, newVIndexes
-}
-
 // ==================== 场景 3: 索引提示 ====================
 
 // evaluateCostWithIndexes 用指定的索引集合评估查询代价
@@ -751,10 +691,8 @@ func evaluateCostWithIndexes(ctx *AdvisorContext, indexes []*db.VirtualIndex,
 	priorVirtual bool) *cost.QueryCost {
 
 	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
-	opts := cost.DefaultCostEstimateOptions()
-	opts.IncludeSortGroupCost = true
-	opts.PriorVirtualIndex = priorVirtual
-	return cost.EstimateCost80ForNewIndex(ctx.DBCtx, indexes, pt, *tim, opts)
+	return cost.EstimateBestAccessPathCost(ctx.DBCtx, indexes, pt, *tim,
+		&cost.AccessPathOptions{RequireIndex: priorVirtual})
 }
 
 // filterIndexes 根据 hint 过滤索引列表
@@ -826,13 +764,14 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 				Clause:   "INDEX_HINT",
 				Table:    tableNameO,
 			}
-			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
+			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 			if sug != nil {
 				removeAction := &SugAction{
 					Type:    SugRemoveForce,
 					Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
 				}
 				sug.Actions = append([]*SugAction{removeAction}, sug.Actions...)
+				sug.HintChanges = []SuggestionHintChange{hintRemovalChange(hint)}
 				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, map[string]interface{}{
 					"Indexes": indexNames,
 				})
@@ -859,9 +798,9 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Reason: ctx.Localize(OptSugRemoveForceReason, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
-			Risk:     ctx.Localize(OptSugRemoveForceRisk, nil),
-			Cost:     buildCostComparison(costWithHint, costWithoutHint),
-			Priority: 7,
+			Risk:        ctx.Localize(OptSugRemoveForceRisk, nil),
+			Priority:    7,
+			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
 		issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
 		return []*Issue{issue}
@@ -874,7 +813,6 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		Message: ctx.Localize(OptHintKeepForceMessage, map[string]interface{}{
 			"Indexes": indexNames,
 		}),
-		Cost:     buildCostComparison(costWithoutHint, costWithHint),
 		Priority: 3,
 	}
 	issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
@@ -897,14 +835,14 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 				"Indexes": indexNames,
 			}),
 			Actions: []*SugAction{{
-				Type:    SugRewriteSQL,
+				Type:    SugRemoveIgnore,
 				Message: ctx.Localize(OptSugRemoveIgnoreActionMessage, nil),
 			}},
 			Reason: ctx.Localize(OptSugRemoveIgnoreReason, map[string]interface{}{
 				"Indexes": indexNames,
 			}),
-			Cost:     buildCostComparison(costWithHint, costWithoutHint),
-			Priority: 6,
+			Priority:    6,
+			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
 		issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
 		return []*Issue{issue}
@@ -922,7 +860,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Clause:   "INDEX_HINT",
 			Table:    tableNameO,
 		}
-		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, pt, tableInfo)
+		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 		if sug != nil {
 			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
 				"Indexes": indexNames,
@@ -941,11 +879,51 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		Message: ctx.Localize(OptHintKeepIgnoreMessage, map[string]interface{}{
 			"Indexes": indexNames,
 		}),
-		Cost:     buildCostComparison(costWithoutHint, costWithHint),
 		Priority: 3,
 	}
 	issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
 	return []*Issue{issue}
+}
+
+func hintRemovalChange(hint *indexHintInfo) SuggestionHintChange {
+	if hint == nil {
+		return SuggestionHintChange{}
+	}
+	return SuggestionHintChange{
+		HintID: hint.HintID, Operation: HintChangeRemove,
+		Table: hint.TableNameO, HintType: hintTypeName(hint.HintType),
+		HintScope: hintScopeName(hint.HintScope), IndexNames: append([]string(nil), hint.IndexNames...),
+	}
+}
+
+func hintTypeName(hintType parser.IndexHintType) string {
+	switch hintType {
+	case parser.IndexHintUse:
+		return "USE"
+	case parser.IndexHintIgnore:
+		return "IGNORE"
+	case parser.IndexHintForce:
+		return "FORCE"
+	case parser.IndexHintOrderIndex:
+		return "ORDER_INDEX"
+	case parser.IndexHintNoOrderIndex:
+		return "NO_ORDER_INDEX"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func hintScopeName(scope parser.IndexHintScope) string {
+	switch scope {
+	case parser.IndexHintForJoin:
+		return "JOIN"
+	case parser.IndexHintForOrderBy:
+		return "ORDER_BY"
+	case parser.IndexHintForGroupBy:
+		return "GROUP_BY"
+	default:
+		return "ALL"
+	}
 }
 
 func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, message, detail string, sug *Suggestion) *Issue {
@@ -970,21 +948,6 @@ func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, mes
 	return issue
 }
 
-// buildCostComparison 从优化前后的 QueryCost 构建 CostComparison
-// Improvement > 0 表示 after 比 before 更优（代价降低）
-func buildCostComparison(before, after *cost.QueryCost) *CostComparison {
-	if before == nil || after == nil {
-		return nil
-	}
-	improvement := improvementPercent(before.TotalCost, after.TotalCost)
-	return &CostComparison{
-		Before:      *costSnapshotFromQueryCost(before),
-		After:       *costSnapshotFromQueryCost(after),
-		Improvement: improvement,
-		RowsReduced: rowsReduced(before, after),
-	}
-}
-
 // isSignificantlyBetter 判断 a 的 cost 是否显著优于 b
 // 当 a 相比 b 有 >= minImprovement% 的改善时返回 true
 func isSignificantlyBetter(a, b *cost.QueryCost, minImprovement float64) bool {
@@ -1007,10 +970,9 @@ func improvementPercent(oldCost, newCost float64) float64 {
 // ==================== 辅助函数 ====================
 
 // buildIndexSuggestion 构建索引建议
-// pt 和 tableInfo 用于计算 per-table baseline 代价，避免在 JOIN/子查询中与全局代价混淆
 func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	candidate *candidateIndex, relatedIssue *Issue,
-	pt *explain.VirtualTable, tableInfo *db.TableInfo) *Suggestion {
+	tableInfo *db.TableInfo) *Suggestion {
 
 	if candidate == nil || len(candidate.columnNames) == 0 {
 		return nil
@@ -1061,7 +1023,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 
 	basis := ""
 	if tableInfo != nil {
-		basis = buildIndexBasis(tableInfo, indexCols)
+		basis = buildIndexBasis(ctx.AnalyzeContext, tableInfo, indexCols)
 	}
 
 	sug := &Suggestion{
@@ -1083,46 +1045,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		IndexColumns: indexCols,
 	}
 
-	// 附加代价对比：使用 per-table baseline 而非全局 ctx.CurrentCost，
-	// 避免在 JOIN/子查询中将全局代价与单表代价混淆
-	if candidate.QueryCost != nil && pt != nil && tableInfo != nil {
-		baselineCost := computeTableBaselineCost(ctx, pt, tableInfo)
-		if baselineCost != nil && baselineCost.TotalCost > 0 {
-			improvement := improvementPercent(baselineCost.TotalCost, candidate.QueryCost.TotalCost)
-			reduced := rowsReduced(baselineCost, candidate.QueryCost)
-			before := costSnapshotFromQueryCost(baselineCost)
-			after := costSnapshotFromQueryCost(candidate.QueryCost)
-
-			// 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
-			isLowImprovement := improvement < ctx.Config.MinImprovementPercent
-			if isLowImprovement {
-				markLowImprovementSuggestion(sug, ctx.Catalog, ctx.Language, before, after, improvement, reduced, ctx.Config)
-			}
-
-			sug.Cost = &CostComparison{
-				Before:      *before,
-				After:       *after,
-				Improvement: improvement,
-				RowsReduced: reduced,
-			}
-
-			if improvement >= 100 {
-				sug.Priority = 10
-			}
-		}
-	}
-
 	return sug
-}
-
-// computeTableBaselineCost 计算单表使用现有索引的 baseline 代价
-// 用于 per-table 代价对比，避免全局代价与单表代价混淆
-func computeTableBaselineCost(ctx *AdvisorContext, pt *explain.VirtualTable, tableInfo *db.TableInfo) *cost.QueryCost {
-	if ctx == nil || pt == nil || tableInfo == nil {
-		return nil
-	}
-	existingIndexes := tableInfo.GetVirtualIndexes()
-	return evaluateCostWithIndexes(ctx, existingIndexes, pt, tableInfo, false)
 }
 
 // columnsEqual 比较两个列名切片是否相同

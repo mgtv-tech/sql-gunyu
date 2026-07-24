@@ -27,7 +27,7 @@ func hasDifferentIndexes(candidates []*IndexCandidate) bool {
 // determineIndexMergeType determines whether to use "union" or "sort_union"
 func determineIndexMergeType(candidates []*IndexCandidate) string {
 	for _, c := range candidates {
-		if !isEqualityCondition(c.Condition) {
+		if c == nil || !c.IsEquality {
 			return "sort_union"
 		}
 	}
@@ -129,12 +129,12 @@ func canUseIndexMergeIntersection(left, right *ExprCostResult) bool {
 	}
 
 	for _, c := range left.Indexes {
-		if !isEqualityCondition(c.Condition) {
+		if c == nil || !c.ROREligible {
 			return false
 		}
 	}
 	for _, c := range right.Indexes {
-		if !isEqualityCondition(c.Condition) {
+		if c == nil || !c.ROREligible {
 			return false
 		}
 	}
@@ -166,7 +166,6 @@ func estimateIndexMergeUnionCost(ctx *CostContext, candidates []*IndexCandidate,
 	cost := &QueryCost{
 		AccessMethod:  AccessMethodIndexRangeScan,
 		EstimatedRows: estimatedRows,
-		JoinCosts:     make([]JoinCost, 0),
 	}
 
 	var indexNames []string
@@ -282,17 +281,30 @@ func estimateIndexMergeIntersectionCost(ctx *CostContext, left, right *ExprCostR
 		return nil
 	}
 
+	candidates := make([]*IndexCandidate, 0, len(left.Indexes)+len(right.Indexes))
+	candidates = append(candidates, left.Indexes...)
+	candidates = append(candidates, right.Indexes...)
+	return estimateIndexMergeIntersectionCandidates(ctx, candidates, tableInfo, combinedSelectivity, estimatedRows)
+}
+
+func estimateIndexMergeIntersectionCandidates(ctx *CostContext, candidates []*IndexCandidate, tableInfo *db.TableInfo,
+	combinedSelectivity float64, estimatedRows int64) *QueryCost {
+	if len(candidates) < 2 || tableInfo == nil {
+		return nil
+	}
 	tableRows := tableInfo.GetTableRows()
 	cost := &QueryCost{
 		AccessMethod:  AccessMethodIndexRangeScan,
 		EstimatedRows: estimatedRows,
-		JoinCosts:     make([]JoinCost, 0),
 	}
 
 	var totalIOCost, totalCPUCost float64
 	var indexNames []string
 
-	for _, c := range left.Indexes {
+	for _, c := range candidates {
+		if c == nil || c.Index == nil || !c.ROREligible {
+			return nil
+		}
 		indexNames = append(indexNames, c.Index.Name)
 		branchRows := int64(float64(tableRows) * c.Selectivity)
 		if branchRows < 1 {
@@ -305,28 +317,17 @@ func estimateIndexMergeIntersectionCost(ctx *CostContext, left, right *ExprCostR
 			scanPages = 1
 		}
 		totalIOCost += scanPages * ctx.Cost.IOBlockReadCost
-		totalCPUCost += float64(branchRows) * ctx.Cost.RowEvaluateCost
+		// Intersection scans ordered row identifiers, not full table rows. The
+		// per-entry CPU is therefore closer to key comparison than row evaluation.
+		totalCPUCost += float64(branchRows) * ctx.Cost.KeyCompareCost
 	}
 
-	for _, c := range right.Indexes {
-		indexNames = append(indexNames, c.Index.Name)
-		branchRows := int64(float64(tableRows) * c.Selectivity)
-		if branchRows < 1 {
-			branchRows = 1
-		}
-		totalIOCost += float64(c.Index.Statistics.TreeHeight) * ctx.Cost.MemoryBlockReadCost
-		// 索引叶子页扫描成本（MySQL方式：按页计算）
-		scanPages := math.Ceil(float64(c.Index.Statistics.LeafPages) * c.Selectivity)
-		if scanPages < 1 {
-			scanPages = 1
-		}
-		totalIOCost += scanPages * ctx.Cost.IOBlockReadCost
-		totalCPUCost += float64(branchRows) * ctx.Cost.RowEvaluateCost
+	rowsFromIndexes := int64(0)
+	for _, candidate := range candidates {
+		rowsFromIndexes += int64(math.Max(float64(tableRows)*candidate.Selectivity, 1))
 	}
-
-	leftRows := int64(float64(tableRows) * left.Selectivity)
-	rightRows := int64(float64(tableRows) * right.Selectivity)
-	intersectCost := float64(leftRows+rightRows) * ctx.Cost.KeyCompareCost
+	intersectCost := float64(rowsFromIndexes) * ctx.Cost.KeyCompareCost *
+		(float64(len(candidates)-1) / float64(len(candidates)))
 
 	rowsPerPage := tableInfo.GetRowsPerPage()
 	dataPages := int64(math.Ceil(float64(estimatedRows) / rowsPerPage))
@@ -339,12 +340,57 @@ func estimateIndexMergeIntersectionCost(ctx *CostContext, left, right *ExprCostR
 
 	cost.IndexUsed = fmt.Sprintf("%v", indexNames)
 	cost.indexesUsed = append(cost.indexesUsed, indexNames...)
-	cost.Details = fmt.Sprintf("Index Merge Intersection (MySQL 8.0): %v, %d final rows",
-		indexNames, estimatedRows)
+	cost.Details = fmt.Sprintf("Index Merge Intersection (MySQL 8.0): %v, %d-way, %d final rows",
+		indexNames, len(candidates), estimatedRows)
 
 	cost.Filtered = combinedSelectivity * 100.0
-	cost.RowsExaminedPerScan = leftRows + rightRows
+	cost.RowsExaminedPerScan = rowsFromIndexes
 	cost.RowsProducedPerJoin = estimatedRows
 
+	return cost
+}
+
+// estimateIndexMergeUnionOfIntersections prices an OR whose individual DNF
+// branches may themselves be ROR intersections. MySQL calls this a
+// union-of-intersections plan. Each branch produces rowids; the outer Unique
+// stage performs one de-duplication and one final clustered-row fetch.
+func estimateIndexMergeUnionOfIntersections(ctx *CostContext, branches []*ConjunctCostResult,
+	tableInfo *db.TableInfo, totalSelectivity float64, estimatedRows int64) *QueryCost {
+	if len(branches) < 2 || tableInfo == nil {
+		return nil
+	}
+	var indexNames []string
+	var branchRows int64
+	var branchIO, branchCPU float64
+	for _, branch := range branches {
+		if branch == nil || !branch.CanUseIndex || branch.Cost == nil {
+			return nil
+		}
+		branchRows += maxInt64(branch.Cost.RowsExaminedPerScan, 1)
+		branchIO += branch.Cost.IOCost
+		branchCPU += branch.Cost.CPUCost
+		indexNames = append(indexNames, branch.Cost.indexesUsed...)
+	}
+	if len(indexNames) < 2 {
+		return nil
+	}
+	// Branch intersection costs include their own final row fetch. Remove a
+	// conservative in-memory approximation before charging the single outer fetch.
+	branchIO = math.Max(branchIO-float64(estimatedRows)*ctx.Cost.MemoryBlockReadCost*0.5, 0)
+	uniqueCost := 2 * log2NFact(float64(branchRows)) * ctx.Cost.KeyCompareCost
+	dataPages := secondaryLookupPages(tableInfo, int64(estimatedRows), 0.75)
+	dataCost := pageReadCost(ctx, dataPages, tableInfo.GetDataLength(), tableInfo.GetBufferPoolSize())
+	cost := &QueryCost{
+		AccessMethod: AccessMethodIndexRangeScan, EstimatedRows: estimatedRows,
+		RowsExaminedPerScan: branchRows, RowsProducedPerJoin: estimatedRows,
+		Filtered: totalSelectivity * 100,
+	}
+	cost.IOCost = branchIO + dataCost
+	cost.CPUCost = branchCPU + uniqueCost + float64(estimatedRows)*ctx.Cost.RowEvaluateCost
+	cost.TotalCost = cost.IOCost + cost.CPUCost
+	cost.indexesUsed = uniqueCostStrings(indexNames)
+	cost.IndexUsed = fmt.Sprintf("%v", cost.indexesUsed)
+	cost.Details = fmt.Sprintf("Index Merge Union-of-Intersections (MySQL 8.0): %d branches, indexes=%v, %d final rows",
+		len(branches), cost.indexesUsed, estimatedRows)
 	return cost
 }

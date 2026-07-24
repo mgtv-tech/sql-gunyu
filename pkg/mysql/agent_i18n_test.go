@@ -187,7 +187,7 @@ func TestWithLanguageAliasIsBackwardCompatible(t *testing.T) {
 	}
 }
 
-func TestAgentAnalyzeASTUsesAgentCatalogAndRequestLanguage(t *testing.T) {
+func TestAgentAnalyzeStaticUsesAgentCatalogAndRequestLanguage(t *testing.T) {
 	dir := t.TempDir()
 	translationFile := filepath.Join(dir, "zh.toml")
 	content := `
@@ -209,9 +209,9 @@ other = "Agent AST 自定义提示"
 		catalog:   catalog,
 	}
 
-	result, err := agent.AnalyzeAST(context.Background(), "SELECT * FROM t", WithRequestLanguage("zh"))
+	result, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM t", WithRequestLanguage("zh"))
 	if err != nil {
-		t.Fatalf("AnalyzeAST() error = %v", err)
+		t.Fatalf("AnalyzeStatic() error = %v", err)
 	}
 
 	msg := ""
@@ -222,6 +222,6 @@ other = "Agent AST 自定义提示"
 		}
 	}
 	if msg != "Agent AST 自定义提示" {
-		t.Fatalf("AnalyzeAST() message = %q, want custom translation", msg)
+		t.Fatalf("AnalyzeStatic() message = %q, want custom translation", msg)
 	}
 }

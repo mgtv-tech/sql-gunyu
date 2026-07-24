@@ -1,35 +1,38 @@
 # SQL GunYu
 
-`sql-gunyu` 是一个面向 SQL 审计与优化建议的分析框架。
+**English** | [简体中文](README.zh-CN.md)
 
-当前仓库**已实现 MySQL 适配器**，支持：
-- 基于 `EXPLAIN` 的执行计划分析
-- 基于 AST 的 SQL 规则审计
-- 输出问题列表、严重等级、优化建议（含可执行 SQL）
+`sql-gunyu` is a framework for SQL auditing and optimization recommendations.
 
-后续可按同一模式扩展其他数据库引擎（如 PostgreSQL / TiDB 等）。
+The repository currently provides a **MySQL adapter** with support for:
 
-## 能力概览
+- execution-plan analysis based on `EXPLAIN`;
+- static SQL rule auditing based on the AST;
+- structured issues, severity levels, and optimization suggestions, including executable SQL actions.
 
-- `ExplainSQL`：返回标准 EXPLAIN 行信息（适合展示执行计划）
-- `Audit`：返回完整诊断结果（问题、建议、代价对比等）
-- `AnalyzeAST`：纯静态分析（无需数据库连接）
-- 可配置规则阈值、禁用规则、覆盖严重级别与建议优先级
-- 支持多语言文案（默认英文，可切换中文）
+Additional database engines, such as PostgreSQL and TiDB, can be added through the same adapter model.
 
-## 当前支持
+## Features
 
-- 数据库引擎：MySQL（当前唯一已实现引擎）
-- Go `1.22+`
-- MySQL `5.6+`（`Audit` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）
+- `Explain`: returns normalized EXPLAIN rows for plan visualization.
+- `Analyze`: returns a complete diagnostic report, including issues, suggestions, and cost comparisons.
+- `AnalyzeStatic`: performs static analysis without a database connection.
+- Configurable rule thresholds, disabled rules, severity overrides, and suggestion priorities.
+- Localized diagnostics, with English as the default and Chinese available per request.
 
-## 安装
+## Supported Versions
+
+- Database engine: MySQL, currently the only implemented adapter.
+- Go `1.22+`.
+- MySQL `5.6+`. `Analyze` relies on `EXPLAIN FORMAT=JSON`; MySQL 5.7 or 8.0+ is recommended.
+
+## Installation
 
 ```bash
 go get git.imgo.tv/ft/sql-gunyu
 ```
 
-## 快速开始（MySQL）
+## Quick Start with MySQL
 
 ```go
 package main
@@ -44,7 +47,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	dsn := "root:root@tcp(127.0.0.1:3306)/test?charset=utf8mb4&parseTime=True&loc=Local"
+	dsn := "root:***@tcp(127.0.0.1:3306)/test?charset=utf8mb4&parseTime=True&loc=Local"
 
 	agent, err := mysql.NewAgent(ctx, dsn,
 		mysql.WithDefaultLanguage("en"),
@@ -56,136 +59,212 @@ func main() {
 
 	sql := `SELECT * FROM users WHERE city LIKE '%York%' LIMIT 1000`
 
-	// 1) 执行计划分析
-	exp, err := agent.ExplainSQL(ctx, sql, mysql.WithRequestLanguage("zh"))
+	// 1) Inspect the execution plan.
+	exp, err := agent.Explain(ctx, sql)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("explain headers:", exp.ExplainRowHeaders)
 	fmt.Println("explain rows:", len(exp.ExplainRows))
 
-	// 2) 审计与优化建议
-	result, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
+	// 2) Audit the SQL and generate optimization suggestions.
+	result, err := agent.Analyze(ctx, sql)
 	if err != nil {
 		log.Fatal(err)
 	}
 	for _, issue := range result.Issues {
 		fmt.Printf("[%s] %s: %s\n", issue.Severity.String(), issue.Type, issue.Message)
-		for _, sug := range issue.Suggestions {
-			for _, action := range sug.Actions {
+		for _, suggestion := range issue.Suggestions {
+			for _, action := range suggestion.Actions {
 				fmt.Printf("  -> %s\n", action.SQL)
 			}
 		}
 	}
 
-	// 3) 纯 AST 静态分析（无需数据库连接）
-	astResult, err := agent.AnalyzeAST(ctx, sql, mysql.WithRequestLanguage("zh"))
+	// 3) Run AST-only analysis without accessing the database.
+	staticResult, err := agent.AnalyzeStatic(ctx, sql)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("ast issues:", len(astResult.Issues))
+	fmt.Println("static issues:", len(staticResult.Issues))
 }
 ```
 
-## API 描述
+## API Overview
 
-> 说明：以下 API 为当前的 MySQL 适配器接口（`pkg/mysql`）。
+> The APIs below belong to the current MySQL adapter in `pkg/mysql`.
+>
+> The response models consumed by Swagger UI and code generators are defined in the
+> [OpenAPI 3.0 contract](docs/openapi.yaml). This project is a Go library and does not expose
+> HTTP routes, so the OpenAPI document intentionally has an empty `paths` object.
 
-### 1. 创建 Agent
+### 1. Create an Agent
 
 ```go
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
 ```
 
-- `dsn`：MySQL 连接串，推荐带数据库名（schema）
-- `opts`：可选配置（见下文）
+- `dsn`: a MySQL connection string. Including the database name, or schema, is recommended.
+- `opts`: optional Agent configuration described below.
 
-### 2. 执行计划分析
+The analysis path parses SQL, reads metadata and statistics, and runs `EXPLAIN`. It never executes
+the supplied DML or DDL statement, nor does it execute generated suggestion SQL.
 
-```go
-func (a *Agent) ExplainSQL(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error)
-```
-
-返回：
-- `SQL`：原始 SQL
-- `ExplainRowHeaders`：表头（随语言本地化）
-- `ExplainRows`：每行 EXPLAIN 结果（含 `rows`、`type`、`extra` 等诊断信息）
-
-### 3. SQL 审计（核心）
+### 2. Inspect an Execution Plan
 
 ```go
-func (a *Agent) Audit(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error)
 ```
 
-返回核心字段：
-- `issues`：命中的问题列表（类型、严重级别、定位、说明）
-- `current_cost`：当前执行代价快照
-- `global_cost`：基于建议后的全局代价对比（如可计算）
-- `tables_analyzed`：参与分析的表
+The result contains:
 
-### 4. 纯 AST 静态分析
+- `SQL`: the original SQL statement;
+- `ExplainRowHeaders`: localized column headings;
+- `ExplainRows`: normalized EXPLAIN rows with diagnostics for values such as access type, rows,
+  and extra information.
+
+`Explain` does not run audit rules or what-if optimization.
+
+### 3. Analyze SQL
 
 ```go
-func (a *Agent) AnalyzeAST(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
 ```
 
-说明：
-- 不依赖数据库连接
-- 复用当前 `Agent` 的 catalog 和默认语言
-- 支持通过 `WithRequestLanguage(...)` 覆盖单次响应语言
+The main response fields are:
 
-### 5. 释放连接
+- `issues`: detected problems, including type, severity, location, explanation, and suggestions;
+- `native_explain`: the native MySQL `EXPLAIN FORMAT=JSON` baseline, including root query cost and
+  per-table access facts;
+- `what_if`: baseline and candidate predictions in one internal `WHOLE_QUERY` cost space;
+- `tables_analyzed`: physical tables included in the analysis.
+
+`what_if.baseline` and `what_if.candidate` always use the same internal model and unit. Prefer the
+relative values in `what_if.change`: `cost_ratio`, `cost_reduction_percent`,
+`predicted_speedup_ratio`, and `rows_reduced_percent`.
+
+`native_explain.query_cost` belongs to the database's native cost model. Its absolute value must not
+be compared with `what_if.baseline.total_cost` or `what_if.candidate.total_cost`.
+
+Key `what_if` fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | Whether evaluation completed and whether a candidate improved on the baseline. Do not interpret zero-valued estimates for `NOT_EVALUABLE_*` states. |
+| `scope` | Currently always `WHOLE_QUERY`, covering the complete statement rather than a single table access path. |
+| `confidence` | A 0..1 model-quality indicator, not the probability that the query will run faster. |
+| `model` | The internal cost-model identity and unit shared by baseline and candidate. |
+| `baseline` | The internal planner's best complete plan under current indexes and SQL hint constraints. |
+| `candidate` | The best complete plan after selected virtual indexes or hint changes; the baseline is retained when no candidate wins. |
+| `change` | Relative cost and examined-row changes derived only from the internal baseline and candidate. |
+| `alignment` | Structural validation between the internal baseline and native EXPLAIN; it affects confidence but never converts cost units. |
+| `plan_changed` | Whether the baseline and candidate physical-plan summaries differ. |
+| `selected_suggestions` | Stable suggestion IDs retained by whole-query search. |
+| `used_suggested_indexes` | Virtual indexes actually used by the candidate plan; unused suggestions are excluded. |
+| `constraint_changes` | Selected structured SQL index-hint removals. |
+| `baseline_constraints` / `candidate_constraints` | Deterministic fingerprints of the two hint-constraint spaces; compare them only for equality. |
+| `warnings` / `unsupported` | Conditions that reduce confidence and query structures the internal model cannot cover. |
+| `trace` | Candidate search, plan, statistics, validation, and cache diagnostics when `EnableOptimizationTrace` is enabled. |
+
+Baseline and candidate plan fields:
+
+| Field | Meaning |
+|---|---|
+| `total_cost` | Internal cumulative model cost for producing the complete result. |
+| `startup_cost` | Internal work before the root emits its first row or first batch; it excludes protocol, network, driver buffering, and client receive time. |
+| `output_rows` | Estimated rows emitted by the root. A semantics-preserving index optimization should not change it. |
+| `rows_examined` | Accumulated modeled row-processing work across the complete plan, not one MySQL table node's `rows_examined_per_scan`. |
+| `plan_digest` / `root_operator` | Internal physical-plan fingerprint and root operator. |
+| `access_method` / `index_used` | Compact summary of the first leaf access. Use the trace for complete multi-table access paths. |
+| `needs_sorting` | Whether the summarized plan path includes a required sort. |
+
+`Suggestion` does not expose local per-suggestion cost estimates. The expected whole-query effect of
+index and hint changes for the current SQL instance is reported only through `what_if` with
+`WHOLE_QUERY` scope. Internal access-path costs are used for plan enumeration and diagnostics, not
+as a separate public benefit metric.
+
+`what_if` models `USE INDEX`, `FORCE INDEX`, and `IGNORE INDEX`, including `FOR JOIN`,
+`FOR ORDER BY`, and `FOR GROUP BY`, as plan constraints. Hint-removal suggestions and virtual-index
+candidates enter the same scenario search. `constraint_changes` records selected hint changes, while
+`baseline_constraints` and `candidate_constraints` identify the two constraint spaces.
+
+Single-table ORDER BY and GROUP BY physical properties can participate in index selection. Final
+sorting and aggregation for multi-table queries remain subject to the internal whole-query planner's
+modeling precision.
+
+### 4. Run Static Analysis
+
+```go
+func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+```
+
+- Does not require a database connection.
+- Reuses the Agent's catalog and default language.
+- Supports per-call language overrides through `WithRequestLanguage(...)`.
+- Reports only facts that can be proven from the SQL AST; it does not return native EXPLAIN facts or
+  a what-if evaluation.
+
+### 5. Close the Agent
 
 ```go
 func (a *Agent) Close()
 ```
 
-## Option 配置项
+`Close` releases the optimization cache, table-information cache, and database connection resources.
 
-- `mysql.WithDefaultLanguage(lang string)`：设置 Agent 默认语言
-- `mysql.WithLanguage(lang string)`：兼容别名（不推荐，新代码请使用 `WithDefaultLanguage`）
-- `mysql.WithTranslationFiles(files ...string)`：在内置 `common+mysql` 文案之后追加加载翻译文件（Agent 级隔离，可覆盖内置文案）
-- `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`：注入外部构建的 catalog（完全接管 Agent 的文案来源）
-- `mysql.WithSchema(schema string)`：显式指定 schema（DSN 无 DBName 时建议设置）
-- `mysql.WithCharset(charset string)`：覆盖字符集
-- `mysql.WithCollation(collation string)`：覆盖排序规则
-- `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
-- `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
-- `mysql.WithRequestLanguage(lang string)`：覆盖单次 `ExplainSQL` / `Audit` 的响应语言
+## Agent Options
 
-## 自定义规则与阈值
+- `mysql.WithDefaultLanguage(lang string)`: sets the Agent's default language.
+- `mysql.WithLanguage(lang string)`: deprecated compatibility alias for `WithDefaultLanguage`.
+- `mysql.WithTranslationFiles(files ...string)`: loads Agent-scoped translation files after built-in
+  common and MySQL catalogs; later files can override built-in messages.
+- `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`: injects a prebuilt catalog and fully controls the
+  Agent's message source.
+- `mysql.WithSchema(schema string)`: explicitly sets the schema when the DSN has no database name.
+- `mysql.WithCharset(charset string)`: overrides the character set.
+- `mysql.WithCollation(collation string)`: overrides the collation.
+- `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`: overrides optimizer thresholds and
+  behavior.
+- `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`: configures the process-wide layered
+  table statistics cache.
+- `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`: configures the process-wide
+  what-if plan cache and optional persistence path.
+- `mysql.WithRequestLanguage(lang string)`: overrides the response language for one `Explain`,
+  `Analyze`, or `AnalyzeStatic` call.
+
+## Custom Rules and Thresholds
 
 ```go
 cfg := optimizer.DefaultOptimizeConfig()
 cfg.MaxSQLLength = 4096
 cfg.MaxWhereInItems = 50
 cfg.DisabledRules = map[string]bool{
-	"sql_style.select_star": true, // 示例：关闭某条规则
+	"sql_style.select_star": true, // Disable this rule.
 }
 
 agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 ```
 
-说明：
-- 规则总表见 [docs/sql_rules.md](docs/sql_rules.md)
-- `DisabledRules` 支持按规则名禁用
+- See [docs/sql_rules.md](docs/sql_rules.md) for the rule catalog.
+- `DisabledRules` accepts stable rule names.
 
-## 多语言说明
+## Localization
 
-`mysql.NewAgent(...)` 默认会创建 **Agent 级隔离 catalog**，并自动加载：
-- `locales/common/*.toml`
-- `locales/mysql/*.toml`
+`mysql.NewAgent(...)` creates an isolated catalog for each Agent and automatically loads:
 
-因此未显式传入 `WithLocaleCatalog(...)` 时，也支持中英文切换：
+- `locales/common/*.toml`;
+- `locales/mysql/*.toml`.
+
+English is the default. A request can override the language without creating another Agent:
 
 ```go
 agent, err := mysql.NewAgent(ctx, dsn, mysql.WithDefaultLanguage("en"))
 
-resultZH, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("zh"))
-resultEN, err := agent.Audit(ctx, sql, mysql.WithRequestLanguage("en"))
+resultEN, err := agent.Analyze(ctx, sql)
+resultZH, err := agent.Analyze(ctx, sql, mysql.WithRequestLanguage("zh"))
 ```
 
-若你希望多个 Agent 共享同一个 catalog（例如限制加载语言、统一注入自定义文件），再显式构建并注入：
+To share one catalog between multiple Agents, build and inject it explicitly:
 
 ```go
 catalog, err := sqlgunyu.NewCatalog(
@@ -199,15 +278,14 @@ agent, err := mysql.NewAgent(ctx, dsn,
 )
 ```
 
-说明：
-- `sqlgunyu.NewCatalog(...)` 会按 `common -> 方言 -> 自定义覆盖` 的顺序加载
-- 可以让多个 `Agent` 共享同一个 catalog
-- 多语言场景不需要为每种语言创建一个 `Agent`
-- 真正输出哪种语言，在单次请求里通过 `WithRequestLanguage(...)` 决定
-- 如果请求未指定语言，则回退到 `WithDefaultLanguage(...)`，最后回退英文
-- 若语言未命中翻译，会回退到内置英文文案
+- `sqlgunyu.NewCatalog(...)` loads messages in `common -> dialect -> custom override` order.
+- Multiple Agents may share one catalog.
+- A multilingual application does not need one Agent per language.
+- `WithRequestLanguage(...)` selects the language for one call.
+- If no request language is provided, the Agent default is used, followed by English.
+- Missing translations fall back to the built-in English message.
 
-兼容用法仍然保留：
+The legacy global-loading API remains available:
 
 ```go
 import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
@@ -216,22 +294,47 @@ _ = locale.LoadTranslateFile("locales/common/zh.toml")
 _ = locale.LoadTranslateFile("locales/mysql/zh.toml")
 ```
 
-但这属于全局共享加载方式，不推荐在多 Agent / 多租户场景继续使用
+Global loading is not recommended for multi-Agent or multi-tenant applications.
 
-## 常见问题
+## Testing
 
-### 1. 必须连数据库吗？
+Use the Makefile as the shared local and CI entry point:
 
-- `ExplainSQL` / `Audit` 都需要数据库连接（会执行 EXPLAIN）
-- 若只做纯 AST 静态分析，优先使用 `agent.AnalyzeAST(...)`
-- `optimizer.NewOptimizer().AnalyzeAST(...)` 属于底层高级接口；若需要多语言 catalog，可传 `optimizer.WithAnalyzeCatalog(...)`
+```bash
+make ci
+make test-golden
+make test-fixtures
+make test-race
+```
 
-### 2. DSN 没带库名会怎样？
+`make ci` is offline-only. MySQL-backed regressions are opt-in and require
+disposable schemas:
 
-- 建议在 DSN 中指定 DBName，或通过 `WithSchema` 指定
-- 否则未带 schema 的 SQL 可能无法正确获取表元信息
+```bash
+make mysql-init
+make test-mysql
+make test-shadow
+```
 
-### 3. 为什么没有建议 SQL？
+See `tests/mysql/README.md` for DSN variables, fixture boundaries, and real-DB
+safety notes.
 
-- 部分问题仅做风险提示，不一定生成可执行动作
-- 可从 `issue.message/detail` 先定位问题，再结合业务落地优化
+## FAQ
+
+### Is a database connection required?
+
+- `Explain` and `Analyze` require a connection because they run EXPLAIN.
+- Use `agent.AnalyzeStatic(...)` for AST-only analysis without database access.
+- `optimizer.NewOptimizer().AnalyzeStatic(...)` is a lower-level advanced API. Pass
+  `optimizer.WithAnalyzeCatalog(...)` when a localized catalog is required.
+
+### What happens if the DSN has no database name?
+
+- Include a database name in the DSN or set it with `WithSchema`.
+- Without a schema, unqualified table names may not resolve to the correct metadata.
+
+### Why does an issue have no suggested SQL action?
+
+- Some issues are risk notices and do not have a safe executable action.
+- Use `issue.message` and `issue.detail` to understand the finding before applying a business-specific
+  optimization.

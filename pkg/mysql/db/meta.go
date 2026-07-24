@@ -217,6 +217,11 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		ColumnMap:     collections.NewMap[string, *TableColumnMeta](),
 	}
 
+	meta.Partitions, err = GetPartitionMeta(ctx, db, schema, table)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get partition metadata: %w", err)
+	}
+
 	meta.Columns, err = GetTableColumnMeta(ctx, db, schema, table)
 	if err != nil {
 		return nil, err
@@ -232,6 +237,59 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 	meta.Indexes = indexMetaMap
 
 	return meta, nil
+}
+
+// GetPartitionMeta returns named partitions only. For a non-partitioned table
+// information_schema.PARTITIONS exposes a row whose PARTITION_NAME is NULL;
+// that row is intentionally omitted.
+func GetPartitionMeta(ctx context.Context, db *gorm.DB, schema, table string) ([]*PartitionMeta, error) {
+	type partitionMeta struct {
+		PartitionName        sql.NullString `db:"PARTITION_NAME"`
+		PartitionMethod      sql.NullString `db:"PARTITION_METHOD"`
+		PartitionExpression  sql.NullString `db:"PARTITION_EXPRESSION"`
+		PartitionDescription sql.NullString `db:"PARTITION_DESCRIPTION"`
+		PartitionOrdinal     sql.NullInt64  `db:"PARTITION_ORDINAL_POSITION"`
+		SubpartitionName     sql.NullString `db:"SUBPARTITION_NAME"`
+		SubpartitionMethod   sql.NullString `db:"SUBPARTITION_METHOD"`
+		SubpartitionExpr     sql.NullString `db:"SUBPARTITION_EXPRESSION"`
+		SubpartitionOrdinal  sql.NullInt64  `db:"SUBPARTITION_ORDINAL_POSITION"`
+		TableRows            sql.NullInt64  `db:"TABLE_ROWS"`
+		DataLength           sql.NullInt64  `db:"DATA_LENGTH"`
+		IndexLength          sql.NullInt64  `db:"INDEX_LENGTH"`
+	}
+
+	var rows []*partitionMeta
+	query := `SELECT PARTITION_NAME, PARTITION_METHOD, PARTITION_EXPRESSION,
+		PARTITION_DESCRIPTION, PARTITION_ORDINAL_POSITION,
+		SUBPARTITION_NAME, SUBPARTITION_METHOD, SUBPARTITION_EXPRESSION, SUBPARTITION_ORDINAL_POSITION, TABLE_ROWS,
+		DATA_LENGTH, INDEX_LENGTH
+		FROM information_schema.PARTITIONS
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+		ORDER BY PARTITION_ORDINAL_POSITION`
+	if err := db.WithContext(ctx).Raw(query, schema, table).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	result := make([]*PartitionMeta, 0, len(rows))
+	for _, row := range rows {
+		if row == nil || !row.PartitionName.Valid || row.PartitionName.String == "" {
+			continue
+		}
+		result = append(result, &PartitionMeta{
+			Name:                   row.PartitionName.String,
+			Method:                 row.PartitionMethod.String,
+			Expression:             row.PartitionExpression.String,
+			Description:            row.PartitionDescription.String,
+			OrdinalPosition:        int(row.PartitionOrdinal.Int64),
+			SubpartitionName:       row.SubpartitionName.String,
+			SubpartitionMethod:     row.SubpartitionMethod.String,
+			SubpartitionExpression: row.SubpartitionExpr.String,
+			SubpartitionOrdinal:    int(row.SubpartitionOrdinal.Int64),
+			Rows:                   row.TableRows.Int64,
+			DataLength:             row.DataLength.Int64,
+			IndexLength:            row.IndexLength.Int64,
+		})
+	}
+	return result, nil
 }
 
 func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta, error) {

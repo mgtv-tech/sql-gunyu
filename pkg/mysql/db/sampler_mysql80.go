@@ -544,13 +544,11 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 		}
 
 		// Calculate statistics (similar to 5.7 but with histogram enhancement)
-		pageDistinctCounts := make([]int, 0, len(pageSamples))
 		totalNulls := 0
-		globalDistinct := make(map[string]bool)
+		globalFrequencies := make(map[string]int)
 		var minVal, maxVal interface{}
 
 		for _, page := range pageSamples {
-			pageDistinct := make(map[string]bool)
 			pageNulls := 0
 
 			for _, row := range page.Rows {
@@ -561,8 +559,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 				}
 
 				valStr := fmt.Sprintf("%v", val)
-				pageDistinct[valStr] = true
-				globalDistinct[valStr] = true
+				globalFrequencies[valStr]++
 
 				if minVal == nil {
 					minVal = val
@@ -577,37 +574,25 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 				}
 			}
 
-			pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
 			totalNulls += pageNulls
 		}
 
-		// MySQL 8.0 improved cardinality estimation
-		// Use histogram if available for better accuracy
-		if histogram != nil && len(histogram.Buckets) > 0 {
-			// Estimate based on histogram buckets
-			totalDistinct := 0
-			for _, bucket := range histogram.Buckets {
-				totalDistinct += bucket.DistinctCount
-			}
-			// Scale to full table
-			colStats.DistinctCount = int64(math.Round(float64(totalDistinct) *
-				float64(totalPages) / float64(sampledPages)))
-		} else {
-			// Fallback to 5.7 algorithm
-			sumDistinct := 0
-			for _, count := range pageDistinctCounts {
-				sumDistinct += count
-			}
-			if sampledPages > 0 {
-				avgDistinctPerPage := float64(sumDistinct) / float64(sampledPages)
-				estimatedDistinct := avgDistinctPerPage * float64(totalPages)
-				colStats.DistinctCount = int64(math.Round(estimatedDistinct))
-			}
+		// Extrapolating "distinct values per page" linearly makes any repeated
+		// high-cardinality column look unique. Estimate unseen values from sample
+		// coverage instead; this behaves like MySQL's sampled n_diff_pfx stats:
+		// saturated enum domains stay small, repeated foreign keys converge to
+		// their domain size, and truly unique columns approach the row count.
+		totalRows := totalPages * rowsPerPage
+		colStats.DistinctCount = estimateDistinctFromSampleFrequencies(globalFrequencies, totalRows)
+		if col.DataTypeClass == ColumnDataTypeInt {
+			colStats.DistinctCount = adjustDistinctForDenseIntegerRange(
+				colStats.DistinctCount, int64(len(globalFrequencies)), minVal, maxVal, totalRows,
+			)
 		}
 
 		// Bounds checking
-		if colStats.DistinctCount < int64(len(globalDistinct)) {
-			colStats.DistinctCount = int64(len(globalDistinct))
+		if colStats.DistinctCount < int64(len(globalFrequencies)) {
+			colStats.DistinctCount = int64(len(globalFrequencies))
 		}
 		if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
 			colStats.DistinctCount = (totalPages * rowsPerPage)
@@ -657,4 +642,103 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 	}
 
 	return stats, histograms
+}
+
+// estimateDistinctFromSampleFrequencies uses the Good-Turing sample coverage
+// (1 - singleton/sample_rows) with a Chao-style fallback. It is deliberately
+// bounded by totalRows because index cardinality cannot exceed table rows.
+func estimateDistinctFromSampleFrequencies(frequencies map[string]int, totalRows int64) int64 {
+	observed := int64(len(frequencies))
+	if observed == 0 || totalRows <= 0 {
+		return observed
+	}
+	var sampledRows, singletons, doubletons int64
+	for _, frequency := range frequencies {
+		sampledRows += int64(frequency)
+		switch frequency {
+		case 1:
+			singletons++
+		case 2:
+			doubletons++
+		}
+	}
+	if sampledRows <= 0 || sampledRows >= totalRows || singletons == 0 {
+		return minInt64DB(observed, totalRows)
+	}
+
+	coverage := 1 - float64(singletons)/float64(sampledRows)
+	estimate := float64(observed)
+	if coverage > 0.01 {
+		estimate = math.Max(estimate, float64(observed)/coverage)
+	}
+	if doubletons > 0 {
+		chao := float64(observed) + float64(singletons*singletons)/(2*float64(doubletons))
+		estimate = math.Max(estimate, chao)
+	} else {
+		// A sample consisting almost entirely of singletons is indistinguishable
+		// from a unique column; let the table-row bound provide the safe limit.
+		estimate = float64(totalRows)
+	}
+	if estimate > float64(totalRows) {
+		estimate = float64(totalRows)
+	}
+	return int64(math.Max(math.Round(estimate), float64(observed)))
+}
+
+func minInt64DB(left, right int64) int64 {
+	if left < right {
+		return left
+	}
+	return right
+}
+
+func adjustDistinctForDenseIntegerRange(estimate, observed int64, minValue, maxValue any, totalRows int64) int64 {
+	minimum, minOK := integerSampleValue(minValue)
+	maximum, maxOK := integerSampleValue(maxValue)
+	if !minOK || !maxOK || maximum < minimum || estimate <= 0 {
+		return estimate
+	}
+	domain := maximum - minimum + 1
+	if domain <= 0 || domain > totalRows {
+		return estimate
+	}
+	// Treat the sampled min/max range as a dense-domain correction only when at
+	// least half the integer domain was observed and the coverage estimate is of
+	// the same order. This corrects repeated dense foreign keys without turning
+	// sparse identifiers into a contiguous domain.
+	if observed*2 < domain {
+		return estimate
+	}
+	ratio := float64(domain) / float64(estimate)
+	if ratio >= 0.5 && ratio <= 1.5 {
+		return domain
+	}
+	return estimate
+}
+
+func integerSampleValue(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int:
+		return int64(v), true
+	case int8:
+		return int64(v), true
+	case int16:
+		return int64(v), true
+	case int32:
+		return int64(v), true
+	case int64:
+		return v, true
+	case uint:
+		return int64(v), uint64(v) <= math.MaxInt64
+	case uint8:
+		return int64(v), true
+	case uint16:
+		return int64(v), true
+	case uint32:
+		return int64(v), true
+	case uint64:
+		return int64(v), v <= math.MaxInt64
+	default:
+		return 0, false
+	}
 }

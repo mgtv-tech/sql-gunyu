@@ -1,0 +1,160 @@
+{
+  "format_version": 1,
+  "case": "correlated_exists_first_match",
+  "before": {
+    "plan_digest": "2596e94560a9f8c9",
+    "startup_cost": 11750,
+    "total_cost": 11765.25,
+    "output_rows": 100,
+    "rows_examined": 100100,
+    "confidence": 0.55,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates",
+      "JOIN inner table o has no parameterized index path"
+    ],
+    "root": {
+      "operator": "SEMI_JOIN",
+      "startup_cost": 11750,
+      "run_cost": 15.25,
+      "total_cost": 11765.25,
+      "output_rows": 100,
+      "cost_rows": 0,
+      "rows_examined": 100100,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "build_rows": 10000,
+        "location": "WHERE",
+        "strategy": "HASH_SEMI_JOIN"
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10.25,
+          "total_cost": 10.25,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 10000,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "o",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "253d619fe295dbce",
+    "startup_cost": 0.25,
+    "total_cost": 360.25,
+    "output_rows": 100,
+    "rows_examined": 200,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_user_id"
+    ],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "FIRST_MATCH",
+      "startup_cost": 0.25,
+      "run_cost": 360,
+      "total_cost": 360.25,
+      "output_rows": 100,
+      "cost_rows": 100,
+      "rows_examined": 200,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [
+        "orders.idx_orders_user_id"
+      ],
+      "details": {
+        "executions": 100,
+        "location": "WHERE",
+        "strategy": "FIRST_MATCH"
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10.25,
+          "total_cost": 10.25,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "PARAMETERIZED_INDEX_LOOKUP",
+          "startup_cost": 0.25,
+          "run_cost": 3.25,
+          "total_cost": 3.5,
+          "output_rows": 10,
+          "cost_rows": 10,
+          "rows_examined": 10,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "parameterized_by": [
+              "u.id"
+            ]
+          },
+          "used_indexes": [
+            "orders.idx_orders_user_id"
+          ],
+          "details": {
+            "access_method": "ref",
+            "alias": "o",
+            "constant_keys": [
+              "user_id"
+            ],
+            "index_used": "idx_orders_user_id",
+            "local_predicates_covered": true,
+            "matched_prefix": 1,
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

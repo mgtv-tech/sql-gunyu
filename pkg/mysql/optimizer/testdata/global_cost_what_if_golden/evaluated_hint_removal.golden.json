@@ -1,0 +1,70 @@
+{
+  "issues": [],
+  "sql": "SELECT id FROM orders FORCE INDEX (idx_status) WHERE status = 1 AND user_id = 42",
+  "tables_analyzed": [
+    "orders"
+  ],
+  "what_if": {
+    "alignment": {
+      "attempted": true,
+      "matched": false,
+      "reasons": [
+        "internal baseline access method ref differs from MySQL ALL"
+      ]
+    },
+    "baseline": {
+      "access_method": "ref",
+      "index_used": "idx_status",
+      "output_rows": 5,
+      "plan_digest": "b55324b0bae3e101",
+      "root_operator": "INDEX_SCAN",
+      "rows_examined": 50000,
+      "startup_cost": 250,
+      "total_cost": 5250
+    },
+    "baseline_constraints": "ec74bac00322efb34cce877b2f8377d6a30ceade559974137e549f310bc9d028",
+    "candidate": {
+      "access_method": "ref",
+      "index_used": "idx_user",
+      "output_rows": 5,
+      "plan_digest": "6ab9030aac1517ab",
+      "root_operator": "INDEX_SCAN",
+      "rows_examined": 10,
+      "startup_cost": 0.29375,
+      "total_cost": 2.9375
+    },
+    "change": {
+      "cost_ratio": 0.00056,
+      "cost_reduction_percent": 99.944048,
+      "predicted_speedup_ratio": 1787.234043,
+      "rows_reduced_percent": 99.98
+    },
+    "confidence": 0.55,
+    "constraint_changes": [
+      {
+        "hint_id": "hint_7ff9d8d58aea26e8",
+        "hint_scope": "ALL",
+        "hint_type": "FORCE",
+        "index_names": [
+          "idx_status"
+        ],
+        "operation": "REMOVE",
+        "table": "orders"
+      }
+    ],
+    "model": {
+      "name": "SQL_GUNYU_INTERNAL",
+      "unit": "INTERNAL_COST_UNIT"
+    },
+    "plan_changed": true,
+    "scope": "WHOLE_QUERY",
+    "selected_suggestions": [
+      "SUG_REMOVE_FORCE"
+    ],
+    "status": "EVALUATED_IMPROVED",
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates",
+      "internal baseline access method ref differs from MySQL ALL"
+    ]
+  }
+}

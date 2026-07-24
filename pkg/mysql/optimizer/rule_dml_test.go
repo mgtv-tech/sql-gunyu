@@ -99,6 +99,19 @@ func TestDMLRuleUpdateDeleteNoWhereNotTriggeredWhenHasWhere(t *testing.T) {
 	}
 }
 
+func TestDMLRuleUpdateDeleteNoWhereNotTriggeredForJoinedDMLWithWhere(t *testing.T) {
+	for _, sql := range []string{
+		"UPDATE users u JOIN orders o ON u.id = o.user_id SET u.name = 'active' WHERE o.id = 1",
+		"DELETE u FROM users u JOIN orders o ON u.id = o.user_id WHERE o.id = 1",
+	} {
+		ctx := newDMLTestContext(t, sql, nil)
+		result := (&DMLRule{}).Analyze(ctx)
+		if hasIssue(result.Issues, IssueUpdateDeleteNoWhere) {
+			t.Fatalf("did not expect issue type %s for joined DML with WHERE: %s", IssueUpdateDeleteNoWhere, sql)
+		}
+	}
+}
+
 func TestDMLRuleUpdateDeleteNoWhereCanBeDisabled(t *testing.T) {
 	ctx := newDMLTestContext(t, "DELETE FROM users", map[string]bool{
 		"dml.update_delete_no_where": true,

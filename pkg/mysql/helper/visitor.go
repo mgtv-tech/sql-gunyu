@@ -143,9 +143,9 @@ func (t *TableNameWhereVisitor) Enter(node ast.Node) (ast.Node, bool) {
 		}
 
 		ts := ExtractTableNodeFromJoin(stmt.From.TableRefs)
-		if len(ts) > 0 {
+		for _, table := range ts {
 			t.Tables = append(t.Tables, TableWhereInfo{
-				Tables:    ts,
+				Tables:    []*ast.TableSource{table},
 				WhereExpr: stmt.Where,
 			})
 		}
@@ -154,9 +154,9 @@ func (t *TableNameWhereVisitor) Enter(node ast.Node) (ast.Node, bool) {
 			return node, false
 		}
 		ts := ExtractTableNodeFromJoin(stmt.TableRefs.TableRefs)
-		if len(ts) > 0 {
+		for _, table := range ts {
 			t.Tables = append(t.Tables, TableWhereInfo{
-				Tables:    ts,
+				Tables:    []*ast.TableSource{table},
 				WhereExpr: stmt.Where,
 			})
 		}
@@ -165,26 +165,21 @@ func (t *TableNameWhereVisitor) Enter(node ast.Node) (ast.Node, bool) {
 			return node, false
 		}
 		ts := ExtractTableNodeFromJoin(stmt.TableRefs.TableRefs)
-		if len(ts) > 0 {
+		for _, table := range ts {
 			t.Tables = append(t.Tables, TableWhereInfo{
-				Tables:    ts,
+				Tables:    []*ast.TableSource{table},
 				WhereExpr: stmt.Where,
 			})
 		}
 
 	case *ast.SetOprStmt:
 		if stmt.SelectList == nil || len(stmt.SelectList.Selects) == 0 {
-			return node, true
-		}
-		if !t.ContainsSubquery {
-			for _, selectStmt := range stmt.SelectList.Selects {
-				selectStmt.Accept(t)
-			}
+			return node, false
 		}
 	default:
 		return node, false
 	}
-	return node, !t.ContainsSubquery
+	return node, false
 }
 
 func (t *TableNameWhereVisitor) Leave(in ast.Node) (out ast.Node, ok bool) {

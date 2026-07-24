@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -43,6 +44,41 @@ func NewDBContextWithTableCache(ctx context.Context, db *gorm.DB, tableCache *Ta
 		kvCache:     collections.NewMap[string, any](),
 		tableCache:  tableCache,
 		Version:     *GetMySQLVersion(ctx, db),
+	}
+}
+
+// InvalidateTableInfo removes cached metadata, statistics, and samples for one
+// table from both the request-local cache and the optional shared table cache.
+// Callers that execute DDL or ANALYZE TABLE must invalidate before collecting
+// table information again so cost and what-if evaluation cannot observe a
+// stale physical design or stale statistics.
+func (ctx *DBContext) InvalidateTableInfo(schemaName, tableName string) {
+	if ctx == nil {
+		return
+	}
+	schemaName = strings.TrimSpace(schemaName)
+	tableName = strings.TrimSpace(tableName)
+	if schemaName == "" || tableName == "" {
+		return
+	}
+	if ctx.schemaCache != nil {
+		for _, schemaKey := range ctx.schemaCache.Keys() {
+			if !strings.EqualFold(schemaKey, schemaName) {
+				continue
+			}
+			schema := ctx.schemaCache.Get(schemaKey)
+			if schema == nil || schema.tables == nil {
+				continue
+			}
+			for _, tableKey := range schema.tables.Keys() {
+				if strings.EqualFold(tableKey, tableName) {
+					schema.tables.Delete(tableKey)
+				}
+			}
+		}
+	}
+	if ctx.tableCache != nil {
+		ctx.tableCache.InvalidateTableAll(schemaName, tableName)
 	}
 }
 
@@ -130,6 +166,14 @@ func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInf
 		if info != nil {
 			if info.updated.Add(time.Hour).After(time.Now()) && info.info != nil {
 				if tableInfoSatisfiesDetail(info.info, detail) {
+					if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
+						if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil &&
+							cached.Stats != nil && len(cached.Stats.PageSamples) > 0 {
+							info.info = cached
+							info.updated = time.Now()
+							return cached, nil
+						}
+					}
 					return info.info, nil
 				}
 
@@ -226,9 +270,9 @@ func tableInfoSatisfiesDetail(info *TableInfo, detail tableInfoDetail) bool {
 	case tableInfoDetailBase:
 		return tableInfoHasBaseMetadata(info)
 	case tableInfoDetailStats:
-		return tableInfoHasBaseMetadata(info) && info.Stats != nil
+		return info.Meta != nil && info.Stats != nil
 	case tableInfoDetailSamples:
-		return tableInfoHasBaseMetadata(info) && info.Stats != nil && len(info.Stats.PageSamples) > 0
+		return info.Meta != nil && info.Stats != nil && len(info.Stats.PageSamples) > 0
 	default:
 		return false
 	}

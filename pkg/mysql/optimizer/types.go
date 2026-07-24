@@ -286,6 +286,7 @@ const (
 	SugDropIndex      SuggestionType = "DROP_INDEX"
 	SugCoveringIndex  SuggestionType = "COVERING_INDEX"
 	SugRemoveForce    SuggestionType = "REMOVE_FORCE_INDEX"
+	SugRemoveIgnore   SuggestionType = "REMOVE_IGNORE_INDEX"
 	SugChangeForce    SuggestionType = "CHANGE_FORCE_INDEX"
 	SugRewriteSQL     SuggestionType = "REWRITE_SQL"
 	SugChangeDataType SuggestionType = "CHANGE_DATA_TYPE"
@@ -298,42 +299,204 @@ type SugAction struct {
 	Message string         `json:"message"` // 操作说明
 }
 
-// CostSnapshot 单次代价快照
-type CostSnapshot struct {
-	TotalCost    float64 `json:"total_cost"`
-	IOCost       float64 `json:"io_cost"`
-	CPUCost      float64 `json:"cpu_cost"`
-	Rows         int64   `json:"rows"`
-	Filtered     float64 `json:"filtered"`
-	AccessMethod string  `json:"access_method"`
-	IndexUsed    string  `json:"index_used"`
-	NeedsSorting bool    `json:"needs_sorting"`
-	SortCost     float64 `json:"sort_cost"`
+// HintChangeOperation identifies a supported structured query-hint mutation.
+type HintChangeOperation string
+
+const (
+	HintChangeRemove HintChangeOperation = "REMOVE"
+)
+
+// SuggestionHintChange is structured, internal metadata for a query-hint
+// rewrite. Whole-query what-if evaluation consumes this effect directly instead
+// of parsing a localized message or generic REWRITE_SQL action.
+type SuggestionHintChange struct {
+	HintID     string
+	Operation  HintChangeOperation
+	Table      string
+	HintType   string
+	HintScope  string
+	IndexNames []string
 }
 
-// CostComparison 代价对比（优化前后）
-type CostComparison struct {
-	Before      CostSnapshot `json:"before"`
-	After       CostSnapshot `json:"after"`
-	Improvement float64      `json:"improvement"`  // 性能提升百分比 (old/new - 1)*100，无上限
-	RowsReduced float64      `json:"rows_reduced"` // 扫描行数降低百分比 (0-100)
+// WhatIfStatus describes whether whole-query what-if evaluation
+// completed and how the selected candidate compared with the baseline.
+type WhatIfStatus string
+
+const (
+	// StatusEvaluatedImproved means search found and retained a candidate whose
+	// internal whole-query cost is lower than the baseline cost.
+	StatusEvaluatedImproved WhatIfStatus = "EVALUATED_IMPROVED"
+	// StatusEvaluatedNoChange means candidate mutations were retained but the
+	// resulting internal total cost is effectively equal to the baseline.
+	StatusEvaluatedNoChange WhatIfStatus = "EVALUATED_NO_CHANGE"
+	// StatusEvaluatedBaselineBest means evaluation succeeded but no candidate
+	// beat the baseline, so Candidate contains the retained baseline plan.
+	StatusEvaluatedBaselineBest WhatIfStatus = "EVALUATED_BASELINE_BEST"
+	// StatusNotEvaluableNoCandidate means no supported index or hint mutation was
+	// available for whole-query evaluation.
+	StatusNotEvaluableNoCandidate WhatIfStatus = "NOT_EVALUABLE_NO_CANDIDATE"
+	// StatusNotEvaluableUnsupported means the statement shape cannot currently be
+	// represented by the internal logical or physical planner.
+	StatusNotEvaluableUnsupported WhatIfStatus = "NOT_EVALUABLE_UNSUPPORTED_SQL"
+	// StatusNotEvaluableStats means required metadata, statistics, or a valid
+	// modeled plan was unavailable.
+	StatusNotEvaluableStats WhatIfStatus = "NOT_EVALUABLE_STATS"
+)
+
+// WhatIfScope identifies the portion of the SQL statement covered by a
+// cost comparison.
+type WhatIfScope string
+
+const (
+	// ScopeWholeQuery means Baseline and Candidate include the complete statement,
+	// including joins, subqueries, sorting, grouping, and other modeled operators.
+	ScopeWholeQuery WhatIfScope = "WHOLE_QUERY"
+)
+
+// PlanTrace is a compact model-plan summary included in optimization traces.
+type PlanTrace struct {
+	// PlanDigest identifies the traced internal physical plan.
+	PlanDigest string `json:"plan_digest,omitempty"`
+	// RootOperator names the root of the traced plan.
+	RootOperator string `json:"root_operator,omitempty"`
+	// TotalCost is the complete internal cost of the traced plan.
+	TotalCost float64 `json:"total_cost,omitempty"`
+	// OutputRows is the root cardinality estimate.
+	OutputRows int64 `json:"output_rows,omitempty"`
+	// RowsExamined is accumulated modeled row-processing work.
+	RowsExamined int64 `json:"rows_examined,omitempty"`
+}
+
+// DesignTrace records one physical-design scenario considered by global search.
+type DesignTrace struct {
+	// DesignFingerprint identifies the hypothetical index and hint mutation set.
+	DesignFingerprint string `json:"design_fingerprint,omitempty"`
+	// SuggestionIDs lists suggestions represented by this design.
+	SuggestionIDs []string `json:"suggestion_ids,omitempty"`
+	// UsedIndexes lists hypothetical indexes actually used by the resulting plan.
+	UsedIndexes []string `json:"used_indexes,omitempty"`
+	// PlanDigest identifies the plan produced for this design.
+	PlanDigest string `json:"plan_digest,omitempty"`
+	// TotalCost is that plan's internal whole-query cost.
+	TotalCost float64 `json:"total_cost,omitempty"`
+	// Valid reports whether the design produced a usable plan estimate.
+	Valid bool `json:"valid"`
+	// Selected reports whether this design won the global search.
+	Selected bool `json:"selected,omitempty"`
+	// Reason explains invalidity, rejection, or other search disposition.
+	Reason string `json:"reason,omitempty"`
+}
+
+// RejectedPlan explains why an evaluated physical design was not selected.
+type RejectedPlan struct {
+	// DesignFingerprint identifies the rejected physical-design scenario.
+	DesignFingerprint string `json:"design_fingerprint,omitempty"`
+	// SuggestionIDs lists suggestions included in the rejected scenario.
+	SuggestionIDs []string `json:"suggestion_ids,omitempty"`
+	// PlanDigest identifies the rejected internal plan.
+	PlanDigest string `json:"plan_digest,omitempty"`
+	// TotalCost is the rejected plan's internal whole-query cost.
+	TotalCost float64 `json:"total_cost,omitempty"`
+	// Reason explains why the plan did not win, such as higher cost or unused
+	// candidate indexes.
+	Reason string `json:"reason,omitempty"`
+}
+
+// StatsTrace identifies the strongest statistics source available for a table.
+type StatsTrace struct {
+	// Table is the normalized physical table name.
+	Table string `json:"table"`
+	// Source identifies the strongest statistics evidence used for the table.
+	Source string `json:"source"`
+	// Confidence is the 0..1 quality score assigned to that evidence.
+	Confidence float64 `json:"confidence,omitempty"`
+	// Version fingerprints the table statistics snapshot used for optimization.
+	Version string `json:"version,omitempty"`
+}
+
+// ValidationTrace records structural validation between the modeled baseline
+// and the native EXPLAIN plan.
+type ValidationTrace struct {
+	// Attempted reports whether baseline structural validation was possible.
+	Attempted bool `json:"attempted"`
+	// Matched reports whether every supported structural check passed.
+	Matched bool `json:"matched"`
+	// Reasons lists unavailable inputs or failed structural checks.
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// ConstraintChangeTrace describes a structured query-hint mutation selected by
+// the global search.
+type ConstraintChangeTrace struct {
+	// HintID is the stable identity of the parsed SQL index hint.
+	HintID string `json:"hint_id,omitempty"`
+	// Operation is the selected structured mutation, currently REMOVE.
+	Operation string `json:"operation,omitempty"`
+	// Table identifies the relation whose hint is changed.
+	Table string `json:"table,omitempty"`
+	// HintType identifies USE INDEX, FORCE INDEX, or IGNORE INDEX.
+	HintType string `json:"hint_type,omitempty"`
+	// HintScope identifies JOIN, ORDER BY, or GROUP BY applicability.
+	HintScope string `json:"hint_scope,omitempty"`
+	// IndexNames lists indexes referenced by the original hint.
+	IndexNames []string `json:"index_names,omitempty"`
+}
+
+// CacheTrace reports optimization-cache activity for one analysis request.
+type CacheTrace struct {
+	// Hits and Misses aggregate all optimization-cache lookups.
+	Hits   int64 `json:"hits"`
+	Misses int64 `json:"misses"`
+	// Entries is the number of cache entries visible after this analysis.
+	Entries int `json:"entries"`
+	// PlanHits and PlanMisses count complete plan-cache lookups.
+	PlanHits   int64 `json:"plan_hits,omitempty"`
+	PlanMisses int64 `json:"plan_misses,omitempty"`
+	// AccessPathHits and AccessPathMisses count leaf access-path lookups.
+	AccessPathHits   int64 `json:"access_path_hits,omitempty"`
+	AccessPathMisses int64 `json:"access_path_misses,omitempty"`
+	// CardinalityHits and CardinalityMisses count row-estimate lookups.
+	CardinalityHits   int64 `json:"cardinality_hits,omitempty"`
+	CardinalityMisses int64 `json:"cardinality_misses,omitempty"`
+	// Version identifies the cache-key schema and model revision.
+	Version string `json:"version,omitempty"`
+}
+
+// OptimizationTrace exposes optional diagnostic detail about candidate search,
+// plan validation, statistics, and cache behavior.
+type OptimizationTrace struct {
+	// CandidateDesigns records every physical-design scenario retained for trace
+	// reporting, including validity and selection state.
+	CandidateDesigns []DesignTrace `json:"candidate_designs,omitempty"`
+	// BaselinePlan summarizes the current-design internal plan.
+	BaselinePlan PlanTrace `json:"baseline_plan"`
+	// SelectedPlan summarizes the winning candidate or retained baseline plan.
+	SelectedPlan PlanTrace `json:"selected_plan"`
+	// RejectedPlans explains why other valid or invalid scenarios did not win.
+	RejectedPlans []RejectedPlan `json:"rejected_plans,omitempty"`
+	// StatsSources records the statistics evidence used per physical table.
+	StatsSources []StatsTrace `json:"stats_sources,omitempty"`
+	// Validation mirrors BaselineAlignment with trace-local diagnostics.
+	Validation ValidationTrace `json:"validation"`
+	// Cache reports optimization-cache activity for this request.
+	Cache CacheTrace `json:"cache"`
 }
 
 // Suggestion 优化建议
 type Suggestion struct {
-	ID       string          `json:"id"`
-	IssueID  string          `json:"issue_id"`
-	Table    string          `json:"table"`
-	Message  string          `json:"message"`
-	Basis    string          `json:"basis"`
-	Actions  []*SugAction    `json:"actions"` // Action是AND关系
-	Reason   string          `json:"reason"`
-	Risk     string          `json:"risk"`
-	Cost     *CostComparison `json:"cost"`
-	Priority int             `json:"priority"`
+	ID       string       `json:"id"`
+	IssueID  string       `json:"issue_id"`
+	Table    string       `json:"table"`
+	Message  string       `json:"message"`
+	Basis    string       `json:"basis"`
+	Actions  []*SugAction `json:"actions"` // Action是AND关系
+	Reason   string       `json:"reason"`
+	Risk     string       `json:"risk"`
+	Priority int          `json:"priority"`
 
 	// 内部使用，不序列化
-	IndexColumns []string `json:"-"` // 建议索引的列（用于 cost verify）
+	IndexColumns []string               `json:"-"` // 建议索引的列（用于整查询 what-if 物理设计候选）
+	HintChanges  []SuggestionHintChange `json:"-"`
 }
 
 // HasIndexAction 检查是否包含索引相关操作
@@ -369,13 +532,21 @@ type RuleResult struct {
 	Issues []*Issue // 诊断出的问题
 }
 
-// OptimizeResult SQL 优化分析报告
+// OptimizeResult is the complete SQL analysis report. NativeExplain describes
+// the database's current plan, while WhatIf compares hypothetical designs in a
+// separate internal cost space; their absolute costs are intentionally not
+// interchangeable.
 type OptimizeResult struct {
-	SQL            string          `json:"sql"`
-	Issues         []*Issue        `json:"issues"`
-	CurrentCost    *CostSnapshot   `json:"current_cost"`
-	GlobalCost     *CostComparison `json:"global_cost,omitempty"` // 基于所有建议新索引的全局代价对比
-	TablesAnalyzed []string        `json:"tables_analyzed"`
+	// SQL is the original statement supplied by the caller.
+	SQL string `json:"sql"`
+	// Issues contains stable semantic diagnostics and their candidate actions.
+	Issues []*Issue `json:"issues"`
+	// NativeExplain separates native MySQL plan facts from internal model costs.
+	NativeExplain *NativeExplainBaseline `json:"native_explain,omitempty"`
+	// WhatIf is the canonical whole-query comparison in one internal cost space.
+	WhatIf *WhatIfEvaluation `json:"what_if,omitempty"`
+	// TablesAnalyzed lists distinct physical relations visited during analysis.
+	TablesAnalyzed []string `json:"tables_analyzed"`
 }
 
 // Sort 按严重程度降序排序 Issues，并按优先级降序排序每个 Issue 下的 Suggestions
@@ -433,18 +604,15 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 		result.Issues = append(result.Issues, issue)
 	}
 
-	// 使用有 cost 数据的那个
-	if a.CurrentCost != nil {
-		result.CurrentCost = a.CurrentCost
+	if a.NativeExplain != nil {
+		result.NativeExplain = a.NativeExplain
 	} else {
-		result.CurrentCost = b.CurrentCost
+		result.NativeExplain = b.NativeExplain
 	}
-
-	// GlobalCost: 优先使用 a 的，b 作为补充
-	if a.GlobalCost != nil {
-		result.GlobalCost = a.GlobalCost
+	if a.WhatIf != nil {
+		result.WhatIf = a.WhatIf
 	} else {
-		result.GlobalCost = b.GlobalCost
+		result.WhatIf = b.WhatIf
 	}
 
 	// 合并 TablesAnalyzed
@@ -517,16 +685,20 @@ func DefaultExplainThresholdConfig() *ExplainThresholdConfig {
 
 // OptimizeConfig 优化器配置
 type OptimizeConfig struct {
-	FullScanRowThreshold  int64   // 全表扫描告警阈值，默认 1000
-	PoorSelectivityRatio  float64 // 选择性差阈值（rows/totalRows），默认 0.3
-	MaxIndexColumns       int     // 建议索引最大列数，默认 5
-	MaxIndexesPerTable    int     // 每表最大索引数警告阈值，默认 8
-	MinImprovementPercent float64 // 最小提升百分比，默认 5.26
-	MinRowsReducedPercent float64 // 本质改善判断：扫描行数降低百分比阈值，默认 30
-	DriverTableRowRatio   float64 // 驱动表行数比告警倍数，默认 10.0
-	MinColumnSelectivity  float64 // 列选择性最低阈值，默认 0.05 (5%)
-	MinTableRows          int64   // 建议索引的最少行数，默认 10000
-	MaxNewIndexesPerTable int     // 每表最多推荐新索引数，默认 3
+	FullScanRowThreshold        int64   // 全表扫描告警阈值，默认 1000
+	PoorSelectivityRatio        float64 // 选择性差阈值（rows/totalRows），默认 0.3
+	MaxIndexColumns             int     // 建议索引最大列数，默认 5
+	MaxIndexesPerTable          int     // 每表最大索引数警告阈值，默认 8
+	MinImprovementPercent       float64 // 最小提升百分比，默认 5.26
+	MinRowsReducedPercent       float64 // 本质改善判断：扫描行数降低百分比阈值，默认 30
+	DriverTableRowRatio         float64 // 驱动表行数比告警倍数，默认 10.0
+	MinColumnSelectivity        float64 // 列选择性最低阈值，默认 0.05 (5%)
+	MinTableRows                int64   // 建议索引的最少行数，默认 10000
+	MaxNewIndexesPerTable       int     // 每表最多推荐新索引数，默认 3
+	MaxGlobalCandidates         int     // 全局成本穷举的候选索引上限，默认 8
+	MaxGlobalDesigns            int     // 全局成本穷举的 Physical Design 上限，默认 4096
+	EnableOptimizationTrace     bool    // 输出候选设计、拒绝方案、统计来源、基线校验和缓存 trace
+	MaxOptimizationTraceEntries int     // trace 中最多保留的候选设计数，默认 128
 
 	MaxJoinTables            int   // JOIN 最大表数量阈值，默认 3
 	MaxGroupByColumnsNotice  int   // GROUP BY 最大列数阈值，默认 3
@@ -565,22 +737,25 @@ type OptimizeConfig struct {
 // DefaultOptimizeConfig 返回默认配置
 func DefaultOptimizeConfig() *OptimizeConfig {
 	return &OptimizeConfig{
-		FullScanRowThreshold:     1000,
-		PoorSelectivityRatio:     0.3,
-		MaxIndexColumns:          5,
-		MaxIndexesPerTable:       8,
-		MinImprovementPercent:    5.26,
-		MinRowsReducedPercent:    30,
-		DriverTableRowRatio:      10.0,
-		MinColumnSelectivity:     0.05,
-		MinTableRows:             10000,
-		MaxNewIndexesPerTable:    3,
-		MaxJoinTables:            3,
-		MaxGroupByColumnsNotice:  3,
-		MaxGroupByColumnsWarning: 5,
-		MaxOrderByColumnsNotice:  3,
-		MaxOrderByColumnsWarning: 5,
-		OrderByMaxColumnLength:   255,
+		FullScanRowThreshold:        1000,
+		PoorSelectivityRatio:        0.3,
+		MaxIndexColumns:             5,
+		MaxIndexesPerTable:          8,
+		MinImprovementPercent:       5.26,
+		MinRowsReducedPercent:       30,
+		DriverTableRowRatio:         10.0,
+		MinColumnSelectivity:        0.05,
+		MinTableRows:                10000,
+		MaxNewIndexesPerTable:       3,
+		MaxGlobalCandidates:         8,
+		MaxGlobalDesigns:            4096,
+		MaxOptimizationTraceEntries: 128,
+		MaxJoinTables:               3,
+		MaxGroupByColumnsNotice:     3,
+		MaxGroupByColumnsWarning:    5,
+		MaxOrderByColumnsNotice:     3,
+		MaxOrderByColumnsWarning:    5,
+		OrderByMaxColumnLength:      255,
 
 		MaxNestedSubqueryDepth: 3,
 		MaxSubqueryCount:       10,

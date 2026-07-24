@@ -1,0 +1,322 @@
+# SQL GunYu
+
+[English](README.md) | **简体中文**
+
+`sql-gunyu` 是一个面向 SQL 审计与优化建议的分析框架。
+
+当前仓库**已实现 MySQL 适配器**，支持：
+
+- 基于 `EXPLAIN` 的执行计划分析
+- 基于 AST 的 SQL 规则审计
+- 输出问题列表、严重等级、优化建议（含可执行 SQL）
+
+后续可按同一模式扩展其他数据库引擎（如 PostgreSQL / TiDB 等）。
+
+## 能力概览
+
+- `Explain`：返回标准 EXPLAIN 行信息（适合展示执行计划）
+- `Analyze`：返回完整诊断结果（问题、建议、代价对比等）
+- `AnalyzeStatic`：纯静态分析（无需数据库连接）
+- 可配置规则阈值、禁用规则、覆盖严重级别与建议优先级
+- 支持多语言文案（默认英文，可切换中文）
+
+## 当前支持
+
+- 数据库引擎：MySQL（当前唯一已实现引擎）
+- Go `1.22+`
+- MySQL `5.6+`（`Analyze` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）
+
+## 安装
+
+```bash
+go get git.imgo.tv/ft/sql-gunyu
+```
+
+## 快速开始（MySQL）
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+)
+
+func main() {
+	ctx := context.Background()
+	dsn := "root:***@tcp(127.0.0.1:3306)/test?charset=utf8mb4&parseTime=True&loc=Local"
+
+	agent, err := mysql.NewAgent(ctx, dsn,
+		mysql.WithDefaultLanguage("en"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agent.Close()
+
+	sql := `SELECT * FROM users WHERE city LIKE '%York%' LIMIT 1000`
+
+	// 1) 执行计划分析
+	exp, err := agent.Explain(ctx, sql, mysql.WithRequestLanguage("zh"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("explain headers:", exp.ExplainRowHeaders)
+	fmt.Println("explain rows:", len(exp.ExplainRows))
+
+	// 2) 审计与优化建议
+	result, err := agent.Analyze(ctx, sql, mysql.WithRequestLanguage("zh"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, issue := range result.Issues {
+		fmt.Printf("[%s] %s: %s\n", issue.Severity.String(), issue.Type, issue.Message)
+		for _, sug := range issue.Suggestions {
+			for _, action := range sug.Actions {
+				fmt.Printf("  -> %s\n", action.SQL)
+			}
+		}
+	}
+
+	// 3) 纯 AST 静态分析（无需数据库连接）
+	astResult, err := agent.AnalyzeStatic(ctx, sql, mysql.WithRequestLanguage("zh"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("ast issues:", len(astResult.Issues))
+}
+```
+
+## API 描述
+
+> 说明：以下 API 为当前的 MySQL 适配器接口（`pkg/mysql`）。
+>
+> 完整的 Go 方法、配置、JSON 字段及兼容性说明见 [公共接口文档](docs/api.md)；
+> 可供 Swagger UI 和代码生成器读取的响应模型见 [OpenAPI 3.0 数据契约](docs/openapi.yaml)。
+> 本项目是 Go 库，不直接提供 HTTP 路由，因此 OpenAPI 的 `paths` 为空。
+
+### 1. 创建 Agent
+
+```go
+func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
+```
+
+- `dsn`：MySQL 连接串，推荐带数据库名（schema）
+- `opts`：可选配置（见下文）
+
+### 2. 执行计划分析
+
+```go
+func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error)
+```
+
+返回：
+
+- `SQL`：原始 SQL
+- `ExplainRowHeaders`：表头（随语言本地化）
+- `ExplainRows`：每行 EXPLAIN 结果（含 `rows`、`type`、`extra` 等诊断信息）
+
+### 3. SQL 审计（核心）
+
+```go
+func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+```
+
+返回核心字段：
+
+- `issues`：命中的问题列表（类型、严重级别、定位、说明）
+- `native_explain`：MySQL `EXPLAIN FORMAT=JSON` 的原生基线，包括根查询成本和逐表访问事实
+- `what_if`：内部模型在同一 `WHOLE_QUERY` 成本空间中的 baseline/candidate 预测
+- `tables_analyzed`：参与分析的表
+
+`what_if.baseline` 与 `what_if.candidate` 始终使用同一内部模型单位。相对收益优先读取
+`what_if.change.cost_ratio`、`cost_reduction_percent`、`predicted_speedup_ratio` 和
+`rows_reduced_percent`。`native_explain.query_cost` 与内部模型不是同一个成本单位，禁止
+和 `what_if.baseline.total_cost` / `candidate.total_cost` 比较绝对大小。
+
+`what_if` 核心字段：
+
+| 字段 | 含义 |
+|---|---|
+| `status` | 是否完成评估，以及候选是否优于基线；`NOT_EVALUABLE_*` 时不要读取成本零值 |
+| `scope` | 当前固定为 `WHOLE_QUERY`，表示覆盖整条 SQL，而不是单表访问路径 |
+| `confidence` | 0..1 的模型质量指标，不是查询变快的概率 |
+| `model` | baseline/candidate 共同使用的内部成本模型和单位 |
+| `baseline` | 当前索引与 Hint 约束下，内部规划器选择的最佳完整计划 |
+| `candidate` | 应用选中的虚拟索引或 Hint 变更后，内部规划器选择的最佳完整计划；无收益时保留 baseline |
+| `change` | 只根据内部 baseline/candidate 计算的相对成本和扫描行数变化 |
+| `alignment` | 内部 baseline 与 MySQL 当前 EXPLAIN 的结构校验结果，只影响可信度，不转换成本单位 |
+| `plan_changed` | baseline/candidate 的物理计划摘要是否不同 |
+| `selected_suggestions` | 整查询搜索最终保留的建议 ID |
+| `used_suggested_indexes` | candidate 计划实际使用的虚拟索引；未使用的建议索引不会列出 |
+| `constraint_changes` | 最终选中的结构化 Hint 删除操作 |
+| `baseline_constraints` / `candidate_constraints` | 两侧 Hint 约束空间的确定性指纹，只建议比较是否相等 |
+| `warnings` / `unsupported` | 降低可信度的条件，以及内部模型无法覆盖的结构 |
+| `trace` | 开启 `EnableOptimizationTrace` 后输出的候选搜索、计划、统计、校验和缓存诊断 |
+
+`baseline` / `candidate` 计划字段：
+
+| 字段 | 含义 |
+|---|---|
+| `total_cost` | 产生完整结果集所需的内部累计模型成本 |
+| `startup_cost` | 根算子向执行器结果输出端产生第一行（批处理算子为首批）前的内部成本；不含协议、网络、驱动缓冲和客户端接收时间 |
+| `output_rows` | 根算子预计输出行数；语义等价的索引优化不应改变它 |
+| `rows_examined` | 全计划累计处理行数，不等同于某个 MySQL 表节点的 `rows_examined_per_scan` |
+| `plan_digest` / `root_operator` | 内部物理计划摘要和根算子 |
+| `access_method` / `index_used` | 第一个叶子访问的简要信息；多表完整访问路径应查看 trace |
+| `needs_sorting` | 对应计划路径是否包含必须执行的排序 |
+
+`Suggestion` 不再输出逐建议局部成本。索引和 Hint 变更对当前 SQL 实例的
+整查询收益统一由 `what_if`（`WHOLE_QUERY`）提供；内部访问路径成本仅用于
+计划枚举和诊断，不作为独立的对外收益口径。
+
+`what_if` 会把 SQL 中的 `USE/FORCE/IGNORE INDEX`（包括 `FOR JOIN`、
+`FOR ORDER BY`、`FOR GROUP BY`）作为独立的计划约束建模。删除 FORCE/IGNORE
+建议会与新增索引候选进入同一轮场景搜索；结果中的 `constraint_changes` 记录
+实际被选中的 hint 变更，`baseline_constraints` / `candidate_constraints` 用于标识
+基线和候选的约束场景。
+当前单表 ORDER/GROUP 物理属性可参与索引选择；多表查询的最终排序、聚合仍受
+内部 whole-query planner 的物理属性建模精度限制。
+
+### 4. 纯 AST 静态分析
+
+```go
+func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error)
+```
+
+说明：
+
+- 不依赖数据库连接
+- 复用当前 `Agent` 的 catalog 和默认语言
+- 支持通过 `WithRequestLanguage(...)` 覆盖单次响应语言
+
+### 5. 释放连接
+
+```go
+func (a *Agent) Close()
+```
+
+## Option 配置项
+
+- `mysql.WithDefaultLanguage(lang string)`：设置 Agent 默认语言
+- `mysql.WithLanguage(lang string)`：兼容别名（不推荐，新代码请使用 `WithDefaultLanguage`）
+- `mysql.WithTranslationFiles(files ...string)`：在内置 `common+mysql` 文案之后追加加载翻译文件（Agent 级隔离，可覆盖内置文案）
+- `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`：注入外部构建的 catalog（完全接管 Agent 的文案来源）
+- `mysql.WithSchema(schema string)`：显式指定 schema（DSN 无 DBName 时建议设置）
+- `mysql.WithCharset(charset string)`：覆盖字符集
+- `mysql.WithCollation(collation string)`：覆盖排序规则
+- `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
+- `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
+- `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`：配置进程级 what-if 计划缓存及可选持久化路径
+- `mysql.WithRequestLanguage(lang string)`：覆盖单次 `Explain` / `Analyze` 的响应语言
+
+## 自定义规则与阈值
+
+```go
+cfg := optimizer.DefaultOptimizeConfig()
+cfg.MaxSQLLength = 4096
+cfg.MaxWhereInItems = 50
+cfg.DisabledRules = map[string]bool{
+	"sql_style.select_star": true, // 示例：关闭某条规则
+}
+
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
+```
+
+说明：
+
+- 规则总表见 [docs/sql_rules.md](docs/sql_rules.md)
+- `DisabledRules` 支持按规则名禁用
+
+## 多语言说明
+
+`mysql.NewAgent(...)` 默认会创建 **Agent 级隔离 catalog**，并自动加载：
+
+- `locales/common/*.toml`
+- `locales/mysql/*.toml`
+
+因此未显式传入 `WithLocaleCatalog(...)` 时，也支持中英文切换：
+
+```go
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithDefaultLanguage("en"))
+
+resultZH, err := agent.Analyze(ctx, sql, mysql.WithRequestLanguage("zh"))
+resultEN, err := agent.Analyze(ctx, sql, mysql.WithRequestLanguage("en"))
+```
+
+若你希望多个 Agent 共享同一个 catalog（例如限制加载语言、统一注入自定义文件），再显式构建并注入：
+
+```go
+catalog, err := sqlgunyu.NewCatalog(
+	sqlgunyu.WithDialects(sqlgunyu.DialectMySQL),
+	sqlgunyu.WithLanguages("en", "zh"),
+)
+
+agent, err := mysql.NewAgent(ctx, dsn,
+	mysql.WithLocaleCatalog(catalog),
+	mysql.WithDefaultLanguage("en"),
+)
+```
+
+说明：
+
+- `sqlgunyu.NewCatalog(...)` 会按 `common -> 方言 -> 自定义覆盖` 的顺序加载
+- 可以让多个 `Agent` 共享同一个 catalog
+- 多语言场景不需要为每种语言创建一个 `Agent`
+- 真正输出哪种语言，在单次请求里通过 `WithRequestLanguage(...)` 决定
+- 如果请求未指定语言，则回退到 `WithDefaultLanguage(...)`，最后回退英文
+- 若语言未命中翻译，会回退到内置英文文案
+
+兼容用法仍然保留：
+
+```go
+import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/locale"
+
+_ = locale.LoadTranslateFile("locales/common/zh.toml")
+_ = locale.LoadTranslateFile("locales/mysql/zh.toml")
+```
+
+但这属于全局共享加载方式，不推荐在多 Agent / 多租户场景继续使用。
+
+## 测试
+
+统一使用 Makefile 作为本地和 CI 入口：
+
+```bash
+make ci
+make test-golden
+make test-fixtures
+make test-race
+```
+
+`make ci` 只运行离线回归。真实 MySQL 回归需要显式配置可丢弃的测试
+schema：
+
+```bash
+make mysql-init
+make test-mysql
+make test-shadow
+```
+
+DSN 变量、fixture 边界和真实库安全说明见 `tests/mysql/README.md`。
+
+## 常见问题
+
+### 1. 必须连数据库吗？
+
+- `Explain` / `Analyze` 都需要数据库连接（会执行 EXPLAIN）
+- 若只做纯静态分析，优先使用 `agent.AnalyzeStatic(...)`
+- `optimizer.NewOptimizer().AnalyzeStatic(...)` 属于底层高级接口；若需要多语言 catalog，可传 `optimizer.WithAnalyzeCatalog(...)`
+
+### 2. DSN 没带库名会怎样？
+
+- 建议在 DSN 中指定 DBName，或通过 `WithSchema` 指定
+- 否则未带 schema 的 SQL 可能无法正确获取表元信息
+
+### 3. 为什么没有建议 SQL？
+
+- 部分问题仅做风险提示，不一定生成可执行动作
+- 可从 `issue.message/detail` 先定位问题，再结合业务落地优化

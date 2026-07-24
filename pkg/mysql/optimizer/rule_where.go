@@ -258,40 +258,27 @@ func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []pars
 				return
 			}
 
-			var val *parser.ValueExpr
-			_, isColL := boe.L.(*parser.ColumnNameExpr)
-			if !isColL {
-				_, isColR := boe.R.(*parser.ColumnNameExpr)
-				if !isColR {
-					return
-				}
-				if v, ok := boe.L.(*parser.ValueExpr); ok {
-					val = v
-				}
-			} else {
-				if v, ok := boe.R.(*parser.ValueExpr); ok {
-					val = v
-				}
+			if boe.Op == parser.OpNullEQ {
+				return
 			}
-			if val != nil {
-				tp := val.GetType()
-				if tp != nil && tp.Tp == parser.TypeNull {
-					issue := &Issue{
-						ID:          nextIssueID("AST"),
-						Source:      SourceAST,
-						Category:    IssueCategorySQLStyle,
-						Type:        IssueWhereCompareNull,
-						Severity:    r.GetSeverity(IssueWhereCompareNull, SeverityWarning),
-						Clause:      "WHERE",
-						ExplainLine: -1,
-						ExprSQL:     "NULL comparison",
-						Message:     ctx.Localize(OptWhereCompareNullMessage, nil),
-						Detail:      ctx.Localize(OptWhereCompareNullDetail, nil),
-					}
-					applyIssueFromExpr(issue, boe.L, "WHERE")
-					applyIssueFromExpr(issue, boe.R, "WHERE")
-					issues = append(issues, issue)
+			hasColumnAndNull := (parser.ExtractColumnNameL(boe.L) != "" && parser.IsNullValue(boe.R)) ||
+				(parser.ExtractColumnNameL(boe.R) != "" && parser.IsNullValue(boe.L))
+			if hasColumnAndNull {
+				issue := &Issue{
+					ID:          nextIssueID("AST"),
+					Source:      SourceAST,
+					Category:    IssueCategorySQLStyle,
+					Type:        IssueWhereCompareNull,
+					Severity:    r.GetSeverity(IssueWhereCompareNull, SeverityWarning),
+					Clause:      "WHERE",
+					ExplainLine: -1,
+					ExprSQL:     "NULL comparison",
+					Message:     ctx.Localize(OptWhereCompareNullMessage, nil),
+					Detail:      ctx.Localize(OptWhereCompareNullDetail, nil),
 				}
+				applyIssueFromExpr(issue, boe.L, "WHERE")
+				applyIssueFromExpr(issue, boe.R, "WHERE")
+				issues = append(issues, issue)
 			}
 		})
 	}

@@ -1,6 +1,7 @@
 package util
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -38,26 +39,25 @@ func (mv *MySQLVersion) IsMariaDB() bool {
 }
 
 // MariaDB : 10.6.18-MariaDB-0ubuntu0.22.04.1-log
-// MySQL   : 8.0.32
+// MySQL   : 8.0.32 or 8.0.45-0ubuntu0.24.04.1
+
+var leadingSemanticVersionPattern = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
 
 func ParseVersion(versionString string) MySQLVersion {
 	var version MySQLVersion
-	if strings.Contains(strings.ToLower(versionString), strings.ToLower("MariaDB")) {
-		vi := strings.Index(versionString, "-")
-		if vi == -1 {
-			return version
-		}
+	versionString = strings.TrimSpace(versionString)
+	if strings.Contains(strings.ToLower(versionString), "mariadb") {
 		version.MySQLDBType = 2
-		versionString = versionString[:vi]
 	}
-	list := strings.Split(versionString, ".")
-	if len(list) == 3 {
-		version.Major, _ = strconv.Atoi(list[0])
-		version.Minor, _ = strconv.Atoi(list[1])
-		version.Patch, _ = strconv.Atoi(list[2])
-		if version.MySQLDBType == 0 {
-			version.MySQLDBType = 1
-		}
+	matches := leadingSemanticVersionPattern.FindStringSubmatch(versionString)
+	if len(matches) != 4 {
+		return version
+	}
+	version.Major, _ = strconv.Atoi(matches[1])
+	version.Minor, _ = strconv.Atoi(matches[2])
+	version.Patch, _ = strconv.Atoi(matches[3])
+	if version.MySQLDBType == 0 {
+		version.MySQLDBType = 1
 	}
 	return version
 }

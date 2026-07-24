@@ -38,6 +38,12 @@ func TestDBContext_GetTableInfoBase_UsesMetadataOnly(t *testing.T) {
 	mock.ExpectQuery("SELECT.*FROM information_schema.tables").
 		WithArgs("test_db", "users").
 		WillReturnRows(tableRows)
+	mock.ExpectQuery("SELECT.*FROM information_schema.PARTITIONS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"PARTITION_NAME", "PARTITION_METHOD", "PARTITION_EXPRESSION", "PARTITION_DESCRIPTION",
+			"PARTITION_ORDINAL_POSITION", "TABLE_ROWS", "DATA_LENGTH", "INDEX_LENGTH",
+		}).AddRow(nil, nil, nil, nil, nil, 10000, 1000000, 500000))
 
 	colRows := sqlmock.NewRows([]string{
 		"TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME",
@@ -95,4 +101,31 @@ func TestDBContext_GetTableInfoBase_UsesMetadataOnly(t *testing.T) {
 	assert.Equal(t, "id", info.GetAutoIncrementColumn().NameL)
 
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDBContextInvalidateTableInfoClearsLocalAndSharedCaches(t *testing.T) {
+	shared := NewTableInfoLayeredCache(DefaultTableInfoCacheConfig())
+	t.Cleanup(shared.Close)
+	info := &TableInfo{Meta: &TableMeta{Schema: "Test_DB", Name: "Users", Rows: 10}}
+	shared.SetTableInfo("test_db", "users", info)
+
+	dbCtx := &DBContext{
+		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+		tableCache:  shared,
+	}
+	tables := collections.NewMap[string, *tableCachedInfo]()
+	tables.Set("Users", &tableCachedInfo{info: info, updated: time.Now()})
+	dbCtx.schemaCache.Set("Test_DB", &schemaCachedInfo{tables: tables})
+
+	dbCtx.InvalidateTableInfo("test_db", "users")
+
+	assert.Nil(t, dbCtx.schemaCache.Get("Test_DB").tables.Get("Users"))
+	_, ok := shared.GetTableInfo("test_db", "users")
+	assert.False(t, ok)
+}
+
+func TestDBContextInvalidateTableInfoToleratesPartiallyInitializedContext(t *testing.T) {
+	assert.NotPanics(t, func() {
+		new(DBContext).InvalidateTableInfo("test_db", "users")
+	})
 }

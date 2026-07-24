@@ -8,7 +8,7 @@ import (
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 )
 
-func TestAnalyzeASTUsesExplicitCatalogWithoutDependingOnDefaultCatalog(t *testing.T) {
+func TestAnalyzeStaticUsesExplicitCatalogWithoutDependingOnDefaultCatalog(t *testing.T) {
 	dir := t.TempDir()
 	translationFile := filepath.Join(dir, "zh.toml")
 	content := `
@@ -23,12 +23,12 @@ other = "自定义 SELECT 星号提示"
 		t.Fatalf("load default catalog translation file: %v", err)
 	}
 
-	result, err := NewOptimizer().AnalyzeAST("SELECT * FROM t", "zh")
+	result, err := NewOptimizer().AnalyzeStatic("SELECT * FROM t", "zh")
 	if err != nil {
-		t.Fatalf("AnalyzeAST() error = %v", err)
+		t.Fatalf("AnalyzeStatic() error = %v", err)
 	}
 	if got := findIssueMessageByType(result, IssueSelectStar); got == "自定义 SELECT 星号提示" {
-		t.Fatalf("AnalyzeAST() unexpectedly used the default catalog")
+		t.Fatalf("AnalyzeStatic() unexpectedly used the default catalog")
 	}
 
 	catalog := sqli18n.NewCatalog()
@@ -36,12 +36,12 @@ other = "自定义 SELECT 星号提示"
 		t.Fatalf("load explicit catalog translation file: %v", err)
 	}
 
-	result, err = NewOptimizer().AnalyzeAST("SELECT * FROM t", "zh", WithAnalyzeCatalog(catalog))
+	result, err = NewOptimizer().AnalyzeStatic("SELECT * FROM t", "zh", WithAnalyzeCatalog(catalog))
 	if err != nil {
-		t.Fatalf("AnalyzeAST() with catalog error = %v", err)
+		t.Fatalf("AnalyzeStatic() with catalog error = %v", err)
 	}
 	if got := findIssueMessageByType(result, IssueSelectStar); got != "自定义 SELECT 星号提示" {
-		t.Fatalf("AnalyzeAST() message = %q, want custom catalog translation", got)
+		t.Fatalf("AnalyzeStatic() message = %q, want custom catalog translation", got)
 	}
 }
 

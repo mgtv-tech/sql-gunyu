@@ -1,0 +1,120 @@
+{
+  "format_version": 1,
+  "case": "single_consumer_cte_inline",
+  "before": {
+    "plan_digest": "d82253c57151631c",
+    "startup_cost": 0,
+    "total_cost": 10250,
+    "output_rows": 10,
+    "rows_examined": 100000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "CTE_INLINE",
+      "startup_cost": 0,
+      "run_cost": 10250,
+      "total_cost": 10250,
+      "output_rows": 10,
+      "cost_rows": 0,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "cte": "recent",
+        "ref_count": 1,
+        "strategy": "INLINE"
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 10,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "orders",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "0a18e2049442cef0",
+    "startup_cost": 0.29375,
+    "total_cost": 2.9375,
+    "output_rows": 10,
+    "rows_examined": 10,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_tenant_id"
+    ],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "CTE_INLINE",
+      "startup_cost": 0.29375,
+      "run_cost": 2.64375,
+      "total_cost": 2.9375,
+      "output_rows": 10,
+      "cost_rows": 0,
+      "rows_examined": 10,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [
+        "orders.idx_orders_tenant_id"
+      ],
+      "details": {
+        "cte": "recent",
+        "ref_count": 1,
+        "strategy": "INLINE"
+      },
+      "children": [
+        {
+          "operator": "INDEX_SCAN",
+          "startup_cost": 0.29375,
+          "run_cost": 2.64375,
+          "total_cost": 2.9375,
+          "output_rows": 10,
+          "cost_rows": 10,
+          "rows_examined": 10,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "ordering": [
+              {
+                "table": "orders",
+                "column": "tenant_id",
+                "direction": "ASC"
+              }
+            ]
+          },
+          "used_indexes": [
+            "orders.idx_orders_tenant_id"
+          ],
+          "details": {
+            "access_method": "ref",
+            "alias": "orders",
+            "index_used": "idx_orders_tenant_id",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

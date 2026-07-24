@@ -3,51 +3,14 @@ package cost
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
+	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
-
-// 成本计算核心
-
-//   ┌────────────┬────────────────────────┬───────────────────────┐
-//   │    因素     │     MySQL 实际实现      │     当前代码实现        │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ 行数估算    │ Index Dive + Histogram │ Index Dive + Histogram │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ 聚簇因子    │ 从统计信息获取            │ 基于 selectivity 估算  │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ MRR 优化    │ 考虑 + 动态启用          │ 未考虑                 │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ ICP 下推    │ 减少回表成本             │ 未考虑                │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ 覆盖索引     │ 回表成本为 0            │ 总是计算回表            │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ Range 类型  │ 细分多种                │ 仅分 equality/range    │
-//   ├────────────┼────────────────────────┼───────────────────────┤
-//   │ 成本参数     │ 可配置                 │ 硬编码                │
-//   └────────────┴────────────────────────┴───────────────────────┘
-
-// CostEstimateOptions 成本估算选项
-type CostEstimateOptions struct {
-	// IncludeSubqueryCost 是否计算子查询的成本
-	// 默认为false，不计算子查询成本
-	IncludeSubqueryCost  bool
-	IncludeJoinCost      bool
-	IncludeSortGroupCost bool
-	PriorVirtualIndex    bool
-}
-
-// DefaultCostEstimateOptions 返回默认的成本估算选项
-func DefaultCostEstimateOptions() *CostEstimateOptions {
-	return &CostEstimateOptions{
-		IncludeSubqueryCost: false,
-	}
-}
 
 type TableInfoMap struct {
 	TableInfos map[string]*db.TableInfo
@@ -84,6 +47,11 @@ type IndexCandidate struct {
 	Selectivity float64
 	Condition   parser.ExprNode
 	IsEquality  bool // true for equality lookups (=, IN), false for range scans (>, <, BETWEEN)
+	IsCovering  bool
+	// ROREligible means the scan produces row identifiers in an order that can
+	// participate in an Index Merge intersection. Equality scans are eligible;
+	// range scans are eligible only on the clustered primary key.
+	ROREligible bool
 }
 
 // ExprCostResult represents the cost estimation result for an expression subtree
@@ -96,329 +64,6 @@ type ExprCostResult struct {
 	IsIndexMerge bool
 	MergeType    string
 	IsEquality   bool // true if all index accesses are equality lookups
-}
-
-// EstimateCost80ForNewIndex
-// 函数用来估算如果创建和使用新索引后的查询成本
-// 参数说明：
-//   - indexes: 准备创建的不存在的新索引
-//   - table: 查询的抽象语法树
-//   - tableStats: 表的统计信息
-//   - opts: 成本估算选项，如果为nil则使用默认选项
-func EstimateCost80ForNewIndex(ctx *db.DBContext, vIndexes []*db.VirtualIndex, table *explain.VirtualTable,
-	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
-
-	costCtx := NewCostContext(ctx)
-	if table == nil || tableInfo.Len() == 0 || len(vIndexes) == 0 {
-		return &QueryCost{}
-	}
-
-	// 获取表统计信息
-	tableName := table.GetTable()
-	if tableName == nil {
-		return &QueryCost{}
-	}
-
-	indexes := make([]*db.VirtualIndex, len(vIndexes))
-	copy(indexes, vIndexes)
-
-	return estimateCost80ForNewIndex(costCtx, indexes, table, tableInfo, opts)
-}
-
-func EstimateCost80ForAllIndex(ctx *db.DBContext, vIndexes []*db.VirtualIndex, table *explain.VirtualTable,
-	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
-
-	costCtx := NewCostContext(ctx)
-
-	if table == nil || tableInfo.Len() == 0 || len(vIndexes) == 0 {
-		return &QueryCost{}
-	}
-
-	// 获取表统计信息
-	tableName := table.GetTable()
-	if tableName == nil {
-		return &QueryCost{}
-	}
-
-	indexes := make([]*db.VirtualIndex, len(vIndexes))
-	copy(indexes, vIndexes)
-
-	// 从统计信息Map中查找对应表的统计信息
-	tinfo := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
-	if tinfo != nil {
-		indexes = append(indexes, tinfo.GetVirtualIndexes()...)
-	}
-
-	return estimateCost80ForNewIndex(costCtx, indexes, table, tableInfo, opts)
-}
-
-func estimateCost80ForNewIndex(ctx *CostContext, indexes []*db.VirtualIndex, table *explain.VirtualTable,
-	tableInfo TableInfoMap, opts *CostEstimateOptions) *QueryCost {
-	if opts == nil {
-		opts = DefaultCostEstimateOptions()
-	}
-	cost := &QueryCost{
-		JoinCosts: make([]JoinCost, 0),
-	}
-
-	// 获取表统计信息
-	tableName := table.GetTable()
-
-	// 从统计信息Map中查找对应表的统计信息
-	tinfo := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
-	if tinfo != nil {
-
-		// 评估所有虚拟索引，找到最佳访问方法。考虑Index Merge（Union和Intersection）
-		bestCost := evaluateBestIndexAccessCost(ctx, indexes, table.GetWhereDNF(), table.GetWhereExpr(), tinfo)
-		if bestCost != nil {
-			cost = bestCost
-		}
-
-		if !opts.PriorVirtualIndex || bestCost == nil { // 尽量使用虚拟索引，
-			// 没有索引可用，估算全表扫描成本
-			selectivity := estimateExprTreeSelectivity(table.GetWhereExpr(), tinfo)
-			estimatedRows := int64(math.Max(float64(tinfo.GetTableRows())*selectivity, 1.0))
-			tableScanCost := estimateTableScanCost80(ctx, tinfo, selectivity, estimatedRows)
-			if cost.TotalCost == 0 || tableScanCost.TotalCost < cost.TotalCost {
-				cost = tableScanCost
-			}
-		}
-	}
-
-	// 只有当选项启用时才计算子查询成本
-	if opts.IncludeSubqueryCost {
-		cost = estimateTableSubqueryCost80(ctx, table, indexes, tableInfo, cost, opts)
-	}
-
-	// 评估JOIN优化
-	// 检查是否有虚拟索引能加速ON/USING列的连接
-	if opts.IncludeJoinCost && table.JoinFields.Len() > 0 && tinfo != nil {
-		joinCost := evaluateJoinIndexBenefit(ctx, indexes, table, tableInfo, opts)
-		if joinCost != nil {
-			cost.JoinCosts = append(cost.JoinCosts, *joinCost)
-		}
-		for _, cost := range cost.JoinCosts {
-			cost.TotalCost += cost.TotalCost
-		}
-	}
-
-	if opts.IncludeSortGroupCost && tinfo != nil && (table.GroupFields.Len() > 0 || table.OrderFields.Len() > 0) {
-		cost = estimateSortGroupCost80(ctx, table, indexes, tableInfo, cost, tinfo)
-	}
-
-	return cost
-}
-
-func estimateSortGroupCost80(ctx *CostContext, table *explain.VirtualTable, indexes []*db.VirtualIndex,
-	tableInfo TableInfoMap, cost *QueryCost, tinfo *db.TableInfo) *QueryCost {
-
-	sortBufferSize := getSortBufferSize(ctx.DB)
-	sortBufferRows := calcSortBufferRows(sortBufferSize, int64(tinfo.GetRowsPerPage()))
-
-	//  有子表，暂时不考虑索引带来的优化
-	estimateSort := table.OrderFields.HasExpr()
-	estimateGroup := table.GroupFields.HasExpr()
-	sameGroupOrder := table.OrderGroupSameColumns()
-	if len(table.Children) > 0 || len(cost.indexesUsed) > 1 { // 只要有子表，就要分组和排序，不够严谨
-		estimateGroup = table.GroupFields.Len() > 0
-		// 有排序需求，且排序列和分组列不一样
-		estimateSort = table.OrderFields.Len() > 0 && !sameGroupOrder
-	} else if estimateGroup && !sameGroupOrder {
-		estimateSort = true
-	}
-
-	if estimateGroup {
-		cost.GroupCost = estimateGroupCost80(ctx, cost.EstimatedRows, sortBufferRows)
-		cost.TotalCost += cost.GroupCost
-		cost.NeedsGrouping = true
-	}
-	if estimateSort {
-		// 分组后数据量减少，排序应使用分组后的行数
-		sortRows := cost.EstimatedRows
-		if estimateGroup {
-			sortRows = estimateGroupedRows(table, tinfo, cost.EstimatedRows)
-		}
-		cost.SortCost = estimateSortCost80(ctx, sortRows, sortBufferRows)
-		cost.TotalCost += cost.SortCost
-		cost.NeedsSorting = true
-	}
-	if estimateGroup || estimateSort {
-		return cost
-	}
-
-	// 检查是否可以通过索引来分组、排序
-
-	matchedIndexes := []*db.VirtualIndex{}
-	unmatchedIndexes := []*db.VirtualIndex{}
-	for _, tableIdx := range indexes {
-		if len(cost.MatchedIndexes()) > 0 && slices.Contains(cost.MatchedIndexes(), tableIdx.Name) {
-			matchedIndexes = append(matchedIndexes, tableIdx)
-		} else {
-			unmatchedIndexes = append(unmatchedIndexes, tableIdx)
-		}
-	}
-
-	// 评估GROUP BY优化
-	// 检查是否有虚拟索引或现有索引能避免分组
-	if table.GroupFields.Len() > 0 {
-		// 先检查已匹配where的索引
-		groupOptimized := indexCanOptimizeOrderGroup(matchedIndexes, table, table.GroupFields, tableInfo)
-		if len(groupOptimized) > 0 {
-			cost.NeedsGrouping = false
-			cost.GroupCost = 0
-			cost.Details += " (GROUP BY optimized by index)"
-		} else {
-			// GROUP BY 排序的成本
-			groupCost := estimateGroupCost80(ctx, cost.EstimatedRows, sortBufferRows)
-			tableScanTotalCost := cost.TotalCost + groupCost
-
-			// 如果当前是全表扫描，比较全表扫描加上排序成本 和 索引避免排序的成本，
-			if cost.AccessMethod == AccessMethodTableScan {
-				groupOptimized := indexCanOptimizeOrderGroup(unmatchedIndexes, table, table.GroupFields, tableInfo)
-				if len(groupOptimized) > 0 {
-					// 计算使用索引访问的成本（索引已经排序，GROUP BY 不需要额外成本）
-					for _, idx := range groupOptimized {
-						// 计算使用该索引进行 ref/range 访问的成本
-						selectivity := cost.Filtered / 100.0
-						if selectivity <= 0 {
-							selectivity = 0.33 // 默认估算
-						}
-						estimatedRows := int64(math.Max(float64(tinfo.GetTableRows())*selectivity, 1))
-						// 传入 skipTableScanCompare=1 跳过全表扫描比较，因为我们要比较的是整体成本, 能够匹配上索引，则是covering index
-						coveringIndex := isCoveringIndex(table, idx)
-						idxCost := estimateIndexScanCost80(ctx, idx, tinfo, selectivity, estimatedRows, coveringIndex)
-
-						// @TODO 选最优索引？覆盖索引
-
-						// 如果索引成本（不含 GROUP BY）比全表扫描+GROUP BY 更低
-						if idxCost != nil && idxCost.TotalCost < tableScanTotalCost {
-							cost = idxCost
-							cost.NeedsGrouping = false
-							cost.GroupCost = 0
-							cost.Details += " (GROUP BY optimized by index)"
-							break
-						}
-					}
-				} else {
-					cost.GroupCost = groupCost
-					cost.TotalCost += cost.GroupCost
-					cost.NeedsGrouping = true
-				}
-			} else {
-				cost.GroupCost = groupCost
-				cost.TotalCost += cost.GroupCost
-				cost.NeedsGrouping = true
-			}
-		}
-	}
-
-	// 评估ORDER BY优化
-	// 检查是否有虚拟索引或现有索引能避免filesort
-	if table.OrderFields.Len() > 0 {
-		if table.GroupFields.Len() > 0 {
-			// 检查order by 和group by是否列都一样
-			if !sameGroupOrder {
-				// 分组后数据量减少，排序应使用分组后的行数
-				sortRows := estimateGroupedRows(table, tinfo, cost.EstimatedRows)
-				cost.SortCost = estimateSortCost80(ctx, sortRows, sortBufferRows)
-				cost.TotalCost += cost.SortCost
-				cost.NeedsSorting = true
-				return cost
-			}
-			return cost
-		}
-
-		// 先检查已匹配where的索引
-		orderOptimized := indexCanOptimizeOrderGroup(matchedIndexes, table, table.OrderFields, tableInfo)
-		if len(orderOptimized) > 0 {
-			cost.NeedsSorting = false
-			cost.SortCost = 0
-			cost.Details += " (ORDER BY optimized by index)"
-		} else {
-			// 计算全表扫描 + ORDER BY 排序的成本
-			sortCost := estimateSortCost80(ctx, cost.EstimatedRows, sortBufferRows)
-			tableScanTotalCost := cost.TotalCost + sortCost
-
-			// 如果当前是全表扫描，比较全表扫描加上排序成本 和 索引避免排序的成本，
-			if cost.AccessMethod == AccessMethodTableScan {
-				orderOptimized := indexCanOptimizeOrderGroup(unmatchedIndexes, table, table.OrderFields, tableInfo)
-				if len(orderOptimized) > 0 {
-					// 计算使用索引访问的成本（索引已经排序，ORDER BY 不需要额外成本）
-					for _, idx := range orderOptimized {
-						// 计算使用该索引进行 ref/range 访问的成本
-						selectivity := cost.Filtered / 100.0
-						if selectivity <= 0 {
-							selectivity = 0.33 // 默认估算
-						}
-						estimatedRows := int64(math.Max(float64(tinfo.GetTableRows())*selectivity, 1))
-						// 传入 skipTableScanCompare=1 跳过全表扫描比较，因为我们要比较的是整体成本
-						coveringIndex := isCoveringIndex(table, idx)
-						idxCost := estimateIndexScanCost80(ctx, idx, tinfo, selectivity, estimatedRows, coveringIndex)
-
-						// @TODO 选最优索引？覆盖索引
-
-						// 如果索引成本（不含 ORDER BY）比全表扫描+ORDER BY 更低
-						if idxCost != nil && idxCost.TotalCost < tableScanTotalCost {
-							cost = idxCost
-							cost.NeedsSorting = false
-							cost.SortCost = 0
-							cost.Details += " (ORDER BY optimized by index)"
-							break
-						}
-					}
-				} else {
-					cost.SortCost = sortCost
-					cost.TotalCost += cost.SortCost
-					cost.NeedsSorting = true
-				}
-			} else {
-				cost.SortCost = sortCost
-				cost.TotalCost += cost.SortCost
-				cost.NeedsSorting = true
-			}
-		}
-	}
-
-	return cost
-}
-
-func estimateTableSubqueryCost80(ctx *CostContext,
-	table *explain.VirtualTable,
-	vIndexes []*db.VirtualIndex,
-	tableInfo TableInfoMap, cost *QueryCost, opts *CostEstimateOptions) *QueryCost {
-	// 评估WHERE子查询成本
-	for _, whereSub := range table.WhereSubs {
-		subCost := estimateSubqueryCost80(ctx, table, vIndexes, whereSub, tableInfo, cost.EstimatedRows, opts)
-		if subCost != nil {
-			cost.SubqueryCosts = append(cost.SubqueryCosts, *subCost)
-			cost.TotalSubqueryCost += subCost.TotalCost
-		}
-	}
-
-	// 评估SELECT字段中的子查询成本
-	for _, fieldSub := range table.SelectSubs {
-		subCost := estimateSubqueryCost80(ctx, table, vIndexes, fieldSub, tableInfo, cost.EstimatedRows, opts)
-		if subCost != nil {
-			// SELECT字段中的标量子查询对每行执行一次
-			subCost.SubqueryType = SubqueryTypeScalar
-			cost.SubqueryCosts = append(cost.SubqueryCosts, *subCost)
-			cost.TotalSubqueryCost += subCost.TotalCost
-		}
-	}
-
-	// 评估subTables成本（UNION子节点）
-	if table.JoinFields.Len() == 0 {
-		for _, subTable := range table.Children {
-			subCost := estimateSubTableCost80(ctx, vIndexes, subTable, tableInfo, cost.EstimatedRows, opts)
-			if subCost != nil {
-				cost.SubqueryCosts = append(cost.SubqueryCosts, *subCost)
-				cost.TotalSubqueryCost += subCost.TotalCost
-			}
-		}
-	}
-	cost.TotalCost += cost.TotalSubqueryCost
-
-	return cost
 }
 
 // getSortBufferSize 获取 sort_buffer_size 配置值（字节数）
@@ -456,23 +101,22 @@ func calcSortBufferRows(sortBufferSize int64, rowSize int64) int64 {
 // evaluateBestIndexAccessCost 评估所有索引并返回最佳访问成本
 func evaluateBestIndexAccessCost(ctx *CostContext, indexes []*db.VirtualIndex,
 	whereDNF *explain.DNFResult,
-	whereExpr parser.ExprNode, tableInfo *db.TableInfo) *QueryCost {
+	table *explain.VirtualTable, tableInfo *db.TableInfo) *QueryCost {
 	if len(indexes) == 0 || whereDNF == nil {
 		return nil
 	}
 
-	// 如果 DNF 溢出，回退
+	// An overflowed DNF is incomplete and must not be fed into an alternative
+	// estimator with different semantics. The access-path enumerator keeps only
+	// conservative scan candidates and attaches an explicit warning.
 	if whereDNF.Overflow {
-		if whereExpr == nil {
-			return nil
-		}
-		return evaluateBestIndexAccessCostTree(ctx, indexes, whereExpr, tableInfo)
+		return nil
 	}
 
 	// 对每个 Conjunct（AND 组）整体匹配索引
 	conjunctResults := make([]*ConjunctCostResult, 0, len(whereDNF.Conjuncts))
 	for _, conj := range whereDNF.Conjuncts {
-		result := evaluateConjunctIndexAccess(ctx, conj, indexes, tableInfo)
+		result := evaluateConjunctIndexAccess(ctx, conj, indexes, table, tableInfo)
 		conjunctResults = append(conjunctResults, result)
 	}
 
@@ -507,7 +151,7 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 	for _, result := range conjunctResults {
 		if !result.CanUseIndex {
 			allCanUseIndex = false
-		} else if result.BestIndex != nil {
+		} else if !result.IsIndexMerge && result.BestIndex != nil {
 			allCandidates = append(allCandidates, result.BestIndex)
 		}
 		// OR 的 selectivity: P(A OR B) = P(A) + P(B) - P(A)*P(B)
@@ -526,10 +170,13 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 	}
 
 	// 如果所有 conjuncts 都能使用索引，考虑 Index Merge Union
-	if allCanUseIndex && len(allCandidates) >= 2 && hasDifferentIndexes(allCandidates) {
+	if allCanUseIndex && len(allCandidates) == len(conjunctResults) && len(allCandidates) >= 2 && hasDifferentIndexes(allCandidates) {
 		mergeType := determineIndexMergeType(allCandidates)
-		mergeCost := estimateIndexMergeUnionCost(ctx, allCandidates, tableInfo,
-			combinedSelectivity, estimatedRows)
+		var mergeCost *QueryCost
+		if indexMergeSwitchEnabled(tableInfo, mergeType) {
+			mergeCost = estimateIndexMergeUnionCost(ctx, allCandidates, tableInfo,
+				combinedSelectivity, estimatedRows)
+		}
 
 		if mergeType == "sort_union" && mergeCost != nil {
 			sortBufferSize := getSortBufferSize(ctx.DB)
@@ -544,9 +191,22 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 		}
 	}
 
+	if allCanUseIndex && indexMergeSwitchEnabled(tableInfo, "union") {
+		hasIntersectionBranch := false
+		for _, result := range conjunctResults {
+			hasIntersectionBranch = hasIntersectionBranch || result.IsIndexMerge
+		}
+		if hasIntersectionBranch {
+			if mergeCost := estimateIndexMergeUnionOfIntersections(ctx, conjunctResults, tableInfo,
+				combinedSelectivity, estimatedRows); mergeCost != nil {
+				return mergeCost
+			}
+		}
+	}
+
 	// 所有 OR 分支使用同一索引：单索引多范围扫描
 	// 不需要 Index Merge，直接作为同一索引上的多范围 range scan 估算成本
-	if allCanUseIndex && len(allCandidates) >= 1 && !hasDifferentIndexes(allCandidates) {
+	if allCanUseIndex && len(allCandidates) == len(conjunctResults) && len(allCandidates) >= 1 && !hasDifferentIndexes(allCandidates) {
 		idx := allCandidates[0].Index
 		if idx != nil {
 			// 合并索引选择率: P(A∪B) = P(A) + P(B) - P(A)*P(B)
@@ -572,8 +232,12 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 			}
 
 			// 每个 OR 分支贡献至少一个范围
+			covering := true
+			for _, candidate := range allCandidates {
+				covering = covering && candidate.IsCovering
+			}
 			cost := estimateSingleIndexCost80(ctx, idx, tableInfo,
-				combinedIndexSelectivity, indexRows, isEquality, len(allCandidates))
+				combinedIndexSelectivity, indexRows, isEquality, covering, len(allCandidates))
 			if cost != nil {
 				// 最终行数基于 combinedSelectivity（含过滤），而非索引选择率
 				cost.EstimatedRows = estimatedRows
@@ -662,7 +326,25 @@ func pageReadCost(ctx *CostContext, pages float64, dataFileLength int64, bufferP
 // inRanges: number of ranges from IN condition expansion (default 1 for no IN)
 // indexSelectivity 表示通过索引扫描需要读取的行数比例
 func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
-	indexSelectivity float64, estimatedRows int64, isEquality bool, inRanges ...int) *QueryCost {
+	indexSelectivity float64, estimatedRows int64, isEquality, isCovering bool, inRanges ...int) *QueryCost {
+	options := indexAccessCostOptions{RowsAfterICP: estimatedRows, ClusterFactor: 0.75}
+	if stats := index.GetStatistics(); stats != nil && stats.ClusterFactorValid {
+		options.ClusterFactor = stats.ClusterFactor
+	}
+	return estimateSingleIndexCost80WithOptions(ctx, index, tableInfo, indexSelectivity,
+		estimatedRows, isEquality, isCovering, options, inRanges...)
+}
+
+type indexAccessCostOptions struct {
+	RowsAfterICP   int64
+	ICPSelectivity float64
+	UseICP         bool
+	ClusterFactor  float64
+}
+
+func estimateSingleIndexCost80WithOptions(ctx *CostContext, index *db.VirtualIndex, tableInfo *db.TableInfo,
+	indexSelectivity float64, estimatedRows int64, isEquality, isCovering bool,
+	options indexAccessCostOptions, inRanges ...int) *QueryCost {
 	// 获取 IN 展开的范围数，默认为 1
 	numRanges := 1
 	if len(inRanges) > 0 && inRanges[0] > 1 {
@@ -674,7 +356,6 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 		IndexUsed:     index.Name,
 		indexesUsed:   []string{index.Name},
 		EstimatedRows: estimatedRows,
-		JoinCosts:     make([]JoinCost, 0),
 	}
 
 	// Check for const access
@@ -699,9 +380,6 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 		// - Range scan: MySQL cost ~0.45 per row
 		//   - Multiple leaf pages, random I/O for row lookup
 
-		// 1. Index tree traversal cost (B-tree descent)
-		indexTreeTraversalCost := float64(index.GetStatistics().GetTreeHeight()) * ctx.Cost.MemoryBlockReadCost
-
 		var rowLookupCost float64
 
 		// Get data file length for memory estimation
@@ -717,6 +395,11 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 
 		//  MySQL 二级索引回表成本计算 ： (rows + ranges) × page_read_cost(1.0)
 		// (rows + ranges) × (in_memory_ratio × 0.25 + (1 - in_memory_ratio) × 1.0)
+		lookupRows := estimatedRows
+		if options.UseICP && options.RowsAfterICP > 0 && options.RowsAfterICP < lookupRows {
+			lookupRows = options.RowsAfterICP
+		}
+		lookupPages := secondaryLookupPages(tableInfo, lookupRows, options.ClusterFactor)
 		if isEquality {
 			// ============================================================================
 			// MySQL Implementation for ref access (sql_planner.cc:143-164 find_cost_for_ref)
@@ -737,18 +420,22 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 			// This Implementation
 			// ============================================================================
 			// MySQL formula for ref access: page_read_cost(num_rows)
-			rowLookupCost = pageReadCost(ctx, float64(estimatedRows), dataFileLength, bufferPoolSize)
+			if isCovering {
+				rowLookupCost = indexOnlyReadCost80(ctx, index, estimatedRows)
+			} else {
+				rowLookupCost = pageReadCost(ctx, lookupPages, dataFileLength, bufferPoolSize)
+			}
 			cost.AccessMethod = AccessMethodIndexRef
 			// MySQL 有 worst_seeks 限制，防止成本过高
 			// 这是一个人为的成本上限，用于弥补 MySQL 没有正确估计 ref 访问的缓存效果——当进行多次 ref 访问时，
 			// 后续访问会命中缓存，而不是每次都独立seek。
 			tableScanCost := estimateTableScanCost80(ctx, tableInfo, 1.0, tableInfo.GetTableRows())
 			worstSeeks := tableScanCost.IOCost // 使用全表扫描的 IO 成本作为上限
-			if rowLookupCost > worstSeeks {
+			if !isCovering && rowLookupCost > worstSeeks {
 				rowLookupCost = worstSeeks
 			}
-			cost.Details = fmt.Sprintf("Index ref lookup (MySQL 8.0) on %s: %d rows, lookup=%.2f",
-				index.Name, estimatedRows, rowLookupCost)
+			cost.Details = fmt.Sprintf("Index ref lookup (MySQL 8.0) on %s: %d index rows, %d table rows, %.1f pages, lookup=%.2f",
+				index.Name, estimatedRows, lookupRows, lookupPages, rowLookupCost)
 		} else {
 			// ============================================================================
 			// MySQL Implementation for range scan (handler.cc:6064-6080)
@@ -773,13 +460,23 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 
 			// page_read_cost(1.0) considers memory vs disk ratio
 			singlePageCost := pageReadCost(ctx, 1.0, dataFileLength, bufferPoolSize)
-			rowLookupCost = readTime * singlePageCost
+			if isCovering {
+				// Covering range read_cost includes walking index blocks and
+				// processing each range key; prefix_cost then adds row
+				// evaluation separately.
+				rowLookupCost = indexOnlyReadCost80(ctx, index, estimatedRows) +
+					float64(estimatedRows)*ctx.Cost.RowEvaluateCost
+			} else {
+				indexReadCost := float64(numRanges)*singlePageCost +
+					float64(estimatedRows)*ctx.Cost.RowEvaluateCost
+				rowLookupCost = indexReadCost + pageReadCost(ctx, lookupPages, dataFileLength, bufferPoolSize)
+			}
 
-			cost.Details = fmt.Sprintf("Index range scan (MySQL 8.0) on %s: %d rows, read_time=%.1f, page_cost=%.4f, lookup=%.2f",
-				index.Name, estimatedRows, readTime, singlePageCost, rowLookupCost)
+			cost.Details = fmt.Sprintf("Index range scan (MySQL 8.0) on %s: %d index rows, %d table rows, %.1f pages, read_time=%.1f, page_cost=%.4f, lookup=%.2f",
+				index.Name, estimatedRows, lookupRows, lookupPages, readTime, singlePageCost, rowLookupCost)
 		}
 
-		cost.IOCost = indexTreeTraversalCost + rowLookupCost
+		cost.IOCost = rowLookupCost
 		cost.CPUCost = float64(estimatedRows) * ctx.Cost.RowEvaluateCost
 		cost.TotalCost = cost.IOCost + cost.CPUCost
 	}
@@ -787,8 +484,54 @@ func estimateSingleIndexCost80(ctx *CostContext, index *db.VirtualIndex, tableIn
 	cost.Filtered = indexSelectivity * 100.0
 	cost.RowsExaminedPerScan = estimatedRows
 	cost.RowsProducedPerJoin = estimatedRows
+	if options.UseICP {
+		cost.Details += fmt.Sprintf(", ICP selectivity=%.4f rows_after_icp=%d cluster_factor=%.3f",
+			options.ICPSelectivity, options.RowsAfterICP, options.ClusterFactor)
+	}
 
 	return cost
+}
+
+func secondaryLookupPages(tableInfo *db.TableInfo, rows int64, clusterFactor float64) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	rowsPerPage := float64(1)
+	if tableInfo != nil && tableInfo.GetRowsPerPage() > 0 {
+		rowsPerPage = tableInfo.GetRowsPerPage()
+	}
+	sequentialPages := math.Ceil(float64(rows) / rowsPerPage)
+	randomPages := float64(rows)
+	clusterFactor = math.Max(0, math.Min(clusterFactor, 1))
+	pages := sequentialPages + (randomPages-sequentialPages)*clusterFactor
+	if tableInfo != nil && tableInfo.GetTotalPages() > 0 {
+		pages = math.Min(pages, float64(tableInfo.GetTotalPages()))
+	}
+	return math.Max(pages, 1)
+}
+
+// indexOnlyReadCost80 mirrors handler::index_only_read_time(). MySQL assumes
+// half-full key blocks and charges (records + keys_per_block - 1) divided by
+// keys_per_block; the non-integral formula is visible in EXPLAIN read_cost.
+func indexOnlyReadCost80(ctx *CostContext, index *db.VirtualIndex, rows int64) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	keyLength := int64(0)
+	if index != nil && index.Statistics != nil {
+		keyLength = index.Statistics.KeyLength
+	}
+	if keyLength <= 0 {
+		keyLength = 64
+	}
+	const blockSize = int64(16 * 1024)
+	const rowIDLength = int64(8)
+	keysPerBlock := blockSize/2/(keyLength+rowIDLength) + 1
+	if keysPerBlock < 1 {
+		keysPerBlock = 1
+	}
+	readTime := float64(rows+keysPerBlock-1) / float64(keysPerBlock)
+	return readTime * ctx.Cost.IOBlockReadCost
 }
 
 // estimateIndexScanCost80 calculates cost for full index scan (MySQL 8.0)
@@ -821,7 +564,6 @@ func estimateIndexScanCost80(ctx *CostContext, index *db.VirtualIndex, tableInfo
 		IndexUsed:     index.Name,
 		indexesUsed:   []string{index.Name},
 		EstimatedRows: tableRows, // Full index scan reads all rows
-		JoinCosts:     make([]JoinCost, 0),
 	}
 
 	// Get buffer pool size and data file length for memory estimation
@@ -947,34 +689,21 @@ func recalculateIndexCost(ctx *CostContext, result *ExprCostResult, tableInfo *d
 
 	// Use the IsEquality from the first index candidate
 	isEquality := result.Indexes[0].IsEquality
-	return estimateSingleIndexCost80(ctx, result.Indexes[0].Index, tableInfo, newSelectivity, newEstimatedRows, isEquality)
+	return estimateSingleIndexCost80(ctx, result.Indexes[0].Index, tableInfo,
+		newSelectivity, newEstimatedRows, isEquality, result.Indexes[0].IsCovering)
 }
 
 // ==============================================================================
 // Sort and Group Cost
 // ==============================================================================
 
-// estimateSortCost80 calculates sort cost (MySQL 8.0)
-// Uses merge-sort algorithm cost model with consideration for sort buffer limits.
+// estimateSortCost80 calculates classic-optimizer filesort cost. MySQL adds
+// prefix_rowcount, not an n*log(n) runtime estimate, to EXPLAIN query_cost.
 func estimateSortCost80(ctx *CostContext, rows int64, sortBufferRows int64) float64 {
-	if rows == 0 {
+	if rows <= 0 {
 		return 0
 	}
-
-	// CPU cost: O(n log n) comparisons for merge sort
-	comparisons := float64(rows) * math.Log2(float64(rows))
-	cpuCost := comparisons * ctx.Cost.KeyCompareCost
-
-	ioCost := 0.0
-	if rows > sortBufferRows {
-		// External sort I/O cost:
-		// - Factor 2.0: each row is written once to temp file and read back once
-		// - Divisor 100.0: rows are grouped into blocks (~100 rows per I/O block)
-		// This models the overhead of spilling to disk and merging sorted runs.
-		ioCost = float64(rows) * 2.0 * ctx.Cost.IOBlockReadCost / 100.0
-	}
-
-	return cpuCost + ioCost
+	return float64(rows)
 }
 
 // estimateGroupedRows estimates the number of rows after GROUP BY
@@ -1020,21 +749,6 @@ func estimateGroupedRows(table *explain.VirtualTable, tinfo *db.TableInfo, estim
 	}
 
 	return groupedRows
-}
-
-// estimateGroupCost80 calculates group cost (MySQL 8.0)
-func estimateGroupCost80(ctx *CostContext, rows int64, sortBufferRows int64) float64 {
-	if rows == 0 {
-		return 0
-	}
-
-	hashCost := float64(rows) * ctx.Cost.RowEvaluateCost
-	sortCost := estimateSortCost80(ctx, rows, sortBufferRows)
-
-	if hashCost < sortCost {
-		return hashCost
-	}
-	return sortCost
 }
 
 type CostContext struct {
@@ -1236,24 +950,48 @@ func NewCostContext(dbCtx *db.DBContext) *CostContext {
 
 // isCoveringIndex 检查索引是否覆盖了查询的字段
 // table是物理表
-func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex) bool {
+func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex, tableInfo *db.TableInfo) bool {
+	if table == nil || index == nil {
+		return false
+	}
+	allowedTables := map[string]bool{
+		strings.ToLower(table.GetNameL()):     true,
+		strings.ToLower(table.GetRealNameL()): true,
+		strings.ToLower(index.TableL):         true,
+	}
+	coveredColumn := func(column string) bool {
+		column = strings.ToLower(column)
+		for _, indexColumn := range index.ColumnsL {
+			if strings.EqualFold(indexColumn, column) {
+				return true
+			}
+		}
+		meta := tableInfo.GetColumn(column)
+		return meta != nil && meta.PrimaryKey
+	}
 	// @TODO
 	// SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY city
 	// 这种情况，由于COUNT(*)的*被展开了，则导致返回false
 	selectFields := table.SelectFields
 	for _, field := range selectFields.All() {
 		if field.Column != nil {
-			table := field.Column.GetTableNameL()
+			tableName := firstNonEmptyCostString(
+				field.Column.GetResolvedPhysicalTableNameL(),
+				field.Column.GetOriginalTableNameL(),
+				field.Column.GetTableNameL(),
+			)
 			colName := field.Column.GetColumnNameL()
-			if (table != "" && index.TableL != table) ||
-				!index.ContainsColumn(colName) {
+			if (tableName != "" && !allowedTables[tableName]) || !coveredColumn(colName) {
 				return false
 			}
 		} else if len(field.Columns) > 0 {
 			for _, col := range field.Columns {
-				table := col.GetTableNameL()
-				if (table != "" && index.TableL != table) ||
-					!index.ContainsColumn(col.GetColumnNameL()) {
+				tableName := firstNonEmptyCostString(
+					col.GetResolvedPhysicalTableNameL(),
+					col.GetOriginalTableNameL(),
+					col.GetTableNameL(),
+				)
+				if (tableName != "" && !allowedTables[tableName]) || !coveredColumn(col.GetColumnNameL()) {
 					return false
 				}
 			}

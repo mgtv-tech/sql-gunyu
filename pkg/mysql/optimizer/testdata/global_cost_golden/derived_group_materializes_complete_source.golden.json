@@ -1,0 +1,224 @@
+{
+  "format_version": 1,
+  "case": "derived_group_materializes_complete_source",
+  "before": {
+    "plan_digest": "f681f4000a2ce91b",
+    "startup_cost": 0,
+    "total_cost": 1000,
+    "output_rows": 100,
+    "rows_examined": 10000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "FILTER",
+      "startup_cost": 0,
+      "run_cost": 1000,
+      "total_cost": 1000,
+      "output_rows": 100,
+      "cost_rows": 1000,
+      "rows_examined": 10000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {
+        "materialized": true
+      },
+      "used_indexes": [],
+      "details": {
+        "derived_filter": true,
+        "selectivity": 0.1
+      },
+      "children": [
+        {
+          "operator": "DERIVED_MATERIALIZED_SCAN",
+          "startup_cost": 0,
+          "run_cost": 1000,
+          "total_cost": 1000,
+          "output_rows": 1000,
+          "cost_rows": 10000,
+          "rows_examined": 10000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "materialized": true
+          },
+          "used_indexes": [],
+          "details": {
+            "alias": "d",
+            "cost_accounting": "MYSQL_ROOT_EXCLUDES_DERIVED_PRODUCER",
+            "materialized_rows": 10000,
+            "strategy": "MATERIALIZED",
+            "table": "d"
+          },
+          "children": [
+            {
+              "operator": "SORT",
+              "startup_cost": 20250,
+              "run_cost": 0,
+              "total_cost": 20250,
+              "output_rows": 1000,
+              "cost_rows": 10000,
+              "rows_examined": 100000,
+              "row_width": 0,
+              "pipeline": false,
+              "properties": {},
+              "used_indexes": [],
+              "children": [
+                {
+                  "operator": "GROUP",
+                  "startup_cost": 10250,
+                  "run_cost": 0,
+                  "total_cost": 10250,
+                  "output_rows": 1000,
+                  "cost_rows": 10000,
+                  "rows_examined": 100000,
+                  "row_width": 0,
+                  "pipeline": false,
+                  "properties": {},
+                  "used_indexes": [],
+                  "children": [
+                    {
+                      "operator": "TABLE_SCAN",
+                      "startup_cost": 0,
+                      "run_cost": 10250,
+                      "total_cost": 10250,
+                      "output_rows": 1000,
+                      "cost_rows": 10000,
+                      "rows_examined": 100000,
+                      "row_width": 0,
+                      "pipeline": true,
+                      "properties": {},
+                      "used_indexes": [],
+                      "details": {
+                        "access_method": "ALL",
+                        "alias": "orders",
+                        "index_used": "",
+                        "table": "orders"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "91025b9d4d883394",
+    "startup_cost": 0,
+    "total_cost": 100,
+    "output_rows": 100,
+    "rows_examined": 1000,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_status_user_id"
+    ],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "FILTER",
+      "startup_cost": 0,
+      "run_cost": 100,
+      "total_cost": 100,
+      "output_rows": 100,
+      "cost_rows": 100,
+      "rows_examined": 1000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {
+        "materialized": true
+      },
+      "used_indexes": [
+        "orders.idx_orders_status_user_id"
+      ],
+      "details": {
+        "derived_filter": true,
+        "selectivity": 0.1
+      },
+      "children": [
+        {
+          "operator": "DERIVED_MATERIALIZED_SCAN",
+          "startup_cost": 0,
+          "run_cost": 100,
+          "total_cost": 100,
+          "output_rows": 1000,
+          "cost_rows": 1000,
+          "rows_examined": 1000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "materialized": true
+          },
+          "used_indexes": [
+            "orders.idx_orders_status_user_id"
+          ],
+          "details": {
+            "alias": "d",
+            "cost_accounting": "MYSQL_ROOT_EXCLUDES_DERIVED_PRODUCER",
+            "materialized_rows": 1000,
+            "strategy": "MATERIALIZED",
+            "table": "d"
+          },
+          "children": [
+            {
+              "operator": "GROUP",
+              "startup_cost": 109.763158,
+              "run_cost": 0,
+              "total_cost": 109.763158,
+              "output_rows": 1000,
+              "cost_rows": 1000,
+              "rows_examined": 1000,
+              "row_width": 0,
+              "pipeline": false,
+              "properties": {},
+              "used_indexes": [
+                "orders.idx_orders_status_user_id"
+              ],
+              "children": [
+                {
+                  "operator": "INDEX_SCAN",
+                  "startup_cost": 9.763158,
+                  "run_cost": 100,
+                  "total_cost": 109.763158,
+                  "output_rows": 1000,
+                  "cost_rows": 1000,
+                  "rows_examined": 1000,
+                  "row_width": 0,
+                  "pipeline": true,
+                  "properties": {
+                    "ordering": [
+                      {
+                        "table": "orders",
+                        "column": "status",
+                        "direction": "ASC"
+                      },
+                      {
+                        "table": "orders",
+                        "column": "user_id",
+                        "direction": "ASC"
+                      }
+                    ]
+                  },
+                  "used_indexes": [
+                    "orders.idx_orders_status_user_id"
+                  ],
+                  "details": {
+                    "access_method": "ref",
+                    "alias": "orders",
+                    "index_used": "idx_orders_status_user_id",
+                    "table": "orders"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

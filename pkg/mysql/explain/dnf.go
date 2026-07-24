@@ -170,10 +170,12 @@ const (
 
 func (c *OpCondition) Clone() *OpCondition {
 	return &OpCondition{
+		SchemaL:    c.SchemaL,
 		ColumnL:    c.ColumnL,
 		TableL:     c.TableL,
 		RealTableL: c.RealTableL,
 		Op:         c.Op,
+		Code:       c.Code,
 		Value:      c.Value,
 		Expr:       c.Expr,
 		Pushdown:   c.Pushdown,

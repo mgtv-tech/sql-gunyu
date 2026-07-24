@@ -1,0 +1,32 @@
+{
+  "issues": [],
+  "sql": "SELECT id FROM orders PARTITION(missing) WHERE tenant_id = 42",
+  "tables_analyzed": [
+    "orders"
+  ],
+  "what_if": {
+    "alignment": {
+      "attempted": false,
+      "matched": false,
+      "reasons": [
+        "partition missing is absent from metadata"
+      ]
+    },
+    "baseline": {
+      "total_cost": 0
+    },
+    "candidate": {
+      "total_cost": 0
+    },
+    "change": {},
+    "model": {
+      "name": "SQL_GUNYU_INTERNAL",
+      "unit": "INTERNAL_COST_UNIT"
+    },
+    "scope": "WHOLE_QUERY",
+    "status": "NOT_EVALUABLE_STATS",
+    "unsupported": [
+      "partition missing is absent from metadata"
+    ]
+  }
+}

@@ -18,8 +18,8 @@ func TestAnalyzeFallsBackToASTOnlyForAlterTable(t *testing.T) {
 	if result.SQL != sql {
 		t.Fatalf("Analyze() SQL = %q, want %q", result.SQL, sql)
 	}
-	if result.CurrentCost != nil {
-		t.Fatalf("Analyze() CurrentCost = %#v, want nil for AST-only fallback", result.CurrentCost)
+	if result.NativeExplain != nil || result.WhatIf != nil {
+		t.Fatalf("Analyze() dynamic results = native:%#v what-if:%#v, want nil for AST-only fallback", result.NativeExplain, result.WhatIf)
 	}
 	if len(result.TablesAnalyzed) != 0 {
 		t.Fatalf("Analyze() TablesAnalyzed = %v, want empty for unsupported EXPLAIN statement", result.TablesAnalyzed)

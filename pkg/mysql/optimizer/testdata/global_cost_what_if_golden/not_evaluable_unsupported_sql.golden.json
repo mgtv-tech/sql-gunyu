@@ -1,0 +1,33 @@
+{
+  "issues": [],
+  "sql": "SELECT u.id FROM users u JOIN orders o ON 1 = 1",
+  "tables_analyzed": [
+    "orders",
+    "users"
+  ],
+  "what_if": {
+    "alignment": {
+      "attempted": false,
+      "matched": false,
+      "reasons": [
+        "cartesian JOIN without an ON predicate is not supported"
+      ]
+    },
+    "baseline": {
+      "total_cost": 0
+    },
+    "candidate": {
+      "total_cost": 0
+    },
+    "change": {},
+    "model": {
+      "name": "SQL_GUNYU_INTERNAL",
+      "unit": "INTERNAL_COST_UNIT"
+    },
+    "scope": "WHOLE_QUERY",
+    "status": "NOT_EVALUABLE_UNSUPPORTED_SQL",
+    "unsupported": [
+      "cartesian JOIN without an ON predicate is not supported"
+    ]
+  }
+}

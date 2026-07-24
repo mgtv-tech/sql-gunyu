@@ -110,6 +110,7 @@ type ExplainQueryBlock struct {
 }
 type ExplainTableAccess struct {
 	TableName                string                       `json:"table_name"`
+	Partitions               []string                     `json:"partitions,omitempty"`
 	AccessType               string                       `json:"access_type"`
 	PossibleKeys             []string                     `json:"possible_keys"`
 	RawKey                   string                       `json:"raw_key"`
@@ -149,6 +150,153 @@ func GetExplainJoinOrder(result *ExplainResult) []string {
 		names = append(names, entry.tableName)
 	}
 	return names
+}
+
+// GetExplainTableAccesses returns main-query table accesses in execution order.
+// Subquery tables are intentionally excluded so callers can compare one query
+// block against a physical plan without flattening unrelated query blocks.
+func GetExplainTableAccesses(result *ExplainResult) []*ExplainTableAccess {
+	list := collectTableAccessListWithFallback(result)
+	if list == nil {
+		return nil
+	}
+	accesses := make([]*ExplainTableAccess, 0, len(list.entries))
+	for _, entry := range list.entries {
+		if entry.access != nil {
+			accesses = append(accesses, entry.access)
+		}
+	}
+	return accesses
+}
+
+// GetAllExplainTableAccesses returns table accesses from the main query block,
+// materialized producers, scalar/attached subqueries, and set-operation
+// branches. It is intended for whole-plan structural validation rather than
+// main-query JOIN-order comparison.
+func GetAllExplainTableAccesses(result *ExplainResult) []*ExplainTableAccess {
+	if result == nil || result.QueryBlock == nil {
+		return nil
+	}
+	var accesses []*ExplainTableAccess
+	seen := make(map[*ExplainTableAccess]bool)
+	seenBlocks := make(map[*ExplainQueryBlock]bool)
+	var visitQueryBlock func(*ExplainQueryBlock)
+	var visitOrdering func(*ExplainOrderingOperation)
+	var visitGrouping func(*ExplainGroupingOperation)
+	var visitWindow func(*ExplainWindowingOperation)
+	var visitDuplicates func(*ExplainDuplicatesRemoval)
+	var visitBuffer func(*ExplainBufferResult)
+	visitAccess := func(access *ExplainTableAccess) {
+		if access == nil {
+			return
+		}
+		if seen[access] {
+			return
+		}
+		seen[access] = true
+		accesses = append(accesses, access)
+		if access.MaterializedFromSubquery != nil {
+			visitQueryBlock(access.MaterializedFromSubquery.Explain)
+		}
+	}
+	visitQueryBlock = func(qb *ExplainQueryBlock) {
+		if qb == nil || seenBlocks[qb] {
+			return
+		}
+		seenBlocks[qb] = true
+		list := collectTableAccessListFromQB(qb)
+		if list != nil {
+			for _, entry := range list.entries {
+				visitAccess(entry.access)
+			}
+		}
+		for _, subquery := range qb.SelectListSubqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		for _, subquery := range qb.AttachedSubqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		for _, subquery := range qb.Subqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		if qb.UnionResult != nil {
+			for _, specification := range qb.UnionResult.QuerySpecifications {
+				if specification != nil {
+					visitQueryBlock(specification.Explain)
+				}
+			}
+		}
+		visitOrdering(qb.OrderingOperation)
+		visitGrouping(qb.GroupingOperation)
+		visitWindow(qb.WindowingOperation)
+		visitDuplicates(qb.DuplicatesRemoval)
+		visitBuffer(qb.BufferResult)
+	}
+	visitOrdering = func(operation *ExplainOrderingOperation) {
+		if operation == nil {
+			return
+		}
+		for _, subquery := range operation.SelectListSubqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		visitGrouping(operation.GroupingOperation)
+		visitWindow(operation.WindowingOperation)
+		visitDuplicates(operation.DuplicatesRemoval)
+	}
+	visitGrouping = func(operation *ExplainGroupingOperation) {
+		if operation == nil {
+			return
+		}
+		for _, subquery := range operation.SelectListSubqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		visitOrdering(operation.OrderingOperation)
+		visitWindow(operation.WindowingOperation)
+		visitDuplicates(operation.DuplicatesRemoval)
+	}
+	visitWindow = func(operation *ExplainWindowingOperation) {
+		if operation == nil {
+			return
+		}
+		visitOrdering(operation.OrderingOperation)
+		visitGrouping(operation.GroupingOperation)
+		visitDuplicates(operation.DuplicatesRemoval)
+		visitBuffer(operation.BufferResult)
+	}
+	visitDuplicates = func(operation *ExplainDuplicatesRemoval) {
+		if operation == nil {
+			return
+		}
+		for _, subquery := range operation.SelectListSubqueries {
+			if subquery != nil {
+				visitQueryBlock(subquery.Explain)
+			}
+		}
+		visitOrdering(operation.OrderingOperation)
+		visitGrouping(operation.GroupingOperation)
+		visitWindow(operation.WindowingOperation)
+	}
+	visitBuffer = func(operation *ExplainBufferResult) {
+		if operation == nil {
+			return
+		}
+		visitOrdering(operation.OrderingOperation)
+		visitGrouping(operation.GroupingOperation)
+		visitWindow(operation.WindowingOperation)
+		visitDuplicates(operation.DuplicatesRemoval)
+	}
+	visitQueryBlock(result.QueryBlock)
+	return accesses
 }
 
 // collectTableAccessListWithFallback 先用结构化方式收集，失败则 fallback 到原始 JSON
@@ -268,6 +416,7 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 	}
 	ta := &ExplainTableAccess{
 		TableName:           table.TableName,
+		Partitions:          append([]string(nil), table.Partitions...),
 		AccessType:          table.AccessType,
 		PossibleKeys:        table.PossibleKeys,
 		RawKey:              table.Key,

@@ -1,0 +1,389 @@
+package optimizer
+
+import (
+	"context"
+	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+)
+
+func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	issues := []*Issue{{
+		ID: "IDX001",
+		Suggestions: []*Suggestion{{
+			ID:           "SUG001",
+			IssueID:      "IDX001",
+			Table:        "orders",
+			IndexColumns: []string{"user_id"},
+			Actions:      []*SugAction{{Type: SugCreateIndex}},
+		}},
+	}}
+
+	comparison := computeWhatIfEvaluation(ctx, issues)
+	if comparison == nil {
+		t.Fatal("expected a global comparison")
+	}
+	if comparison.Status != StatusEvaluatedImproved {
+		t.Fatalf("status = %s, want %s; warnings=%v unsupported=%v", comparison.Status, StatusEvaluatedImproved, comparison.Warnings, comparison.Unsupported)
+	}
+	if comparison.Scope != ScopeWholeQuery {
+		t.Fatalf("scope = %s, want %s", comparison.Scope, ScopeWholeQuery)
+	}
+	if comparison.Candidate.TotalCost > comparison.Baseline.TotalCost {
+		t.Fatalf("CREATE INDEX invariant violated: before=%f after=%f", comparison.Baseline.TotalCost, comparison.Candidate.TotalCost)
+	}
+	if comparison.Baseline.OutputRows != comparison.Candidate.OutputRows {
+		t.Fatalf("logical output changed: before=%d after=%d", comparison.Baseline.OutputRows, comparison.Candidate.OutputRows)
+	}
+	if len(comparison.SelectedSuggestions) != 1 || comparison.SelectedSuggestions[0] != "SUG001" {
+		t.Fatalf("selected suggestions = %v", comparison.SelectedSuggestions)
+	}
+	if len(comparison.UsedSuggestedIndexes) != 1 {
+		t.Fatalf("used suggested indexes = %v", comparison.UsedSuggestedIndexes)
+	}
+	if !comparison.PlanChanged {
+		t.Fatal("expected access plan to change")
+	}
+}
+
+func TestRetainWhatIfSelectedIndexSuggestions(t *testing.T) {
+	selectedIndex := &Suggestion{
+		ID: "SUG_SELECTED", Actions: []*SugAction{{Type: SugCreateIndex}},
+	}
+	rejectedIndex := &Suggestion{
+		ID: "SUG_REJECTED", Actions: []*SugAction{{Type: SugCoveringIndex}},
+	}
+	nonIndex := &Suggestion{
+		ID: "SUG_REWRITE", Actions: []*SugAction{{Type: SugRewriteSQL}},
+	}
+	issues := []*Issue{{Suggestions: []*Suggestion{selectedIndex, rejectedIndex, nonIndex}}}
+
+	retainWhatIfSelectedIndexSuggestions(issues, &WhatIfEvaluation{
+		SelectedSuggestions: []string{selectedIndex.ID},
+	})
+
+	if len(issues[0].Suggestions) != 2 || issues[0].Suggestions[0] != selectedIndex || issues[0].Suggestions[1] != nonIndex {
+		t.Fatalf("retained suggestions = %#v, want selected index and non-index suggestion", issues[0].Suggestions)
+	}
+}
+
+func TestRetainWhatIfSelectedIndexSuggestionsRemovesUnevaluableIndexDDL(t *testing.T) {
+	issue := &Issue{Suggestions: []*Suggestion{{
+		ID: "SUG_INDEX", Actions: []*SugAction{{Type: SugCreateIndex}},
+	}}}
+
+	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, &WhatIfEvaluation{
+		Status: StatusNotEvaluableStats,
+	})
+
+	if len(issue.Suggestions) != 0 {
+		t.Fatalf("suggestions = %#v, want no unevaluated index DDL", issue.Suggestions)
+	}
+}
+
+func TestRetainWhatIfSelectedIndexSuggestionsWithoutEvaluationIsNoOp(t *testing.T) {
+	suggestion := &Suggestion{ID: "SUG_INDEX", Actions: []*SugAction{{Type: SugCreateIndex}}}
+	issue := &Issue{Suggestions: []*Suggestion{suggestion}}
+
+	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, nil)
+
+	if len(issue.Suggestions) != 1 || issue.Suggestions[0] != suggestion {
+		t.Fatalf("suggestions = %#v, want unchanged suggestions", issue.Suggestions)
+	}
+}
+
+func TestComputeWhatIfEvaluationRemovesForceIndexConstraint(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000, "status": 2})
+	addGlobalCostExistingIndex(info, "idx_status", []string{"status"}, 2)
+	addGlobalCostExistingIndex(info, "idx_user", []string{"user_id"}, 10000)
+	ctx := buildGlobalCostContext(t,
+		"SELECT id FROM orders FORCE INDEX (idx_status) WHERE status = 1 AND user_id = 42",
+		map[string]*db.TableInfo{"orders": info})
+	constraints := cost.BuildPlanConstraints(ctx.VTable)
+	if len(constraints.IndexHints) != 1 {
+		t.Fatalf("constraints=%+v", constraints.IndexHints)
+	}
+	hint := constraints.IndexHints[0]
+	issues := []*Issue{{
+		ID: "HINT001",
+		Suggestions: []*Suggestion{{
+			ID: "SUG_REMOVE_FORCE", IssueID: "HINT001", Table: "orders",
+			Actions: []*SugAction{{Type: SugRemoveForce}},
+			HintChanges: []SuggestionHintChange{{
+				HintID: hint.ID, Operation: HintChangeRemove, Table: "orders",
+				HintType: "FORCE", HintScope: "ALL", IndexNames: []string{"idx_status"},
+			}},
+		}},
+	}}
+
+	comparison := computeWhatIfEvaluation(ctx, issues)
+	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
+		t.Fatalf("comparison=%+v", comparison)
+	}
+	if comparison.Baseline.IndexUsed != "idx_status" || comparison.Candidate.IndexUsed != "idx_user" {
+		t.Fatalf("before=%+v after=%+v", comparison.Baseline, comparison.Candidate)
+	}
+	if len(comparison.SelectedSuggestions) != 1 || comparison.SelectedSuggestions[0] != "SUG_REMOVE_FORCE" {
+		t.Fatalf("selected=%v", comparison.SelectedSuggestions)
+	}
+	if len(comparison.ConstraintChanges) != 1 || comparison.ConstraintChanges[0].HintID != hint.ID {
+		t.Fatalf("constraint changes=%+v", comparison.ConstraintChanges)
+	}
+	if comparison.BaselineConstraints == comparison.CandidateConstraints {
+		t.Fatal("constraint fingerprints must change after removing FORCE INDEX")
+	}
+}
+
+func TestComputeWhatIfEvaluationRemovesIgnoreIndexConstraint(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000, "status": 2})
+	addGlobalCostExistingIndex(info, "idx_status", []string{"status"}, 2)
+	addGlobalCostExistingIndex(info, "idx_user", []string{"user_id"}, 10000)
+	ctx := buildGlobalCostContext(t,
+		"SELECT id FROM orders IGNORE INDEX (idx_user) WHERE status = 1 AND user_id = 42",
+		map[string]*db.TableInfo{"orders": info})
+	constraints := cost.BuildPlanConstraints(ctx.VTable)
+	if len(constraints.IndexHints) != 1 {
+		t.Fatalf("constraints=%+v", constraints.IndexHints)
+	}
+	hint := constraints.IndexHints[0]
+	issues := []*Issue{{
+		ID: "HINT_IGNORE",
+		Suggestions: []*Suggestion{{
+			ID: "SUG_REMOVE_IGNORE", IssueID: "HINT_IGNORE", Table: "orders",
+			Actions: []*SugAction{{Type: SugRemoveIgnore}},
+			HintChanges: []SuggestionHintChange{{
+				HintID: hint.ID, Operation: HintChangeRemove, Table: "orders",
+				HintType: "IGNORE", HintScope: "ALL", IndexNames: []string{"idx_user"},
+			}},
+		}},
+	}}
+
+	comparison := computeWhatIfEvaluation(ctx, issues)
+	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
+		t.Fatalf("comparison=%+v", comparison)
+	}
+	if comparison.Candidate.IndexUsed != "idx_user" {
+		t.Fatalf("after=%+v", comparison.Candidate)
+	}
+	if len(comparison.ConstraintChanges) != 1 || comparison.ConstraintChanges[0].HintType != "IGNORE" {
+		t.Fatalf("constraint changes=%+v", comparison.ConstraintChanges)
+	}
+}
+
+func TestComputeWhatIfEvaluationKeepsBeneficialForceIndexConstraint(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	addGlobalCostExistingIndex(info, "idx_user", []string{"user_id"}, 10000)
+	ctx := buildGlobalCostContext(t,
+		"SELECT id FROM orders FORCE INDEX (idx_user) WHERE user_id = 42",
+		map[string]*db.TableInfo{"orders": info})
+	constraints := cost.BuildPlanConstraints(ctx.VTable)
+	if len(constraints.IndexHints) != 1 {
+		t.Fatalf("constraints=%+v", constraints.IndexHints)
+	}
+	hint := constraints.IndexHints[0]
+	issues := []*Issue{{
+		ID: "HINT_FORCE_GOOD",
+		Suggestions: []*Suggestion{{
+			ID: "SUG_REMOVE_GOOD_FORCE", IssueID: "HINT_FORCE_GOOD", Table: "orders",
+			Actions: []*SugAction{{Type: SugRemoveForce}},
+			HintChanges: []SuggestionHintChange{{
+				HintID: hint.ID, Operation: HintChangeRemove, Table: "orders",
+				HintType: "FORCE", HintScope: "ALL", IndexNames: []string{"idx_user"},
+			}},
+		}},
+	}}
+
+	comparison := computeWhatIfEvaluation(ctx, issues)
+	if comparison == nil || comparison.Status != StatusEvaluatedBaselineBest {
+		t.Fatalf("comparison=%+v", comparison)
+	}
+	if len(comparison.SelectedSuggestions) != 0 || len(comparison.ConstraintChanges) != 0 {
+		t.Fatalf("selected=%v constraint changes=%+v", comparison.SelectedSuggestions, comparison.ConstraintChanges)
+	}
+	if comparison.BaselineConstraints != comparison.CandidateConstraints {
+		t.Fatalf("before constraints=%s after constraints=%s", comparison.BaselineConstraints, comparison.CandidateConstraints)
+	}
+}
+
+func TestHintRemovalSuggestionCarriesStructuredMutation(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"status": 2})
+	ctx := buildGlobalCostContext(t,
+		"SELECT id FROM orders FORCE INDEX FOR JOIN (idx_status) WHERE status = 1",
+		map[string]*db.TableInfo{"orders": info})
+	hints := collectIndexHintsFromVTable(ctx.VTable, "orders")
+	if len(hints) != 1 || hints[0].HintID == "" || hints[0].HintScope != parser.IndexHintForJoin {
+		t.Fatalf("hints=%+v", hints)
+	}
+	issues := makeForceIndexDecision(&AdvisorContext{AnalyzeContext: ctx}, ctx.VTable, hints[0],
+		&cost.QueryCost{TotalCost: 100}, &cost.QueryCost{TotalCost: 10}, nil, nil,
+		"orders", "idx_status", 5, info)
+	if len(issues) != 1 || len(issues[0].Suggestions) != 1 {
+		t.Fatalf("issues=%+v", issues)
+	}
+	suggestion := issues[0].Suggestions[0]
+	if len(suggestion.HintChanges) != 1 || suggestion.HintChanges[0].HintID != hints[0].HintID {
+		t.Fatalf("hint changes=%+v", suggestion.HintChanges)
+	}
+	if len(suggestion.Actions) != 1 || suggestion.Actions[0].Type != SugRemoveForce {
+		t.Fatalf("actions=%+v", suggestion.Actions)
+	}
+}
+
+func TestInternalWhatIfVersionedPlanCacheInvalidatesOnDesignStatsAndOptions(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	infos := map[string]*db.TableInfo{"orders": info}
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", infos)
+	logical, err := cost.BuildLogicalQuery(ctx.Stmt, ctx.VTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	baseline := cost.NewPhysicalDesign(infos)
+	first, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
+	if err != nil || first == nil || !first.Valid {
+		t.Fatalf("first=%#v err=%v", first, err)
+	}
+	stats := backend.CacheStats()
+	if stats.Misses != 1 || stats.Hits != 0 || stats.Entries != 1 {
+		t.Fatalf("first cache stats=%+v", stats)
+	}
+	second, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
+	if err != nil || second == nil || second.PlanDigest != first.PlanDigest {
+		t.Fatalf("second=%#v err=%v", second, err)
+	}
+	stats = backend.CacheStats()
+	if stats.Hits != 1 || stats.Misses != 1 {
+		t.Fatalf("second cache stats=%+v", stats)
+	}
+	second.Root.TotalCost = 0
+	third, _ := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
+	if third.Root.TotalCost <= 0 {
+		t.Fatal("cached plans must be returned as independent clones")
+	}
+
+	index, err := info.BuildVirtualIndex("orders", []string{"user_id"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := baseline.Clone()
+	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	if _, err = backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions()); err != nil {
+		t.Fatal(err)
+	}
+	afterDesign := backend.CacheStats()
+	if afterDesign.Misses <= stats.Misses {
+		t.Fatalf("design change did not miss cache: before=%+v after=%+v", stats, afterDesign)
+	}
+
+	info.Stats.TotalRows = 200000
+	info.Meta.Rows = 200000
+	if _, err = backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions()); err != nil {
+		t.Fatal(err)
+	}
+	afterStats := backend.CacheStats()
+	if afterStats.Misses <= afterDesign.Misses {
+		t.Fatalf("stats change did not invalidate cache: before=%+v after=%+v", afterDesign, afterStats)
+	}
+
+	options := cost.DefaultGlobalOptimizeOptions()
+	options.DisableMRR = true
+	if _, err = backend.Optimize(context.Background(), logical, baseline, options); err != nil {
+		t.Fatal(err)
+	}
+	afterOptions := backend.CacheStats()
+	if afterOptions.Misses <= afterStats.Misses {
+		t.Fatalf("options change did not invalidate cache: before=%+v after=%+v", afterStats, afterOptions)
+	}
+}
+
+func TestInternalWhatIfReusesVersionedAccessPathAndCardinalityCaches(t *testing.T) {
+	infos := map[string]*db.TableInfo{
+		"users":  globalCostTableInfo("users", 100, map[string]int64{"id": 100}),
+		"orders": globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000}),
+	}
+	ctx := buildGlobalCostContext(t, "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id", infos)
+	logical, err := cost.BuildLogicalQuery(ctx.Stmt, ctx.VTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	baseline := cost.NewPhysicalDesign(infos)
+	if _, err = backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions()); err != nil {
+		t.Fatal(err)
+	}
+	before := backend.CacheStats()
+	if before.AccessPathMisses < 2 || before.CardinalityMisses == 0 {
+		t.Fatalf("initial cache stats=%+v", before)
+	}
+
+	index, err := infos["orders"].BuildVirtualIndex("orders", []string{"user_id"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := baseline.Clone()
+	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	if _, err = backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions()); err != nil {
+		t.Fatal(err)
+	}
+	after := backend.CacheStats()
+	if after.AccessPathHits <= before.AccessPathHits {
+		t.Fatalf("unchanged users access path was not reused: before=%+v after=%+v", before, after)
+	}
+	if after.AccessPathMisses <= before.AccessPathMisses {
+		t.Fatalf("changed orders design should miss access cache: before=%+v after=%+v", before, after)
+	}
+	if after.CardinalityHits <= before.CardinalityHits {
+		t.Fatalf("design-independent JOIN cardinality was not reused: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000, "status": 10})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	ctx.Config.EnableOptimizationTrace = true
+	ctx.Config.MaxOptimizationTraceEntries = 16
+	issues := []*Issue{
+		{ID: "IDX_USER", Suggestions: []*Suggestion{{
+			ID: "SUG_USER", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
+		}}},
+		{ID: "IDX_STATUS", Suggestions: []*Suggestion{{
+			ID: "SUG_STATUS", Table: "orders", IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
+		}}},
+	}
+	comparison := computeWhatIfEvaluation(ctx, issues)
+	if comparison == nil || comparison.Trace == nil {
+		t.Fatalf("comparison=%#v, want optimization trace", comparison)
+	}
+	trace := comparison.Trace
+	if len(trace.CandidateDesigns) < 3 || len(trace.RejectedPlans) == 0 {
+		t.Fatalf("candidate traces=%v rejected=%v", trace.CandidateDesigns, trace.RejectedPlans)
+	}
+	if trace.BaselinePlan.PlanDigest == "" || trace.SelectedPlan.PlanDigest == "" || trace.SelectedPlan.PlanDigest != comparison.Candidate.PlanDigest {
+		t.Fatalf("baseline=%+v selected=%+v", trace.BaselinePlan, trace.SelectedPlan)
+	}
+	if len(trace.StatsSources) != 1 || trace.StatsSources[0].Table != "orders" || trace.StatsSources[0].Version == "" {
+		t.Fatalf("stats trace=%v", trace.StatsSources)
+	}
+	if !trace.Validation.Attempted || trace.Cache.Misses == 0 || trace.Cache.Entries == 0 || trace.Cache.Version == "" {
+		t.Fatalf("validation=%+v cache=%+v", trace.Validation, trace.Cache)
+	}
+	selected := 0
+	for _, design := range trace.CandidateDesigns {
+		if design.Selected {
+			selected++
+		}
+	}
+	if selected != 1 {
+		t.Fatalf("selected design count=%d traces=%v", selected, trace.CandidateDesigns)
+	}
+
+	ctx.Config.EnableOptimizationTrace = false
+	withoutTrace := computeWhatIfEvaluation(ctx, issues)
+	if withoutTrace == nil || withoutTrace.Trace != nil {
+		t.Fatalf("trace should be omitted by default: %#v", withoutTrace)
+	}
+}

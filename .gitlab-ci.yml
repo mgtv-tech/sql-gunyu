@@ -1,0 +1,29 @@
+image: golang:1.22
+
+stages:
+  - test
+
+variables:
+  GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
+  GOMODCACHE: "$CI_PROJECT_DIR/.cache/go-mod"
+
+cache:
+  key:
+    files:
+      - go.sum
+  paths:
+    - .cache/go-build/
+    - .cache/go-mod/
+
+before_script:
+  - go version
+
+offline-regression:
+  stage: test
+  script:
+    - make ci
+
+race-regression:
+  stage: test
+  script:
+    - make test-race

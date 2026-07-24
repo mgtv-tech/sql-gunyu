@@ -1,0 +1,135 @@
+{
+  "format_version": 1,
+  "case": "top_n_sort_without_index",
+  "before": {
+    "plan_digest": "9de2e383b4145917",
+    "startup_cost": 10250,
+    "total_cost": 10250,
+    "output_rows": 10,
+    "rows_examined": 100000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "LIMIT",
+      "startup_cost": 10250,
+      "run_cost": 0,
+      "total_cost": 10250,
+      "output_rows": 10,
+      "cost_rows": 10,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "count": 10,
+        "offset": 0
+      },
+      "children": [
+        {
+          "operator": "SORT",
+          "startup_cost": 10250,
+          "run_cost": 0,
+          "total_cost": 10250,
+          "output_rows": 100000,
+          "cost_rows": 100000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": false,
+          "properties": {},
+          "used_indexes": [],
+          "children": [
+            {
+              "operator": "TABLE_SCAN",
+              "startup_cost": 0,
+              "run_cost": 10250,
+              "total_cost": 10250,
+              "output_rows": 100000,
+              "cost_rows": 100000,
+              "rows_examined": 100000,
+              "row_width": 0,
+              "pipeline": true,
+              "properties": {},
+              "used_indexes": [],
+              "details": {
+                "access_method": "ALL",
+                "alias": "orders",
+                "index_used": "",
+                "table": "orders"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "9de2e383b4145917",
+    "startup_cost": 10250,
+    "total_cost": 10250,
+    "output_rows": 10,
+    "rows_examined": 100000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "LIMIT",
+      "startup_cost": 10250,
+      "run_cost": 0,
+      "total_cost": 10250,
+      "output_rows": 10,
+      "cost_rows": 10,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "count": 10,
+        "offset": 0
+      },
+      "children": [
+        {
+          "operator": "SORT",
+          "startup_cost": 10250,
+          "run_cost": 0,
+          "total_cost": 10250,
+          "output_rows": 100000,
+          "cost_rows": 100000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": false,
+          "properties": {},
+          "used_indexes": [],
+          "details": {},
+          "children": [
+            {
+              "operator": "TABLE_SCAN",
+              "startup_cost": 0,
+              "run_cost": 10250,
+              "total_cost": 10250,
+              "output_rows": 100000,
+              "cost_rows": 100000,
+              "rows_examined": 100000,
+              "row_width": 0,
+              "pipeline": true,
+              "properties": {},
+              "used_indexes": [],
+              "details": {
+                "access_method": "ALL",
+                "alias": "orders",
+                "index_used": "",
+                "table": "orders"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

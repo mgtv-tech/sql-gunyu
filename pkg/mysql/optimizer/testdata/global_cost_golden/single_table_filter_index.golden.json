@@ -1,0 +1,78 @@
+{
+  "format_version": 1,
+  "case": "single_table_filter_index",
+  "before": {
+    "plan_digest": "eceddf1b4432627c",
+    "startup_cost": 0,
+    "total_cost": 10250,
+    "output_rows": 10,
+    "rows_examined": 100000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "TABLE_SCAN",
+      "startup_cost": 0,
+      "run_cost": 10250,
+      "total_cost": 10250,
+      "output_rows": 10,
+      "cost_rows": 10000,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "access_method": "ALL",
+        "alias": "orders",
+        "index_used": "",
+        "table": "orders"
+      }
+    }
+  },
+  "after": {
+    "plan_digest": "b31ec77378733888",
+    "startup_cost": 0.29375,
+    "total_cost": 2.9375,
+    "output_rows": 10,
+    "rows_examined": 10,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_user_id"
+    ],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "INDEX_SCAN",
+      "startup_cost": 0.29375,
+      "run_cost": 2.64375,
+      "total_cost": 2.9375,
+      "output_rows": 10,
+      "cost_rows": 10,
+      "rows_examined": 10,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {
+        "ordering": [
+          {
+            "table": "orders",
+            "column": "user_id",
+            "direction": "ASC"
+          }
+        ]
+      },
+      "used_indexes": [
+        "orders.idx_orders_user_id"
+      ],
+      "details": {
+        "access_method": "ref",
+        "alias": "orders",
+        "index_used": "idx_orders_user_id",
+        "table": "orders"
+      }
+    }
+  }
+}

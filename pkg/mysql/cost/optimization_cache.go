@@ -1,0 +1,652 @@
+package cost
+
+import (
+	"container/list"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+)
+
+const OptimizationCacheContextKey = "sql_gunyu.global_cost_optimization_cache"
+
+type OptimizationCacheConfig struct {
+	MaxEntries      int
+	TTL             time.Duration
+	PersistencePath string
+}
+
+func DefaultOptimizationCacheConfig() *OptimizationCacheConfig {
+	return &OptimizationCacheConfig{MaxEntries: 256, TTL: 30 * time.Minute}
+}
+
+type sharedOptimizationCacheEntry struct {
+	Key       string
+	Plan      *QueryPlanEstimate
+	ExpiresAt time.Time
+}
+
+type SharedOptimizationCache struct {
+	mu      sync.Mutex
+	config  OptimizationCacheConfig
+	entries map[string]*list.Element
+	lru     *list.List
+	hits    int64
+	misses  int64
+	dirty   bool
+}
+
+type persistedOptimizationCache struct {
+	Version int                               `json:"version"`
+	Entries []persistedOptimizationCacheEntry `json:"entries"`
+}
+
+type persistedOptimizationCacheEntry struct {
+	Key       string             `json:"key"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	Plan      *QueryPlanEstimate `json:"plan"`
+}
+
+func NewSharedOptimizationCache(config *OptimizationCacheConfig) (*SharedOptimizationCache, error) {
+	if config == nil {
+		config = DefaultOptimizationCacheConfig()
+	}
+	resolved := *config
+	if resolved.MaxEntries <= 0 {
+		resolved.MaxEntries = DefaultOptimizationCacheConfig().MaxEntries
+	}
+	if resolved.TTL <= 0 {
+		resolved.TTL = DefaultOptimizationCacheConfig().TTL
+	}
+	cache := &SharedOptimizationCache{config: resolved, entries: make(map[string]*list.Element), lru: list.New()}
+	if err := cache.load(); err != nil {
+		return nil, err
+	}
+	return cache, nil
+}
+
+func (c *SharedOptimizationCache) get(key string) (*QueryPlanEstimate, bool) {
+	if c == nil || key == "" {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element := c.entries[key]
+	if element == nil {
+		c.misses++
+		return nil, false
+	}
+	entry := element.Value.(*sharedOptimizationCacheEntry)
+	if time.Now().After(entry.ExpiresAt) {
+		c.removeElement(element)
+		c.misses++
+		c.dirty = true
+		return nil, false
+	}
+	c.lru.MoveToFront(element)
+	c.hits++
+	return cloneQueryPlanEstimate(entry.Plan), true
+}
+
+func (c *SharedOptimizationCache) put(key string, plan *QueryPlanEstimate) {
+	if c == nil || key == "" || plan == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	expiresAt := time.Now().Add(c.config.TTL)
+	if element := c.entries[key]; element != nil {
+		entry := element.Value.(*sharedOptimizationCacheEntry)
+		entry.Plan = cloneQueryPlanEstimate(plan)
+		entry.ExpiresAt = expiresAt
+		c.lru.MoveToFront(element)
+	} else {
+		entry := &sharedOptimizationCacheEntry{Key: key, Plan: cloneQueryPlanEstimate(plan), ExpiresAt: expiresAt}
+		c.entries[key] = c.lru.PushFront(entry)
+	}
+	for c.lru.Len() > c.config.MaxEntries {
+		c.removeElement(c.lru.Back())
+	}
+	c.dirty = true
+}
+
+func (c *SharedOptimizationCache) removeElement(element *list.Element) {
+	if c == nil || element == nil {
+		return
+	}
+	entry := element.Value.(*sharedOptimizationCacheEntry)
+	delete(c.entries, entry.Key)
+	c.lru.Remove(element)
+}
+
+func (c *SharedOptimizationCache) stats() OptimizationCacheStats {
+	if c == nil {
+		return OptimizationCacheStats{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return OptimizationCacheStats{Hits: c.hits, Misses: c.misses, Entries: len(c.entries)}
+}
+
+func (c *SharedOptimizationCache) load() error {
+	if c == nil || c.config.PersistencePath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(c.config.PersistencePath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read optimization cache: %w", err)
+	}
+	var persisted persistedOptimizationCache
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		return fmt.Errorf("decode optimization cache: %w", err)
+	}
+	if persisted.Version != 1 {
+		return nil
+	}
+	now := time.Now()
+	for _, item := range persisted.Entries {
+		if item.Key == "" || item.Plan == nil || now.After(item.ExpiresAt) {
+			continue
+		}
+		entry := &sharedOptimizationCacheEntry{Key: item.Key, Plan: item.Plan, ExpiresAt: item.ExpiresAt}
+		c.entries[item.Key] = c.lru.PushBack(entry)
+		if c.lru.Len() >= c.config.MaxEntries {
+			break
+		}
+	}
+	return nil
+}
+
+func (c *SharedOptimizationCache) Flush() error {
+	if c == nil || c.config.PersistencePath == "" {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.dirty {
+		return nil
+	}
+	now := time.Now()
+	persisted := persistedOptimizationCache{Version: 1}
+	for element := c.lru.Front(); element != nil; element = element.Next() {
+		entry := element.Value.(*sharedOptimizationCacheEntry)
+		if now.After(entry.ExpiresAt) {
+			continue
+		}
+		persisted.Entries = append(persisted.Entries, persistedOptimizationCacheEntry{
+			Key: entry.Key, ExpiresAt: entry.ExpiresAt, Plan: entry.Plan,
+		})
+	}
+	data, err := json.Marshal(persisted)
+	if err != nil {
+		return fmt.Errorf("encode optimization cache: %w", err)
+	}
+	directory := filepath.Dir(c.config.PersistencePath)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return fmt.Errorf("create optimization cache directory: %w", err)
+	}
+	temporary, err := os.CreateTemp(directory, ".global-cost-cache-*")
+	if err != nil {
+		return fmt.Errorf("create optimization cache temp file: %w", err)
+	}
+	temporaryName := temporary.Name()
+	defer os.Remove(temporaryName)
+	if err := temporary.Chmod(0o600); err != nil {
+		temporary.Close()
+		return err
+	}
+	if _, err := temporary.Write(data); err != nil {
+		temporary.Close()
+		return fmt.Errorf("write optimization cache: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(temporaryName, c.config.PersistencePath); err != nil {
+		return fmt.Errorf("replace optimization cache: %w", err)
+	}
+	c.dirty = false
+	return nil
+}
+
+func (c *SharedOptimizationCache) Close() error { return c.Flush() }
+
+type OptimizationCacheStats struct {
+	Hits               int64
+	Misses             int64
+	Entries            int
+	PlanHits           int64
+	PlanMisses         int64
+	PlanEntries        int
+	AccessPathHits     int64
+	AccessPathMisses   int64
+	AccessPathEntries  int
+	CardinalityHits    int64
+	CardinalityMisses  int64
+	CardinalityEntries int
+}
+
+type joinAccessPathCache struct {
+	mu      sync.RWMutex
+	entries map[string]*joinMemoEntry
+	hits    int64
+	misses  int64
+}
+
+type joinCardinalityMemo struct {
+	rows       map[int]int64
+	confidence float64
+	warnings   []string
+}
+
+type joinCardinalityCache struct {
+	mu      sync.RWMutex
+	entries map[string]joinCardinalityMemo
+	hits    int64
+	misses  int64
+}
+
+type optimizationPlanCache struct {
+	mu     sync.RWMutex
+	plans  map[string]*QueryPlanEstimate
+	hits   int64
+	misses int64
+	shared *SharedOptimizationCache
+}
+
+func newOptimizationPlanCache() *optimizationPlanCache {
+	return &optimizationPlanCache{plans: make(map[string]*QueryPlanEstimate)}
+}
+
+func newOptimizationPlanCacheWithShared(shared *SharedOptimizationCache) *optimizationPlanCache {
+	return &optimizationPlanCache{plans: make(map[string]*QueryPlanEstimate), shared: shared}
+}
+
+func newJoinAccessPathCache() *joinAccessPathCache {
+	return &joinAccessPathCache{entries: make(map[string]*joinMemoEntry)}
+}
+
+func newJoinCardinalityCache() *joinCardinalityCache {
+	return &joinCardinalityCache{entries: make(map[string]joinCardinalityMemo)}
+}
+
+func (c *optimizationPlanCache) get(key string) (*QueryPlanEstimate, bool) {
+	if c == nil || key == "" {
+		return nil, false
+	}
+	if c.shared != nil {
+		return c.shared.get(key)
+	}
+	c.mu.RLock()
+	plan := c.plans[key]
+	c.mu.RUnlock()
+	c.mu.Lock()
+	if plan == nil {
+		c.misses++
+	} else {
+		c.hits++
+	}
+	c.mu.Unlock()
+	if plan == nil {
+		return nil, false
+	}
+	return cloneQueryPlanEstimate(plan), true
+}
+
+func (c *optimizationPlanCache) put(key string, plan *QueryPlanEstimate) {
+	if c == nil || key == "" || plan == nil {
+		return
+	}
+	if c.shared != nil {
+		c.shared.put(key, plan)
+		return
+	}
+	c.mu.Lock()
+	c.plans[key] = cloneQueryPlanEstimate(plan)
+	c.mu.Unlock()
+}
+
+func (c *optimizationPlanCache) stats() OptimizationCacheStats {
+	if c == nil {
+		return OptimizationCacheStats{}
+	}
+	if c.shared != nil {
+		return c.shared.stats()
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return OptimizationCacheStats{Hits: c.hits, Misses: c.misses, Entries: len(c.plans)}
+}
+
+func (b *InternalWhatIfBackend) CacheStats() OptimizationCacheStats {
+	if b == nil {
+		return OptimizationCacheStats{}
+	}
+	plan := b.planCache.stats()
+	stats := OptimizationCacheStats{
+		PlanHits: plan.Hits, PlanMisses: plan.Misses, PlanEntries: plan.Entries,
+	}
+	if b.accessCache != nil {
+		b.accessCache.mu.RLock()
+		stats.AccessPathHits, stats.AccessPathMisses, stats.AccessPathEntries =
+			b.accessCache.hits, b.accessCache.misses, len(b.accessCache.entries)
+		b.accessCache.mu.RUnlock()
+	}
+	if b.cardinalityCache != nil {
+		b.cardinalityCache.mu.RLock()
+		stats.CardinalityHits, stats.CardinalityMisses, stats.CardinalityEntries =
+			b.cardinalityCache.hits, b.cardinalityCache.misses, len(b.cardinalityCache.entries)
+		b.cardinalityCache.mu.RUnlock()
+	}
+	stats.Hits = stats.PlanHits + stats.AccessPathHits + stats.CardinalityHits
+	stats.Misses = stats.PlanMisses + stats.AccessPathMisses + stats.CardinalityMisses
+	stats.Entries = stats.PlanEntries + stats.AccessPathEntries + stats.CardinalityEntries
+	return stats
+}
+
+func (b *InternalWhatIfBackend) CacheVersion() string {
+	if b == nil {
+		return ""
+	}
+	parts := tableStatsFingerprint(b.TableInfos) + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)
+	sum := sha256.Sum256([]byte(parts))
+	return hex.EncodeToString(sum[:8])
+}
+
+func TableStatsVersion(tableInfos map[string]*db.TableInfo) string {
+	return tableStatsFingerprint(tableInfos)
+}
+
+func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design *PhysicalDesign,
+	options OptimizeOptions) string {
+	parts := []string{
+		logicalQueryFingerprint(query),
+		design.Fingerprint(),
+		tableStatsFingerprint(b.TableInfos),
+		costModelFingerprint(NewCostContext(b.DBCtx).Cost),
+		optimizeOptionsFingerprint(options),
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
+	return hex.EncodeToString(sum[:])
+}
+
+func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, design *PhysicalDesign,
+	constraints *PlanConstraints) string {
+	if table == nil {
+		return ""
+	}
+	stats := TableStatsVersion(map[string]*db.TableInfo{table.RealName: b.tableInfoFor(table.RealName, table.Alias)})
+	nodeText := ""
+	if table.Node != nil {
+		if table.Node.StmtNode != nil {
+			nodeText = table.Node.StmtNode.Text()
+		}
+		if table.Node.GetWhereExpr() != nil {
+			var where strings.Builder
+			table.Node.GetWhereExpr().Format(&where)
+			nodeText += "|" + where.String()
+		}
+	}
+	constraintFingerprint := ""
+	if constraints != nil {
+		constraintFingerprint = constraints.Fingerprint()
+	}
+	parts := fmt.Sprintf("%s:%s:%s:%s:%s:%s", table.RealName, table.Alias, nodeText,
+		design.TableFingerprint(table.RealName), stats, constraintFingerprint)
+	sum := sha256.Sum256([]byte(parts + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (b *InternalWhatIfBackend) getJoinAccessPath(key string) (*joinMemoEntry, bool) {
+	if b == nil || b.accessCache == nil || key == "" {
+		return nil, false
+	}
+	b.accessCache.mu.RLock()
+	entry := b.accessCache.entries[key]
+	b.accessCache.mu.RUnlock()
+	b.accessCache.mu.Lock()
+	if entry == nil {
+		b.accessCache.misses++
+	} else {
+		b.accessCache.hits++
+	}
+	b.accessCache.mu.Unlock()
+	if entry == nil {
+		return nil, false
+	}
+	return &joinMemoEntry{plan: clonePlanNode(entry.plan), confidence: entry.confidence,
+		warnings: append([]string(nil), entry.warnings...)}, true
+}
+
+func (b *InternalWhatIfBackend) putJoinAccessPath(key string, entry *joinMemoEntry) {
+	if b == nil || b.accessCache == nil || key == "" || entry == nil {
+		return
+	}
+	b.accessCache.mu.Lock()
+	b.accessCache.entries[key] = &joinMemoEntry{plan: clonePlanNode(entry.plan), confidence: entry.confidence,
+		warnings: append([]string(nil), entry.warnings...)}
+	b.accessCache.mu.Unlock()
+}
+
+func (b *InternalWhatIfBackend) cachedJoinSubsetRows(query *LogicalQuery, baseRows []int64) (map[int]int64, float64, []string) {
+	keyText := logicalQueryFingerprint(query) + "|" + tableStatsFingerprint(b.TableInfos) + fmt.Sprintf("|%v", baseRows)
+	sum := sha256.Sum256([]byte(keyText))
+	key := hex.EncodeToString(sum[:])
+	if b.cardinalityCache != nil {
+		b.cardinalityCache.mu.RLock()
+		memo, ok := b.cardinalityCache.entries[key]
+		b.cardinalityCache.mu.RUnlock()
+		b.cardinalityCache.mu.Lock()
+		if ok {
+			b.cardinalityCache.hits++
+		} else {
+			b.cardinalityCache.misses++
+		}
+		b.cardinalityCache.mu.Unlock()
+		if ok {
+			return cloneSubsetRows(memo.rows), memo.confidence, append([]string(nil), memo.warnings...)
+		}
+	}
+	rows, confidence, warnings := b.estimateJoinSubsetRows(query, baseRows)
+	if b.cardinalityCache != nil {
+		b.cardinalityCache.mu.Lock()
+		b.cardinalityCache.entries[key] = joinCardinalityMemo{
+			rows: cloneSubsetRows(rows), confidence: confidence, warnings: append([]string(nil), warnings...),
+		}
+		b.cardinalityCache.mu.Unlock()
+	}
+	return rows, confidence, warnings
+}
+
+func cloneSubsetRows(rows map[int]int64) map[int]int64 {
+	clone := make(map[int]int64, len(rows))
+	for key, value := range rows {
+		clone[key] = value
+	}
+	return clone
+}
+
+func logicalQueryFingerprint(query *LogicalQuery) string {
+	if query == nil {
+		return ""
+	}
+	parts := []string{fmt.Sprintf("%T", query.Statement)}
+	if query.Statement != nil {
+		parts = append(parts, strings.TrimSpace(query.Statement.Text()))
+	}
+	for _, table := range query.Tables {
+		if table != nil {
+			parts = append(parts, fmt.Sprintf("t:%d:%s:%s:%s:%s", table.ID, table.Alias, table.RealName, table.CTEName, table.DerivedName))
+		}
+	}
+	for _, join := range query.Joins {
+		parts = append(parts, fmt.Sprintf("j:%d.%s=%d.%s", join.Left.TableID, join.Left.Column, join.Right.TableID, join.Right.Column))
+	}
+	if query.CTE != nil {
+		parts = append(parts, "cte:"+query.CTE.Name)
+	}
+	if query.SetOp != nil {
+		parts = append(parts, fmt.Sprintf("set:%v", query.SetOp.Operators))
+	}
+	if query.DML != nil {
+		parts = append(parts, fmt.Sprintf("dml:%v", query.DML.Kind))
+		for _, target := range query.DML.Targets {
+			parts = append(parts, fmt.Sprintf("dml-target:%d:%s:%s:%v",
+				target.TableID, target.Table, target.Alias, target.UpdatedColumns))
+		}
+		if query.DML.Read != nil {
+			parts = append(parts, "dml-read:"+logicalQueryFingerprint(query.DML.Read))
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
+func tableStatsFingerprint(tableInfos map[string]*db.TableInfo) string {
+	tables := make([]string, 0, len(tableInfos))
+	for table := range tableInfos {
+		tables = append(tables, table)
+	}
+	sort.Strings(tables)
+	parts := make([]string, 0, len(tables))
+	for _, table := range tables {
+		info := tableInfos[table]
+		if info == nil {
+			parts = append(parts, table+":nil")
+			continue
+		}
+		var metaPart string
+		if info.Meta != nil {
+			metaPart = fmt.Sprintf("%d:%d:%d:%d:%d", info.Meta.Version, info.Meta.Rows,
+				info.Meta.DataLength, info.Meta.IndexLength, info.Meta.UpdateTime.UnixNano())
+		}
+		var statsParts []string
+		if info.Stats != nil {
+			statsParts = append(statsParts, fmt.Sprintf("rows=%d:pages=%d:rpp=%d:samples=%d:method=%s",
+				info.Stats.TotalRows, info.Stats.TotalPages, info.Stats.RowsPerPage,
+				len(info.Stats.PageSamples), info.Stats.SamplingMethod))
+			columns := append([]*db.ColumnStats(nil), info.Stats.Columns...)
+			sort.SliceStable(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })
+			for _, column := range columns {
+				if column != nil {
+					statsParts = append(statsParts, fmt.Sprintf("c:%s:%d:%d:%v:%v:%.6f", column.Name,
+						column.DistinctCount, column.NullCount, column.MinValue, column.MaxValue, column.AvgLength))
+				}
+			}
+			indexes := append([]*db.IndexStats(nil), info.Stats.Indexes...)
+			sort.SliceStable(indexes, func(i, j int) bool { return indexes[i].Name < indexes[j].Name })
+			for _, index := range indexes {
+				if index != nil {
+					statsParts = append(statsParts, fmt.Sprintf("i:%s:%d:%v:%d:%d:%d:%d:%.6f", index.Name,
+						index.Cardinality, index.PrefixCardinalities, index.IndexPages, index.LeafPages,
+						index.TreeHeight, index.KeyLength, index.Selectivity))
+				}
+			}
+			histogramNames := make([]string, 0, len(info.Stats.Histograms))
+			for name := range info.Stats.Histograms {
+				histogramNames = append(histogramNames, name)
+			}
+			sort.Strings(histogramNames)
+			for _, name := range histogramNames {
+				histogram := info.Stats.Histograms[name]
+				if histogram == nil {
+					statsParts = append(statsParts, "h:"+name+":nil")
+					continue
+				}
+				statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f", name,
+					histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate))
+				for _, bucket := range histogram.Buckets {
+					statsParts = append(statsParts, fmt.Sprintf("b:%d:%v:%v:%.8f:%d", bucket.BucketNumber,
+						bucket.LowerBound, bucket.UpperBound, bucket.Frequency, bucket.DistinctCount))
+				}
+			}
+			for _, sample := range info.Stats.PageSamples {
+				if sample == nil {
+					continue
+				}
+				statsParts = append(statsParts, fmt.Sprintf("p:%d:%d:%d", sample.PageNumber, sample.RecordCount, sample.ApproxBytes))
+				for _, row := range sample.Rows {
+					statsParts = append(statsParts, stableStatsRow(row))
+				}
+			}
+		}
+		parts = append(parts, table+":"+metaPart+":"+strings.Join(statsParts, ","))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
+	return hex.EncodeToString(sum[:8])
+}
+
+func stableStatsRow(row map[string]any) string {
+	keys := make([]string, 0, len(row))
+	for key := range row {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%v", key, row[key]))
+	}
+	return "r:" + strings.Join(parts, ",")
+}
+
+func costModelFingerprint(model *costModel) string {
+	if model == nil {
+		return ""
+	}
+	return fmt.Sprintf("%.8f:%.8f:%.8f:%.8f:%.8f:%.8f:%.8f:%.8f",
+		model.MemoryBlockReadCost, model.IOBlockReadCost, model.RowEvaluateCost, model.KeyCompareCost,
+		model.DiskTempTableCreateCost, model.DiskTempTableRowCost,
+		model.MemoryTempTableCreateCost, model.MemoryTempTableRowCost)
+}
+
+func optimizeOptionsFingerprint(options OptimizeOptions) string {
+	constraintFingerprint := ""
+	if options.PlanConstraints != nil {
+		constraintFingerprint = options.PlanConstraints.Fingerprint()
+	}
+	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%t:%t:%s", options.RecursiveCTEMaxIterations,
+		options.RecursiveCTEMemoryBytes, options.RecursiveCTEDefaultRowWidth,
+		options.BKAJoinBufferBytes, options.MRRBufferBytes, options.BKAMinOuterRows,
+		options.DisableBKA, options.DisableMRR, constraintFingerprint)
+}
+
+func cloneQueryPlanEstimate(plan *QueryPlanEstimate) *QueryPlanEstimate {
+	if plan == nil {
+		return nil
+	}
+	clone := *plan
+	clone.Root = clonePlanNode(plan.Root)
+	clone.UsedIndexes = append([]IndexRef(nil), plan.UsedIndexes...)
+	clone.Warnings = append([]string(nil), plan.Warnings...)
+	clone.Unsupported = append([]string(nil), plan.Unsupported...)
+	return &clone
+}
+
+func clonePlanNode(node *PlanNode) *PlanNode {
+	if node == nil {
+		return nil
+	}
+	clone := *node
+	clone.Children = make([]*PlanNode, len(node.Children))
+	for i, child := range node.Children {
+		clone.Children[i] = clonePlanNode(child)
+	}
+	clone.UsedIndexes = append([]IndexRef(nil), node.UsedIndexes...)
+	clone.Properties.Ordering = append([]OrderKey(nil), node.Properties.Ordering...)
+	clone.Properties.ParameterizedBy = append([]string(nil), node.Properties.ParameterizedBy...)
+	clone.Details = make(map[string]any, len(node.Details))
+	for key, value := range node.Details {
+		clone.Details[key] = value
+	}
+	return &clone
+}

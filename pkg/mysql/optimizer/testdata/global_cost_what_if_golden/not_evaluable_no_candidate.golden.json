@@ -1,0 +1,26 @@
+{
+  "issues": [],
+  "sql": "SELECT id FROM orders WHERE user_id = 42",
+  "tables_analyzed": [
+    "orders"
+  ],
+  "what_if": {
+    "alignment": {
+      "attempted": false,
+      "matched": false
+    },
+    "baseline": {
+      "total_cost": 0
+    },
+    "candidate": {
+      "total_cost": 0
+    },
+    "change": {},
+    "model": {
+      "name": "SQL_GUNYU_INTERNAL",
+      "unit": "INTERNAL_COST_UNIT"
+    },
+    "scope": "WHOLE_QUERY",
+    "status": "NOT_EVALUABLE_NO_CANDIDATE"
+  }
+}

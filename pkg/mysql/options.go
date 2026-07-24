@@ -2,6 +2,7 @@ package mysql
 
 import (
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
@@ -9,19 +10,20 @@ import (
 // Option is a function that configures the Agent
 type Option func(*agentOptions)
 
-// RequestOption configures request-scoped behavior for Audit / ExplainSQL.
+// RequestOption configures request-scoped behavior for Analyze / Explain.
 type RequestOption func(*requestOptions)
 
 // agentOptions holds all configurable options for Agent
 type agentOptions struct {
-	charset          string
-	collation        string
-	schema           string
-	language         string
-	translationFiles []string
-	localeCatalog    *sqli18n.Catalog
-	optimizeConfig   *optimizer.OptimizeConfig
-	tableCache       *db.TableInfoCacheConfig
+	charset           string
+	collation         string
+	schema            string
+	language          string
+	translationFiles  []string
+	localeCatalog     *sqli18n.Catalog
+	optimizeConfig    *optimizer.OptimizeConfig
+	tableCache        *db.TableInfoCacheConfig
+	optimizationCache *cost.OptimizationCacheConfig
 }
 
 type requestOptions struct {
@@ -31,8 +33,9 @@ type requestOptions struct {
 // defaultOptions returns the default options
 func defaultOptions() *agentOptions {
 	return &agentOptions{
-		language:       "en",
-		optimizeConfig: optimizer.DefaultOptimizeConfig(),
+		language:          "en",
+		optimizeConfig:    optimizer.DefaultOptimizeConfig(),
+		optimizationCache: cost.DefaultOptimizationCacheConfig(),
 	}
 }
 
@@ -106,5 +109,13 @@ func WithOptimizeConfig(cfg *optimizer.OptimizeConfig) Option {
 func WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig) Option {
 	return func(o *agentOptions) {
 		o.tableCache = cfg
+	}
+}
+
+// WithOptimizationCacheConfig enables a process-shared whole-query what-if plan cache.
+// PersistencePath is optional; when set, entries are restored by a new Agent.
+func WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig) Option {
+	return func(o *agentOptions) {
+		o.optimizationCache = cfg
 	}
 }

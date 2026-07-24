@@ -1,0 +1,146 @@
+{
+  "format_version": 1,
+  "case": "not_exists_hash_anti_join",
+  "before": {
+    "plan_digest": "2596e94560a9f8c9",
+    "startup_cost": 11750,
+    "total_cost": 13275,
+    "output_rows": 10000,
+    "rows_examined": 110000,
+    "confidence": 0.55,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates",
+      "JOIN inner table o has no parameterized index path"
+    ],
+    "root": {
+      "operator": "SEMI_JOIN",
+      "startup_cost": 11750,
+      "run_cost": 1525,
+      "total_cost": 13275,
+      "output_rows": 10000,
+      "cost_rows": 0,
+      "rows_examined": 110000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "build_rows": 10000,
+        "location": "WHERE",
+        "strategy": "HASH_ANTI_JOIN"
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 1025,
+          "total_cost": 1025,
+          "output_rows": 10000,
+          "cost_rows": 10000,
+          "rows_examined": 10000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 10000,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "o",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "2596e94560a9f8c9",
+    "startup_cost": 11750,
+    "total_cost": 13275,
+    "output_rows": 10000,
+    "rows_examined": 110000,
+    "confidence": 0.55,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates",
+      "JOIN inner table o has no parameterized index path"
+    ],
+    "root": {
+      "operator": "SEMI_JOIN",
+      "startup_cost": 11750,
+      "run_cost": 1525,
+      "total_cost": 13275,
+      "output_rows": 10000,
+      "cost_rows": 0,
+      "rows_examined": 110000,
+      "row_width": 0,
+      "pipeline": true,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "build_rows": 10000,
+        "location": "WHERE",
+        "strategy": "HASH_ANTI_JOIN"
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 1025,
+          "total_cost": 1025,
+          "output_rows": 10000,
+          "cost_rows": 10000,
+          "rows_examined": 10000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "u",
+            "index_used": "",
+            "table": "users"
+          }
+        },
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 10000,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "o",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

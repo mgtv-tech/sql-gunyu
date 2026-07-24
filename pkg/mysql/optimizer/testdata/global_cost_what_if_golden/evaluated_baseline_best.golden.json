@@ -1,0 +1,43 @@
+{
+  "issues": [],
+  "sql": "SELECT id FROM orders WHERE status = 1",
+  "tables_analyzed": [
+    "orders"
+  ],
+  "what_if": {
+    "alignment": {
+      "attempted": true,
+      "matched": true
+    },
+    "baseline": {
+      "access_method": "ALL",
+      "output_rows": 100000,
+      "plan_digest": "eceddf1b4432627c",
+      "root_operator": "TABLE_SCAN",
+      "rows_examined": 100000,
+      "total_cost": 10250
+    },
+    "candidate": {
+      "access_method": "ALL",
+      "output_rows": 100000,
+      "plan_digest": "eceddf1b4432627c",
+      "root_operator": "TABLE_SCAN",
+      "rows_examined": 100000,
+      "total_cost": 10250
+    },
+    "change": {
+      "cost_ratio": 1,
+      "predicted_speedup_ratio": 1
+    },
+    "confidence": 0.65,
+    "model": {
+      "name": "SQL_GUNYU_INTERNAL",
+      "unit": "INTERNAL_COST_UNIT"
+    },
+    "scope": "WHOLE_QUERY",
+    "status": "EVALUATED_BASELINE_BEST",
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ]
+  }
+}

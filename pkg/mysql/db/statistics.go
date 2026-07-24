@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"reflect"
 	"strings"
 	"unsafe"
 
@@ -103,8 +102,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		rowsPerPage = pageConfig.RowsPerPage
 	}
 
-	// Get InnoDB buffer pool size for memory estimation
+	// Get server/session cost inputs used by access-path selection.
 	bufferPoolSize := getBufferPoolSize(ctx, db)
+	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
 
 	// Build result
 	stats := &TableStats{
@@ -115,12 +115,15 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		RowsPerPage:  rowsPerPage,
 		SampledPages: len(pageSamples),
 		//SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
-		MySQLVersion:   version,
-		BufferPoolSize: bufferPoolSize,
-		Columns:        columnStats,
-		columnsMap:     collections.NewMap[string, *ColumnStats](),
-		Histograms:     histograms,
-		PageSamples:    pageSamples, // Save raw samples for composite index cardinality calculation
+		MySQLVersion:      version,
+		BufferPoolSize:    bufferPoolSize,
+		JoinBufferSize:    joinBufferSize,
+		ReadRndBufferSize: readRndBufferSize,
+		Columns:           columnStats,
+		columnsMap:        collections.NewMap[string, *ColumnStats](),
+		Histograms:        histograms,
+		PageSamples:       pageSamples, // Save raw samples for composite index cardinality calculation
+		OptimizerSwitches: GetOptimizerSwitches(db),
 	}
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
@@ -256,6 +259,8 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 		rowsPerPage = pageConfig.RowsPerPage
 	}
+	bufferPoolSize := getBufferPoolSize(ctx, db)
+	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
 	stats := &TableStats{
 		Database:     meta.Meta.Schema,
 		Table:        meta.Meta.Name,
@@ -264,11 +269,15 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		RowsPerPage:  rowsPerPage,
 		SampledPages: len(pageSamples),
 		//SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
-		MySQLVersion: version,
-		Columns:      columnStats,
-		columnsMap:   collections.NewMap[string, *ColumnStats](),
-		Histograms:   histograms,
-		PageSamples:  pageSamples, // Save raw samples for composite index cardinality calculation
+		MySQLVersion:      version,
+		BufferPoolSize:    bufferPoolSize,
+		JoinBufferSize:    joinBufferSize,
+		ReadRndBufferSize: readRndBufferSize,
+		Columns:           columnStats,
+		columnsMap:        collections.NewMap[string, *ColumnStats](),
+		Histograms:        histograms,
+		PageSamples:       pageSamples, // Save raw samples for composite index cardinality calculation
+		OptimizerSwitches: GetOptimizerSwitches(db),
 	}
 
 	// Convert metadata indexes to IndexStats
@@ -460,18 +469,7 @@ func compareValues(a, b any) int {
 }
 
 func toFloat(v any) (float64, bool) {
-	switch n := v.(type) {
-	case int, int8, int16, int32, int64:
-		return float64(reflect.ValueOf(n).Int()), true
-	case uint, uint8, uint16, uint32, uint64:
-		return float64(reflect.ValueOf(n).Uint()), true
-	case float32:
-		return float64(n), true
-	case float64:
-		return n, true
-	default:
-		return 0, false
-	}
+	return ToNumber(v)
 }
 
 // toString2 将值转换为字符串
@@ -537,6 +535,30 @@ func getBufferPoolSize(ctx context.Context, db *gorm.DB) int64 {
 		return defaultBufferPoolSize
 	}
 	return bufferPoolSize
+}
+
+func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, int64) {
+	const defaultBufferSize = int64(256 * 1024)
+	if database == nil {
+		return defaultBufferSize, defaultBufferSize
+	}
+	var settings struct {
+		JoinBufferSize    int64 `gorm:"column:join_buffer_size"`
+		ReadRndBufferSize int64 `gorm:"column:read_rnd_buffer_size"`
+	}
+	err := database.WithContext(ctx).Raw(
+		"SELECT @@join_buffer_size AS join_buffer_size, @@read_rnd_buffer_size AS read_rnd_buffer_size",
+	).Scan(&settings).Error
+	if err != nil {
+		return defaultBufferSize, defaultBufferSize
+	}
+	if settings.JoinBufferSize <= 0 {
+		settings.JoinBufferSize = defaultBufferSize
+	}
+	if settings.ReadRndBufferSize <= 0 {
+		settings.ReadRndBufferSize = defaultBufferSize
+	}
+	return settings.JoinBufferSize, settings.ReadRndBufferSize
 }
 
 // DefaultOptimizerSwitches returns the default optimizer switch settings

@@ -77,26 +77,24 @@ func createTestTableInfo(tableName string, rows int64) *db.TableInfo {
 	}
 }
 
-// TestEstimateCost80ForNewIndex_NilInputs 测试空输入返回默认成本
-func TestEstimateCost80ForNewIndex_NilInputs(t *testing.T) {
+func TestEstimateBestAccessPathCostNilInputs(t *testing.T) {
 	// 测试 nil table
-	result := EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{}, nil, TableInfoMap{}, nil)
+	result := EstimateBestAccessPathCost(nil, []*db.VirtualIndex{}, nil, TableInfoMap{}, nil)
 	assert.NotNil(t, result)
 	assert.Equal(t, 0.0, result.TotalCost)
 
 	// 测试空 indexes
-	result = EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
+	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
 	assert.NotNil(t, result)
 	assert.Equal(t, 0.0, result.TotalCost)
 
 	// 测试空 tableInfo
-	result = EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{{Name: "idx_test"}}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
+	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{{Name: "idx_test"}}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
 	assert.NotNil(t, result)
 	assert.Equal(t, 0.0, result.TotalCost)
 }
 
-// TestEstimateCost80ForNewIndex_SimpleQuery 测试简单查询的成本估算
-func TestEstimateCost80ForNewIndex_SimpleQuery(t *testing.T) {
+func TestEstimateBestAccessPathCostSimpleQuery(t *testing.T) {
 	query := "SELECT * FROM users WHERE age = 25"
 	explainJson := `{
   "query_block": {
@@ -152,7 +150,7 @@ func TestEstimateCost80ForNewIndex_SimpleQuery(t *testing.T) {
 	}
 
 	// 执行成本估算
-	result := EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{virtualIndex}, table, tableInfoMap, nil)
+	result := EstimateBestAccessPathCost(nil, []*db.VirtualIndex{virtualIndex}, table, tableInfoMap, nil)
 
 	// 验证结果
 	assert.NotNil(t, result)
@@ -255,7 +253,7 @@ func TestComplexCase1_MultiColumnRangeWithAnd(t *testing.T) {
 
 	// Test with single index (customer_id)
 	t.Run("SingleIndex_CustomerId", func(t *testing.T) {
-		result := EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{idxCustomer}, table, tableInfoMap, nil)
+		result := EstimateBestAccessPathCost(nil, []*db.VirtualIndex{idxCustomer}, table, tableInfoMap, nil)
 		assert.NotNil(t, result)
 		t.Logf("Single index (customer_id): EstimatedRows=%d, TotalCost=%.2f, AccessMethod=%s",
 			result.EstimatedRows, result.TotalCost, result.AccessMethod)
@@ -266,7 +264,7 @@ func TestComplexCase1_MultiColumnRangeWithAnd(t *testing.T) {
 
 	// Test with single index (order_date)
 	t.Run("SingleIndex_OrderDate", func(t *testing.T) {
-		result := EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{idxOrderDate}, table, tableInfoMap, nil)
+		result := EstimateBestAccessPathCost(nil, []*db.VirtualIndex{idxOrderDate}, table, tableInfoMap, nil)
 		assert.NotNil(t, result)
 		t.Logf("Single index (order_date): EstimatedRows=%d, TotalCost=%.2f, AccessMethod=%s",
 			result.EstimatedRows, result.TotalCost, result.AccessMethod)
@@ -274,7 +272,7 @@ func TestComplexCase1_MultiColumnRangeWithAnd(t *testing.T) {
 
 	// Test with both indexes (potential Index Merge Intersection)
 	t.Run("BothIndexes_PotentialMerge", func(t *testing.T) {
-		result := EstimateCost80ForNewIndex(nil, []*db.VirtualIndex{idxCustomer, idxOrderDate}, table, tableInfoMap, nil)
+		result := EstimateBestAccessPathCost(nil, []*db.VirtualIndex{idxCustomer, idxOrderDate}, table, tableInfoMap, nil)
 		assert.NotNil(t, result)
 		t.Logf("Both indexes: EstimatedRows=%d, TotalCost=%.2f, AccessMethod=%s, Details=%s",
 			result.EstimatedRows, result.TotalCost, result.AccessMethod, result.Details)
@@ -497,26 +495,20 @@ func TestCompositeIndexVsSingleColumnIndex(t *testing.T) {
 			TreeHeight:          2,
 		})
 
-	indexes := []*db.VirtualIndex{singleIndex, compositeIndex}
-
 	// Query with two conditions
 	query := "SELECT * FROM orders WHERE customer_id = 1 AND status = 'pending'"
 	stmt := testParseSQLToNode(t, query)
 	selectStmt := stmt.(*parser.SelectStmt)
 	whereExpr := selectStmt.Where
 
-	// Find best index
-	bestCandidate := findBestIndexCandidateForSingleCondition(whereExpr, indexes, tableInfo)
-	if bestCandidate == nil {
-		t.Fatalf("Expected to find a best candidate")
-	}
-
-	t.Logf("Best index: %s with selectivity %.8f", bestCandidate.Index.Name, bestCandidate.Selectivity)
-
-	// The composite index should be chosen because it can use both columns
-	// and has better selectivity (1/3000 vs 1/1000)
-	assert.Equal(t, "idx_customer_status", bestCandidate.Index.Name,
-		"Composite index should be selected for multi-column query")
+	singleMatch := matchCompositeIndex(whereExpr, singleIndex, tableInfo)
+	compositeMatch := matchCompositeIndex(whereExpr, compositeIndex, tableInfo)
+	assert.NotNil(t, singleMatch)
+	assert.NotNil(t, compositeMatch)
+	singleSelectivity := calculateCompositeIndexSelectivity(singleMatch, whereExpr, tableInfo)
+	compositeSelectivity := calculateCompositeIndexSelectivity(compositeMatch, whereExpr, tableInfo)
+	assert.Less(t, compositeSelectivity, singleSelectivity,
+		"composite prefix should be more selective for the two-column predicate")
 
 	// For single column query, both should work but single-column index is simpler
 	querySingle := "SELECT * FROM orders WHERE customer_id = 1"
@@ -524,18 +516,40 @@ func TestCompositeIndexVsSingleColumnIndex(t *testing.T) {
 	selectStmtSingle := stmtSingle.(*parser.SelectStmt)
 	whereExprSingle := selectStmtSingle.Where
 
-	bestCandidateSingle := findBestIndexCandidateForSingleCondition(whereExprSingle, indexes, tableInfo)
-	if bestCandidateSingle == nil {
-		t.Fatalf("Expected to find a best candidate for single column query")
+	singleOnlyMatch := matchCompositeIndex(whereExprSingle, singleIndex, tableInfo)
+	compositeOnlyMatch := matchCompositeIndex(whereExprSingle, compositeIndex, tableInfo)
+	assert.NotNil(t, singleOnlyMatch)
+	assert.NotNil(t, compositeOnlyMatch)
+	assert.InDelta(t,
+		calculateCompositeIndexSelectivity(singleOnlyMatch, whereExprSingle, tableInfo),
+		calculateCompositeIndexSelectivity(compositeOnlyMatch, whereExprSingle, tableInfo),
+		1e-12,
+		"both indexes use the same leading-column cardinality for a single predicate")
+}
+
+func TestBetweenSelectivityIsEvaluatedOnce(t *testing.T) {
+	stmt := testParseSQLToNode(t, "SELECT * FROM users WHERE age BETWEEN 20 AND 30")
+	selectStmt := stmt.(*parser.SelectStmt)
+	dnf := explain.ConvertToDNF(selectStmt.Where)
+	if assert.Len(t, dnf.Conjuncts, 1) == false {
+		return
 	}
+	conjunct := dnf.Conjuncts[0]
+	assert.Len(t, conjunct.GetRangeCondsByCol("users", "age"), 2,
+		"BETWEEN should expose both index range bounds")
 
-	t.Logf("Best index for single column query: %s with selectivity %.8f",
-		bestCandidateSingle.Index.Name, bestCandidateSingle.Selectivity)
+	tableInfo := createTestTableInfo("users", 100000)
+	tableInfo.Stats.Columns = []*db.ColumnStats{{
+		Name:          "age",
+		DataType:      "int",
+		DistinctCount: 100,
+		MinValue:      int64(1),
+		MaxValue:      int64(100),
+	}}
+	tableInfo.Stats.InitColumnsMap()
 
-	// Both indexes should have the same selectivity for single-column query (1/1000)
-	// Either could be selected
-	assert.True(t,
-		bestCandidateSingle.Index.Name == "idx_customer" ||
-			bestCandidateSingle.Index.Name == "idx_customer_status",
-		"Either index can be selected for single-column query")
+	rangeSelectivity := estimateRangeSelectivityForConjunct(conjunct, "age", tableInfo)
+	noIndexSelectivity := calculateConjunctSelectivityNoIndex(conjunct, tableInfo)
+	assert.InDelta(t, 0.121, rangeSelectivity, 0.002)
+	assert.InDelta(t, rangeSelectivity, noIndexSelectivity, 0.0001)
 }

@@ -1,0 +1,696 @@
+openapi: 3.0.3
+info:
+  title: SQL GunYu JSON Model Contract
+  version: 0.2.0
+  description: |
+    sql-gunyu is a Go library and does not expose HTTP routes. This OpenAPI
+    document defines only the JSON models returned by its public Go methods.
+    An HTTP adapter may reference these components after defining its own paths,
+    authentication, request envelopes, status codes, and error model.
+paths: {}
+x-go-entrypoints:
+  - signature: "(*mysql.Agent).Explain(context.Context, string, ...mysql.RequestOption) (*mysql.SQLExplainResult, error)"
+    responseSchema: "#/components/schemas/SQLExplainResult"
+  - signature: "(*mysql.Agent).Analyze(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
+    responseSchema: "#/components/schemas/OptimizeResult"
+  - signature: "(*mysql.Agent).AnalyzeStatic(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
+    responseSchema: "#/components/schemas/OptimizeResult"
+components:
+  schemas:
+    SQLExplainResult:
+      type: object
+      description: Normalized rows from traditional EXPLAIN. Field names are camelCase for compatibility.
+      required: [sql, explainRowHeaders, explainRows]
+      properties:
+        sql:
+          type: string
+          description: Original SQL supplied by the caller.
+        explainRowHeaders:
+          type: array
+          nullable: true
+          description: Localized labels corresponding to fields in each explain row.
+          items:
+            type: string
+        explainRows:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/ExplainRow"
+
+    ExplainRow:
+      type: object
+      required:
+        - id
+        - selectType
+        - tableName
+        - partitions
+        - accessType
+        - possibleKeys
+        - key
+        - keyLen
+        - ref
+        - rows
+        - filtered
+        - scalability
+        - extra
+      properties:
+        id:
+          type: integer
+          format: int32
+        selectType:
+          $ref: "#/components/schemas/ExplainString"
+        tableName:
+          type: string
+        partitions:
+          type: string
+        accessType:
+          $ref: "#/components/schemas/ExplainString"
+        possibleKeys:
+          type: array
+          nullable: true
+          items:
+            type: string
+        key:
+          type: string
+        keyLen:
+          type: string
+        ref:
+          type: array
+          nullable: true
+          items:
+            type: string
+        rows:
+          $ref: "#/components/schemas/ExplainInt64"
+        filtered:
+          type: number
+          format: double
+        scalability:
+          type: string
+          example: O(log n)
+        extra:
+          $ref: "#/components/schemas/ExplainString"
+
+    ExplainString:
+      type: object
+      required: [rawValue, toolTip, results]
+      properties:
+        rawValue:
+          type: string
+        toolTip:
+          type: string
+        results:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/ExplainRuleResult"
+
+    ExplainInt64:
+      type: object
+      required: [rawValue, toolTip, results]
+      properties:
+        rawValue:
+          type: integer
+          format: int64
+        toolTip:
+          type: string
+        results:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/ExplainRuleResult"
+
+    ExplainRuleResult:
+      type: object
+      required: [msg, level]
+      properties:
+        msg:
+          type: string
+        level:
+          $ref: "#/components/schemas/ExplainRuleLevel"
+
+    ExplainRuleLevel:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 4
+      description: 0=NORMAL, 1=NOTICE, 2=WARN, 3=ERROR, 4=PANIC.
+
+    OptimizeResult:
+      type: object
+      description: Complete connected or static SQL analysis result.
+      required: [sql, issues, tables_analyzed]
+      properties:
+        sql:
+          type: string
+          description: Original SQL supplied by the caller.
+        issues:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/Issue"
+        native_explain:
+          $ref: "#/components/schemas/NativeExplainBaseline"
+        what_if:
+          $ref: "#/components/schemas/WhatIfEvaluation"
+        tables_analyzed:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    Issue:
+      type: object
+      required:
+        - id
+        - source
+        - category
+        - type
+        - severity
+        - table
+        - columns
+        - explain_line
+        - message
+        - detail
+      properties:
+        id:
+          type: string
+          description: Stable issue identifier within the result.
+        rule:
+          type: string
+        source:
+          $ref: "#/components/schemas/AnalysisSource"
+        category:
+          $ref: "#/components/schemas/IssueCategory"
+        type:
+          type: string
+          description: Semantic issue type such as FULL_TABLE_SCAN or SELECT_STAR.
+        severity:
+          $ref: "#/components/schemas/Severity"
+        clause:
+          type: string
+          example: WHERE
+        table:
+          type: string
+        table_alias:
+          type: string
+        columns:
+          type: array
+          nullable: true
+          items:
+            type: string
+        query_block_id:
+          type: integer
+          format: int32
+        plan_path:
+          type: string
+        explain_line:
+          type: integer
+          format: int32
+          description: EXPLAIN row index; -1 identifies an AST issue.
+        expr_sql:
+          type: string
+        start_offset:
+          type: integer
+          format: int32
+        end_offset:
+          type: integer
+          format: int32
+        start_line:
+          type: integer
+          format: int32
+        start_column:
+          type: integer
+          format: int32
+        end_line:
+          type: integer
+          format: int32
+        end_column:
+          type: integer
+          format: int32
+        location_key:
+          type: string
+        message:
+          type: string
+        detail:
+          type: string
+        access_type:
+          type: string
+        current_key:
+          type: string
+        possible_keys:
+          type: string
+        rows:
+          type: integer
+          format: int64
+        filtered:
+          type: number
+          format: double
+        extra:
+          type: string
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Suggestion"
+
+    AnalysisSource:
+      type: string
+      enum: [AST, EXPLAIN]
+
+    IssueCategory:
+      type: string
+      enum: [INDEX, JOIN, SORT_GRP, SUBQUERY, SQL, DML]
+
+    Severity:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 4
+      description: 0=INFO, 1=NOTICE, 2=WARNING, 3=ERROR, 4=CRITICAL.
+
+    Suggestion:
+      type: object
+      description: All actions in one suggestion are conjunctive; alternative suggestions under one issue are disjunctive.
+      required: [id, issue_id, table, message, basis, actions, reason, risk, priority]
+      properties:
+        id:
+          type: string
+        issue_id:
+          type: string
+        table:
+          type: string
+        message:
+          type: string
+        basis:
+          type: string
+        actions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SuggestionAction"
+        reason:
+          type: string
+        risk:
+          type: string
+        priority:
+          type: integer
+          format: int32
+
+    SuggestionAction:
+      type: object
+      required: [type, sql, message]
+      properties:
+        type:
+          $ref: "#/components/schemas/SuggestionType"
+        sql:
+          type: string
+          description: Suggested action SQL. The library never executes it.
+        message:
+          type: string
+
+    SuggestionType:
+      type: string
+      enum:
+        - CREATE_INDEX
+        - MODIFY_INDEX
+        - DROP_INDEX
+        - COVERING_INDEX
+        - REMOVE_FORCE_INDEX
+        - REMOVE_IGNORE_INDEX
+        - CHANGE_FORCE_INDEX
+        - REWRITE_SQL
+        - CHANGE_DATA_TYPE
+
+    NativeExplainBaseline:
+      type: object
+      description: Native MySQL or MariaDB plan facts. Its absolute costs are not comparable with internal what-if costs.
+      required: [engine, query_cost]
+      properties:
+        engine:
+          type: string
+          enum: [MYSQL, MARIADB]
+        engine_version:
+          type: string
+          example: 8.0.36
+        query_cost:
+          type: number
+          format: double
+          description: Root query_cost from EXPLAIN FORMAT=JSON.
+        accesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/NativeAccessSnapshot"
+
+    NativeAccessSnapshot:
+      type: object
+      required: [table, access_method, rows_examined, output_rows, filtered]
+      properties:
+        table:
+          type: string
+        access_method:
+          type: string
+          example: range
+        possible_keys:
+          type: array
+          items:
+            type: string
+        index_used:
+          type: string
+        rows_examined:
+          type: integer
+          format: int64
+          description: Native rows_examined_per_scan estimate.
+        output_rows:
+          type: integer
+          format: int64
+          description: Native rows_produced_per_join estimate.
+        filtered:
+          type: number
+          format: double
+          description: Percentage of rows expected to survive attached filters.
+        read_cost:
+          type: number
+          format: double
+        eval_cost:
+          type: number
+          format: double
+        prefix_cost:
+          type: number
+          format: double
+        using_filesort:
+          type: boolean
+        using_temporary_table:
+          type: boolean
+
+    WhatIfEvaluation:
+      type: object
+      description: Whole-query comparison entirely within one internal cost model.
+      required: [status, scope, model, baseline, candidate, change, alignment]
+      properties:
+        status:
+          $ref: "#/components/schemas/WhatIfStatus"
+        scope:
+          type: string
+          enum: [WHOLE_QUERY]
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Model-quality indicator, not the probability of a speedup.
+        model:
+          $ref: "#/components/schemas/CostModelIdentity"
+        baseline:
+          $ref: "#/components/schemas/ModelPlanEstimate"
+        candidate:
+          $ref: "#/components/schemas/ModelPlanEstimate"
+        change:
+          $ref: "#/components/schemas/PredictedChange"
+        alignment:
+          $ref: "#/components/schemas/BaselineAlignment"
+        plan_changed:
+          type: boolean
+        selected_suggestions:
+          type: array
+          items:
+            type: string
+        used_suggested_indexes:
+          type: array
+          items:
+            type: string
+        constraint_changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConstraintChangeTrace"
+        baseline_constraints:
+          type: string
+          description: Opaque deterministic fingerprint; compare for equality and do not parse.
+        candidate_constraints:
+          type: string
+          description: Opaque deterministic fingerprint; compare for equality and do not parse.
+        warnings:
+          type: array
+          items:
+            type: string
+        unsupported:
+          type: array
+          items:
+            type: string
+        trace:
+          $ref: "#/components/schemas/OptimizationTrace"
+
+    WhatIfStatus:
+      type: string
+      enum:
+        - EVALUATED_IMPROVED
+        - EVALUATED_NO_CHANGE
+        - EVALUATED_BASELINE_BEST
+        - NOT_EVALUABLE_NO_CANDIDATE
+        - NOT_EVALUABLE_UNSUPPORTED_SQL
+        - NOT_EVALUABLE_STATS
+
+    CostModelIdentity:
+      type: object
+      required: [name, unit]
+      properties:
+        name:
+          type: string
+          example: SQL_GUNYU_INTERNAL
+        version:
+          type: string
+        unit:
+          type: string
+          example: INTERNAL_COST_UNIT
+
+    ModelPlanEstimate:
+      type: object
+      required: [total_cost]
+      properties:
+        total_cost:
+          type: number
+          format: double
+          description: Internal cumulative cost for the complete plan; not time.
+        startup_cost:
+          type: number
+          format: double
+          description: Internal cost before the root emits its first row or batch.
+        output_rows:
+          type: integer
+          format: int64
+        rows_examined:
+          type: integer
+          format: int64
+          description: Accumulated modeled row-processing work for the whole plan.
+        plan_digest:
+          type: string
+        root_operator:
+          type: string
+        access_method:
+          type: string
+          description: Compact summary of the first modeled leaf access.
+        index_used:
+          type: string
+          description: Index used by the summarized first leaf.
+        needs_sorting:
+          type: boolean
+
+    PredictedChange:
+      type: object
+      properties:
+        cost_ratio:
+          type: number
+          format: double
+          description: Candidate total cost divided by baseline total cost.
+        cost_reduction_percent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        predicted_speedup_ratio:
+          type: number
+          format: double
+          description: Baseline cost divided by candidate cost; not measured runtime speedup.
+        rows_reduced_percent:
+          type: number
+          format: double
+
+    BaselineAlignment:
+      type: object
+      required: [attempted, matched]
+      properties:
+        attempted:
+          type: boolean
+        matched:
+          type: boolean
+        reasons:
+          type: array
+          items:
+            type: string
+
+    ConstraintChangeTrace:
+      type: object
+      properties:
+        hint_id:
+          type: string
+        operation:
+          type: string
+          enum: [REMOVE]
+        table:
+          type: string
+        hint_type:
+          type: string
+          description: USE INDEX, FORCE INDEX, or IGNORE INDEX.
+        hint_scope:
+          type: string
+          description: JOIN, ORDER BY, or GROUP BY applicability.
+        index_names:
+          type: array
+          items:
+            type: string
+
+    OptimizationTrace:
+      type: object
+      required: [baseline_plan, selected_plan, validation, cache]
+      properties:
+        candidate_designs:
+          type: array
+          items:
+            $ref: "#/components/schemas/DesignTrace"
+        baseline_plan:
+          $ref: "#/components/schemas/PlanTrace"
+        selected_plan:
+          $ref: "#/components/schemas/PlanTrace"
+        rejected_plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/RejectedPlan"
+        stats_sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsTrace"
+        validation:
+          $ref: "#/components/schemas/ValidationTrace"
+        cache:
+          $ref: "#/components/schemas/CacheTrace"
+
+    PlanTrace:
+      type: object
+      properties:
+        plan_digest:
+          type: string
+        root_operator:
+          type: string
+        total_cost:
+          type: number
+          format: double
+        output_rows:
+          type: integer
+          format: int64
+        rows_examined:
+          type: integer
+          format: int64
+
+    DesignTrace:
+      type: object
+      required: [valid]
+      properties:
+        design_fingerprint:
+          type: string
+        suggestion_ids:
+          type: array
+          items:
+            type: string
+        used_indexes:
+          type: array
+          items:
+            type: string
+        plan_digest:
+          type: string
+        total_cost:
+          type: number
+          format: double
+        valid:
+          type: boolean
+        selected:
+          type: boolean
+        reason:
+          type: string
+
+    RejectedPlan:
+      type: object
+      properties:
+        design_fingerprint:
+          type: string
+        suggestion_ids:
+          type: array
+          items:
+            type: string
+        plan_digest:
+          type: string
+        total_cost:
+          type: number
+          format: double
+        reason:
+          type: string
+
+    StatsTrace:
+      type: object
+      required: [table, source]
+      properties:
+        table:
+          type: string
+        source:
+          type: string
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        version:
+          type: string
+
+    ValidationTrace:
+      type: object
+      required: [attempted, matched]
+      properties:
+        attempted:
+          type: boolean
+        matched:
+          type: boolean
+        reasons:
+          type: array
+          items:
+            type: string
+
+    CacheTrace:
+      type: object
+      required: [hits, misses, entries]
+      properties:
+        hits:
+          type: integer
+          format: int64
+        misses:
+          type: integer
+          format: int64
+        entries:
+          type: integer
+          format: int32
+        plan_hits:
+          type: integer
+          format: int64
+        plan_misses:
+          type: integer
+          format: int64
+        access_path_hits:
+          type: integer
+          format: int64
+        access_path_misses:
+          type: integer
+          format: int64
+        cardinality_hits:
+          type: integer
+          format: int64
+        cardinality_misses:
+          type: integer
+          format: int64
+        version:
+          type: string

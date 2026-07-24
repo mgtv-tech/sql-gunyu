@@ -130,27 +130,27 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 		estimatedRows = 1
 	}
 
-	// 数据文件大小和 buffer pool 大小
-	dataFileLength := tableInfo.GetDataLength()
-	bufferPoolSize := tableInfo.GetBufferPoolSize()
-
 	// 判断访问方式：第一列是 Eq/Join/In → ref；否则 → range
 	isRef := index.Columns[0].Type == CandidateIndexColumnTypeEq ||
 		index.Columns[0].Type == CandidateIndexColumnTypeJoin ||
 		index.Columns[0].Type == CandidateIndexColumnTypeIn
 
-	// I/O 成本
-	var ioCost float64
-	if isRef {
-		// ref 访问：连续读取 estimatedRows 对应的页
-		ioCost = pageReadCost(ctx, estimatedRows, dataFileLength, bufferPoolSize)
-	} else {
-		// range 访问：每次随机读取一页，共 (1 + estimatedRows) 次
-		ioCost = (1 + estimatedRows) * pageReadCost(ctx, 1, dataFileLength, bufferPoolSize)
+	columns := make([]string, 0, len(index.Columns))
+	for _, column := range index.Columns {
+		if column.NameL != "" {
+			columns = append(columns, column.NameL)
+		}
 	}
-
-	// CPU 成本
-	cpuCost := estimatedRows * ctx.Cost.RowEvaluateCost
+	virtualIndex, err := tableInfo.BuildVirtualIndex(tableInfo.GetTableName(), columns, false)
+	if err != nil || virtualIndex == nil {
+		return math.MaxFloat64
+	}
+	covering := table != nil && isCoveringIndex(table, virtualIndex, tableInfo)
+	pathCost := estimateSingleIndexCost80(ctx, virtualIndex, tableInfo, selectivity,
+		int64(estimatedRows), isRef, covering)
+	if pathCost == nil || pathCost.TotalCost <= 0 {
+		return math.MaxFloat64
+	}
 
 	// 排序/分组成本
 	// 索引能否为 ORDER BY / GROUP BY 提供有序性取决于：
@@ -192,5 +192,5 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 		}
 	}
 
-	return ioCost + cpuCost + sortCost
+	return pathCost.TotalCost + sortCost
 }

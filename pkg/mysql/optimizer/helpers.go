@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -29,9 +30,12 @@ func nextSuggestionID() string {
 
 // indexHintInfo 索引提示信息
 type indexHintInfo struct {
-	TableNameO string
-	HintType   parser.IndexHintType
-	IndexNames []string
+	TableNameO  string
+	HintType    parser.IndexHintType
+	HintScope   parser.IndexHintScope
+	IndexNames  []string
+	HintID      string
+	RelationKey string
 }
 
 // collectIndexHintsFromVTable 从 VirtualTable 树中递归收集所有索引提示
@@ -45,15 +49,19 @@ func collectIndexHintsFromVTable(vt *explain.VirtualTable, tableNameL string) []
 			return true
 		}
 		if tableNameL == "" || v.GetRealNameL() == tableNameL {
-			for _, hint := range v.IndexHints {
+			for ordinal, hint := range v.IndexHints {
 				names := make([]string, 0, len(hint.IndexNames))
 				for _, name := range hint.IndexNames {
 					names = append(names, name.O)
 				}
+				constraint := cost.NewIndexHintConstraint(v, ordinal, hint)
 				hints = append(hints, &indexHintInfo{
-					TableNameO: v.GetRealNameO(),
-					HintType:   hint.HintType,
-					IndexNames: names,
+					TableNameO:  v.GetRealNameO(),
+					HintType:    hint.HintType,
+					HintScope:   hint.HintScope,
+					IndexNames:  names,
+					HintID:      constraint.ID,
+					RelationKey: constraint.RelationKey,
 				})
 			}
 		}

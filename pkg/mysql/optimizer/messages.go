@@ -567,6 +567,22 @@ var (
 		ID:    "OptSugSimpleIndexReason",
 		Other: "Create index for columns lacking index to improve query performance",
 	}
+	OptIndexBasisTableRows = &i18n.Message{
+		ID:    "OptIndexBasisTableRows",
+		Other: "table rows={{.Rows}}",
+	}
+	OptIndexBasisColumns = &i18n.Message{
+		ID:    "OptIndexBasisColumns",
+		Other: "columns=[{{.Columns}}]",
+	}
+	OptIndexBasisColumnStats = &i18n.Message{
+		ID:    "OptIndexBasisColumnStats",
+		Other: "{{.Column}} (cardinality={{.Cardinality}}, selectivity={{.Selectivity}})",
+	}
+	OptIndexBasisSeparator = &i18n.Message{
+		ID:    "OptIndexBasisSeparator",
+		Other: "; ",
+	}
 	OptSugTooManyIndexesRisk = &i18n.Message{
 		ID:    "OptSugTooManyIndexesRisk",
 		Other: "Table currently has {{.Count}} indexes, adding indexes increases write overhead",
@@ -757,7 +773,7 @@ var (
 	}
 	OptBetterIndexFoundMessage = &i18n.Message{
 		ID:    "OptBetterIndexFoundMessage",
-		Other: "Found a better index for table {{.Table}}, improvement {{.Improvement}}%",
+		Other: "Found a candidate index for table {{.Table}}; whole-query benefit is reported in what_if",
 	}
 	OptESRSelectedReason = &i18n.Message{
 		ID:    "OptESRSelectedReason",

@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -440,6 +441,12 @@ func ToNumber(v any) (float64, bool) {
 		return float64(n), true
 	case float64:
 		return n, true
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		return parsed, err == nil
+	case []byte:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(string(n)), 64)
+		return parsed, err == nil
 	default:
 		return 0, false
 	}

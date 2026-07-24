@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 // simpleIndexSuggestion 基于 issue 列信息生成简单索引建议
@@ -20,7 +20,7 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 	var basis string
 	if ctx != nil {
 		tableInfo := ctx.GetTableInfo(strings.ToLower(tableName))
-		basis = buildIndexBasis(tableInfo, indexCols)
+		basis = buildIndexBasis(ctx, tableInfo, indexCols)
 	}
 
 	return []*Suggestion{{
@@ -42,7 +42,7 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 	}}
 }
 
-func buildIndexBasis(tableInfo *db.TableInfo, cols []string) string {
+func buildIndexBasis(ctx *AnalyzeContext, tableInfo *db.TableInfo, cols []string) string {
 	if tableInfo == nil || len(cols) == 0 {
 		return ""
 	}
@@ -50,7 +50,7 @@ func buildIndexBasis(tableInfo *db.TableInfo, cols []string) string {
 	if rows <= 0 {
 		return ""
 	}
-	parts := []string{fmt.Sprintf("table_rows=%d", rows)}
+	parts := []string{localizeIndexBasis(ctx, OptIndexBasisTableRows, map[string]any{"Rows": rows})}
 	var colParts []string
 	for _, col := range cols {
 		stats := tableInfo.GetColumnStats(strings.ToLower(col))
@@ -62,12 +62,25 @@ func buildIndexBasis(tableInfo *db.TableInfo, cols []string) string {
 		if rows > 0 {
 			selectivity = float64(cardinality) / float64(rows)
 		}
-		colParts = append(colParts, fmt.Sprintf("%s(card=%d,sel=%.2f%%)", col, cardinality, selectivity*100))
+		colParts = append(colParts, localizeIndexBasis(ctx, OptIndexBasisColumnStats, map[string]any{
+			"Column":      col,
+			"Cardinality": cardinality,
+			"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
+		}))
 	}
 	if len(colParts) > 0 {
-		parts = append(parts, fmt.Sprintf("columns=[%s]", strings.Join(colParts, ", ")))
+		parts = append(parts, localizeIndexBasis(ctx, OptIndexBasisColumns, map[string]any{
+			"Columns": strings.Join(colParts, ", "),
+		}))
 	}
-	return strings.Join(parts, "; ")
+	return strings.Join(parts, localizeIndexBasis(ctx, OptIndexBasisSeparator, nil))
+}
+
+func localizeIndexBasis(ctx *AnalyzeContext, msg *goi18n.Message, args map[string]any) string {
+	if ctx == nil {
+		return sqli18n.Localize("en", msg, args)
+	}
+	return ctx.Localize(msg, args)
 }
 
 // suggestSubqueryToJoin IN 子查询改写为 JOIN
@@ -213,226 +226,5 @@ func calculatePriority(issue *Issue) int {
 		return 4
 	default:
 		return 2
-	}
-}
-
-// VerifyIndexCost 对索引建议进行 What-If 代价验证
-// 改善不足时会标记为低优先级建议并附加原因
-func (ctx *AdvisorContext) VerifyIndexCost(sug *Suggestion) *Suggestion {
-	if ctx == nil || !ctx.HasExplain() {
-		return sug
-	}
-
-	if !sug.HasIndexAction() {
-		return sug
-	}
-
-	// 获取索引列
-	indexCols := sug.IndexColumns
-	if len(indexCols) == 0 {
-		return sug
-	}
-
-	// 获取表信息
-	tableInfo := ctx.GetTableInfo(strings.ToLower(sug.Table))
-	if tableInfo == nil || !tableInfo.HasStats() {
-		return sug
-	}
-
-	// 1. 构建 VirtualIndex
-	vIndex, err := tableInfo.BuildVirtualIndex(sug.Table, indexCols, false)
-	if err != nil {
-		return sug
-	}
-
-	// 2. 收集现有索引 + 新虚拟索引
-	existingIndexes := tableInfo.GetVirtualIndexes()
-	allIndexes := make([]*db.VirtualIndex, len(existingIndexes)+1)
-	copy(allIndexes, existingIndexes)
-	allIndexes[len(existingIndexes)] = vIndex
-
-	// 3. 代价估算
-	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
-	opts := cost.DefaultCostEstimateOptions()
-	opts.PriorVirtualIndex = true
-	opts.IncludeSortGroupCost = true
-
-	// 找到对应的 VirtualTable 子树
-	vt := findVTableForTable(ctx.VTable, sug.Table)
-	if vt == nil {
-		return sug
-	}
-
-	newCost := cost.EstimateCost80ForNewIndex(
-		ctx.DBCtx, allIndexes, vt, *tim, opts,
-	)
-
-	if newCost == nil || newCost.TotalCost <= 0 {
-		return sug
-	}
-
-	// 4. 计算改善比例：使用 per-table baseline 而非全局 ctx.CurrentCost，
-	// 避免在 JOIN/子查询中将全局代价与单表代价混淆
-	baselineCost := computeTableBaselineCost(ctx, vt, tableInfo)
-	if baselineCost == nil || baselineCost.TotalCost <= 0 {
-		return sug
-	}
-	improvement := improvementPercent(baselineCost.TotalCost, newCost.TotalCost)
-	reduced := rowsReduced(baselineCost, newCost)
-	before := costSnapshotFromQueryCost(baselineCost)
-	after := costSnapshotFromQueryCost(newCost)
-
-	// 5. 低效建议：improvement 不足且无本质改善，标记为低优先级并附加说明
-	isLowImprovement := improvement < ctx.Config.MinImprovementPercent
-	if isLowImprovement {
-		markLowImprovementSuggestion(sug, ctx.Catalog, ctx.Language, before, after, improvement, reduced, ctx.Config)
-	}
-
-	// 6. 附加代价对比
-	sug.Cost = &CostComparison{
-		Before:      *before,
-		After:       *after,
-		Improvement: improvement,
-		RowsReduced: reduced,
-	}
-
-	// 7. 根据改善幅度调整优先级
-	if improvement >= 100 {
-		sug.Priority = 10
-	}
-
-	// 8. 索引列数和表索引数量的风险提示
-	if len(indexCols) > 6 {
-		sug.Risk = appendRisk(sug.Risk, ctx.Localize(OptCostTooManyIndexCols, map[string]interface{}{
-			"Count": len(indexCols),
-		}))
-		sug.Priority--
-	}
-	if tableInfo.GetIndexCount() > ctx.Config.MaxIndexesPerTable {
-		sug.Risk = appendRisk(sug.Risk, ctx.Localize(OptCostTooManyIndexes, map[string]interface{}{
-			"Count": tableInfo.GetIndexCount(),
-		}))
-	}
-
-	return sug
-}
-
-// accessMethodRank 返回访问方式的质量等级（越高越好）
-func accessMethodRank(method string) int {
-	switch cost.AccessMethod(method) {
-	case cost.AccessMethodConstRow:
-		return 5
-	case cost.AccessMethodIndexEqRef:
-		return 4
-	case cost.AccessMethodIndexRef:
-		return 3
-	case cost.AccessMethodIndexRangeScan:
-		return 2
-	case cost.AccessMethodIndexScan:
-		return 1
-	case cost.AccessMethodTableScan:
-		return 0
-	default:
-		return 0
-	}
-}
-
-// hasQualitativeImprovement 判断优化前后是否存在本质改善
-// 综合判断 AccessMethod 是否升级、NeedsSorting 是否消除、RowsReduced 是否显著
-// minRowsReducedPct: 扫描行数降低百分比阈值（来自 Config.MinRowsReducedPercent）
-func hasQualitativeImprovement(before, after *CostSnapshot, rowsReducedPct, minRowsReducedPct float64) bool {
-	if before == nil || after == nil {
-		return false
-	}
-
-	// 1. AccessMethod 有质的提升（等级变高）
-	if accessMethodRank(after.AccessMethod) > accessMethodRank(before.AccessMethod) {
-		return true
-	}
-
-	// 2. 排序需求被消除
-	if before.NeedsSorting && !after.NeedsSorting {
-		return true
-	}
-
-	// 3. 扫描行数显著降低
-	if rowsReducedPct >= minRowsReducedPct {
-		return true
-	}
-
-	return false
-}
-
-// rowsReduced 计算扫描行数降低百分比
-func rowsReduced(current, newCost *cost.QueryCost) float64 {
-	if current == nil || newCost == nil || current.EstimatedRows == 0 {
-		return 0
-	}
-	return float64(current.EstimatedRows-newCost.EstimatedRows) / float64(current.EstimatedRows) * 100
-}
-
-// appendRisk 追加风险说明
-func appendRisk(existing string, msg string) string {
-	if existing == "" {
-		return msg
-	}
-	return existing + "; " + msg
-}
-
-// markLowImprovementSuggestion 将 suggestion 标记为低效建议，降低优先级并追加细粒度原因
-// 保留原始 Message 和 Reason（如覆盖索引信息、ESR/ERS 策略等），在其后追加低效说明
-func markLowImprovementSuggestion(sug *Suggestion, catalog *sqli18n.Catalog, lang string,
-	before, after *CostSnapshot, improvement, reduced float64, config *OptimizeConfig) {
-
-	sug.Priority = 1
-
-	// 追加低效说明到 Message，保留原始内容
-	// improvement <= 0 表示加索引后代价反而更高或持平，使用"无效果"描述
-	var lowMsg string
-	if improvement <= 0 {
-		lowMsg = sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexNoImprovementMessage, nil)
-	} else {
-		lowMsg = sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexLowImprovementMessage, nil)
-	}
-	if sug.Message != "" {
-		sug.Message = sug.Message + " (" + lowMsg + ")"
-	} else {
-		sug.Message = lowMsg
-	}
-
-	// 构建细粒度原因
-	var lowReasons []string
-	if improvement <= 0 {
-		lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexNoImprovementReason, map[string]interface{}{
-			"Improvement": fmt.Sprintf("%.1f", -improvement),
-		}))
-	} else {
-		lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexLowImprovementReason, map[string]interface{}{
-			"Improvement": fmt.Sprintf("%.1f", improvement),
-			"Threshold":   fmt.Sprintf("%.0f", config.MinImprovementPercent),
-		}))
-	}
-	if before != nil && after != nil {
-		if before.AccessMethod == after.AccessMethod {
-			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexAccessMethodUnchanged, map[string]interface{}{
-				"Method": before.AccessMethod,
-			}))
-		}
-		if reduced < config.MinRowsReducedPercent {
-			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexRowsNotReduced, map[string]interface{}{
-				"RowsReduced": fmt.Sprintf("%.1f", reduced),
-			}))
-		}
-		if before.NeedsSorting && after.NeedsSorting {
-			lowReasons = append(lowReasons, sqli18n.LocalizeWithCatalog(catalog, lang, OptSugIndexStillNeedsSorting, nil))
-		}
-	}
-
-	// 追加到原始 Reason 后面
-	lowReason := strings.Join(lowReasons, "; ")
-	if sug.Reason != "" {
-		sug.Reason = sug.Reason + "; " + lowReason
-	} else {
-		sug.Reason = lowReason
 	}
 }

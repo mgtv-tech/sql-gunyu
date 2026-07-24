@@ -27,53 +27,6 @@ const (
 	JoinMethodMergeJoin      JoinMethod = "MERGE_JOIN"
 )
 
-// TableAccessInfo represents the access method and cost for a single table in a JOIN
-// This follows MySQL's EXPLAIN output structure
-type TableAccessInfo struct {
-	TableName     string       // Table name or alias
-	RealTableName string       // Actual table name (without alias)
-	AccessType    AccessMethod // Access type: const, eq_ref, ref, range, index, ALL
-	PossibleKeys  []string     // Indexes that could potentially be used
-	Key           string       // Index actually chosen
-	KeyLen        int          // Length of the key used
-	Ref           []string     // Columns or constants compared to the index
-	Rows          int64        // Estimated rows to examine per lookup
-	Filtered      float64      // Percentage of rows filtered by WHERE (0-100)
-
-	// Cost components
-	IOCost    float64 // I/O cost per lookup
-	CPUCost   float64 // CPU cost per lookup
-	TotalCost float64 // Total cost per lookup (IO + CPU)
-
-	// For driver table in nested loop
-	IsDriver bool // Is this the driving (outer) table?
-
-	// Additional info
-	UsingIndex bool   // Using covering index (no table access needed)
-	Details    string // Additional details
-}
-
-// MultiTableJoinCost represents the cost estimation for a multi-table JOIN
-// Following MySQL's optimizer model for Nested Loop Join
-type MultiTableJoinCost struct {
-	// Per-table access information, ordered by JOIN sequence
-	Tables []*TableAccessInfo
-
-	// Aggregated cost metrics
-	TotalRows     int64   // Final output rows after all JOINs
-	TotalIOCost   float64 // Total I/O cost
-	TotalCPUCost  float64 // Total CPU cost
-	TotalCost     float64 // Total cost
-	JoinAlgorithm JoinMethod
-
-	// Cost breakdown
-	// For Nested Loop: cost = driver_cost + driver_rows × inner_cost
-	DriverCost float64 // Cost to scan/access driver table
-	InnerCost  float64 // Cost per lookup in inner tables
-
-	Details string
-}
-
 // JoinCost represents the cost of a single join operation
 type JoinCost struct {
 	JoinMethod JoinMethod
@@ -92,6 +45,7 @@ type SubqueryType string
 const (
 	SubqueryTypeScalar     SubqueryType = "SCALAR"     // 标量子查询，返回单一值
 	SubqueryTypeIn         SubqueryType = "IN"         // IN子查询
+	SubqueryTypeNotIn      SubqueryType = "NOT_IN"     // NOT IN子查询，保留NULL感知的反连接语义
 	SubqueryTypeExists     SubqueryType = "EXISTS"     // EXISTS子查询
 	SubqueryTypeNotExists  SubqueryType = "NOT_EXISTS" // NOT EXISTS子查询
 	SubqueryTypeCorrelated SubqueryType = "CORRELATED" // 相关子查询

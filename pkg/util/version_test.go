@@ -22,6 +22,13 @@ func TestMySQLVersion(t *testing.T) {
 	assert.Equal(t, version.Minor, 0)
 	assert.Equal(t, version.Patch, 32)
 
+	version = ParseVersion("8.0.45-0ubuntu0.24.04.1")
+	assert.Equal(t, version.MySQLDBType, 1)
+	assert.Equal(t, version.Major, 8)
+	assert.Equal(t, version.Minor, 0)
+	assert.Equal(t, version.Patch, 45)
+	assert.True(t, version.GEV8())
+
 	version = ParseVersion("")
 	assert.Equal(t, version.MySQLDBType, 0)
 	assert.Equal(t, version.Major, 0)

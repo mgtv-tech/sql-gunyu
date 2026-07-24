@@ -1,0 +1,2367 @@
+{
+  "candidate_index_fingerprint": "3dd4fa6d784eebcd",
+  "candidates": [
+    {
+      "columns": [
+        "user_id",
+        "level",
+        "created_at"
+      ],
+      "is_unique": false,
+      "name": "idx_gc_x_anti_01_user_level_created",
+      "stats": {
+        "AvgRowsPerKey": 1.3333333333333333,
+        "Cardinality": 150000,
+        "ClusterFactor": 0,
+        "ClusterFactorValid": false,
+        "Columns": [
+          {
+            "Name": "user_id",
+            "NameL": "user_id",
+            "Position": 1
+          },
+          {
+            "Name": "level",
+            "NameL": "level",
+            "Position": 2
+          },
+          {
+            "Name": "created_at",
+            "NameL": "created_at",
+            "Position": 3
+          }
+        ],
+        "IndexPages": 423,
+        "IsPrimary": false,
+        "IsUnique": false,
+        "KeyLength": 45,
+        "LeafPages": 418,
+        "Name": "idx_gc_logs_user_id_level_created_at",
+        "PrefixCardinalities": [
+          50000,
+          150000,
+          150000
+        ],
+        "Selectivity": 0.75,
+        "TreeHeight": 2
+      },
+      "table": "gc_logs"
+    },
+    {
+      "columns": [
+        "user_id",
+        "status",
+        "amount"
+      ],
+      "is_unique": false,
+      "name": "idx_gc_x_anti_01_user_status_amount",
+      "stats": {
+        "AvgRowsPerKey": 1.3333333333333333,
+        "Cardinality": 150000,
+        "ClusterFactor": 0,
+        "ClusterFactorValid": false,
+        "Columns": [
+          {
+            "Name": "user_id",
+            "NameL": "user_id",
+            "Position": 1
+          },
+          {
+            "Name": "status",
+            "NameL": "status",
+            "Position": 2
+          },
+          {
+            "Name": "amount",
+            "NameL": "amount",
+            "Position": 3
+          }
+        ],
+        "IndexPages": 449,
+        "IsPrimary": false,
+        "IsUnique": false,
+        "KeyLength": 53,
+        "LeafPages": 444,
+        "Name": "idx_gc_orders_user_id_status_amount",
+        "PrefixCardinalities": [
+          50000,
+          150000,
+          150000
+        ],
+        "Selectivity": 0.75,
+        "TreeHeight": 2
+      },
+      "table": "gc_orders"
+    },
+    {
+      "columns": [
+        "status",
+        "id"
+      ],
+      "is_unique": false,
+      "name": "idx_gc_x_anti_01_status_id",
+      "stats": {
+        "AvgRowsPerKey": 1.3333333333333333,
+        "Cardinality": 37500,
+        "ClusterFactor": 0,
+        "ClusterFactorValid": false,
+        "Columns": [
+          {
+            "Name": "status",
+            "NameL": "status",
+            "Position": 1
+          },
+          {
+            "Name": "id",
+            "NameL": "id",
+            "Position": 2
+          }
+        ],
+        "IndexPages": 67,
+        "IsPrimary": false,
+        "IsUnique": false,
+        "KeyLength": 9,
+        "LeafPages": 66,
+        "Name": "idx_gc_users_status_id",
+        "PrefixCardinalities": [
+          4,
+          37500
+        ],
+        "Selectivity": 0.75,
+        "TreeHeight": 1
+      },
+      "table": "gc_users"
+    }
+  ],
+  "case": {
+    "id": "GCX-ANTI-01",
+    "title": "EXISTS 加 NOT EXISTS",
+    "tags": [
+      "anti-join",
+      "filter",
+      "index",
+      "select",
+      "subquery"
+    ],
+    "tables": [
+      "gc_users",
+      "gc_orders",
+      "gc_logs"
+    ],
+    "sql": "SELECT u.id, u.name FROM gc_users u WHERE u.status = 1\n  AND NOT EXISTS (\n    SELECT 1 FROM gc_logs l\n    WHERE l.user_id = u.id\n      AND l.level = 'ERROR'\n      AND l.created_at \u003e= '2024-06-01'\n  )\n  AND EXISTS (\n    SELECT 1 FROM gc_orders o\n    WHERE o.user_id = u.id\n      AND o.status = 'PAID'\n      AND o.amount \u003e= 5000\n  )",
+    "candidate_indexes": [
+      {
+        "table": "gc_users",
+        "name": "idx_gc_x_anti_01_status_id",
+        "columns": [
+          "status",
+          "id"
+        ]
+      },
+      {
+        "table": "gc_logs",
+        "name": "idx_gc_x_anti_01_user_level_created",
+        "columns": [
+          "user_id",
+          "level",
+          "created_at"
+        ]
+      },
+      {
+        "table": "gc_orders",
+        "name": "idx_gc_x_anti_01_user_status_amount",
+        "columns": [
+          "user_id",
+          "status",
+          "amount"
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "after_output_rows": 25000,
+    "after_plan_digest": "add2d2a1ca410edb",
+    "before_output_rows": 25000,
+    "before_plan_digest": "f684db2823969b8f",
+    "direction_match": true,
+    "index_usage_match": true,
+    "internal_after_cost": 9483.074074074075,
+    "internal_before_cost": 48962.35,
+    "internal_used_candidate_indexes": [
+      "gc_logs.idx_gc_x_anti_01_user_level_created",
+      "gc_orders.idx_gc_x_anti_01_user_status_amount"
+    ],
+    "max_model_cost_drift_pct": 0.000001,
+    "output_rows_equal": true
+  },
+  "mysql_after": {
+    "accesses": [
+      {
+        "access_type": "index",
+        "key": "idx_gc_x_anti_01_user_status_amount",
+        "rows_examined_per_scan": 199459,
+        "rows_produced_per_join": 1667,
+        "table": "o",
+        "used_key_parts": [
+          "user_id",
+          "status",
+          "amount"
+        ]
+      },
+      {
+        "access_type": "eq_ref",
+        "key": "PRIMARY",
+        "rows_examined_per_scan": 1,
+        "table": "u",
+        "used_key_parts": [
+          "id"
+        ]
+      },
+      {
+        "access_type": "ref",
+        "key": "idx_gc_x_anti_01_user_level_created",
+        "rows_examined_per_scan": 3,
+        "table": "l",
+        "used_key_parts": [
+          "user_id",
+          "level"
+        ]
+      }
+    ],
+    "query_cost": 8954.04,
+    "raw": {
+      "query_block": {
+        "cost_info": {
+          "query_cost": "8954.04"
+        },
+        "nested_loop": [
+          {
+            "table": {
+              "access_type": "index",
+              "attached_condition": "((``.`o`.`status` = 'PAID') and (``.`o`.`amount` \u003e= 5000.00))",
+              "cost_info": {
+                "data_read_per_join": "1M",
+                "eval_cost": "166.71",
+                "prefix_cost": "7124.69",
+                "read_cost": "2122.89"
+              },
+              "filtered": "0.84",
+              "key": "idx_gc_x_anti_01_user_status_amount",
+              "key_length": "80",
+              "loosescan": true,
+              "possible_keys": [
+                "idx_gc_x_anti_01_user_status_amount"
+              ],
+              "rows_examined_per_scan": 199459,
+              "rows_produced_per_join": 1667,
+              "table_name": "o",
+              "used_columns": [
+                "user_id",
+                "status",
+                "amount"
+              ],
+              "used_key_parts": [
+                "user_id",
+                "status",
+                "amount"
+              ],
+              "using_index": true
+            }
+          },
+          {
+            "table": {
+              "access_type": "eq_ref",
+              "attached_condition": "(``.`u`.`status` = 1)",
+              "cost_info": {
+                "data_read_per_join": "708",
+                "eval_cost": "0.05",
+                "prefix_cost": "8953.40",
+                "read_cost": "1661.99"
+              },
+              "filtered": "45.40",
+              "key": "PRIMARY",
+              "key_length": "8",
+              "possible_keys": [
+                "PRIMARY",
+                "idx_gc_x_anti_01_status_id"
+              ],
+              "ref": [
+                ".o.user_id"
+              ],
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 0,
+              "table_name": "u",
+              "used_columns": [
+                "id",
+                "name",
+                "status"
+              ],
+              "used_key_parts": [
+                "id"
+              ]
+            }
+          },
+          {
+            "table": {
+              "access_type": "ref",
+              "attached_condition": "(\u003cif\u003e(is_not_null_compl(l), (``.`l`.`created_at` \u003e= '2024-06-01'), true) and \u003cif\u003e(is_not_null_compl(l), \u003cif\u003e(found_match(l), false, true), true))",
+              "cost_info": {
+                "data_read_per_join": "504",
+                "eval_cost": "0.05",
+                "prefix_cost": "8954.04",
+                "read_cost": "0.47"
+              },
+              "filtered": "100.00",
+              "key": "idx_gc_x_anti_01_user_level_created",
+              "key_length": "74",
+              "not_exists": true,
+              "possible_keys": [
+                "idx_gc_x_anti_01_user_level_created"
+              ],
+              "ref": [
+                ".o.user_id",
+                "const"
+              ],
+              "rows_examined_per_scan": 3,
+              "rows_produced_per_join": 0,
+              "table_name": "l",
+              "used_columns": [
+                "user_id",
+                "level",
+                "created_at"
+              ],
+              "used_key_parts": [
+                "user_id",
+                "level"
+              ],
+              "using_index": true
+            }
+          }
+        ],
+        "select_id": 1
+      }
+    },
+    "used_keys": [
+      "PRIMARY",
+      "idx_gc_x_anti_01_user_level_created",
+      "idx_gc_x_anti_01_user_status_amount"
+    ]
+  },
+  "mysql_before": {
+    "accesses": [
+      {
+        "access_type": "ALL",
+        "rows_examined_per_scan": 199371,
+        "rows_produced_per_join": 6645,
+        "table": "o"
+      },
+      {
+        "access_type": "eq_ref",
+        "key": "PRIMARY",
+        "rows_examined_per_scan": 1,
+        "rows_produced_per_join": 664,
+        "table": "u",
+        "used_key_parts": [
+          "id"
+        ]
+      },
+      {
+        "access_type": "eq_ref",
+        "key": "\u003cauto_distinct_key\u003e",
+        "rows_examined_per_scan": 1,
+        "table": "\u003csubquery2\u003e"
+      },
+      {
+        "access_type": "ALL",
+        "rows_examined_per_scan": 199348,
+        "rows_produced_per_join": 199348,
+        "table": "l"
+      }
+    ],
+    "query_cost": 62798.31,
+    "raw": {
+      "query_block": {
+        "cost_info": {
+          "query_cost": "62798.31"
+        },
+        "nested_loop": [
+          {
+            "duplicates_removal": {
+              "nested_loop": [
+                {
+                  "table": {
+                    "access_type": "ALL",
+                    "attached_condition": "((``.`o`.`status` = 'PAID') and (``.`o`.`amount` \u003e= 5000.00))",
+                    "cost_info": {
+                      "data_read_per_join": "7M",
+                      "eval_cost": "664.50",
+                      "prefix_cost": "20169.35",
+                      "read_cost": "19504.85"
+                    },
+                    "filtered": "3.33",
+                    "rows_examined_per_scan": 199371,
+                    "rows_produced_per_join": 6645,
+                    "table_name": "o",
+                    "used_columns": [
+                      "user_id",
+                      "status",
+                      "amount"
+                    ]
+                  }
+                },
+                {
+                  "table": {
+                    "access_type": "eq_ref",
+                    "attached_condition": "(``.`u`.`status` = 1)",
+                    "cost_info": {
+                      "data_read_per_join": "1012K",
+                      "eval_cost": "66.45",
+                      "prefix_cost": "22629.01",
+                      "read_cost": "1661.26"
+                    },
+                    "filtered": "10.00",
+                    "key": "PRIMARY",
+                    "key_length": "8",
+                    "possible_keys": [
+                      "PRIMARY"
+                    ],
+                    "ref": [
+                      ".o.user_id"
+                    ],
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 664,
+                    "table_name": "u",
+                    "used_columns": [
+                      "id",
+                      "name",
+                      "status"
+                    ],
+                    "used_key_parts": [
+                      "id"
+                    ]
+                  }
+                }
+              ],
+              "using_temporary_table": true
+            }
+          },
+          {
+            "table": {
+              "access_type": "eq_ref",
+              "attached_condition": "\u003cif\u003e(is_not_null_compl(\u003csubquery2\u003e), \u003cif\u003e(found_match(\u003csubquery2\u003e), false, true), true)",
+              "key": "\u003cauto_distinct_key\u003e",
+              "key_length": "9",
+              "materialized_from_subquery": {
+                "query_block": {
+                  "table": {
+                    "access_type": "ALL",
+                    "attached_condition": "((``.`l`.`level` = 'ERROR') and (``.`l`.`created_at` \u003e= '2024-06-01'))",
+                    "cost_info": {
+                      "data_read_per_join": "211M",
+                      "eval_cost": "19934.80",
+                      "prefix_cost": "20167.05",
+                      "read_cost": "232.25"
+                    },
+                    "filtered": "100.00",
+                    "rows_examined_per_scan": 199348,
+                    "rows_produced_per_join": 199348,
+                    "table_name": "l",
+                    "used_columns": [
+                      "user_id",
+                      "level",
+                      "created_at"
+                    ]
+                  }
+                },
+                "using_temporary_table": true
+              },
+              "not_exists": true,
+              "ref": [
+                ".o.user_id"
+              ],
+              "rows_examined_per_scan": 1,
+              "table_name": "\u003csubquery2\u003e"
+            }
+          }
+        ],
+        "select_id": 1
+      }
+    },
+    "used_keys": [
+      "\u003cauto_distinct_key\u003e",
+      "PRIMARY"
+    ]
+  },
+  "source": {
+    "mysql_version": "8.0.45-0ubuntu0.24.04.1",
+    "recorded_at": "2026-07-19T09:58:03+08:00",
+    "stats_mode": "CURATED_SYNTHETIC_STATS_WITH_HISTORICAL_MYSQL_REFERENCE_NO_PAGE_SAMPLES",
+    "vcs_revision": "f372ec1a0315db7779724cf5974e6b47d6b7a987"
+  },
+  "tables": {
+    "gc_logs": {
+      "columns": [
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "user_id",
+            "NameL": "user_id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "user_id",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 5,
+            "CharacterOctetLength": 20,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "level",
+            "NameL": "level",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 5,
+            "DataType": "varchar",
+            "DistinctCount": 4,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "level",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 24,
+            "CharacterOctetLength": 96,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "log_text",
+            "NameL": "log_text",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 24,
+            "DataType": "varchar",
+            "DistinctCount": 1000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "log_text",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          }
+        }
+      ],
+      "indexes": [
+        {
+          "Meta": {
+            "Columns": [
+              {
+                "Cardinality": 200000,
+                "ColumnName": "id",
+                "ColumnNameL": "id",
+                "IndexName": "PRIMARY",
+                "IsPrimary": true,
+                "IsUnique": true,
+                "SeqInIndex": 1
+              }
+            ],
+            "Name": "PRIMARY",
+            "Table": "gc_logs"
+          },
+          "Stats": {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 200000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 1000,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 1000,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              200000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        }
+      ],
+      "meta": {
+        "AutoIncrement": 0,
+        "AvgRowLength": 0,
+        "Catalog": "",
+        "CheckTime": "0001-01-01T00:00:00Z",
+        "Checksum": 0,
+        "Collation": "",
+        "ColumnMap": null,
+        "Columns": [
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "user_id",
+            "NameL": "user_id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 5,
+            "CharacterOctetLength": 20,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "level",
+            "NameL": "level",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 24,
+            "CharacterOctetLength": 96,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "log_text",
+            "NameL": "log_text",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_logs",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          }
+        ],
+        "Comment": "",
+        "CreateOptions": "",
+        "CreateTime": "0001-01-01T00:00:00Z",
+        "DataFree": 0,
+        "DataLength": 20000000,
+        "Engine": "",
+        "IndexLength": 0,
+        "Indexes": null,
+        "MaxDataLength": 0,
+        "Name": "gc_logs",
+        "Partitions": null,
+        "RowFormat": "",
+        "Rows": 200000,
+        "Schema": "${SCHEMA}",
+        "Type": "",
+        "UpdateTime": "0001-01-01T00:00:00Z",
+        "Version": 0
+      },
+      "omitted_sample_pages": 0,
+      "page_config": {
+        "AvgRowLength": 100,
+        "DataLength": 20000000,
+        "EstimatedPages": 1000,
+        "FillFactor": 0,
+        "PageSize": 16384,
+        "RowsPerPage": 200,
+        "TotalRows": 200000,
+        "UsableSpace": 0
+      },
+      "stats": {
+        "BufferPoolSize": 0,
+        "Columns": [
+          {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "user_id",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 5,
+            "DataType": "varchar",
+            "DistinctCount": 4,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "level",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 24,
+            "DataType": "varchar",
+            "DistinctCount": 1000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "log_text",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          }
+        ],
+        "Database": "${SCHEMA}",
+        "Histograms": {},
+        "Indexes": [
+          {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 200000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 1000,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 1000,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              200000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        ],
+        "JoinBufferSize": 0,
+        "MySQLVersion": {
+          "Major": 0,
+          "Minor": 0,
+          "MySQLDBType": 0,
+          "Patch": 0
+        },
+        "OptimizerSwitches": {
+          "BatchedKeyAccess": true,
+          "BlockNestedLoop": true,
+          "ConditionFanoutFilter": true,
+          "DerivedMerge": true,
+          "EngineConditionPushdown": false,
+          "HashJoin": true,
+          "IndexConditionPushdown": true,
+          "IndexMerge": true,
+          "IndexMergeIntersection": true,
+          "IndexMergeSort": true,
+          "IndexMergeUnion": true,
+          "MRR": true,
+          "MRRCostBased": true,
+          "PreferOrderingIndex": true,
+          "SkipScan": false,
+          "Subquery": true,
+          "UseInvisibleIndexes": false
+        },
+        "PageSamples": null,
+        "ReadRndBufferSize": 0,
+        "RowsPerPage": 200,
+        "SampledPages": 0,
+        "SamplingMethod": "",
+        "Table": "gc_logs",
+        "TotalPages": 1000,
+        "TotalRows": 200000
+      }
+    },
+    "gc_orders": {
+      "columns": [
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "user_id",
+            "NameL": "user_id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "user_id",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 7,
+            "CharacterOctetLength": 28,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "status",
+            "NameL": "status",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 7,
+            "DataType": "varchar",
+            "DistinctCount": 5,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "status",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "decimal",
+            "DataType": "decimal",
+            "DataTypeClass": 1,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "amount",
+            "NameL": "amount",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "decimal",
+            "DistinctCount": 100000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "amount",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 16,
+            "CharacterOctetLength": 64,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "note",
+            "NameL": "note",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 6,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 16,
+            "DataType": "varchar",
+            "DistinctCount": 500,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "note",
+            "NullCount": 0
+          }
+        }
+      ],
+      "indexes": [
+        {
+          "Meta": {
+            "Columns": [
+              {
+                "Cardinality": 200000,
+                "ColumnName": "id",
+                "ColumnNameL": "id",
+                "IndexName": "PRIMARY",
+                "IsPrimary": true,
+                "IsUnique": true,
+                "SeqInIndex": 1
+              }
+            ],
+            "Name": "PRIMARY",
+            "Table": "gc_orders"
+          },
+          "Stats": {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 200000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 1000,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 1000,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              200000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        }
+      ],
+      "meta": {
+        "AutoIncrement": 0,
+        "AvgRowLength": 0,
+        "Catalog": "",
+        "CheckTime": "0001-01-01T00:00:00Z",
+        "Checksum": 0,
+        "Collation": "",
+        "ColumnMap": null,
+        "Columns": [
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "user_id",
+            "NameL": "user_id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 7,
+            "CharacterOctetLength": 28,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "status",
+            "NameL": "status",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "decimal",
+            "DataType": "decimal",
+            "DataTypeClass": 1,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "amount",
+            "NameL": "amount",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 16,
+            "CharacterOctetLength": 64,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "note",
+            "NameL": "note",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 6,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_orders",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          }
+        ],
+        "Comment": "",
+        "CreateOptions": "",
+        "CreateTime": "0001-01-01T00:00:00Z",
+        "DataFree": 0,
+        "DataLength": 20000000,
+        "Engine": "",
+        "IndexLength": 0,
+        "Indexes": null,
+        "MaxDataLength": 0,
+        "Name": "gc_orders",
+        "Partitions": null,
+        "RowFormat": "",
+        "Rows": 200000,
+        "Schema": "${SCHEMA}",
+        "Type": "",
+        "UpdateTime": "0001-01-01T00:00:00Z",
+        "Version": 0
+      },
+      "omitted_sample_pages": 0,
+      "page_config": {
+        "AvgRowLength": 100,
+        "DataLength": 20000000,
+        "EstimatedPages": 1000,
+        "FillFactor": 0,
+        "PageSize": 16384,
+        "RowsPerPage": 200,
+        "TotalRows": 200000,
+        "UsableSpace": 0
+      },
+      "stats": {
+        "BufferPoolSize": 0,
+        "Columns": [
+          {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "user_id",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 7,
+            "DataType": "varchar",
+            "DistinctCount": 5,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "status",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "decimal",
+            "DistinctCount": 100000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "amount",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 200000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 16,
+            "DataType": "varchar",
+            "DistinctCount": 500,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "note",
+            "NullCount": 0
+          }
+        ],
+        "Database": "${SCHEMA}",
+        "Histograms": {},
+        "Indexes": [
+          {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 200000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 1000,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 1000,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              200000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        ],
+        "JoinBufferSize": 0,
+        "MySQLVersion": {
+          "Major": 0,
+          "Minor": 0,
+          "MySQLDBType": 0,
+          "Patch": 0
+        },
+        "OptimizerSwitches": {
+          "BatchedKeyAccess": true,
+          "BlockNestedLoop": true,
+          "ConditionFanoutFilter": true,
+          "DerivedMerge": true,
+          "EngineConditionPushdown": false,
+          "HashJoin": true,
+          "IndexConditionPushdown": true,
+          "IndexMerge": true,
+          "IndexMergeIntersection": true,
+          "IndexMergeSort": true,
+          "IndexMergeUnion": true,
+          "MRR": true,
+          "MRRCostBased": true,
+          "PreferOrderingIndex": true,
+          "SkipScan": false,
+          "Subquery": true,
+          "UseInvisibleIndexes": false
+        },
+        "PageSamples": null,
+        "ReadRndBufferSize": 0,
+        "RowsPerPage": 200,
+        "SampledPages": 0,
+        "SamplingMethod": "",
+        "Table": "gc_orders",
+        "TotalPages": 1000,
+        "TotalRows": 200000
+      }
+    },
+    "gc_users": {
+      "columns": [
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 11,
+            "CharacterOctetLength": 44,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "name",
+            "NameL": "name",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 11,
+            "DataType": "varchar",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "name",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 9,
+            "CharacterOctetLength": 36,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "city",
+            "NameL": "city",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 9,
+            "DataType": "varchar",
+            "DistinctCount": 1000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "city",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "int",
+            "DataType": "int",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "age",
+            "NameL": "age",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 4,
+            "DataType": "int",
+            "DistinctCount": 50,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "age",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "tinyint",
+            "DataType": "tinyint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "status",
+            "NameL": "status",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 1,
+            "DataType": "tinyint",
+            "DistinctCount": 4,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "status",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 6,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          }
+        },
+        {
+          "Meta": {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 12,
+            "CharacterOctetLength": 48,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "bio",
+            "NameL": "bio",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 7,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          "Stats": {
+            "AvgLength": 12,
+            "DataType": "varchar",
+            "DistinctCount": 100,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "bio",
+            "NullCount": 0
+          }
+        }
+      ],
+      "indexes": [
+        {
+          "Meta": {
+            "Columns": [
+              {
+                "Cardinality": 50000,
+                "ColumnName": "id",
+                "ColumnNameL": "id",
+                "IndexName": "PRIMARY",
+                "IsPrimary": true,
+                "IsUnique": true,
+                "SeqInIndex": 1
+              }
+            ],
+            "Name": "PRIMARY",
+            "Table": "gc_users"
+          },
+          "Stats": {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 50000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 250,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 250,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              50000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        }
+      ],
+      "meta": {
+        "AutoIncrement": 0,
+        "AvgRowLength": 0,
+        "Catalog": "",
+        "CheckTime": "0001-01-01T00:00:00Z",
+        "Checksum": 0,
+        "Collation": "",
+        "ColumnMap": null,
+        "Columns": [
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "bigint",
+            "DataType": "bigint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "id",
+            "NameL": "id",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 1,
+            "PrimaryKey": true,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 11,
+            "CharacterOctetLength": 44,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "name",
+            "NameL": "name",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 2,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 9,
+            "CharacterOctetLength": 36,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "city",
+            "NameL": "city",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 3,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "int",
+            "DataType": "int",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "age",
+            "NameL": "age",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 4,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "tinyint",
+            "DataType": "tinyint",
+            "DataTypeClass": 0,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "status",
+            "NameL": "status",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 5,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "datetime",
+            "DataType": "datetime",
+            "DataTypeClass": 3,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "created_at",
+            "NameL": "created_at",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 6,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          },
+          {
+            "AutoIncrement": false,
+            "CharacterMaximumLength": 12,
+            "CharacterOctetLength": 48,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnComment": "",
+            "ColumnDefault": "",
+            "ColumnKey": "",
+            "ColumnType": "varchar",
+            "DataType": "varchar",
+            "DataTypeClass": 2,
+            "DatetimePrecision": 0,
+            "Extra": "",
+            "GenerationExpression": "",
+            "IsGenerated": "",
+            "IsNullable": false,
+            "Name": "bio",
+            "NameL": "bio",
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "OrdinalPosition": 7,
+            "PrimaryKey": false,
+            "Privileges": "",
+            "TableCatalog": "",
+            "TableName": "gc_users",
+            "TableSchema": "${SCHEMA}",
+            "UniqueKey": false
+          }
+        ],
+        "Comment": "",
+        "CreateOptions": "",
+        "CreateTime": "0001-01-01T00:00:00Z",
+        "DataFree": 0,
+        "DataLength": 5000000,
+        "Engine": "",
+        "IndexLength": 0,
+        "Indexes": null,
+        "MaxDataLength": 0,
+        "Name": "gc_users",
+        "Partitions": null,
+        "RowFormat": "",
+        "Rows": 50000,
+        "Schema": "${SCHEMA}",
+        "Type": "",
+        "UpdateTime": "0001-01-01T00:00:00Z",
+        "Version": 0
+      },
+      "omitted_sample_pages": 0,
+      "page_config": {
+        "AvgRowLength": 100,
+        "DataLength": 5000000,
+        "EstimatedPages": 250,
+        "FillFactor": 0,
+        "PageSize": 16384,
+        "RowsPerPage": 200,
+        "TotalRows": 50000,
+        "UsableSpace": 0
+      },
+      "stats": {
+        "BufferPoolSize": 0,
+        "Columns": [
+          {
+            "AvgLength": 8,
+            "DataType": "bigint",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "id",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 11,
+            "DataType": "varchar",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "name",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 9,
+            "DataType": "varchar",
+            "DistinctCount": 1000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "city",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 4,
+            "DataType": "int",
+            "DistinctCount": 50,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "age",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 1,
+            "DataType": "tinyint",
+            "DistinctCount": 4,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "status",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 8,
+            "DataType": "datetime",
+            "DistinctCount": 50000,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "created_at",
+            "NullCount": 0
+          },
+          {
+            "AvgLength": 12,
+            "DataType": "varchar",
+            "DistinctCount": 100,
+            "MaxValue": null,
+            "MinValue": null,
+            "Name": "bio",
+            "NullCount": 0
+          }
+        ],
+        "Database": "${SCHEMA}",
+        "Histograms": {},
+        "Indexes": [
+          {
+            "AvgRowsPerKey": 1,
+            "Cardinality": 50000,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true,
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IndexPages": 250,
+            "IsPrimary": true,
+            "IsUnique": true,
+            "KeyLength": 8,
+            "LeafPages": 250,
+            "Name": "PRIMARY",
+            "PrefixCardinalities": [
+              50000
+            ],
+            "Selectivity": 1,
+            "TreeHeight": 2
+          }
+        ],
+        "JoinBufferSize": 0,
+        "MySQLVersion": {
+          "Major": 0,
+          "Minor": 0,
+          "MySQLDBType": 0,
+          "Patch": 0
+        },
+        "OptimizerSwitches": {
+          "BatchedKeyAccess": true,
+          "BlockNestedLoop": true,
+          "ConditionFanoutFilter": true,
+          "DerivedMerge": true,
+          "EngineConditionPushdown": false,
+          "HashJoin": true,
+          "IndexConditionPushdown": true,
+          "IndexMerge": true,
+          "IndexMergeIntersection": true,
+          "IndexMergeSort": true,
+          "IndexMergeUnion": true,
+          "MRR": true,
+          "MRRCostBased": true,
+          "PreferOrderingIndex": true,
+          "SkipScan": false,
+          "Subquery": true,
+          "UseInvisibleIndexes": false
+        },
+        "PageSamples": null,
+        "ReadRndBufferSize": 0,
+        "RowsPerPage": 200,
+        "SampledPages": 0,
+        "SamplingMethod": "",
+        "Table": "gc_users",
+        "TotalPages": 250,
+        "TotalRows": 50000
+      }
+    }
+  },
+  "version": 2
+}

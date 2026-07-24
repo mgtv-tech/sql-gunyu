@@ -1,0 +1,252 @@
+package optimizer
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+)
+
+const globalCostWhatIfGoldenSnapshotDir = "testdata/global_cost_what_if_golden"
+
+type globalCostWhatIfGoldenCase struct {
+	Name                    string
+	Build                   func(*testing.T) (*AnalyzeContext, []*Issue)
+	Status                  WhatIfStatus
+	SelectedSuggestions     []string
+	UsedSuggestedIndexes    []string
+	RequireUnsupported      bool
+	RequireCandidateBetter  bool
+	RequireConstraintChange bool
+}
+
+func TestGlobalCostWhatIfGolden(t *testing.T) {
+	cases := []globalCostWhatIfGoldenCase{
+		{
+			Name: "evaluated_improved",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10000})
+				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
+			},
+			Status:                 StatusEvaluatedImproved,
+			SelectedSuggestions:    []string{"SUG_USER"},
+			UsedSuggestedIndexes:   []string{"orders.idx_orders_user_id"},
+			RequireCandidateBetter: true,
+		},
+		{
+			Name: "evaluated_hint_removal",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "status": 2, "user_id": 10000})
+				addGlobalCostExistingIndex(info, "idx_status", []string{"status"}, 2)
+				addGlobalCostExistingIndex(info, "idx_user", []string{"user_id"}, 10000)
+				ctx := buildGlobalCostContext(t,
+					"SELECT id FROM orders FORCE INDEX (idx_status) WHERE status = 1 AND user_id = 42",
+					map[string]*db.TableInfo{"orders": info})
+				constraints := cost.BuildPlanConstraints(ctx.VTable)
+				if len(constraints.IndexHints) != 1 {
+					t.Fatalf("index hints=%+v, want one FORCE INDEX constraint", constraints.IndexHints)
+				}
+				hint := constraints.IndexHints[0]
+				issue := &Issue{ID: "HINT_FORCE", Suggestions: []*Suggestion{{
+					ID: "SUG_REMOVE_FORCE", IssueID: "HINT_FORCE", Table: "orders",
+					Actions: []*SugAction{{Type: SugRemoveForce}},
+					HintChanges: []SuggestionHintChange{{
+						HintID: hint.ID, Operation: HintChangeRemove, Table: "orders",
+						HintType: "FORCE", HintScope: "ALL", IndexNames: []string{"idx_status"},
+					}},
+				}}}
+				return ctx, []*Issue{issue}
+			},
+			Status:                  StatusEvaluatedImproved,
+			SelectedSuggestions:     []string{"SUG_REMOVE_FORCE"},
+			RequireCandidateBetter:  true,
+			RequireConstraintChange: true,
+		},
+		{
+			Name: "evaluated_baseline_best",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "status": 1})
+				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
+				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_STATUS", "SUG_STATUS", "orders", "status")}
+			},
+			Status: StatusEvaluatedBaselineBest,
+		},
+		{
+			Name: "not_evaluable_no_candidate",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10000})
+				return buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info}), nil
+			},
+			Status: StatusNotEvaluableNoCandidate,
+		},
+		{
+			Name: "not_evaluable_unsupported_sql",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				infos := map[string]*db.TableInfo{
+					"users":  globalCostTableInfo("users", 1000, map[string]int64{"id": 1000}),
+					"orders": globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10000}),
+				}
+				ctx := buildGlobalCostContext(t, "SELECT u.id FROM users u JOIN orders o ON 1 = 1", infos)
+				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
+			},
+			Status:             StatusNotEvaluableUnsupported,
+			RequireUnsupported: true,
+		},
+		{
+			Name: "not_evaluable_stats",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "tenant_id": 1000})
+				addGlobalCostRangePartitions(info)
+				ctx := buildGlobalCostContext(t, "SELECT id FROM orders PARTITION(missing) WHERE tenant_id = 42", map[string]*db.TableInfo{"orders": info})
+				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_TENANT", "SUG_TENANT", "orders", "tenant_id")}
+			},
+			Status:             StatusNotEvaluableStats,
+			RequireUnsupported: true,
+		},
+	}
+
+	expectedFiles := make(map[string]struct{}, len(cases))
+	for _, test := range cases {
+		test := test
+		expectedFiles[test.Name+".golden.json"] = struct{}{}
+		t.Run(test.Name, func(t *testing.T) {
+			ctx, issues := test.Build(t)
+			evaluation := computeWhatIfEvaluation(ctx, issues)
+			assertGlobalCostWhatIfGoldenSemantics(t, test, evaluation)
+
+			result := &OptimizeResult{
+				SQL:            ctx.SQL,
+				Issues:         []*Issue{},
+				WhatIf:         evaluation,
+				TablesAnalyzed: sortedGlobalCostGoldenTableNames(ctx.TableInfos),
+			}
+			got := marshalGlobalCostGoldenPublicResult(t, result)
+
+			secondCtx, secondIssues := test.Build(t)
+			secondEvaluation := computeWhatIfEvaluation(secondCtx, secondIssues)
+			assertGlobalCostWhatIfGoldenSemantics(t, test, secondEvaluation)
+			secondGot := marshalGlobalCostGoldenPublicResult(t, &OptimizeResult{
+				SQL:            secondCtx.SQL,
+				Issues:         []*Issue{},
+				WhatIf:         secondEvaluation,
+				TablesAnalyzed: sortedGlobalCostGoldenTableNames(secondCtx.TableInfos),
+			})
+			if !bytes.Equal(got, secondGot) {
+				t.Fatalf("public what_if JSON is nondeterministic:\n%s", firstGlobalCostGoldenDifference(got, secondGot))
+			}
+
+			path := filepath.Join(globalCostWhatIfGoldenSnapshotDir, test.Name+".golden.json")
+			if *updateGlobalCostGolden {
+				if err := os.MkdirAll(globalCostWhatIfGoldenSnapshotDir, 0o755); err != nil {
+					t.Fatalf("create what-if golden directory: %v", err)
+				}
+				if err := os.WriteFile(path, got, 0o644); err != nil {
+					t.Fatalf("write what-if golden %s: %v", path, err)
+				}
+				return
+			}
+
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read what-if golden %s: %v; initialize it with %s", path, err, globalCostWhatIfGoldenUpdateCommand(test.Name))
+			}
+			if !bytes.Equal(want, got) {
+				t.Fatalf("public what_if JSON changed:\n%s\nReview the contract change, then run: %s",
+					firstGlobalCostGoldenDifference(want, got), globalCostWhatIfGoldenUpdateCommand(test.Name))
+			}
+		})
+	}
+	assertNoStaleGlobalCostGoldenSnapshotsInDir(t, globalCostWhatIfGoldenSnapshotDir, expectedFiles)
+}
+
+func globalCostGoldenCreateIndexIssue(issueID, suggestionID, table string, columns ...string) *Issue {
+	return &Issue{ID: issueID, Suggestions: []*Suggestion{{
+		ID: suggestionID, IssueID: issueID, Table: table,
+		IndexColumns: append([]string(nil), columns...),
+		Actions:      []*SugAction{{Type: SugCreateIndex}},
+	}}}
+}
+
+func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGoldenCase, evaluation *WhatIfEvaluation) {
+	t.Helper()
+	if evaluation == nil {
+		t.Fatal("what-if evaluation is nil")
+	}
+	if evaluation.Status != test.Status || evaluation.Scope != ScopeWholeQuery {
+		t.Fatalf("status/scope=%s/%s, want %s/%s", evaluation.Status, evaluation.Scope, test.Status, ScopeWholeQuery)
+	}
+	if evaluation.Model.Name != internalCostModelName || evaluation.Model.Unit != internalCostUnit {
+		t.Fatalf("model=%+v, want internal model identity", evaluation.Model)
+	}
+	if !slices.Equal(evaluation.SelectedSuggestions, test.SelectedSuggestions) {
+		t.Fatalf("selected suggestions=%v, want %v", evaluation.SelectedSuggestions, test.SelectedSuggestions)
+	}
+	if !slices.Equal(evaluation.UsedSuggestedIndexes, test.UsedSuggestedIndexes) {
+		t.Fatalf("used suggested indexes=%v, want %v", evaluation.UsedSuggestedIndexes, test.UsedSuggestedIndexes)
+	}
+	if test.RequireUnsupported && len(evaluation.Unsupported) == 0 {
+		t.Fatal("expected an explicit unsupported reason")
+	}
+	if test.RequireConstraintChange {
+		if len(evaluation.ConstraintChanges) == 0 {
+			t.Fatal("expected a structured constraint change")
+		}
+		if evaluation.BaselineConstraints == evaluation.CandidateConstraints {
+			t.Fatal("constraint fingerprints did not change")
+		}
+	}
+
+	switch test.Status {
+	case StatusEvaluatedImproved, StatusEvaluatedNoChange, StatusEvaluatedBaselineBest:
+		if evaluation.Baseline.OutputRows != evaluation.Candidate.OutputRows {
+			t.Fatalf("output rows changed: before=%d after=%d", evaluation.Baseline.OutputRows, evaluation.Candidate.OutputRows)
+		}
+		if evaluation.Candidate.TotalCost > evaluation.Baseline.TotalCost+globalCostGoldenTolerance(evaluation.Baseline.TotalCost) {
+			t.Fatalf("candidate cost=%f exceeds baseline=%f", evaluation.Candidate.TotalCost, evaluation.Baseline.TotalCost)
+		}
+		if test.RequireCandidateBetter && evaluation.Candidate.TotalCost >= evaluation.Baseline.TotalCost-globalCostGoldenTolerance(evaluation.Baseline.TotalCost) {
+			t.Fatalf("candidate cost=%f, want less than baseline=%f", evaluation.Candidate.TotalCost, evaluation.Baseline.TotalCost)
+		}
+	default:
+		if evaluation.Baseline != (ModelPlanEstimate{}) || evaluation.Candidate != (ModelPlanEstimate{}) || evaluation.Change != (PredictedChange{}) {
+			t.Fatalf("not-evaluable result exposes model estimates: %+v", evaluation)
+		}
+		if evaluation.Alignment.Attempted {
+			t.Fatal("not-evaluable result must not claim baseline alignment was attempted")
+		}
+	}
+}
+
+func sortedGlobalCostGoldenTableNames(infos map[string]*db.TableInfo) []string {
+	result := make([]string, 0, len(infos))
+	for table := range infos {
+		result = append(result, table)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func marshalGlobalCostGoldenPublicResult(t *testing.T, result *OptimizeResult) []byte {
+	t.Helper()
+	normalized, err := normalizeGlobalCostGoldenValue(result)
+	if err != nil {
+		t.Fatalf("normalize public result: %v", err)
+	}
+	data, err := json.MarshalIndent(normalized, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal public result: %v", err)
+	}
+	return append(data, '\n')
+}
+
+func globalCostWhatIfGoldenUpdateCommand(caseName string) string {
+	return fmt.Sprintf("go test ./pkg/mysql/optimizer -run '^TestGlobalCostWhatIfGolden/%s$' -count=1 -update-global-cost-golden", caseName)
+}

@@ -1,0 +1,221 @@
+{
+  "format_version": 1,
+  "cases": [
+  {
+    "name": "single_table_filter_index",
+    "sql": "SELECT id FROM orders WHERE user_id = 42",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"id": 100000, "user_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["user_id"]}],
+    "before_contains": ["TABLE_SCAN"],
+    "after_contains": ["INDEX_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_user_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "join_switches_hash_to_bka_mrr",
+    "sql": "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id",
+    "tables": {
+      "users": {"rows": 100, "columns": {"id": 100}},
+      "orders": {"rows": 100000, "columns": {"id": 100000, "user_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["user_id"]}],
+    "before_contains": ["HASH_JOIN"],
+    "after_contains": ["BATCHED_KEY_ACCESS", "MULTI_RANGE_READ"],
+    "after_used_indexes": ["orders.idx_orders_user_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "correlated_exists_first_match",
+    "sql": "SELECT u.id FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)",
+    "tables": {
+      "users": {"rows": 100, "columns": {"id": 100}},
+      "orders": {"rows": 100000, "columns": {"id": 100000, "user_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["user_id"]}],
+    "after_contains": ["FIRST_MATCH", "PARAMETERIZED_INDEX_LOOKUP"],
+    "after_used_indexes": ["orders.idx_orders_user_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "single_consumer_cte_inline",
+    "sql": "WITH recent AS (SELECT id, user_id FROM orders WHERE tenant_id = 42) SELECT id FROM recent",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"id": 100000, "user_id": 10000, "tenant_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["tenant_id"]}],
+    "after_contains": ["CTE_INLINE", "INDEX_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_tenant_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "union_all_shares_candidate_design",
+    "sql": "SELECT user_id FROM orders WHERE tenant_id = 1 UNION ALL SELECT user_id FROM orders WHERE tenant_id = 2",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"user_id": 10000, "tenant_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["tenant_id"]}],
+    "after_contains": ["APPEND", "INDEX_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_tenant_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "window_reuses_composite_ordering",
+    "sql": "SELECT user_id, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at) AS rn FROM orders WHERE customer_id = 42",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"user_id": 10000, "customer_id": 1000, "created_at": 100000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["customer_id", "created_at"]}],
+    "before_contains": ["WINDOW"],
+    "after_contains": ["WINDOW", "INDEX_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_customer_id_created_at"],
+    "after_details": [{"operator": "WINDOW", "key": "sort_reused", "value": true}],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "derived_group_materializes_complete_source",
+    "sql": "SELECT d.user_id FROM (SELECT user_id, COUNT(*) AS order_count FROM orders WHERE status = 1 GROUP BY user_id HAVING order_count >= 2) d WHERE d.user_id = 42",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"user_id": 10000, "status": 100}}
+    },
+    "candidates": [{"table": "orders", "columns": ["status", "user_id"]}],
+    "before_contains": ["DERIVED_MATERIALIZED_SCAN", "GROUP", "TABLE_SCAN"],
+    "before_excludes": ["INDEX_SCAN"],
+    "after_contains": ["DERIVED_MATERIALIZED_SCAN", "GROUP", "INDEX_SCAN"],
+    "after_excludes": ["TABLE_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_status_user_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "multiple_candidates_choose_best_index",
+    "sql": "SELECT id FROM orders WHERE tenant_id = 42 AND user_id = 7",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"id": 100000, "tenant_id": 1000, "user_id": 10000}}
+    },
+    "candidates": [
+      {"table": "orders", "columns": ["tenant_id"]},
+      {"table": "orders", "columns": ["user_id"]}
+    ],
+    "before_contains": ["TABLE_SCAN"],
+    "before_excludes": ["INDEX_SCAN"],
+    "after_contains": ["INDEX_SCAN"],
+    "after_excludes": ["TABLE_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_user_id"],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "low_selectivity_index_rejected",
+    "sql": "SELECT id FROM orders WHERE status = 1",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"id": 100000, "status": 1}}
+    },
+    "candidates": [{"table": "orders", "columns": ["status"]}],
+    "before_contains": ["TABLE_SCAN"],
+    "after_contains": ["TABLE_SCAN"],
+    "after_excludes": ["INDEX_SCAN"],
+    "after_used_indexes": [],
+    "cost_relation": "equal",
+    "output_rows_equal": true
+  },
+  {
+    "name": "left_join_preserves_outer_rows",
+    "sql": "SELECT u.id FROM users u LEFT JOIN orders o ON u.id = o.user_id",
+    "tables": {
+      "users": {"rows": 100, "columns": {"id": 100}},
+      "orders": {"rows": 100000, "columns": {"user_id": 10000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["user_id"]}],
+    "before_contains": ["LEFT_OUTER_JOIN"],
+    "before_details": [{"operator": "LEFT_OUTER_JOIN", "key": "algorithm", "value": "HASH_JOIN"}],
+    "after_contains": ["LEFT_OUTER_JOIN", "MULTI_RANGE_READ"],
+    "after_used_indexes": ["orders.idx_orders_user_id"],
+    "after_details": [{"operator": "LEFT_OUTER_JOIN", "key": "algorithm", "value": "BKA"}],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "not_exists_hash_anti_join",
+    "sql": "SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)",
+    "tables": {
+      "users": {"rows": 10000, "columns": {"id": 10000}},
+      "orders": {"rows": 100000, "columns": {"user_id": 10000}}
+    },
+    "candidates": [],
+    "after_contains": ["SEMI_JOIN"],
+    "after_used_indexes": [],
+    "after_details": [{"operator": "SEMI_JOIN", "key": "strategy", "value": "HASH_ANTI_JOIN"}],
+    "cost_relation": "equal",
+    "output_rows_equal": true
+  },
+  {
+    "name": "union_distinct_is_blocking",
+    "sql": "SELECT user_id FROM orders WHERE tenant_id = 1 UNION SELECT user_id FROM orders WHERE tenant_id = 2",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"user_id": 10000, "tenant_id": 10000}}
+    },
+    "candidates": [],
+    "after_contains": ["UNION_DISTINCT"],
+    "after_used_indexes": [],
+    "after_details": [{"operator": "UNION_DISTINCT", "key": "set_operation", "value": "UNION_DISTINCT"}],
+    "cost_relation": "equal",
+    "output_rows_equal": true
+  },
+  {
+    "name": "top_n_sort_without_index",
+    "sql": "SELECT user_id FROM orders ORDER BY user_id LIMIT 10",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"user_id": 10000}}
+    },
+    "candidates": [],
+    "after_contains": ["LIMIT", "SORT", "TABLE_SCAN"],
+    "after_used_indexes": [],
+    "after_details": [{"operator": "LIMIT", "key": "count", "value": 10}],
+    "cost_relation": "equal",
+    "output_rows_equal": true
+  },
+  {
+    "name": "update_lookup_index_reduces_read_cost",
+    "sql": "UPDATE orders SET created_at = 1 WHERE tenant_id = 42",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"tenant_id": 1000, "created_at": 100000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["tenant_id"]}],
+    "before_contains": ["UPDATE", "TABLE_SCAN"],
+    "after_contains": ["UPDATE", "INDEX_SCAN"],
+    "after_used_indexes": ["orders.idx_orders_tenant_id"],
+    "after_details": [{"operator": "UPDATE", "key": "maintained_indexes", "value": 0}],
+    "cost_relation": "less",
+    "output_rows_equal": true
+  },
+  {
+    "name": "recursive_cte_linear_termination",
+    "sql": "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 10) SELECT n FROM seq",
+    "tables": {},
+    "after_contains": ["RECURSIVE_CTE_MATERIALIZE"],
+    "after_details": [{"operator": "RECURSIVE_CTE_MATERIALIZE", "key": "termination", "value": "linear_predicate_bound"}],
+    "cost_relation": "equal",
+    "output_rows_equal": true
+  },
+  {
+    "name": "insert_index_write_amplification",
+    "sql": "INSERT INTO orders (id, tenant_id) VALUES (1, 42), (2, 43)",
+    "tables": {
+      "orders": {"rows": 100000, "columns": {"id": 100000, "tenant_id": 1000}}
+    },
+    "candidates": [{"table": "orders", "columns": ["tenant_id"]}],
+    "before_contains": ["INSERT"],
+    "after_contains": ["INSERT"],
+    "cost_relation": "greater",
+    "output_rows_equal": true
+  }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "format_version": 1,
+  "case": "window_reuses_composite_ordering",
+  "before": {
+    "plan_digest": "0e65aefb79f7b384",
+    "startup_cost": 20250,
+    "total_cost": 20250,
+    "output_rows": 100,
+    "rows_examined": 100000,
+    "confidence": 0.65,
+    "used_indexes": [],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "WINDOW",
+      "startup_cost": 20250,
+      "run_cost": 0,
+      "total_cost": 20250,
+      "output_rows": 100,
+      "cost_rows": 10000,
+      "rows_examined": 100000,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "has_frame": false,
+        "order_columns": [
+          "created_at"
+        ],
+        "partition_columns": [
+          "customer_id"
+        ],
+        "sort_reused": false
+      },
+      "children": [
+        {
+          "operator": "TABLE_SCAN",
+          "startup_cost": 0,
+          "run_cost": 10250,
+          "total_cost": 10250,
+          "output_rows": 100,
+          "cost_rows": 10000,
+          "rows_examined": 100000,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {},
+          "used_indexes": [],
+          "details": {
+            "access_method": "ALL",
+            "alias": "orders",
+            "index_used": "",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "plan_digest": "ebde386788366375",
+    "startup_cost": 28.8125,
+    "total_cost": 28.8125,
+    "output_rows": 100,
+    "rows_examined": 100,
+    "confidence": 0.65,
+    "used_indexes": [
+      "orders.idx_orders_customer_id_created_at"
+    ],
+    "warnings": [
+      "cardinality confidence is based on table statistics and heuristic predicate estimates"
+    ],
+    "root": {
+      "operator": "WINDOW",
+      "startup_cost": 28.8125,
+      "run_cost": 0,
+      "total_cost": 28.8125,
+      "output_rows": 100,
+      "cost_rows": 100,
+      "rows_examined": 100,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [
+        "orders.idx_orders_customer_id_created_at"
+      ],
+      "details": {
+        "has_frame": false,
+        "order_columns": [
+          "created_at"
+        ],
+        "partition_columns": [
+          "customer_id"
+        ],
+        "sort_reused": true
+      },
+      "children": [
+        {
+          "operator": "INDEX_SCAN",
+          "startup_cost": 2.88125,
+          "run_cost": 25.93125,
+          "total_cost": 28.8125,
+          "output_rows": 100,
+          "cost_rows": 100,
+          "rows_examined": 100,
+          "row_width": 0,
+          "pipeline": true,
+          "properties": {
+            "ordering": [
+              {
+                "table": "orders",
+                "column": "customer_id",
+                "direction": "ASC"
+              },
+              {
+                "table": "orders",
+                "column": "created_at",
+                "direction": "ASC"
+              }
+            ]
+          },
+          "used_indexes": [
+            "orders.idx_orders_customer_id_created_at"
+          ],
+          "details": {
+            "access_method": "ref",
+            "alias": "orders",
+            "index_used": "idx_orders_customer_id_created_at",
+            "table": "orders"
+          }
+        }
+      ]
+    }
+  }
+}

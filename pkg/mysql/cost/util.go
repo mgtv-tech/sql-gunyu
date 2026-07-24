@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -548,6 +549,13 @@ func toFloat64(val any) float64 {
 // or strings that can be parsed as numbers.
 func toFloat64WithType(val any) (isNumeric bool, result float64) {
 	switch v := val.(type) {
+	case time.Time:
+		return true, float64(v.UnixNano()) / float64(time.Second)
+	case *time.Time:
+		if v != nil {
+			return true, float64(v.UnixNano()) / float64(time.Second)
+		}
+		return false, 0
 	case int:
 		return true, float64(v)
 	case int8:
@@ -576,11 +584,17 @@ func toFloat64WithType(val any) (isNumeric bool, result float64) {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			return true, f
 		}
+		if parsed, ok := parseCostTime(v); ok {
+			return true, float64(parsed.UnixNano()) / float64(time.Second)
+		}
 		return false, stringToFloat64(v)
 	case []byte:
 		s := util.BytesToString(v)
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
 			return true, f
+		}
+		if parsed, ok := parseCostTime(s); ok {
+			return true, float64(parsed.UnixNano()) / float64(time.Second)
 		}
 		return false, stringToFloat64(s)
 	default:
@@ -595,6 +609,13 @@ func tryToFloat64(v any) (float64, bool) {
 	}
 
 	switch val := v.(type) {
+	case time.Time:
+		return float64(val.UnixNano()) / float64(time.Second), true
+	case *time.Time:
+		if val != nil {
+			return float64(val.UnixNano()) / float64(time.Second), true
+		}
+		return 0, false
 	case int:
 		return float64(val), true
 	case int8:
@@ -619,9 +640,39 @@ func tryToFloat64(v any) (float64, bool) {
 		return float64(val), true
 	case float64:
 		return val, true
+	case string:
+		if parsed, ok := parseCostTime(val); ok {
+			return float64(parsed.UnixNano()) / float64(time.Second), true
+		}
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
+			return parsed, true
+		}
+	case []byte:
+		text := util.BytesToString(val)
+		if parsed, ok := parseCostTime(text); ok {
+			return float64(parsed.UnixNano()) / float64(time.Second), true
+		}
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
+			return parsed, true
+		}
 	}
 
 	return 0, false
+}
+
+func parseCostTime(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.999999",
+		"2006-01-02 15:04:05",
+		time.RFC3339Nano,
+		"2006-01-02",
+	} {
+		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // stringToFloat64 converts a string to a float64 value for comparison purposes.

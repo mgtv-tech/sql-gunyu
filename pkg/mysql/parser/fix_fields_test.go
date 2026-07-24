@@ -418,7 +418,7 @@ func TestFieldResolver_MultiLayerSubqueryWithAliases(t *testing.T) {
 	// ============================================================
 	t.Log("\n=== Step 4: Usage pattern for EstimateCost ===")
 
-	// This is how you would use it in EstimateCost80ForNewIndexWithOptions:
+	// This is how the access-path enumerator resolves referenced columns:
 	//
 	// For a column reference in WHERE/ORDER BY/GROUP BY:
 	//   1. Get the ColumnName from the expression

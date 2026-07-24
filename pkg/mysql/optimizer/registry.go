@@ -10,8 +10,8 @@ type Rule interface {
 	SubRules() []string
 
 	// Requires 声明此规则的依赖
-	// RequiresAST: 仅需 AST（可在 AnalyzeAST 中运行）
-	// RequiresExplain: 仅需 EXPLAIN（仅在 AnalyzeExplain 中运行）
+	// RequiresAST: 仅需 AST（可在 AnalyzeStatic 中运行）
+	// RequiresExplain: 需要 Analyze 准备的 EXPLAIN 上下文
 	// RequiresBoth: 需要 AST + EXPLAIN
 	Requires() AnalyzerRequires
 

@@ -171,3 +171,49 @@ func TestSubqueryRuleCheckNotInNullWithCTEColumnResolution(t *testing.T) {
 		t.Fatalf("expected issue type %s, got %+v", IssueNotInNullableColumn, issues)
 	}
 }
+
+func TestSubqueryRuleCheckNotInNullSkipsNonNullableCTEColumn(t *testing.T) {
+	sql := "WITH ua AS (SELECT id AS user_id FROM logs) SELECT * FROM users WHERE id NOT IN (SELECT user_id FROM ua)"
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse SQL failed: %v", err)
+	}
+
+	cteDef := explain.NewVirtualTable(parser.NewCIStr("ua"), explain.VTableCTE, nil)
+	cteDef.RealName = parser.NewCIStr("ua")
+	cteField := explain.NewVirtualField(&parser.ColumnName{
+		Table:         parser.NewCIStr("logs"),
+		Name:          parser.NewCIStr("id"),
+		ResolvedTable: parser.NewCIStr("logs"),
+		ResolvedName:  parser.NewCIStr("id"),
+	}, explain.VFieldSelect)
+	cteField.SelectAlias = "user_id"
+	cteDef.SelectFields.Add(cteField)
+
+	root := explain.NewVirtualTable(parser.CIStr{}, explain.VTableSubquery, nil)
+	root.CTEDefs = []*explain.VirtualTable{cteDef}
+
+	ctx := &AnalyzeContext{
+		SQL:      sql,
+		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language: "en",
+		Config:   DefaultOptimizeConfig(),
+		VTable:   root,
+		CTE:      BuildCTESemantics(root, nil),
+		TableInfos: map[string]*db.TableInfo{
+			"logs": {
+				Meta: &db.TableMeta{
+					Name: "logs",
+					Columns: []*db.TableColumnMeta{
+						{Name: "id", NameL: "id", IsNullable: false},
+					},
+				},
+			},
+		},
+	}
+
+	issues := (&SubqueryRule{}).checkNotInNull(ctx)
+	if hasIssue(issues, IssueNotInNullableColumn) {
+		t.Fatalf("did not expect issue type %s for non-nullable CTE output, got %+v", IssueNotInNullableColumn, issues)
+	}
+}

@@ -21,10 +21,6 @@ type candidateIndex struct {
 	fastCost      float64 // 快速估算成本
 	selectivity   float64 // 快速估算选择性
 	sourceCNFIdxs []int   // 覆盖的 CNF 索引
-	vIndex        *db.VirtualIndex
-	QueryCost     *cost.QueryCost
-	eliminatesFS  bool // 是否消除 filesort
-	isCovering    bool // 是否覆盖索引
 }
 
 // candidateIndexesForConjunct 根据单个 conjunct 生成候选索引，可能存在多个候选索引，后面再做剪枝
@@ -942,8 +938,7 @@ func isPrefixOfL(prefix, full []string) bool {
 // 1. 按每个 conjunct 生成候选索引（快速代价估算）
 // 2. 去重、前缀剪枝、贪心集合覆盖
 // 3. quickValidateCandidate 快速筛选有价值的候选
-// 4. evaluateCombinedCandidates 将所有候选一起做完整代价评估（支持 index merge）
-// 5. 对通过校验的候选构建建议
+// 4. 对通过校验的候选构建建议；完整收益由 WhatIf 统一评估
 func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, uncoveredCNFs []*explain.Conjunct, existingIndexes []*db.VirtualIndex) []*Issue {
 
@@ -972,25 +967,11 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))}
 	}
 
-	// Phase 2: 组合代价评估 — 所有候选索引一起评估（支持 index merge）
-	combinedCost, newVIndexes := evaluateCombinedCandidates(ctx, passed, pt, tableInfo)
-	if combinedCost == nil || combinedCost.TotalCost <= 0 || len(newVIndexes) == 0 {
-		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonCostEvaluate, nil)))}
-	}
-
-	// Phase 3: 为每个候选生成建议
+	// Phase 2: 为每个候选生成建议。CREATE INDEX 不再计算或展示单表
+	// LocalCost；完整 SQL 收益和候选组合统一交给 WhatIf。
 	var issues []*Issue
 
-	for i, c := range passed {
-		if i >= len(newVIndexes) {
-			break
-		}
-
-		c.QueryCost = combinedCost
-		c.vIndex = newVIndexes[i]
-		c.eliminatesFS = !combinedCost.NeedsSorting
-
+	for _, c := range passed {
 		issueType := IssueFullTableScan
 		severity := SeverityError
 		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
@@ -999,7 +980,7 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 
 		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, ctx.Catalog, issueType, severity)
-		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, pt, tableInfo)
+		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
 		if sug == nil {
 			continue
 		}
@@ -1041,10 +1022,12 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 	}
 	tableNameL := ""
 	issueType := IssueMissingIndexBlocked
+	severity := SeverityError
 	if pt != nil {
 		tableNameL = pt.GetRealNameL()
-		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() {
-			issueType = IssueFullTableScan
+		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() && ctx != nil && ctx.Config != nil &&
+			pt.TableAccess.RowsExaminedPerScan >= ctx.Config.FullScanRowThreshold {
+			severity = SeverityCritical
 		}
 	}
 	missingCols := collectUncoveredColumns(uncoveredCNFs, tableNameL)
@@ -1057,7 +1040,7 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 		Source:   SourceExplain,
 		Category: IssueCategoryIndex,
 		Type:     issueType,
-		Severity: SeverityError,
+		Severity: severity,
 		Clause:   "WHERE",
 		Table:    tableNameO,
 		Columns:  missingCols,

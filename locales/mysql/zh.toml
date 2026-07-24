@@ -282,7 +282,7 @@ other = "驱动表行数 / 被驱动表行数 = {{.Ratio}}，建议优先使用�
 other = "驱动表 {{.Driver}}（{{.DriverRows}} 行）明显大于被驱动表 {{.Inner}}（{{.InnerRows}} 行），建议调整 JOIN 顺序"
 
 [OptBetterIndexFoundMessage]
-other = "表 {{.Table}} 存在更优索引，预计提升 {{.Improvement}}%"
+other = "表 {{.Table}} 存在候选索引，整条 SQL 的收益以 what_if 为准"
 
 [OptCTERecursiveNoLimitDetail]
 other = "递归 CTE '{{.CTEName}}' 没有 LIMIT 子句，也没有在递归成员的 WHERE 条件中限制深度，可能导致无限递归和资源消耗过高。建议增加深度计数字段并在 WHERE 中限制，或设置 cte_max_recursion_depth"
@@ -802,6 +802,18 @@ other = "为列 {{.Columns}} 创建索引"
 
 [OptSugSimpleIndexReason]
 other = "为缺少索引的列创建索引，以提升查询性能"
+
+[OptIndexBasisTableRows]
+other = "表行数={{.Rows}}"
+
+[OptIndexBasisColumns]
+other = "相关列=[{{.Columns}}]"
+
+[OptIndexBasisColumnStats]
+other = "{{.Column}}（基数={{.Cardinality}}，选择度={{.Selectivity}}）"
+
+[OptIndexBasisSeparator]
+other = "；"
 
 [OptSugSortGroupIndexMessage]
 other = "创建包含排序或分组列的联合索引"

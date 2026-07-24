@@ -1,10 +1,12 @@
 package optimizer
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -49,6 +51,33 @@ func TestSimpleIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	}
 }
 
+func TestBuildIndexBasisLocalizesEvidence(t *testing.T) {
+	stats := &db.TableStats{
+		TotalRows: 3021154,
+		Columns: []*db.ColumnStats{{
+			Name:          "sku",
+			DistinctCount: 98091,
+		}},
+	}
+	stats.InitColumnsMap()
+	tableInfo := &db.TableInfo{Stats: stats}
+
+	enCtx := &AnalyzeContext{Language: "en"}
+	if got, want := buildIndexBasis(enCtx, tableInfo, []string{"sku"}), "table rows=3021154; columns=[sku (cardinality=98091, selectivity=3.25%)]"; got != want {
+		t.Fatalf("english basis = %q, want %q", got, want)
+	}
+
+	catalog := sqli18n.NewCatalog()
+	if err := catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "mysql", "zh.toml")); err != nil {
+		t.Fatalf("load zh translations: %v", err)
+	}
+
+	zhCtx := &AnalyzeContext{Language: "zh-CN", Catalog: catalog}
+	if got, want := buildIndexBasis(zhCtx, tableInfo, []string{"sku"}), "表行数=3021154；相关列=[sku（基数=98091，选择度=3.25%）]"; got != want {
+		t.Fatalf("chinese basis = %q, want %q", got, want)
+	}
+}
+
 func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
@@ -61,7 +90,7 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 		joinCols:    "log_text,log_text,created_at,created_at",
 	}
 
-	sug := buildIndexSuggestion(ctx, "logs", candidate, nil, nil, &db.TableInfo{})
+	sug := buildIndexSuggestion(ctx, "logs", candidate, nil, &db.TableInfo{})
 	if sug == nil {
 		t.Fatal("expected suggestion not nil")
 	}
@@ -77,6 +106,9 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 
 	if !reflect.DeepEqual(sug.IndexColumns, []string{"log_text", "created_at"}) {
 		t.Fatalf("IndexColumns = %v, want [log_text created_at]", sug.IndexColumns)
+	}
+	if sug.Priority != 8 {
+		t.Fatalf("Priority = %d, want stable non-local-cost priority 8", sug.Priority)
 	}
 }
 

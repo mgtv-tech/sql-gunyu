@@ -1,0 +1,4387 @@
+{
+  "version": 2,
+  "source": {
+    "mysql_version": "8.0.45-0ubuntu0.24.04.1",
+    "vcs_revision": "f372ec1a0315db7779724cf5974e6b47d6b7a987",
+    "recorded_at": "2026-07-22T18:30:23+08:00",
+    "stats_mode": "SANITIZED_TABLE_STATS_WITH_DERIVED_CANDIDATE_INDEXES_NO_PAGE_SAMPLES"
+  },
+  "case": {
+    "id": "GC-S2-01",
+    "title": "Range predicate",
+    "tags": [
+      "filter",
+      "index",
+      "select"
+    ],
+    "tables": [
+      "gc_orders"
+    ],
+    "sql": "SELECT id, user_id, amount FROM gc_orders WHERE created_at \u003e= '2024-06-01' AND created_at \u003c '2024-06-02'",
+    "candidate_indexes": [
+      {
+        "table": "gc_orders",
+        "name": "idx_gc_s2_01_created_at",
+        "columns": [
+          "created_at"
+        ]
+      }
+    ]
+  },
+  "candidate_index_fingerprint": "881eb0e026e29505",
+  "tables": {
+    "gc_orders": {
+      "meta": {
+        "Catalog": "def",
+        "Schema": "${SCHEMA}",
+        "Name": "gc_orders",
+        "Type": "BASE TABLE",
+        "Engine": "InnoDB",
+        "Version": 10,
+        "RowFormat": "",
+        "Rows": 199154,
+        "AvgRowLength": 76,
+        "DataLength": 15220736,
+        "MaxDataLength": 0,
+        "IndexLength": 0,
+        "DataFree": 8388608,
+        "AutoIncrement": 0,
+        "CreateTime": "2026-07-22T09:36:07+08:00",
+        "UpdateTime": "2026-07-22T09:31:32+08:00",
+        "CheckTime": "0001-01-01T00:00:00Z",
+        "Collation": "utf8mb4_0900_ai_ci",
+        "Checksum": 0,
+        "CreateOptions": "",
+        "Comment": "",
+        "Columns": [
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "id",
+            "NameL": "id",
+            "OrdinalPosition": 1,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "bigint",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 19,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "bigint",
+            "ColumnKey": "PRI",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": true,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 0
+          },
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "user_id",
+            "NameL": "user_id",
+            "OrdinalPosition": 2,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "bigint",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 19,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "bigint",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 0
+          },
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "status",
+            "NameL": "status",
+            "OrdinalPosition": 3,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "varchar",
+            "CharacterMaximumLength": 16,
+            "CharacterOctetLength": 64,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnType": "varchar(16)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 2
+          },
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "amount",
+            "NameL": "amount",
+            "OrdinalPosition": 4,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "decimal",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 12,
+            "NumericScale": 2,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "decimal(12,2)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 1
+          },
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "created_at",
+            "NameL": "created_at",
+            "OrdinalPosition": 5,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "datetime",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "datetime",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 3
+          },
+          {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "note",
+            "NameL": "note",
+            "OrdinalPosition": 6,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "varchar",
+            "CharacterMaximumLength": 255,
+            "CharacterOctetLength": 1020,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnType": "varchar(255)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 2
+          }
+        ],
+        "ColumnMap": null,
+        "Indexes": null,
+        "Partitions": []
+      },
+      "stats": {
+        "Database": "${SCHEMA}",
+        "Table": "gc_orders",
+        "TotalRows": 199154,
+        "TotalPages": 931,
+        "RowsPerPage": 214,
+        "SampledPages": 100,
+        "SamplingMethod": "",
+        "MySQLVersion": {
+          "MySQLDBType": 1,
+          "Major": 8,
+          "Minor": 0,
+          "Patch": 45
+        },
+        "BufferPoolSize": 134217728,
+        "JoinBufferSize": 262144,
+        "ReadRndBufferSize": 262144,
+        "Columns": [
+          {
+            "Name": "id",
+            "DataType": "bigint",
+            "NullCount": 0,
+            "DistinctCount": 171389,
+            "MinValue": 3313,
+            "MaxValue": 199880,
+            "AvgLength": 0
+          },
+          {
+            "Name": "user_id",
+            "DataType": "bigint",
+            "NullCount": 0,
+            "DistinctCount": 50000,
+            "MinValue": 1,
+            "MaxValue": 50000,
+            "AvgLength": 0
+          },
+          {
+            "Name": "status",
+            "DataType": "varchar",
+            "NullCount": 0,
+            "DistinctCount": 5,
+            "MinValue": "CANCEL",
+            "MaxValue": "SHIPPED",
+            "AvgLength": 4.8
+          },
+          {
+            "Name": "amount",
+            "DataType": "decimal",
+            "NullCount": 0,
+            "DistinctCount": 92944,
+            "MinValue": "0.00",
+            "MaxValue": "9999.90",
+            "AvgLength": 0
+          },
+          {
+            "Name": "created_at",
+            "DataType": "datetime",
+            "NullCount": 0,
+            "DistinctCount": 171389,
+            "MinValue": "2024-01-03T07:12:00+08:00",
+            "MaxValue": "2024-05-18T19:19:00+08:00",
+            "AvgLength": 0
+          },
+          {
+            "Name": "note",
+            "DataType": "varchar",
+            "NullCount": 0,
+            "DistinctCount": 500,
+            "MinValue": "order_note_0",
+            "MaxValue": "order_note_99",
+            "AvgLength": 13.78
+          }
+        ],
+        "Indexes": [
+          {
+            "Name": "PRIMARY",
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IsUnique": true,
+            "IsPrimary": true,
+            "Cardinality": 199154,
+            "PrefixCardinalities": [
+              199154
+            ],
+            "AvgRowsPerKey": 1,
+            "IndexPages": 251,
+            "LeafPages": 248,
+            "TreeHeight": 2,
+            "KeyLength": 0,
+            "Selectivity": 1,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true
+          }
+        ],
+        "Histograms": {
+          "amount": {
+            "ColumnName": "amount",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": "0.00",
+                "UpperBound": "157.20",
+                "Frequency": 0.01,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": "157.30",
+                "UpperBound": "359.70",
+                "Frequency": 0.02,
+                "DistinctCount": 589
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": "359.70",
+                "UpperBound": "393.00",
+                "Frequency": 0.03,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": "393.00",
+                "UpperBound": "428.20",
+                "Frequency": 0.04,
+                "DistinctCount": 353
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": "428.20",
+                "UpperBound": "458.90",
+                "Frequency": 0.05,
+                "DistinctCount": 308
+              },
+              {
+                "BucketNumber": 5,
+                "LowerBound": "458.90",
+                "UpperBound": "492.20",
+                "Frequency": 0.06,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 6,
+                "LowerBound": "492.20",
+                "UpperBound": "518.30",
+                "Frequency": 0.07,
+                "DistinctCount": 262
+              },
+              {
+                "BucketNumber": 7,
+                "LowerBound": "518.30",
+                "UpperBound": "547.20",
+                "Frequency": 0.08,
+                "DistinctCount": 290
+              },
+              {
+                "BucketNumber": 8,
+                "LowerBound": "547.20",
+                "UpperBound": "577.60",
+                "Frequency": 0.09,
+                "DistinctCount": 305
+              },
+              {
+                "BucketNumber": 9,
+                "LowerBound": "577.60",
+                "UpperBound": "603.40",
+                "Frequency": 0.1,
+                "DistinctCount": 259
+              },
+              {
+                "BucketNumber": 10,
+                "LowerBound": "603.40",
+                "UpperBound": "659.00",
+                "Frequency": 0.11,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 11,
+                "LowerBound": "659.00",
+                "UpperBound": "710.10",
+                "Frequency": 0.12,
+                "DistinctCount": 512
+              },
+              {
+                "BucketNumber": 12,
+                "LowerBound": "710.20",
+                "UpperBound": "743.50",
+                "Frequency": 0.13,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 13,
+                "LowerBound": "743.50",
+                "UpperBound": "801.90",
+                "Frequency": 0.14,
+                "DistinctCount": 585
+              },
+              {
+                "BucketNumber": 14,
+                "LowerBound": "802.00",
+                "UpperBound": "1036.60",
+                "Frequency": 0.15,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 15,
+                "LowerBound": "1036.70",
+                "UpperBound": "1240.20",
+                "Frequency": 0.16,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 16,
+                "LowerBound": "1240.30",
+                "UpperBound": "1695.00",
+                "Frequency": 0.17,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 17,
+                "LowerBound": "1695.10",
+                "UpperBound": "1913.80",
+                "Frequency": 0.18,
+                "DistinctCount": 879
+              },
+              {
+                "BucketNumber": 18,
+                "LowerBound": "1913.80",
+                "UpperBound": "1959.70",
+                "Frequency": 0.19,
+                "DistinctCount": 460
+              },
+              {
+                "BucketNumber": 19,
+                "LowerBound": "1959.80",
+                "UpperBound": "2017.80",
+                "Frequency": 0.2,
+                "DistinctCount": 581
+              },
+              {
+                "BucketNumber": 20,
+                "LowerBound": "2017.90",
+                "UpperBound": "2082.00",
+                "Frequency": 0.21,
+                "DistinctCount": 460
+              },
+              {
+                "BucketNumber": 21,
+                "LowerBound": "2082.00",
+                "UpperBound": "2115.30",
+                "Frequency": 0.22,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 22,
+                "LowerBound": "2115.30",
+                "UpperBound": "2153.10",
+                "Frequency": 0.23,
+                "DistinctCount": 379
+              },
+              {
+                "BucketNumber": 23,
+                "LowerBound": "2153.20",
+                "UpperBound": "2222.10",
+                "Frequency": 0.24,
+                "DistinctCount": 553
+              },
+              {
+                "BucketNumber": 24,
+                "LowerBound": "2222.20",
+                "UpperBound": "2273.90",
+                "Frequency": 0.25,
+                "DistinctCount": 518
+              },
+              {
+                "BucketNumber": 25,
+                "LowerBound": "2274.00",
+                "UpperBound": "2445.40",
+                "Frequency": 0.26,
+                "DistinctCount": 724
+              },
+              {
+                "BucketNumber": 26,
+                "LowerBound": "2445.40",
+                "UpperBound": "2484.70",
+                "Frequency": 0.27,
+                "DistinctCount": 394
+              },
+              {
+                "BucketNumber": 27,
+                "LowerBound": "2484.70",
+                "UpperBound": "2551.60",
+                "Frequency": 0.28,
+                "DistinctCount": 670
+              },
+              {
+                "BucketNumber": 28,
+                "LowerBound": "2551.70",
+                "UpperBound": "2799.00",
+                "Frequency": 0.29,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 29,
+                "LowerBound": "2799.10",
+                "UpperBound": "2977.80",
+                "Frequency": 0.3,
+                "DistinctCount": 982
+              },
+              {
+                "BucketNumber": 30,
+                "LowerBound": "2977.80",
+                "UpperBound": "3046.00",
+                "Frequency": 0.31,
+                "DistinctCount": 683
+              },
+              {
+                "BucketNumber": 31,
+                "LowerBound": "3046.10",
+                "UpperBound": "3116.10",
+                "Frequency": 0.32,
+                "DistinctCount": 701
+              },
+              {
+                "BucketNumber": 32,
+                "LowerBound": "3116.20",
+                "UpperBound": "3337.30",
+                "Frequency": 0.33,
+                "DistinctCount": 831
+              },
+              {
+                "BucketNumber": 33,
+                "LowerBound": "3337.40",
+                "UpperBound": "3398.00",
+                "Frequency": 0.34,
+                "DistinctCount": 607
+              },
+              {
+                "BucketNumber": 34,
+                "LowerBound": "3398.00",
+                "UpperBound": "3471.90",
+                "Frequency": 0.35,
+                "DistinctCount": 740
+              },
+              {
+                "BucketNumber": 35,
+                "LowerBound": "3471.90",
+                "UpperBound": "3564.60",
+                "Frequency": 0.36,
+                "DistinctCount": 928
+              },
+              {
+                "BucketNumber": 36,
+                "LowerBound": "3564.70",
+                "UpperBound": "3747.50",
+                "Frequency": 0.37,
+                "DistinctCount": 538
+              },
+              {
+                "BucketNumber": 37,
+                "LowerBound": "3747.60",
+                "UpperBound": "3797.70",
+                "Frequency": 0.38,
+                "DistinctCount": 502
+              },
+              {
+                "BucketNumber": 38,
+                "LowerBound": "3797.80",
+                "UpperBound": "3905.70",
+                "Frequency": 0.39,
+                "DistinctCount": 416
+              },
+              {
+                "BucketNumber": 39,
+                "LowerBound": "3905.70",
+                "UpperBound": "3930.70",
+                "Frequency": 0.4,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 40,
+                "LowerBound": "3930.70",
+                "UpperBound": "3955.70",
+                "Frequency": 0.41,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 41,
+                "LowerBound": "3955.70",
+                "UpperBound": "3982.60",
+                "Frequency": 0.42,
+                "DistinctCount": 270
+              },
+              {
+                "BucketNumber": 42,
+                "LowerBound": "3982.60",
+                "UpperBound": "4026.80",
+                "Frequency": 0.43,
+                "DistinctCount": 443
+              },
+              {
+                "BucketNumber": 43,
+                "LowerBound": "4026.80",
+                "UpperBound": "4057.90",
+                "Frequency": 0.44,
+                "DistinctCount": 312
+              },
+              {
+                "BucketNumber": 44,
+                "LowerBound": "4057.90",
+                "UpperBound": "4086.50",
+                "Frequency": 0.45,
+                "DistinctCount": 287
+              },
+              {
+                "BucketNumber": 45,
+                "LowerBound": "4086.60",
+                "UpperBound": "4114.50",
+                "Frequency": 0.46,
+                "DistinctCount": 280
+              },
+              {
+                "BucketNumber": 46,
+                "LowerBound": "4114.60",
+                "UpperBound": "4177.80",
+                "Frequency": 0.47,
+                "DistinctCount": 633
+              },
+              {
+                "BucketNumber": 47,
+                "LowerBound": "4177.90",
+                "UpperBound": "4409.00",
+                "Frequency": 0.48,
+                "DistinctCount": 703
+              },
+              {
+                "BucketNumber": 48,
+                "LowerBound": "4409.00",
+                "UpperBound": "4468.70",
+                "Frequency": 0.49,
+                "DistinctCount": 598
+              },
+              {
+                "BucketNumber": 49,
+                "LowerBound": "4468.70",
+                "UpperBound": "4558.10",
+                "Frequency": 0.5,
+                "DistinctCount": 895
+              },
+              {
+                "BucketNumber": 50,
+                "LowerBound": "4558.20",
+                "UpperBound": "4660.90",
+                "Frequency": 0.51,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 51,
+                "LowerBound": "4661.00",
+                "UpperBound": "4868.10",
+                "Frequency": 0.52,
+                "DistinctCount": 534
+              },
+              {
+                "BucketNumber": 52,
+                "LowerBound": "4868.10",
+                "UpperBound": "4903.40",
+                "Frequency": 0.53,
+                "DistinctCount": 354
+              },
+              {
+                "BucketNumber": 53,
+                "LowerBound": "4903.40",
+                "UpperBound": "4928.60",
+                "Frequency": 0.54,
+                "DistinctCount": 253
+              },
+              {
+                "BucketNumber": 54,
+                "LowerBound": "4928.60",
+                "UpperBound": "4961.90",
+                "Frequency": 0.55,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 55,
+                "LowerBound": "4961.90",
+                "UpperBound": "5005.80",
+                "Frequency": 0.56,
+                "DistinctCount": 440
+              },
+              {
+                "BucketNumber": 56,
+                "LowerBound": "5005.90",
+                "UpperBound": "5198.60",
+                "Frequency": 0.57,
+                "DistinctCount": 887
+              },
+              {
+                "BucketNumber": 57,
+                "LowerBound": "5198.60",
+                "UpperBound": "5243.10",
+                "Frequency": 0.58,
+                "DistinctCount": 446
+              },
+              {
+                "BucketNumber": 58,
+                "LowerBound": "5243.10",
+                "UpperBound": "5291.60",
+                "Frequency": 0.59,
+                "DistinctCount": 486
+              },
+              {
+                "BucketNumber": 59,
+                "LowerBound": "5291.70",
+                "UpperBound": "5341.90",
+                "Frequency": 0.6,
+                "DistinctCount": 503
+              },
+              {
+                "BucketNumber": 60,
+                "LowerBound": "5342.00",
+                "UpperBound": "5376.30",
+                "Frequency": 0.61,
+                "DistinctCount": 344
+              },
+              {
+                "BucketNumber": 61,
+                "LowerBound": "5376.30",
+                "UpperBound": "5441.40",
+                "Frequency": 0.62,
+                "DistinctCount": 652
+              },
+              {
+                "BucketNumber": 62,
+                "LowerBound": "5441.50",
+                "UpperBound": "5621.10",
+                "Frequency": 0.63,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 63,
+                "LowerBound": "5621.20",
+                "UpperBound": "5695.30",
+                "Frequency": 0.64,
+                "DistinctCount": 568
+              },
+              {
+                "BucketNumber": 64,
+                "LowerBound": "5695.40",
+                "UpperBound": "5728.70",
+                "Frequency": 0.65,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 65,
+                "LowerBound": "5728.70",
+                "UpperBound": "5773.10",
+                "Frequency": 0.66,
+                "DistinctCount": 445
+              },
+              {
+                "BucketNumber": 66,
+                "LowerBound": "5773.20",
+                "UpperBound": "5865.50",
+                "Frequency": 0.67,
+                "DistinctCount": 924
+              },
+              {
+                "BucketNumber": 67,
+                "LowerBound": "5865.60",
+                "UpperBound": "6034.80",
+                "Frequency": 0.68,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 68,
+                "LowerBound": "6034.90",
+                "UpperBound": "6243.30",
+                "Frequency": 0.69,
+                "DistinctCount": 575
+              },
+              {
+                "BucketNumber": 69,
+                "LowerBound": "6243.40",
+                "UpperBound": "6297.20",
+                "Frequency": 0.7,
+                "DistinctCount": 539
+              },
+              {
+                "BucketNumber": 70,
+                "LowerBound": "6297.30",
+                "UpperBound": "6393.60",
+                "Frequency": 0.71,
+                "DistinctCount": 858
+              },
+              {
+                "BucketNumber": 71,
+                "LowerBound": "6393.70",
+                "UpperBound": "6475.80",
+                "Frequency": 0.72,
+                "DistinctCount": 822
+              },
+              {
+                "BucketNumber": 72,
+                "LowerBound": "6475.90",
+                "UpperBound": "6669.00",
+                "Frequency": 0.73,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 73,
+                "LowerBound": "6669.10",
+                "UpperBound": "6942.70",
+                "Frequency": 0.74,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 74,
+                "LowerBound": "6942.80",
+                "UpperBound": "7101.20",
+                "Frequency": 0.75,
+                "DistinctCount": 596
+              },
+              {
+                "BucketNumber": 75,
+                "LowerBound": "7101.30",
+                "UpperBound": "7134.60",
+                "Frequency": 0.76,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 76,
+                "LowerBound": "7134.60",
+                "UpperBound": "7185.30",
+                "Frequency": 0.77,
+                "DistinctCount": 508
+              },
+              {
+                "BucketNumber": 77,
+                "LowerBound": "7185.40",
+                "UpperBound": "7343.80",
+                "Frequency": 0.78,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 78,
+                "LowerBound": "7343.90",
+                "UpperBound": "7445.90",
+                "Frequency": 0.79,
+                "DistinctCount": 838
+              },
+              {
+                "BucketNumber": 79,
+                "LowerBound": "7445.90",
+                "UpperBound": "7526.00",
+                "Frequency": 0.8,
+                "DistinctCount": 802
+              },
+              {
+                "BucketNumber": 80,
+                "LowerBound": "7526.10",
+                "UpperBound": "7602.20",
+                "Frequency": 0.81,
+                "DistinctCount": 408
+              },
+              {
+                "BucketNumber": 81,
+                "LowerBound": "7602.20",
+                "UpperBound": "7623.00",
+                "Frequency": 0.82,
+                "DistinctCount": 209
+              },
+              {
+                "BucketNumber": 82,
+                "LowerBound": "7623.00",
+                "UpperBound": "7643.00",
+                "Frequency": 0.83,
+                "DistinctCount": 201
+              },
+              {
+                "BucketNumber": 83,
+                "LowerBound": "7643.00",
+                "UpperBound": "7662.10",
+                "Frequency": 0.84,
+                "DistinctCount": 192
+              },
+              {
+                "BucketNumber": 84,
+                "LowerBound": "7662.10",
+                "UpperBound": "7683.10",
+                "Frequency": 0.85,
+                "DistinctCount": 211
+              },
+              {
+                "BucketNumber": 85,
+                "LowerBound": "7683.10",
+                "UpperBound": "7753.90",
+                "Frequency": 0.86,
+                "DistinctCount": 709
+              },
+              {
+                "BucketNumber": 86,
+                "LowerBound": "7754.00",
+                "UpperBound": "8117.60",
+                "Frequency": 0.87,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 87,
+                "LowerBound": "8117.70",
+                "UpperBound": "8362.20",
+                "Frequency": 0.88,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 88,
+                "LowerBound": "8362.30",
+                "UpperBound": "8627.20",
+                "Frequency": 0.89,
+                "DistinctCount": 573
+              },
+              {
+                "BucketNumber": 89,
+                "LowerBound": "8627.20",
+                "UpperBound": "8680.80",
+                "Frequency": 0.9,
+                "DistinctCount": 537
+              },
+              {
+                "BucketNumber": 90,
+                "LowerBound": "8680.90",
+                "UpperBound": "8826.00",
+                "Frequency": 0.91,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 91,
+                "LowerBound": "8826.10",
+                "UpperBound": "9010.50",
+                "Frequency": 0.92,
+                "DistinctCount": 842
+              },
+              {
+                "BucketNumber": 92,
+                "LowerBound": "9010.50",
+                "UpperBound": "9085.50",
+                "Frequency": 0.93,
+                "DistinctCount": 751
+              },
+              {
+                "BucketNumber": 93,
+                "LowerBound": "9085.60",
+                "UpperBound": "9133.20",
+                "Frequency": 0.94,
+                "DistinctCount": 477
+              },
+              {
+                "BucketNumber": 94,
+                "LowerBound": "9133.30",
+                "UpperBound": "9166.60",
+                "Frequency": 0.95,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 95,
+                "LowerBound": "9166.60",
+                "UpperBound": "9210.00",
+                "Frequency": 0.96,
+                "DistinctCount": 435
+              },
+              {
+                "BucketNumber": 96,
+                "LowerBound": "9210.10",
+                "UpperBound": "9765.90",
+                "Frequency": 0.97,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 97,
+                "LowerBound": "9766.00",
+                "UpperBound": "9888.20",
+                "Frequency": 0.98,
+                "DistinctCount": 997
+              },
+              {
+                "BucketNumber": 98,
+                "LowerBound": "9888.30",
+                "UpperBound": "9943.90",
+                "Frequency": 0.99,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 99,
+                "LowerBound": "9944.00",
+                "UpperBound": "9999.90",
+                "Frequency": 1,
+                "DistinctCount": 560
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "equi-height",
+            "DataType": "numeric",
+            "CharsetName": "",
+            "CollationName": ""
+          },
+          "created_at": {
+            "ColumnName": "created_at",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": "2024-01-03T07:12:00+08:00",
+                "UpperBound": "2024-01-03T16:51:00+08:00",
+                "Frequency": 0.01,
+                "DistinctCount": 580
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": "2024-01-03T16:51:00+08:00",
+                "UpperBound": "2024-01-03T23:34:00+08:00",
+                "Frequency": 0.02,
+                "DistinctCount": 404
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": "2024-01-03T23:34:00+08:00",
+                "UpperBound": "2024-01-04T04:41:00+08:00",
+                "Frequency": 0.03,
+                "DistinctCount": 308
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": "2024-01-04T04:41:00+08:00",
+                "UpperBound": "2024-01-04T10:14:00+08:00",
+                "Frequency": 0.04,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": "2024-01-04T10:14:00+08:00",
+                "UpperBound": "2024-01-04T15:35:00+08:00",
+                "Frequency": 0.05,
+                "DistinctCount": 322
+              },
+              {
+                "BucketNumber": 5,
+                "LowerBound": "2024-01-04T15:36:00+08:00",
+                "UpperBound": "2024-01-05T05:03:00+08:00",
+                "Frequency": 0.06,
+                "DistinctCount": 808
+              },
+              {
+                "BucketNumber": 6,
+                "LowerBound": "2024-01-05T16:38:00+08:00",
+                "UpperBound": "2024-01-06T09:17:00+08:00",
+                "Frequency": 0.07,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 7,
+                "LowerBound": "2024-01-12T02:27:00+08:00",
+                "UpperBound": "2024-01-12T19:06:00+08:00",
+                "Frequency": 0.08,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 8,
+                "LowerBound": "2024-01-14T04:57:00+08:00",
+                "UpperBound": "2024-01-14T21:36:00+08:00",
+                "Frequency": 0.09,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 9,
+                "LowerBound": "2024-01-16T02:56:00+08:00",
+                "UpperBound": "2024-01-16T19:35:00+08:00",
+                "Frequency": 0.1,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 10,
+                "LowerBound": "2024-01-18T01:13:00+08:00",
+                "UpperBound": "2024-01-18T17:52:00+08:00",
+                "Frequency": 0.11,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 11,
+                "LowerBound": "2024-01-19T18:27:00+08:00",
+                "UpperBound": "2024-01-20T11:06:00+08:00",
+                "Frequency": 0.12,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 12,
+                "LowerBound": "2024-01-21T00:33:00+08:00",
+                "UpperBound": "2024-01-21T16:36:00+08:00",
+                "Frequency": 0.13,
+                "DistinctCount": 964
+              },
+              {
+                "BucketNumber": 13,
+                "LowerBound": "2024-01-21T16:36:00+08:00",
+                "UpperBound": "2024-01-22T08:39:00+08:00",
+                "Frequency": 0.14,
+                "DistinctCount": 964
+              },
+              {
+                "BucketNumber": 14,
+                "LowerBound": "2024-01-23T14:59:00+08:00",
+                "UpperBound": "2024-01-24T07:38:00+08:00",
+                "Frequency": 0.15,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 15,
+                "LowerBound": "2024-01-26T16:54:00+08:00",
+                "UpperBound": "2024-01-27T09:33:00+08:00",
+                "Frequency": 0.16,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 16,
+                "LowerBound": "2024-01-27T21:41:00+08:00",
+                "UpperBound": "2024-01-28T08:02:00+08:00",
+                "Frequency": 0.17,
+                "DistinctCount": 622
+              },
+              {
+                "BucketNumber": 17,
+                "LowerBound": "2024-01-28T08:03:00+08:00",
+                "UpperBound": "2024-01-28T18:24:00+08:00",
+                "Frequency": 0.18,
+                "DistinctCount": 622
+              },
+              {
+                "BucketNumber": 18,
+                "LowerBound": "2024-01-28T20:23:00+08:00",
+                "UpperBound": "2024-01-29T08:07:00+08:00",
+                "Frequency": 0.19,
+                "DistinctCount": 705
+              },
+              {
+                "BucketNumber": 19,
+                "LowerBound": "2024-01-29T08:08:00+08:00",
+                "UpperBound": "2024-01-29T14:03:00+08:00",
+                "Frequency": 0.2,
+                "DistinctCount": 356
+              },
+              {
+                "BucketNumber": 20,
+                "LowerBound": "2024-01-29T14:04:00+08:00",
+                "UpperBound": "2024-01-30T00:54:00+08:00",
+                "Frequency": 0.21,
+                "DistinctCount": 651
+              },
+              {
+                "BucketNumber": 21,
+                "LowerBound": "2024-01-31T23:38:00+08:00",
+                "UpperBound": "2024-02-01T16:17:00+08:00",
+                "Frequency": 0.22,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 22,
+                "LowerBound": "2024-02-03T11:04:00+08:00",
+                "UpperBound": "2024-02-03T19:39:00+08:00",
+                "Frequency": 0.23,
+                "DistinctCount": 516
+              },
+              {
+                "BucketNumber": 23,
+                "LowerBound": "2024-02-03T19:39:00+08:00",
+                "UpperBound": "2024-02-04T01:26:00+08:00",
+                "Frequency": 0.24,
+                "DistinctCount": 348
+              },
+              {
+                "BucketNumber": 24,
+                "LowerBound": "2024-02-04T01:26:00+08:00",
+                "UpperBound": "2024-02-04T07:36:00+08:00",
+                "Frequency": 0.25,
+                "DistinctCount": 371
+              },
+              {
+                "BucketNumber": 25,
+                "LowerBound": "2024-02-04T07:37:00+08:00",
+                "UpperBound": "2024-02-04T18:52:00+08:00",
+                "Frequency": 0.26,
+                "DistinctCount": 676
+              },
+              {
+                "BucketNumber": 26,
+                "LowerBound": "2024-02-06T00:35:00+08:00",
+                "UpperBound": "2024-02-06T10:09:00+08:00",
+                "Frequency": 0.27,
+                "DistinctCount": 575
+              },
+              {
+                "BucketNumber": 27,
+                "LowerBound": "2024-02-06T10:09:00+08:00",
+                "UpperBound": "2024-02-06T18:14:00+08:00",
+                "Frequency": 0.28,
+                "DistinctCount": 486
+              },
+              {
+                "BucketNumber": 28,
+                "LowerBound": "2024-02-06T18:15:00+08:00",
+                "UpperBound": "2024-02-07T02:37:00+08:00",
+                "Frequency": 0.29,
+                "DistinctCount": 503
+              },
+              {
+                "BucketNumber": 29,
+                "LowerBound": "2024-02-07T02:38:00+08:00",
+                "UpperBound": "2024-02-07T12:29:00+08:00",
+                "Frequency": 0.3,
+                "DistinctCount": 592
+              },
+              {
+                "BucketNumber": 30,
+                "LowerBound": "2024-02-09T04:22:00+08:00",
+                "UpperBound": "2024-02-09T15:54:00+08:00",
+                "Frequency": 0.31,
+                "DistinctCount": 693
+              },
+              {
+                "BucketNumber": 31,
+                "LowerBound": "2024-02-09T15:55:00+08:00",
+                "UpperBound": "2024-02-10T03:27:00+08:00",
+                "Frequency": 0.32,
+                "DistinctCount": 693
+              },
+              {
+                "BucketNumber": 32,
+                "LowerBound": "2024-02-17T13:04:00+08:00",
+                "UpperBound": "2024-02-18T05:43:00+08:00",
+                "Frequency": 0.33,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 33,
+                "LowerBound": "2024-02-18T22:13:00+08:00",
+                "UpperBound": "2024-02-19T07:44:00+08:00",
+                "Frequency": 0.34,
+                "DistinctCount": 572
+              },
+              {
+                "BucketNumber": 34,
+                "LowerBound": "2024-02-19T07:45:00+08:00",
+                "UpperBound": "2024-02-19T13:18:00+08:00",
+                "Frequency": 0.35,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 35,
+                "LowerBound": "2024-02-19T13:18:00+08:00",
+                "UpperBound": "2024-02-19T22:09:00+08:00",
+                "Frequency": 0.36,
+                "DistinctCount": 532
+              },
+              {
+                "BucketNumber": 36,
+                "LowerBound": "2024-02-20T07:55:00+08:00",
+                "UpperBound": "2024-02-21T00:34:00+08:00",
+                "Frequency": 0.37,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 37,
+                "LowerBound": "2024-02-21T03:38:00+08:00",
+                "UpperBound": "2024-02-21T17:17:00+08:00",
+                "Frequency": 0.38,
+                "DistinctCount": 820
+              },
+              {
+                "BucketNumber": 38,
+                "LowerBound": "2024-02-21T17:17:00+08:00",
+                "UpperBound": "2024-02-22T06:56:00+08:00",
+                "Frequency": 0.39,
+                "DistinctCount": 820
+              },
+              {
+                "BucketNumber": 39,
+                "LowerBound": "2024-02-22T19:43:00+08:00",
+                "UpperBound": "2024-02-23T08:19:00+08:00",
+                "Frequency": 0.4,
+                "DistinctCount": 757
+              },
+              {
+                "BucketNumber": 40,
+                "LowerBound": "2024-02-23T08:19:00+08:00",
+                "UpperBound": "2024-02-23T20:55:00+08:00",
+                "Frequency": 0.41,
+                "DistinctCount": 757
+              },
+              {
+                "BucketNumber": 41,
+                "LowerBound": "2024-02-25T16:53:00+08:00",
+                "UpperBound": "2024-02-26T09:32:00+08:00",
+                "Frequency": 0.42,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 42,
+                "LowerBound": "2024-02-29T12:56:00+08:00",
+                "UpperBound": "2024-02-29T22:10:00+08:00",
+                "Frequency": 0.43,
+                "DistinctCount": 555
+              },
+              {
+                "BucketNumber": 43,
+                "LowerBound": "2024-02-29T22:10:00+08:00",
+                "UpperBound": "2024-03-01T07:24:00+08:00",
+                "Frequency": 0.44,
+                "DistinctCount": 555
+              },
+              {
+                "BucketNumber": 44,
+                "LowerBound": "2024-03-01T14:57:00+08:00",
+                "UpperBound": "2024-03-02T07:36:00+08:00",
+                "Frequency": 0.45,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 45,
+                "LowerBound": "2024-03-03T11:07:00+08:00",
+                "UpperBound": "2024-03-04T02:33:00+08:00",
+                "Frequency": 0.46,
+                "DistinctCount": 927
+              },
+              {
+                "BucketNumber": 46,
+                "LowerBound": "2024-03-04T02:34:00+08:00",
+                "UpperBound": "2024-03-04T18:00:00+08:00",
+                "Frequency": 0.47,
+                "DistinctCount": 927
+              },
+              {
+                "BucketNumber": 47,
+                "LowerBound": "2024-03-09T18:36:00+08:00",
+                "UpperBound": "2024-03-10T11:15:00+08:00",
+                "Frequency": 0.48,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 48,
+                "LowerBound": "2024-03-10T20:49:00+08:00",
+                "UpperBound": "2024-03-11T13:28:00+08:00",
+                "Frequency": 0.49,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 49,
+                "LowerBound": "2024-03-12T13:25:00+08:00",
+                "UpperBound": "2024-03-13T06:04:00+08:00",
+                "Frequency": 0.5,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 50,
+                "LowerBound": "2024-03-13T22:03:00+08:00",
+                "UpperBound": "2024-03-14T09:32:00+08:00",
+                "Frequency": 0.51,
+                "DistinctCount": 690
+              },
+              {
+                "BucketNumber": 51,
+                "LowerBound": "2024-03-14T09:33:00+08:00",
+                "UpperBound": "2024-03-14T15:17:00+08:00",
+                "Frequency": 0.52,
+                "DistinctCount": 345
+              },
+              {
+                "BucketNumber": 52,
+                "LowerBound": "2024-03-14T15:18:00+08:00",
+                "UpperBound": "2024-03-15T00:48:00+08:00",
+                "Frequency": 0.53,
+                "DistinctCount": 571
+              },
+              {
+                "BucketNumber": 53,
+                "LowerBound": "2024-03-15T00:48:00+08:00",
+                "UpperBound": "2024-03-15T12:11:00+08:00",
+                "Frequency": 0.54,
+                "DistinctCount": 684
+              },
+              {
+                "BucketNumber": 54,
+                "LowerBound": "2024-03-15T12:12:00+08:00",
+                "UpperBound": "2024-03-16T00:55:00+08:00",
+                "Frequency": 0.55,
+                "DistinctCount": 764
+              },
+              {
+                "BucketNumber": 55,
+                "LowerBound": "2024-03-16T23:23:00+08:00",
+                "UpperBound": "2024-03-17T16:02:00+08:00",
+                "Frequency": 0.56,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 56,
+                "LowerBound": "2024-03-18T09:19:00+08:00",
+                "UpperBound": "2024-03-19T01:58:00+08:00",
+                "Frequency": 0.57,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 57,
+                "LowerBound": "2024-03-23T03:36:00+08:00",
+                "UpperBound": "2024-03-23T19:35:00+08:00",
+                "Frequency": 0.58,
+                "DistinctCount": 960
+              },
+              {
+                "BucketNumber": 58,
+                "LowerBound": "2024-03-23T19:35:00+08:00",
+                "UpperBound": "2024-03-24T11:34:00+08:00",
+                "Frequency": 0.59,
+                "DistinctCount": 960
+              },
+              {
+                "BucketNumber": 59,
+                "LowerBound": "2024-03-24T14:37:00+08:00",
+                "UpperBound": "2024-03-24T21:52:00+08:00",
+                "Frequency": 0.6,
+                "DistinctCount": 436
+              },
+              {
+                "BucketNumber": 60,
+                "LowerBound": "2024-03-24T21:52:00+08:00",
+                "UpperBound": "2024-03-25T03:25:00+08:00",
+                "Frequency": 0.61,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 61,
+                "LowerBound": "2024-03-25T03:25:00+08:00",
+                "UpperBound": "2024-03-25T10:06:00+08:00",
+                "Frequency": 0.62,
+                "DistinctCount": 402
+              },
+              {
+                "BucketNumber": 62,
+                "LowerBound": "2024-03-25T12:24:00+08:00",
+                "UpperBound": "2024-03-26T05:03:00+08:00",
+                "Frequency": 0.63,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 63,
+                "LowerBound": "2024-03-26T22:47:00+08:00",
+                "UpperBound": "2024-03-27T10:32:00+08:00",
+                "Frequency": 0.64,
+                "DistinctCount": 706
+              },
+              {
+                "BucketNumber": 64,
+                "LowerBound": "2024-03-27T10:32:00+08:00",
+                "UpperBound": "2024-03-27T22:17:00+08:00",
+                "Frequency": 0.65,
+                "DistinctCount": 706
+              },
+              {
+                "BucketNumber": 65,
+                "LowerBound": "2024-03-31T09:58:00+08:00",
+                "UpperBound": "2024-04-01T02:37:00+08:00",
+                "Frequency": 0.66,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 66,
+                "LowerBound": "2024-04-02T12:05:00+08:00",
+                "UpperBound": "2024-04-03T01:18:00+08:00",
+                "Frequency": 0.67,
+                "DistinctCount": 794
+              },
+              {
+                "BucketNumber": 67,
+                "LowerBound": "2024-04-03T01:18:00+08:00",
+                "UpperBound": "2024-04-03T13:37:00+08:00",
+                "Frequency": 0.68,
+                "DistinctCount": 740
+              },
+              {
+                "BucketNumber": 68,
+                "LowerBound": "2024-04-03T13:37:00+08:00",
+                "UpperBound": "2024-04-04T05:22:00+08:00",
+                "Frequency": 0.69,
+                "DistinctCount": 946
+              },
+              {
+                "BucketNumber": 69,
+                "LowerBound": "2024-04-05T02:54:00+08:00",
+                "UpperBound": "2024-04-05T19:33:00+08:00",
+                "Frequency": 0.7,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 70,
+                "LowerBound": "2024-04-06T07:18:00+08:00",
+                "UpperBound": "2024-04-06T17:09:00+08:00",
+                "Frequency": 0.71,
+                "DistinctCount": 592
+              },
+              {
+                "BucketNumber": 71,
+                "LowerBound": "2024-04-06T17:09:00+08:00",
+                "UpperBound": "2024-04-07T01:25:00+08:00",
+                "Frequency": 0.72,
+                "DistinctCount": 497
+              },
+              {
+                "BucketNumber": 72,
+                "LowerBound": "2024-04-07T01:25:00+08:00",
+                "UpperBound": "2024-04-07T11:29:00+08:00",
+                "Frequency": 0.73,
+                "DistinctCount": 605
+              },
+              {
+                "BucketNumber": 73,
+                "LowerBound": "2024-04-07T11:29:00+08:00",
+                "UpperBound": "2024-04-07T23:08:00+08:00",
+                "Frequency": 0.74,
+                "DistinctCount": 700
+              },
+              {
+                "BucketNumber": 74,
+                "LowerBound": "2024-04-09T14:24:00+08:00",
+                "UpperBound": "2024-04-10T01:48:00+08:00",
+                "Frequency": 0.75,
+                "DistinctCount": 685
+              },
+              {
+                "BucketNumber": 75,
+                "LowerBound": "2024-04-10T01:48:00+08:00",
+                "UpperBound": "2024-04-10T13:12:00+08:00",
+                "Frequency": 0.76,
+                "DistinctCount": 685
+              },
+              {
+                "BucketNumber": 76,
+                "LowerBound": "2024-04-11T03:26:00+08:00",
+                "UpperBound": "2024-04-11T20:05:00+08:00",
+                "Frequency": 0.77,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 77,
+                "LowerBound": "2024-04-13T12:21:00+08:00",
+                "UpperBound": "2024-04-14T05:00:00+08:00",
+                "Frequency": 0.78,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 78,
+                "LowerBound": "2024-04-14T22:54:00+08:00",
+                "UpperBound": "2024-04-15T15:33:00+08:00",
+                "Frequency": 0.79,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 79,
+                "LowerBound": "2024-04-16T13:31:00+08:00",
+                "UpperBound": "2024-04-17T06:10:00+08:00",
+                "Frequency": 0.8,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 80,
+                "LowerBound": "2024-04-17T19:28:00+08:00",
+                "UpperBound": "2024-04-18T12:07:00+08:00",
+                "Frequency": 0.81,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 81,
+                "LowerBound": "2024-04-18T19:08:00+08:00",
+                "UpperBound": "2024-04-19T11:47:00+08:00",
+                "Frequency": 0.82,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 82,
+                "LowerBound": "2024-04-19T12:12:00+08:00",
+                "UpperBound": "2024-04-20T04:51:00+08:00",
+                "Frequency": 0.83,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 83,
+                "LowerBound": "2024-04-20T16:25:00+08:00",
+                "UpperBound": "2024-04-21T09:04:00+08:00",
+                "Frequency": 0.84,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 84,
+                "LowerBound": "2024-04-22T10:15:00+08:00",
+                "UpperBound": "2024-04-22T19:31:00+08:00",
+                "Frequency": 0.85,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 85,
+                "LowerBound": "2024-04-22T19:32:00+08:00",
+                "UpperBound": "2024-04-23T04:48:00+08:00",
+                "Frequency": 0.86,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 86,
+                "LowerBound": "2024-04-23T06:35:00+08:00",
+                "UpperBound": "2024-04-23T20:34:00+08:00",
+                "Frequency": 0.87,
+                "DistinctCount": 840
+              },
+              {
+                "BucketNumber": 87,
+                "LowerBound": "2024-04-23T20:35:00+08:00",
+                "UpperBound": "2024-04-24T10:34:00+08:00",
+                "Frequency": 0.88,
+                "DistinctCount": 840
+              },
+              {
+                "BucketNumber": 88,
+                "LowerBound": "2024-04-25T02:07:00+08:00",
+                "UpperBound": "2024-04-25T18:46:00+08:00",
+                "Frequency": 0.89,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 89,
+                "LowerBound": "2024-05-01T23:31:00+08:00",
+                "UpperBound": "2024-05-02T05:51:00+08:00",
+                "Frequency": 0.9,
+                "DistinctCount": 381
+              },
+              {
+                "BucketNumber": 90,
+                "LowerBound": "2024-05-02T05:51:00+08:00",
+                "UpperBound": "2024-05-02T10:01:00+08:00",
+                "Frequency": 0.91,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 91,
+                "LowerBound": "2024-05-02T10:01:00+08:00",
+                "UpperBound": "2024-05-02T14:11:00+08:00",
+                "Frequency": 0.92,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 92,
+                "LowerBound": "2024-05-02T14:11:00+08:00",
+                "UpperBound": "2024-05-02T20:08:00+08:00",
+                "Frequency": 0.93,
+                "DistinctCount": 358
+              },
+              {
+                "BucketNumber": 93,
+                "LowerBound": "2024-05-06T20:19:00+08:00",
+                "UpperBound": "2024-05-07T12:58:00+08:00",
+                "Frequency": 0.94,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 94,
+                "LowerBound": "2024-05-11T11:00:00+08:00",
+                "UpperBound": "2024-05-12T03:39:00+08:00",
+                "Frequency": 0.95,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 95,
+                "LowerBound": "2024-05-12T16:57:00+08:00",
+                "UpperBound": "2024-05-13T01:36:00+08:00",
+                "Frequency": 0.96,
+                "DistinctCount": 520
+              },
+              {
+                "BucketNumber": 96,
+                "LowerBound": "2024-05-13T01:37:00+08:00",
+                "UpperBound": "2024-05-13T10:16:00+08:00",
+                "Frequency": 0.97,
+                "DistinctCount": 520
+              },
+              {
+                "BucketNumber": 97,
+                "LowerBound": "2024-05-16T14:16:00+08:00",
+                "UpperBound": "2024-05-17T06:55:00+08:00",
+                "Frequency": 0.98,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 98,
+                "LowerBound": "2024-05-17T10:42:00+08:00",
+                "UpperBound": "2024-05-18T03:00:00+08:00",
+                "Frequency": 0.99,
+                "DistinctCount": 979
+              },
+              {
+                "BucketNumber": 99,
+                "LowerBound": "2024-05-18T03:01:00+08:00",
+                "UpperBound": "2024-05-18T19:19:00+08:00",
+                "Frequency": 1,
+                "DistinctCount": 979
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "equi-height",
+            "DataType": "datetime",
+            "CharsetName": "",
+            "CollationName": ""
+          },
+          "id": {
+            "ColumnName": "id",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": 3313,
+                "UpperBound": 3892,
+                "Frequency": 0.01,
+                "DistinctCount": 580
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": 3892,
+                "UpperBound": 4295,
+                "Frequency": 0.02,
+                "DistinctCount": 404
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": 4295,
+                "UpperBound": 4602,
+                "Frequency": 0.03,
+                "DistinctCount": 308
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": 4602,
+                "UpperBound": 4935,
+                "Frequency": 0.04,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": 4935,
+                "UpperBound": 5256,
+                "Frequency": 0.05,
+                "DistinctCount": 322
+              },
+              {
+                "BucketNumber": 5,
+                "LowerBound": 5257,
+                "UpperBound": 6064,
+                "Frequency": 0.06,
+                "DistinctCount": 808
+              },
+              {
+                "BucketNumber": 6,
+                "LowerBound": 6759,
+                "UpperBound": 7758,
+                "Frequency": 0.07,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 7,
+                "LowerBound": 15988,
+                "UpperBound": 16987,
+                "Frequency": 0.08,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 8,
+                "LowerBound": 19018,
+                "UpperBound": 20017,
+                "Frequency": 0.09,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 9,
+                "LowerBound": 21777,
+                "UpperBound": 22776,
+                "Frequency": 0.1,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 10,
+                "LowerBound": 24554,
+                "UpperBound": 25553,
+                "Frequency": 0.11,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 11,
+                "LowerBound": 27028,
+                "UpperBound": 28027,
+                "Frequency": 0.12,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 12,
+                "LowerBound": 28834,
+                "UpperBound": 29797,
+                "Frequency": 0.13,
+                "DistinctCount": 964
+              },
+              {
+                "BucketNumber": 13,
+                "LowerBound": 29797,
+                "UpperBound": 30760,
+                "Frequency": 0.14,
+                "DistinctCount": 964
+              },
+              {
+                "BucketNumber": 14,
+                "LowerBound": 32580,
+                "UpperBound": 33579,
+                "Frequency": 0.15,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 15,
+                "LowerBound": 37015,
+                "UpperBound": 38014,
+                "Frequency": 0.16,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 16,
+                "LowerBound": 38742,
+                "UpperBound": 39363,
+                "Frequency": 0.17,
+                "DistinctCount": 622
+              },
+              {
+                "BucketNumber": 17,
+                "LowerBound": 39364,
+                "UpperBound": 39985,
+                "Frequency": 0.18,
+                "DistinctCount": 622
+              },
+              {
+                "BucketNumber": 18,
+                "LowerBound": 40104,
+                "UpperBound": 40808,
+                "Frequency": 0.19,
+                "DistinctCount": 705
+              },
+              {
+                "BucketNumber": 19,
+                "LowerBound": 40809,
+                "UpperBound": 41164,
+                "Frequency": 0.2,
+                "DistinctCount": 356
+              },
+              {
+                "BucketNumber": 20,
+                "LowerBound": 41165,
+                "UpperBound": 41815,
+                "Frequency": 0.21,
+                "DistinctCount": 651
+              },
+              {
+                "BucketNumber": 21,
+                "LowerBound": 44619,
+                "UpperBound": 45618,
+                "Frequency": 0.22,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 22,
+                "LowerBound": 48185,
+                "UpperBound": 48700,
+                "Frequency": 0.23,
+                "DistinctCount": 516
+              },
+              {
+                "BucketNumber": 23,
+                "LowerBound": 48700,
+                "UpperBound": 49047,
+                "Frequency": 0.24,
+                "DistinctCount": 348
+              },
+              {
+                "BucketNumber": 24,
+                "LowerBound": 49047,
+                "UpperBound": 49417,
+                "Frequency": 0.25,
+                "DistinctCount": 371
+              },
+              {
+                "BucketNumber": 25,
+                "LowerBound": 49418,
+                "UpperBound": 50093,
+                "Frequency": 0.26,
+                "DistinctCount": 676
+              },
+              {
+                "BucketNumber": 26,
+                "LowerBound": 51876,
+                "UpperBound": 52450,
+                "Frequency": 0.27,
+                "DistinctCount": 575
+              },
+              {
+                "BucketNumber": 27,
+                "LowerBound": 52450,
+                "UpperBound": 52935,
+                "Frequency": 0.28,
+                "DistinctCount": 486
+              },
+              {
+                "BucketNumber": 28,
+                "LowerBound": 52936,
+                "UpperBound": 53438,
+                "Frequency": 0.29,
+                "DistinctCount": 503
+              },
+              {
+                "BucketNumber": 29,
+                "LowerBound": 53439,
+                "UpperBound": 54030,
+                "Frequency": 0.3,
+                "DistinctCount": 592
+              },
+              {
+                "BucketNumber": 30,
+                "LowerBound": 56423,
+                "UpperBound": 57115,
+                "Frequency": 0.31,
+                "DistinctCount": 693
+              },
+              {
+                "BucketNumber": 31,
+                "LowerBound": 57116,
+                "UpperBound": 57808,
+                "Frequency": 0.32,
+                "DistinctCount": 693
+              },
+              {
+                "BucketNumber": 32,
+                "LowerBound": 68465,
+                "UpperBound": 69464,
+                "Frequency": 0.33,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 33,
+                "LowerBound": 70454,
+                "UpperBound": 71025,
+                "Frequency": 0.34,
+                "DistinctCount": 572
+              },
+              {
+                "BucketNumber": 34,
+                "LowerBound": 71026,
+                "UpperBound": 71359,
+                "Frequency": 0.35,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 35,
+                "LowerBound": 71359,
+                "UpperBound": 71890,
+                "Frequency": 0.36,
+                "DistinctCount": 532
+              },
+              {
+                "BucketNumber": 36,
+                "LowerBound": 72476,
+                "UpperBound": 73475,
+                "Frequency": 0.37,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 37,
+                "LowerBound": 73659,
+                "UpperBound": 74478,
+                "Frequency": 0.38,
+                "DistinctCount": 820
+              },
+              {
+                "BucketNumber": 38,
+                "LowerBound": 74478,
+                "UpperBound": 75297,
+                "Frequency": 0.39,
+                "DistinctCount": 820
+              },
+              {
+                "BucketNumber": 39,
+                "LowerBound": 76064,
+                "UpperBound": 76820,
+                "Frequency": 0.4,
+                "DistinctCount": 757
+              },
+              {
+                "BucketNumber": 40,
+                "LowerBound": 76820,
+                "UpperBound": 77576,
+                "Frequency": 0.41,
+                "DistinctCount": 757
+              },
+              {
+                "BucketNumber": 41,
+                "LowerBound": 80214,
+                "UpperBound": 81213,
+                "Frequency": 0.42,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 42,
+                "LowerBound": 85737,
+                "UpperBound": 86291,
+                "Frequency": 0.43,
+                "DistinctCount": 555
+              },
+              {
+                "BucketNumber": 43,
+                "LowerBound": 86291,
+                "UpperBound": 86845,
+                "Frequency": 0.44,
+                "DistinctCount": 555
+              },
+              {
+                "BucketNumber": 44,
+                "LowerBound": 87298,
+                "UpperBound": 88297,
+                "Frequency": 0.45,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 45,
+                "LowerBound": 89948,
+                "UpperBound": 90874,
+                "Frequency": 0.46,
+                "DistinctCount": 927
+              },
+              {
+                "BucketNumber": 46,
+                "LowerBound": 90875,
+                "UpperBound": 91801,
+                "Frequency": 0.47,
+                "DistinctCount": 927
+              },
+              {
+                "BucketNumber": 47,
+                "LowerBound": 99037,
+                "UpperBound": 100036,
+                "Frequency": 0.48,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 48,
+                "LowerBound": 100610,
+                "UpperBound": 101609,
+                "Frequency": 0.49,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 49,
+                "LowerBound": 103046,
+                "UpperBound": 104045,
+                "Frequency": 0.5,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 50,
+                "LowerBound": 105004,
+                "UpperBound": 105693,
+                "Frequency": 0.51,
+                "DistinctCount": 690
+              },
+              {
+                "BucketNumber": 51,
+                "LowerBound": 105694,
+                "UpperBound": 106038,
+                "Frequency": 0.52,
+                "DistinctCount": 345
+              },
+              {
+                "BucketNumber": 52,
+                "LowerBound": 106039,
+                "UpperBound": 106609,
+                "Frequency": 0.53,
+                "DistinctCount": 571
+              },
+              {
+                "BucketNumber": 53,
+                "LowerBound": 106609,
+                "UpperBound": 107292,
+                "Frequency": 0.54,
+                "DistinctCount": 684
+              },
+              {
+                "BucketNumber": 54,
+                "LowerBound": 107293,
+                "UpperBound": 108056,
+                "Frequency": 0.55,
+                "DistinctCount": 764
+              },
+              {
+                "BucketNumber": 55,
+                "LowerBound": 109404,
+                "UpperBound": 110403,
+                "Frequency": 0.56,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 56,
+                "LowerBound": 111440,
+                "UpperBound": 112439,
+                "Frequency": 0.57,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 57,
+                "LowerBound": 118297,
+                "UpperBound": 119256,
+                "Frequency": 0.58,
+                "DistinctCount": 960
+              },
+              {
+                "BucketNumber": 58,
+                "LowerBound": 119256,
+                "UpperBound": 120215,
+                "Frequency": 0.59,
+                "DistinctCount": 960
+              },
+              {
+                "BucketNumber": 59,
+                "LowerBound": 120398,
+                "UpperBound": 120833,
+                "Frequency": 0.6,
+                "DistinctCount": 436
+              },
+              {
+                "BucketNumber": 60,
+                "LowerBound": 120833,
+                "UpperBound": 121166,
+                "Frequency": 0.61,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 61,
+                "LowerBound": 121166,
+                "UpperBound": 121567,
+                "Frequency": 0.62,
+                "DistinctCount": 402
+              },
+              {
+                "BucketNumber": 62,
+                "LowerBound": 121705,
+                "UpperBound": 122704,
+                "Frequency": 0.63,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 63,
+                "LowerBound": 123768,
+                "UpperBound": 124473,
+                "Frequency": 0.64,
+                "DistinctCount": 706
+              },
+              {
+                "BucketNumber": 64,
+                "LowerBound": 124473,
+                "UpperBound": 125178,
+                "Frequency": 0.65,
+                "DistinctCount": 706
+              },
+              {
+                "BucketNumber": 65,
+                "LowerBound": 130199,
+                "UpperBound": 131198,
+                "Frequency": 0.66,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 66,
+                "LowerBound": 133206,
+                "UpperBound": 133999,
+                "Frequency": 0.67,
+                "DistinctCount": 794
+              },
+              {
+                "BucketNumber": 67,
+                "LowerBound": 133999,
+                "UpperBound": 134738,
+                "Frequency": 0.68,
+                "DistinctCount": 740
+              },
+              {
+                "BucketNumber": 68,
+                "LowerBound": 134738,
+                "UpperBound": 135683,
+                "Frequency": 0.69,
+                "DistinctCount": 946
+              },
+              {
+                "BucketNumber": 69,
+                "LowerBound": 136975,
+                "UpperBound": 137974,
+                "Frequency": 0.7,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 70,
+                "LowerBound": 138679,
+                "UpperBound": 139270,
+                "Frequency": 0.71,
+                "DistinctCount": 592
+              },
+              {
+                "BucketNumber": 71,
+                "LowerBound": 139270,
+                "UpperBound": 139766,
+                "Frequency": 0.72,
+                "DistinctCount": 497
+              },
+              {
+                "BucketNumber": 72,
+                "LowerBound": 139766,
+                "UpperBound": 140370,
+                "Frequency": 0.73,
+                "DistinctCount": 605
+              },
+              {
+                "BucketNumber": 73,
+                "LowerBound": 140370,
+                "UpperBound": 141069,
+                "Frequency": 0.74,
+                "DistinctCount": 700
+              },
+              {
+                "BucketNumber": 74,
+                "LowerBound": 143425,
+                "UpperBound": 144109,
+                "Frequency": 0.75,
+                "DistinctCount": 685
+              },
+              {
+                "BucketNumber": 75,
+                "LowerBound": 144109,
+                "UpperBound": 144793,
+                "Frequency": 0.76,
+                "DistinctCount": 685
+              },
+              {
+                "BucketNumber": 76,
+                "LowerBound": 145647,
+                "UpperBound": 146646,
+                "Frequency": 0.77,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 77,
+                "LowerBound": 149062,
+                "UpperBound": 150061,
+                "Frequency": 0.78,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 78,
+                "LowerBound": 151135,
+                "UpperBound": 152134,
+                "Frequency": 0.79,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 79,
+                "LowerBound": 153452,
+                "UpperBound": 154451,
+                "Frequency": 0.8,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 80,
+                "LowerBound": 155249,
+                "UpperBound": 156248,
+                "Frequency": 0.81,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 81,
+                "LowerBound": 156669,
+                "UpperBound": 157668,
+                "Frequency": 0.82,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 82,
+                "LowerBound": 157693,
+                "UpperBound": 158692,
+                "Frequency": 0.83,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 83,
+                "LowerBound": 159386,
+                "UpperBound": 160385,
+                "Frequency": 0.84,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 84,
+                "LowerBound": 161896,
+                "UpperBound": 162452,
+                "Frequency": 0.85,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 85,
+                "LowerBound": 162453,
+                "UpperBound": 163009,
+                "Frequency": 0.86,
+                "DistinctCount": 557
+              },
+              {
+                "BucketNumber": 86,
+                "LowerBound": 163116,
+                "UpperBound": 163955,
+                "Frequency": 0.87,
+                "DistinctCount": 840
+              },
+              {
+                "BucketNumber": 87,
+                "LowerBound": 163956,
+                "UpperBound": 164795,
+                "Frequency": 0.88,
+                "DistinctCount": 840
+              },
+              {
+                "BucketNumber": 88,
+                "LowerBound": 165728,
+                "UpperBound": 166727,
+                "Frequency": 0.89,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 89,
+                "LowerBound": 175652,
+                "UpperBound": 176032,
+                "Frequency": 0.9,
+                "DistinctCount": 381
+              },
+              {
+                "BucketNumber": 90,
+                "LowerBound": 176032,
+                "UpperBound": 176282,
+                "Frequency": 0.91,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 91,
+                "LowerBound": 176282,
+                "UpperBound": 176532,
+                "Frequency": 0.92,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 92,
+                "LowerBound": 176532,
+                "UpperBound": 176889,
+                "Frequency": 0.93,
+                "DistinctCount": 358
+              },
+              {
+                "BucketNumber": 93,
+                "LowerBound": 182660,
+                "UpperBound": 183659,
+                "Frequency": 0.94,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 94,
+                "LowerBound": 189301,
+                "UpperBound": 190300,
+                "Frequency": 0.95,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 95,
+                "LowerBound": 191098,
+                "UpperBound": 191617,
+                "Frequency": 0.96,
+                "DistinctCount": 520
+              },
+              {
+                "BucketNumber": 96,
+                "LowerBound": 191618,
+                "UpperBound": 192137,
+                "Frequency": 0.97,
+                "DistinctCount": 520
+              },
+              {
+                "BucketNumber": 97,
+                "LowerBound": 196697,
+                "UpperBound": 197696,
+                "Frequency": 0.98,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 98,
+                "LowerBound": 197923,
+                "UpperBound": 198901,
+                "Frequency": 0.99,
+                "DistinctCount": 979
+              },
+              {
+                "BucketNumber": 99,
+                "LowerBound": 198902,
+                "UpperBound": 199880,
+                "Frequency": 1,
+                "DistinctCount": 979
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "equi-height",
+            "DataType": "numeric",
+            "CharsetName": "",
+            "CollationName": ""
+          },
+          "note": {
+            "ColumnName": "note",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": "order_note_0",
+                "UpperBound": "order_note_101",
+                "Frequency": 0.01,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": "order_note_102",
+                "UpperBound": "order_note_106",
+                "Frequency": 0.02,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": "order_note_107",
+                "UpperBound": "order_note_110",
+                "Frequency": 0.03,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": "order_note_111",
+                "UpperBound": "order_note_115",
+                "Frequency": 0.04,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": "order_note_116",
+                "UpperBound": "order_note_12",
+                "Frequency": 0.05,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 5,
+                "LowerBound": "order_note_120",
+                "UpperBound": "order_note_124",
+                "Frequency": 0.06,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 6,
+                "LowerBound": "order_note_125",
+                "UpperBound": "order_note_129",
+                "Frequency": 0.07,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 7,
+                "LowerBound": "order_note_13",
+                "UpperBound": "order_note_133",
+                "Frequency": 0.08,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 8,
+                "LowerBound": "order_note_134",
+                "UpperBound": "order_note_138",
+                "Frequency": 0.09,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 9,
+                "LowerBound": "order_note_139",
+                "UpperBound": "order_note_142",
+                "Frequency": 0.1,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 10,
+                "LowerBound": "order_note_143",
+                "UpperBound": "order_note_147",
+                "Frequency": 0.11,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 11,
+                "LowerBound": "order_note_148",
+                "UpperBound": "order_note_151",
+                "Frequency": 0.12,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 12,
+                "LowerBound": "order_note_152",
+                "UpperBound": "order_note_156",
+                "Frequency": 0.13,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 13,
+                "LowerBound": "order_note_157",
+                "UpperBound": "order_note_160",
+                "Frequency": 0.14,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 14,
+                "LowerBound": "order_note_161",
+                "UpperBound": "order_note_165",
+                "Frequency": 0.15,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 15,
+                "LowerBound": "order_note_166",
+                "UpperBound": "order_note_17",
+                "Frequency": 0.16,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 16,
+                "LowerBound": "order_note_170",
+                "UpperBound": "order_note_174",
+                "Frequency": 0.17,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 17,
+                "LowerBound": "order_note_175",
+                "UpperBound": "order_note_179",
+                "Frequency": 0.18,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 18,
+                "LowerBound": "order_note_18",
+                "UpperBound": "order_note_183",
+                "Frequency": 0.19,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 19,
+                "LowerBound": "order_note_184",
+                "UpperBound": "order_note_188",
+                "Frequency": 0.2,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 20,
+                "LowerBound": "order_note_189",
+                "UpperBound": "order_note_192",
+                "Frequency": 0.21,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 21,
+                "LowerBound": "order_note_193",
+                "UpperBound": "order_note_197",
+                "Frequency": 0.22,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 22,
+                "LowerBound": "order_note_198",
+                "UpperBound": "order_note_200",
+                "Frequency": 0.23,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 23,
+                "LowerBound": "order_note_201",
+                "UpperBound": "order_note_205",
+                "Frequency": 0.24,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 24,
+                "LowerBound": "order_note_206",
+                "UpperBound": "order_note_21",
+                "Frequency": 0.25,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 25,
+                "LowerBound": "order_note_210",
+                "UpperBound": "order_note_214",
+                "Frequency": 0.26,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 26,
+                "LowerBound": "order_note_215",
+                "UpperBound": "order_note_219",
+                "Frequency": 0.27,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 27,
+                "LowerBound": "order_note_22",
+                "UpperBound": "order_note_223",
+                "Frequency": 0.28,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 28,
+                "LowerBound": "order_note_224",
+                "UpperBound": "order_note_228",
+                "Frequency": 0.29,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 29,
+                "LowerBound": "order_note_229",
+                "UpperBound": "order_note_232",
+                "Frequency": 0.3,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 30,
+                "LowerBound": "order_note_233",
+                "UpperBound": "order_note_237",
+                "Frequency": 0.31,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 31,
+                "LowerBound": "order_note_238",
+                "UpperBound": "order_note_241",
+                "Frequency": 0.32,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 32,
+                "LowerBound": "order_note_242",
+                "UpperBound": "order_note_246",
+                "Frequency": 0.33,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 33,
+                "LowerBound": "order_note_247",
+                "UpperBound": "order_note_250",
+                "Frequency": 0.34,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 34,
+                "LowerBound": "order_note_251",
+                "UpperBound": "order_note_255",
+                "Frequency": 0.35,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 35,
+                "LowerBound": "order_note_256",
+                "UpperBound": "order_note_26",
+                "Frequency": 0.36,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 36,
+                "LowerBound": "order_note_260",
+                "UpperBound": "order_note_264",
+                "Frequency": 0.37,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 37,
+                "LowerBound": "order_note_265",
+                "UpperBound": "order_note_269",
+                "Frequency": 0.38,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 38,
+                "LowerBound": "order_note_27",
+                "UpperBound": "order_note_273",
+                "Frequency": 0.39,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 39,
+                "LowerBound": "order_note_274",
+                "UpperBound": "order_note_278",
+                "Frequency": 0.4,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 40,
+                "LowerBound": "order_note_279",
+                "UpperBound": "order_note_282",
+                "Frequency": 0.41,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 41,
+                "LowerBound": "order_note_283",
+                "UpperBound": "order_note_287",
+                "Frequency": 0.42,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 42,
+                "LowerBound": "order_note_288",
+                "UpperBound": "order_note_291",
+                "Frequency": 0.43,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 43,
+                "LowerBound": "order_note_292",
+                "UpperBound": "order_note_296",
+                "Frequency": 0.44,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 44,
+                "LowerBound": "order_note_297",
+                "UpperBound": "order_note_30",
+                "Frequency": 0.45,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 45,
+                "LowerBound": "order_note_300",
+                "UpperBound": "order_note_304",
+                "Frequency": 0.46,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 46,
+                "LowerBound": "order_note_305",
+                "UpperBound": "order_note_309",
+                "Frequency": 0.47,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 47,
+                "LowerBound": "order_note_31",
+                "UpperBound": "order_note_313",
+                "Frequency": 0.48,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 48,
+                "LowerBound": "order_note_314",
+                "UpperBound": "order_note_318",
+                "Frequency": 0.49,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 49,
+                "LowerBound": "order_note_319",
+                "UpperBound": "order_note_322",
+                "Frequency": 0.5,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 50,
+                "LowerBound": "order_note_323",
+                "UpperBound": "order_note_327",
+                "Frequency": 0.51,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 51,
+                "LowerBound": "order_note_328",
+                "UpperBound": "order_note_331",
+                "Frequency": 0.52,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 52,
+                "LowerBound": "order_note_332",
+                "UpperBound": "order_note_336",
+                "Frequency": 0.53,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 53,
+                "LowerBound": "order_note_337",
+                "UpperBound": "order_note_340",
+                "Frequency": 0.54,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 54,
+                "LowerBound": "order_note_341",
+                "UpperBound": "order_note_345",
+                "Frequency": 0.55,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 55,
+                "LowerBound": "order_note_346",
+                "UpperBound": "order_note_35",
+                "Frequency": 0.56,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 56,
+                "LowerBound": "order_note_350",
+                "UpperBound": "order_note_354",
+                "Frequency": 0.57,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 57,
+                "LowerBound": "order_note_355",
+                "UpperBound": "order_note_359",
+                "Frequency": 0.58,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 58,
+                "LowerBound": "order_note_36",
+                "UpperBound": "order_note_363",
+                "Frequency": 0.59,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 59,
+                "LowerBound": "order_note_364",
+                "UpperBound": "order_note_368",
+                "Frequency": 0.6,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 60,
+                "LowerBound": "order_note_369",
+                "UpperBound": "order_note_372",
+                "Frequency": 0.61,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 61,
+                "LowerBound": "order_note_373",
+                "UpperBound": "order_note_377",
+                "Frequency": 0.62,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 62,
+                "LowerBound": "order_note_378",
+                "UpperBound": "order_note_381",
+                "Frequency": 0.63,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 63,
+                "LowerBound": "order_note_382",
+                "UpperBound": "order_note_386",
+                "Frequency": 0.64,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 64,
+                "LowerBound": "order_note_387",
+                "UpperBound": "order_note_390",
+                "Frequency": 0.65,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 65,
+                "LowerBound": "order_note_391",
+                "UpperBound": "order_note_395",
+                "Frequency": 0.66,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 66,
+                "LowerBound": "order_note_396",
+                "UpperBound": "order_note_4",
+                "Frequency": 0.67,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 67,
+                "LowerBound": "order_note_40",
+                "UpperBound": "order_note_403",
+                "Frequency": 0.68,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 68,
+                "LowerBound": "order_note_404",
+                "UpperBound": "order_note_408",
+                "Frequency": 0.69,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 69,
+                "LowerBound": "order_note_409",
+                "UpperBound": "order_note_412",
+                "Frequency": 0.7,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 70,
+                "LowerBound": "order_note_413",
+                "UpperBound": "order_note_417",
+                "Frequency": 0.71,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 71,
+                "LowerBound": "order_note_418",
+                "UpperBound": "order_note_421",
+                "Frequency": 0.72,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 72,
+                "LowerBound": "order_note_422",
+                "UpperBound": "order_note_426",
+                "Frequency": 0.73,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 73,
+                "LowerBound": "order_note_427",
+                "UpperBound": "order_note_430",
+                "Frequency": 0.74,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 74,
+                "LowerBound": "order_note_431",
+                "UpperBound": "order_note_435",
+                "Frequency": 0.75,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 75,
+                "LowerBound": "order_note_436",
+                "UpperBound": "order_note_44",
+                "Frequency": 0.76,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 76,
+                "LowerBound": "order_note_440",
+                "UpperBound": "order_note_444",
+                "Frequency": 0.77,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 77,
+                "LowerBound": "order_note_445",
+                "UpperBound": "order_note_449",
+                "Frequency": 0.78,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 78,
+                "LowerBound": "order_note_45",
+                "UpperBound": "order_note_453",
+                "Frequency": 0.79,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 79,
+                "LowerBound": "order_note_454",
+                "UpperBound": "order_note_458",
+                "Frequency": 0.8,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 80,
+                "LowerBound": "order_note_459",
+                "UpperBound": "order_note_462",
+                "Frequency": 0.81,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 81,
+                "LowerBound": "order_note_463",
+                "UpperBound": "order_note_467",
+                "Frequency": 0.82,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 82,
+                "LowerBound": "order_note_468",
+                "UpperBound": "order_note_471",
+                "Frequency": 0.83,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 83,
+                "LowerBound": "order_note_472",
+                "UpperBound": "order_note_476",
+                "Frequency": 0.84,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 84,
+                "LowerBound": "order_note_477",
+                "UpperBound": "order_note_480",
+                "Frequency": 0.85,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 85,
+                "LowerBound": "order_note_481",
+                "UpperBound": "order_note_485",
+                "Frequency": 0.86,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 86,
+                "LowerBound": "order_note_486",
+                "UpperBound": "order_note_49",
+                "Frequency": 0.87,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 87,
+                "LowerBound": "order_note_490",
+                "UpperBound": "order_note_494",
+                "Frequency": 0.88,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 88,
+                "LowerBound": "order_note_495",
+                "UpperBound": "order_note_499",
+                "Frequency": 0.89,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 89,
+                "LowerBound": "order_note_5",
+                "UpperBound": "order_note_53",
+                "Frequency": 0.9,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 90,
+                "LowerBound": "order_note_54",
+                "UpperBound": "order_note_58",
+                "Frequency": 0.91,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 91,
+                "LowerBound": "order_note_59",
+                "UpperBound": "order_note_62",
+                "Frequency": 0.92,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 92,
+                "LowerBound": "order_note_63",
+                "UpperBound": "order_note_67",
+                "Frequency": 0.93,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 93,
+                "LowerBound": "order_note_68",
+                "UpperBound": "order_note_71",
+                "Frequency": 0.94,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 94,
+                "LowerBound": "order_note_72",
+                "UpperBound": "order_note_76",
+                "Frequency": 0.95,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 95,
+                "LowerBound": "order_note_77",
+                "UpperBound": "order_note_80",
+                "Frequency": 0.96,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 96,
+                "LowerBound": "order_note_81",
+                "UpperBound": "order_note_85",
+                "Frequency": 0.97,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 97,
+                "LowerBound": "order_note_86",
+                "UpperBound": "order_note_9",
+                "Frequency": 0.98,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 98,
+                "LowerBound": "order_note_90",
+                "UpperBound": "order_note_94",
+                "Frequency": 0.99,
+                "DistinctCount": 5
+              },
+              {
+                "BucketNumber": 99,
+                "LowerBound": "order_note_95",
+                "UpperBound": "order_note_99",
+                "Frequency": 1,
+                "DistinctCount": 5
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "equi-height",
+            "DataType": "string",
+            "CharsetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci"
+          },
+          "status": {
+            "ColumnName": "status",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": "CANCEL",
+                "UpperBound": "CANCEL",
+                "Frequency": 0.2,
+                "DistinctCount": 1
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": "DONE",
+                "UpperBound": "DONE",
+                "Frequency": 0.4,
+                "DistinctCount": 1
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": "NEW",
+                "UpperBound": "NEW",
+                "Frequency": 0.6,
+                "DistinctCount": 1
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": "PAID",
+                "UpperBound": "PAID",
+                "Frequency": 0.8,
+                "DistinctCount": 1
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": "SHIPPED",
+                "UpperBound": "SHIPPED",
+                "Frequency": 1,
+                "DistinctCount": 1
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "singleton",
+            "DataType": "string",
+            "CharsetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci"
+          },
+          "user_id": {
+            "ColumnName": "user_id",
+            "Buckets": [
+              {
+                "BucketNumber": 0,
+                "LowerBound": 1,
+                "UpperBound": 1277,
+                "Frequency": 0.01,
+                "DistinctCount": 761
+              },
+              {
+                "BucketNumber": 1,
+                "LowerBound": 1277,
+                "UpperBound": 1910,
+                "Frequency": 0.02,
+                "DistinctCount": 634
+              },
+              {
+                "BucketNumber": 2,
+                "LowerBound": 1910,
+                "UpperBound": 2355,
+                "Frequency": 0.03,
+                "DistinctCount": 446
+              },
+              {
+                "BucketNumber": 3,
+                "LowerBound": 2355,
+                "UpperBound": 2852,
+                "Frequency": 0.04,
+                "DistinctCount": 498
+              },
+              {
+                "BucketNumber": 4,
+                "LowerBound": 2852,
+                "UpperBound": 3244,
+                "Frequency": 0.05,
+                "DistinctCount": 393
+              },
+              {
+                "BucketNumber": 5,
+                "LowerBound": 3244,
+                "UpperBound": 3495,
+                "Frequency": 0.06,
+                "DistinctCount": 252
+              },
+              {
+                "BucketNumber": 6,
+                "LowerBound": 3495,
+                "UpperBound": 3661,
+                "Frequency": 0.07,
+                "DistinctCount": 167
+              },
+              {
+                "BucketNumber": 7,
+                "LowerBound": 3661,
+                "UpperBound": 3828,
+                "Frequency": 0.08,
+                "DistinctCount": 168
+              },
+              {
+                "BucketNumber": 8,
+                "LowerBound": 3828,
+                "UpperBound": 4024,
+                "Frequency": 0.09,
+                "DistinctCount": 197
+              },
+              {
+                "BucketNumber": 9,
+                "LowerBound": 4024,
+                "UpperBound": 4286,
+                "Frequency": 0.1,
+                "DistinctCount": 263
+              },
+              {
+                "BucketNumber": 10,
+                "LowerBound": 4287,
+                "UpperBound": 4538,
+                "Frequency": 0.11,
+                "DistinctCount": 252
+              },
+              {
+                "BucketNumber": 11,
+                "LowerBound": 4539,
+                "UpperBound": 4872,
+                "Frequency": 0.12,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 12,
+                "LowerBound": 4872,
+                "UpperBound": 5146,
+                "Frequency": 0.13,
+                "DistinctCount": 275
+              },
+              {
+                "BucketNumber": 13,
+                "LowerBound": 5146,
+                "UpperBound": 5382,
+                "Frequency": 0.14,
+                "DistinctCount": 237
+              },
+              {
+                "BucketNumber": 14,
+                "LowerBound": 5382,
+                "UpperBound": 5628,
+                "Frequency": 0.15,
+                "DistinctCount": 247
+              },
+              {
+                "BucketNumber": 15,
+                "LowerBound": 5629,
+                "UpperBound": 5841,
+                "Frequency": 0.16,
+                "DistinctCount": 213
+              },
+              {
+                "BucketNumber": 16,
+                "LowerBound": 5841,
+                "UpperBound": 6050,
+                "Frequency": 0.17,
+                "DistinctCount": 210
+              },
+              {
+                "BucketNumber": 17,
+                "LowerBound": 6050,
+                "UpperBound": 6461,
+                "Frequency": 0.18,
+                "DistinctCount": 412
+              },
+              {
+                "BucketNumber": 18,
+                "LowerBound": 6461,
+                "UpperBound": 6797,
+                "Frequency": 0.19,
+                "DistinctCount": 337
+              },
+              {
+                "BucketNumber": 19,
+                "LowerBound": 6797,
+                "UpperBound": 6999,
+                "Frequency": 0.2,
+                "DistinctCount": 203
+              },
+              {
+                "BucketNumber": 20,
+                "LowerBound": 6999,
+                "UpperBound": 7175,
+                "Frequency": 0.21,
+                "DistinctCount": 177
+              },
+              {
+                "BucketNumber": 21,
+                "LowerBound": 7176,
+                "UpperBound": 7342,
+                "Frequency": 0.22,
+                "DistinctCount": 167
+              },
+              {
+                "BucketNumber": 22,
+                "LowerBound": 7342,
+                "UpperBound": 7526,
+                "Frequency": 0.23,
+                "DistinctCount": 185
+              },
+              {
+                "BucketNumber": 23,
+                "LowerBound": 7526,
+                "UpperBound": 7789,
+                "Frequency": 0.24,
+                "DistinctCount": 264
+              },
+              {
+                "BucketNumber": 24,
+                "LowerBound": 7789,
+                "UpperBound": 8502,
+                "Frequency": 0.25,
+                "DistinctCount": 714
+              },
+              {
+                "BucketNumber": 25,
+                "LowerBound": 8503,
+                "UpperBound": 9799,
+                "Frequency": 0.26,
+                "DistinctCount": 604
+              },
+              {
+                "BucketNumber": 26,
+                "LowerBound": 9800,
+                "UpperBound": 10299,
+                "Frequency": 0.27,
+                "DistinctCount": 500
+              },
+              {
+                "BucketNumber": 27,
+                "LowerBound": 10300,
+                "UpperBound": 12051,
+                "Frequency": 0.28,
+                "DistinctCount": 716
+              },
+              {
+                "BucketNumber": 28,
+                "LowerBound": 12052,
+                "UpperBound": 12385,
+                "Frequency": 0.29,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 29,
+                "LowerBound": 12385,
+                "UpperBound": 12857,
+                "Frequency": 0.3,
+                "DistinctCount": 473
+              },
+              {
+                "BucketNumber": 30,
+                "LowerBound": 12858,
+                "UpperBound": 13860,
+                "Frequency": 0.31,
+                "DistinctCount": 897
+              },
+              {
+                "BucketNumber": 31,
+                "LowerBound": 13861,
+                "UpperBound": 14605,
+                "Frequency": 0.32,
+                "DistinctCount": 745
+              },
+              {
+                "BucketNumber": 32,
+                "LowerBound": 14606,
+                "UpperBound": 16262,
+                "Frequency": 0.33,
+                "DistinctCount": 725
+              },
+              {
+                "BucketNumber": 33,
+                "LowerBound": 16263,
+                "UpperBound": 16797,
+                "Frequency": 0.34,
+                "DistinctCount": 535
+              },
+              {
+                "BucketNumber": 34,
+                "LowerBound": 16798,
+                "UpperBound": 18785,
+                "Frequency": 0.35,
+                "DistinctCount": 679
+              },
+              {
+                "BucketNumber": 35,
+                "LowerBound": 18786,
+                "UpperBound": 19196,
+                "Frequency": 0.36,
+                "DistinctCount": 411
+              },
+              {
+                "BucketNumber": 36,
+                "LowerBound": 19196,
+                "UpperBound": 19521,
+                "Frequency": 0.37,
+                "DistinctCount": 326
+              },
+              {
+                "BucketNumber": 37,
+                "LowerBound": 19522,
+                "UpperBound": 20025,
+                "Frequency": 0.38,
+                "DistinctCount": 504
+              },
+              {
+                "BucketNumber": 38,
+                "LowerBound": 20026,
+                "UpperBound": 20690,
+                "Frequency": 0.39,
+                "DistinctCount": 483
+              },
+              {
+                "BucketNumber": 39,
+                "LowerBound": 20691,
+                "UpperBound": 20897,
+                "Frequency": 0.4,
+                "DistinctCount": 207
+              },
+              {
+                "BucketNumber": 40,
+                "LowerBound": 20898,
+                "UpperBound": 21064,
+                "Frequency": 0.41,
+                "DistinctCount": 167
+              },
+              {
+                "BucketNumber": 41,
+                "LowerBound": 21064,
+                "UpperBound": 21231,
+                "Frequency": 0.42,
+                "DistinctCount": 168
+              },
+              {
+                "BucketNumber": 42,
+                "LowerBound": 21231,
+                "UpperBound": 21397,
+                "Frequency": 0.43,
+                "DistinctCount": 167
+              },
+              {
+                "BucketNumber": 43,
+                "LowerBound": 21398,
+                "UpperBound": 21712,
+                "Frequency": 0.44,
+                "DistinctCount": 315
+              },
+              {
+                "BucketNumber": 44,
+                "LowerBound": 21713,
+                "UpperBound": 22145,
+                "Frequency": 0.45,
+                "DistinctCount": 433
+              },
+              {
+                "BucketNumber": 45,
+                "LowerBound": 22146,
+                "UpperBound": 22589,
+                "Frequency": 0.46,
+                "DistinctCount": 444
+              },
+              {
+                "BucketNumber": 46,
+                "LowerBound": 22589,
+                "UpperBound": 23285,
+                "Frequency": 0.47,
+                "DistinctCount": 697
+              },
+              {
+                "BucketNumber": 47,
+                "LowerBound": 23286,
+                "UpperBound": 24118,
+                "Frequency": 0.48,
+                "DistinctCount": 650
+              },
+              {
+                "BucketNumber": 48,
+                "LowerBound": 24118,
+                "UpperBound": 24428,
+                "Frequency": 0.49,
+                "DistinctCount": 311
+              },
+              {
+                "BucketNumber": 49,
+                "LowerBound": 24428,
+                "UpperBound": 24653,
+                "Frequency": 0.5,
+                "DistinctCount": 226
+              },
+              {
+                "BucketNumber": 50,
+                "LowerBound": 24653,
+                "UpperBound": 24946,
+                "Frequency": 0.51,
+                "DistinctCount": 294
+              },
+              {
+                "BucketNumber": 51,
+                "LowerBound": 24947,
+                "UpperBound": 25363,
+                "Frequency": 0.52,
+                "DistinctCount": 417
+              },
+              {
+                "BucketNumber": 52,
+                "LowerBound": 25364,
+                "UpperBound": 25984,
+                "Frequency": 0.53,
+                "DistinctCount": 523
+              },
+              {
+                "BucketNumber": 53,
+                "LowerBound": 25984,
+                "UpperBound": 26200,
+                "Frequency": 0.54,
+                "DistinctCount": 217
+              },
+              {
+                "BucketNumber": 54,
+                "LowerBound": 26200,
+                "UpperBound": 26400,
+                "Frequency": 0.55,
+                "DistinctCount": 201
+              },
+              {
+                "BucketNumber": 55,
+                "LowerBound": 26400,
+                "UpperBound": 26596,
+                "Frequency": 0.56,
+                "DistinctCount": 197
+              },
+              {
+                "BucketNumber": 56,
+                "LowerBound": 26596,
+                "UpperBound": 26794,
+                "Frequency": 0.57,
+                "DistinctCount": 199
+              },
+              {
+                "BucketNumber": 57,
+                "LowerBound": 26794,
+                "UpperBound": 27207,
+                "Frequency": 0.58,
+                "DistinctCount": 414
+              },
+              {
+                "BucketNumber": 58,
+                "LowerBound": 27207,
+                "UpperBound": 27837,
+                "Frequency": 0.59,
+                "DistinctCount": 631
+              },
+              {
+                "BucketNumber": 59,
+                "LowerBound": 27838,
+                "UpperBound": 29643,
+                "Frequency": 0.6,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 60,
+                "LowerBound": 29644,
+                "UpperBound": 30327,
+                "Frequency": 0.61,
+                "DistinctCount": 684
+              },
+              {
+                "BucketNumber": 61,
+                "LowerBound": 30328,
+                "UpperBound": 30661,
+                "Frequency": 0.62,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 62,
+                "LowerBound": 30661,
+                "UpperBound": 31111,
+                "Frequency": 0.63,
+                "DistinctCount": 451
+              },
+              {
+                "BucketNumber": 63,
+                "LowerBound": 31111,
+                "UpperBound": 33024,
+                "Frequency": 0.64,
+                "DistinctCount": 548
+              },
+              {
+                "BucketNumber": 64,
+                "LowerBound": 33025,
+                "UpperBound": 33418,
+                "Frequency": 0.65,
+                "DistinctCount": 394
+              },
+              {
+                "BucketNumber": 65,
+                "LowerBound": 33418,
+                "UpperBound": 33904,
+                "Frequency": 0.66,
+                "DistinctCount": 487
+              },
+              {
+                "BucketNumber": 66,
+                "LowerBound": 33904,
+                "UpperBound": 34602,
+                "Frequency": 0.67,
+                "DistinctCount": 699
+              },
+              {
+                "BucketNumber": 67,
+                "LowerBound": 34603,
+                "UpperBound": 35493,
+                "Frequency": 0.68,
+                "DistinctCount": 891
+              },
+              {
+                "BucketNumber": 68,
+                "LowerBound": 35494,
+                "UpperBound": 36196,
+                "Frequency": 0.69,
+                "DistinctCount": 650
+              },
+              {
+                "BucketNumber": 69,
+                "LowerBound": 36196,
+                "UpperBound": 36696,
+                "Frequency": 0.7,
+                "DistinctCount": 501
+              },
+              {
+                "BucketNumber": 70,
+                "LowerBound": 36696,
+                "UpperBound": 37365,
+                "Frequency": 0.71,
+                "DistinctCount": 541
+              },
+              {
+                "BucketNumber": 71,
+                "LowerBound": 37366,
+                "UpperBound": 37699,
+                "Frequency": 0.72,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 72,
+                "LowerBound": 37699,
+                "UpperBound": 38107,
+                "Frequency": 0.73,
+                "DistinctCount": 409
+              },
+              {
+                "BucketNumber": 73,
+                "LowerBound": 38108,
+                "UpperBound": 39019,
+                "Frequency": 0.74,
+                "DistinctCount": 531
+              },
+              {
+                "BucketNumber": 74,
+                "LowerBound": 39019,
+                "UpperBound": 39269,
+                "Frequency": 0.75,
+                "DistinctCount": 251
+              },
+              {
+                "BucketNumber": 75,
+                "LowerBound": 39269,
+                "UpperBound": 39475,
+                "Frequency": 0.76,
+                "DistinctCount": 207
+              },
+              {
+                "BucketNumber": 76,
+                "LowerBound": 39476,
+                "UpperBound": 39675,
+                "Frequency": 0.77,
+                "DistinctCount": 200
+              },
+              {
+                "BucketNumber": 77,
+                "LowerBound": 39675,
+                "UpperBound": 39922,
+                "Frequency": 0.78,
+                "DistinctCount": 248
+              },
+              {
+                "BucketNumber": 78,
+                "LowerBound": 39922,
+                "UpperBound": 40180,
+                "Frequency": 0.79,
+                "DistinctCount": 259
+              },
+              {
+                "BucketNumber": 79,
+                "LowerBound": 40180,
+                "UpperBound": 40400,
+                "Frequency": 0.8,
+                "DistinctCount": 221
+              },
+              {
+                "BucketNumber": 80,
+                "LowerBound": 40400,
+                "UpperBound": 40623,
+                "Frequency": 0.81,
+                "DistinctCount": 224
+              },
+              {
+                "BucketNumber": 81,
+                "LowerBound": 40623,
+                "UpperBound": 40843,
+                "Frequency": 0.82,
+                "DistinctCount": 221
+              },
+              {
+                "BucketNumber": 82,
+                "LowerBound": 40844,
+                "UpperBound": 41023,
+                "Frequency": 0.83,
+                "DistinctCount": 180
+              },
+              {
+                "BucketNumber": 83,
+                "LowerBound": 41023,
+                "UpperBound": 41235,
+                "Frequency": 0.84,
+                "DistinctCount": 213
+              },
+              {
+                "BucketNumber": 84,
+                "LowerBound": 41235,
+                "UpperBound": 41435,
+                "Frequency": 0.85,
+                "DistinctCount": 201
+              },
+              {
+                "BucketNumber": 85,
+                "LowerBound": 41435,
+                "UpperBound": 41665,
+                "Frequency": 0.86,
+                "DistinctCount": 231
+              },
+              {
+                "BucketNumber": 86,
+                "LowerBound": 41666,
+                "UpperBound": 42022,
+                "Frequency": 0.87,
+                "DistinctCount": 357
+              },
+              {
+                "BucketNumber": 87,
+                "LowerBound": 42023,
+                "UpperBound": 44014,
+                "Frequency": 0.88,
+                "DistinctCount": 705
+              },
+              {
+                "BucketNumber": 88,
+                "LowerBound": 44014,
+                "UpperBound": 44603,
+                "Frequency": 0.89,
+                "DistinctCount": 590
+              },
+              {
+                "BucketNumber": 89,
+                "LowerBound": 44604,
+                "UpperBound": 45428,
+                "Frequency": 0.9,
+                "DistinctCount": 825
+              },
+              {
+                "BucketNumber": 90,
+                "LowerBound": 45429,
+                "UpperBound": 46456,
+                "Frequency": 0.91,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 91,
+                "LowerBound": 46457,
+                "UpperBound": 47506,
+                "Frequency": 0.92,
+                "DistinctCount": 1000
+              },
+              {
+                "BucketNumber": 92,
+                "LowerBound": 47507,
+                "UpperBound": 48377,
+                "Frequency": 0.93,
+                "DistinctCount": 645
+              },
+              {
+                "BucketNumber": 93,
+                "LowerBound": 48378,
+                "UpperBound": 48711,
+                "Frequency": 0.94,
+                "DistinctCount": 334
+              },
+              {
+                "BucketNumber": 94,
+                "LowerBound": 48711,
+                "UpperBound": 48958,
+                "Frequency": 0.95,
+                "DistinctCount": 248
+              },
+              {
+                "BucketNumber": 95,
+                "LowerBound": 48958,
+                "UpperBound": 49146,
+                "Frequency": 0.96,
+                "DistinctCount": 189
+              },
+              {
+                "BucketNumber": 96,
+                "LowerBound": 49146,
+                "UpperBound": 49325,
+                "Frequency": 0.97,
+                "DistinctCount": 180
+              },
+              {
+                "BucketNumber": 97,
+                "LowerBound": 49325,
+                "UpperBound": 49525,
+                "Frequency": 0.98,
+                "DistinctCount": 201
+              },
+              {
+                "BucketNumber": 98,
+                "LowerBound": 49525,
+                "UpperBound": 49725,
+                "Frequency": 0.99,
+                "DistinctCount": 201
+              },
+              {
+                "BucketNumber": 99,
+                "LowerBound": 49725,
+                "UpperBound": 50000,
+                "Frequency": 1,
+                "DistinctCount": 276
+              }
+            ],
+            "SamplingRate": 100000,
+            "HistogramType": "equi-height",
+            "DataType": "numeric",
+            "CharsetName": "",
+            "CollationName": ""
+          }
+        },
+        "PageSamples": null,
+        "OptimizerSwitches": {
+          "ConditionFanoutFilter": true,
+          "IndexMerge": true,
+          "IndexMergeUnion": true,
+          "IndexMergeSort": true,
+          "IndexMergeIntersection": true,
+          "EngineConditionPushdown": true,
+          "IndexConditionPushdown": true,
+          "MRR": true,
+          "MRRCostBased": true,
+          "BatchedKeyAccess": false,
+          "BlockNestedLoop": true,
+          "UseInvisibleIndexes": false,
+          "SkipScan": true,
+          "HashJoin": true,
+          "Subquery": true,
+          "DerivedMerge": true,
+          "PreferOrderingIndex": true
+        }
+      },
+      "page_config": {
+        "PageSize": 16384,
+        "FillFactor": 1,
+        "AvgRowLength": 76,
+        "DataLength": 15220736,
+        "TotalRows": 199154,
+        "UsableSpace": 16338,
+        "RowsPerPage": 214,
+        "EstimatedPages": 931
+      },
+      "columns": [
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "id",
+            "NameL": "id",
+            "OrdinalPosition": 1,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "bigint",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 19,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "bigint",
+            "ColumnKey": "PRI",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": true,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 0
+          },
+          "Stats": {
+            "Name": "id",
+            "DataType": "bigint",
+            "NullCount": 0,
+            "DistinctCount": 171389,
+            "MinValue": 3313,
+            "MaxValue": 199880,
+            "AvgLength": 0
+          }
+        },
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "user_id",
+            "NameL": "user_id",
+            "OrdinalPosition": 2,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "bigint",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 19,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "bigint",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 0
+          },
+          "Stats": {
+            "Name": "user_id",
+            "DataType": "bigint",
+            "NullCount": 0,
+            "DistinctCount": 50000,
+            "MinValue": 1,
+            "MaxValue": 50000,
+            "AvgLength": 0
+          }
+        },
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "status",
+            "NameL": "status",
+            "OrdinalPosition": 3,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "varchar",
+            "CharacterMaximumLength": 16,
+            "CharacterOctetLength": 64,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnType": "varchar(16)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 2
+          },
+          "Stats": {
+            "Name": "status",
+            "DataType": "varchar",
+            "NullCount": 0,
+            "DistinctCount": 5,
+            "MinValue": "CANCEL",
+            "MaxValue": "SHIPPED",
+            "AvgLength": 4.8
+          }
+        },
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "amount",
+            "NameL": "amount",
+            "OrdinalPosition": 4,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "decimal",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 12,
+            "NumericScale": 2,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "decimal(12,2)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 1
+          },
+          "Stats": {
+            "Name": "amount",
+            "DataType": "decimal",
+            "NullCount": 0,
+            "DistinctCount": 92944,
+            "MinValue": "0.00",
+            "MaxValue": "9999.90",
+            "AvgLength": 0
+          }
+        },
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "created_at",
+            "NameL": "created_at",
+            "OrdinalPosition": 5,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "datetime",
+            "CharacterMaximumLength": 0,
+            "CharacterOctetLength": 0,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "",
+            "CollationName": "",
+            "ColumnType": "datetime",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 3
+          },
+          "Stats": {
+            "Name": "created_at",
+            "DataType": "datetime",
+            "NullCount": 0,
+            "DistinctCount": 171389,
+            "MinValue": "2024-01-03T07:12:00+08:00",
+            "MaxValue": "2024-05-18T19:19:00+08:00",
+            "AvgLength": 0
+          }
+        },
+        {
+          "Meta": {
+            "TableCatalog": "def",
+            "TableSchema": "${SCHEMA}",
+            "TableName": "gc_orders",
+            "Name": "note",
+            "NameL": "note",
+            "OrdinalPosition": 6,
+            "ColumnDefault": "",
+            "IsNullable": false,
+            "DataType": "varchar",
+            "CharacterMaximumLength": 255,
+            "CharacterOctetLength": 1020,
+            "NumericPrecision": 0,
+            "NumericScale": 0,
+            "DatetimePrecision": 0,
+            "CharacterSetName": "utf8mb4",
+            "CollationName": "utf8mb4_0900_ai_ci",
+            "ColumnType": "varchar(255)",
+            "ColumnKey": "",
+            "Extra": "",
+            "Privileges": "select,insert,update,references",
+            "ColumnComment": "",
+            "IsGenerated": "",
+            "GenerationExpression": "",
+            "PrimaryKey": false,
+            "UniqueKey": false,
+            "AutoIncrement": false,
+            "DataTypeClass": 2
+          },
+          "Stats": {
+            "Name": "note",
+            "DataType": "varchar",
+            "NullCount": 0,
+            "DistinctCount": 500,
+            "MinValue": "order_note_0",
+            "MaxValue": "order_note_99",
+            "AvgLength": 13.78
+          }
+        }
+      ],
+      "indexes": [
+        {
+          "Meta": {
+            "Table": "gc_orders",
+            "Name": "PRIMARY",
+            "Columns": [
+              {
+                "IndexName": "PRIMARY",
+                "ColumnName": "id",
+                "ColumnNameL": "id",
+                "IsUnique": true,
+                "IsPrimary": true,
+                "SeqInIndex": 1,
+                "Cardinality": 199154
+              }
+            ]
+          },
+          "Stats": {
+            "Name": "PRIMARY",
+            "Columns": [
+              {
+                "Name": "id",
+                "NameL": "id",
+                "Position": 1
+              }
+            ],
+            "IsUnique": true,
+            "IsPrimary": true,
+            "Cardinality": 199154,
+            "PrefixCardinalities": [
+              199154
+            ],
+            "AvgRowsPerKey": 1,
+            "IndexPages": 251,
+            "LeafPages": 248,
+            "TreeHeight": 2,
+            "KeyLength": 0,
+            "Selectivity": 1,
+            "ClusterFactor": 0,
+            "ClusterFactorValid": true
+          }
+        }
+      ],
+      "omitted_sample_pages": 100
+    }
+  },
+  "candidates": [
+    {
+      "table": "gc_orders",
+      "name": "idx_gc_s2_01_created_at",
+      "columns": [
+        "created_at"
+      ],
+      "is_unique": false,
+      "stats": {
+        "Name": "",
+        "Columns": null,
+        "IsUnique": false,
+        "IsPrimary": false,
+        "Cardinality": 171389,
+        "PrefixCardinalities": [
+          171389
+        ],
+        "AvgRowsPerKey": 1.1619998949757568,
+        "IndexPages": 527,
+        "LeafPages": 521,
+        "TreeHeight": 2,
+        "KeyLength": 16,
+        "Selectivity": 0.8605852757162799,
+        "ClusterFactor": 0.4550204702655629,
+        "ClusterFactorValid": true
+      }
+    }
+  ],
+  "mysql_before": {
+    "query_cost": 20147.65,
+    "accesses": [
+      {
+        "table": "gc_orders",
+        "access_type": "ALL",
+        "rows_examined_per_scan": 199154,
+        "rows_produced_per_join": 22123
+      }
+    ],
+    "raw": {
+      "query_block": {
+        "cost_info": {
+          "query_cost": "20147.65"
+        },
+        "select_id": 1,
+        "table": {
+          "access_type": "ALL",
+          "attached_condition": "((``.`gc_orders`.`created_at` \u003e= TIMESTAMP'2024-06-01 00:00:00') and (``.`gc_orders`.`created_at` \u003c TIMESTAMP'2024-06-02 00:00:00'))",
+          "cost_info": {
+            "data_read_per_join": "23M",
+            "eval_cost": "2212.38",
+            "prefix_cost": "20147.65",
+            "read_cost": "17935.27"
+          },
+          "filtered": "11.11",
+          "rows_examined_per_scan": 199154,
+          "rows_produced_per_join": 22123,
+          "table_name": "gc_orders",
+          "used_columns": [
+            "id",
+            "user_id",
+            "amount",
+            "created_at"
+          ]
+        }
+      }
+    }
+  },
+  "mysql_after": {
+    "query_cost": 0.71,
+    "accesses": [
+      {
+        "table": "gc_orders",
+        "access_type": "range",
+        "key": "idx_gc_s2_01_created_at",
+        "used_key_parts": [
+          "created_at"
+        ],
+        "rows_examined_per_scan": 1,
+        "rows_produced_per_join": 1
+      }
+    ],
+    "used_keys": [
+      "idx_gc_s2_01_created_at"
+    ],
+    "raw": {
+      "query_block": {
+        "cost_info": {
+          "query_cost": "0.71"
+        },
+        "select_id": 1,
+        "table": {
+          "access_type": "range",
+          "cost_info": {
+            "data_read_per_join": "1K",
+            "eval_cost": "0.10",
+            "prefix_cost": "0.71",
+            "read_cost": "0.61"
+          },
+          "filtered": "100.00",
+          "index_condition": "((``.`gc_orders`.`created_at` \u003e= TIMESTAMP'2024-06-01 00:00:00') and (``.`gc_orders`.`created_at` \u003c TIMESTAMP'2024-06-02 00:00:00'))",
+          "key": "idx_gc_s2_01_created_at",
+          "key_length": "5",
+          "possible_keys": [
+            "idx_gc_s2_01_created_at"
+          ],
+          "rows_examined_per_scan": 1,
+          "rows_produced_per_join": 1,
+          "table_name": "gc_orders",
+          "used_columns": [
+            "id",
+            "user_id",
+            "amount",
+            "created_at"
+          ],
+          "used_key_parts": [
+            "created_at"
+          ]
+        }
+      }
+    }
+  },
+  "expected": {
+    "internal_before_cost": 20148.15,
+    "internal_after_cost": 0.7,
+    "before_plan_digest": "83ff7bcc9f1e095b",
+    "after_plan_digest": "583fcb33edc79983",
+    "before_output_rows": 1,
+    "after_output_rows": 1,
+    "internal_used_candidate_indexes": [
+      "gc_orders.idx_gc_s2_01_created_at"
+    ],
+    "direction_match": true,
+    "index_usage_match": true,
+    "output_rows_equal": true,
+    "max_model_cost_drift_pct": 0.000001
+  }
+}

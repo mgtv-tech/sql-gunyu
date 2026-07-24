@@ -208,11 +208,17 @@ func TestGetTableMeta(t *testing.T) {
 		100, 1000000, 0, 500000,
 		0, 10001, createTime, nil,
 		nil, "utf8mb4_general_ci", nil, "",
-		"user table", 0, nil)
+		"user table", 0)
 
 	mock.ExpectQuery("SELECT.*FROM information_schema.tables").
 		WithArgs("test_db", "users").
 		WillReturnRows(tableRows)
+	mock.ExpectQuery("SELECT.*FROM information_schema.PARTITIONS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"PARTITION_NAME", "PARTITION_METHOD", "PARTITION_EXPRESSION", "PARTITION_DESCRIPTION",
+			"PARTITION_ORDINAL_POSITION", "TABLE_ROWS", "DATA_LENGTH", "INDEX_LENGTH",
+		}).AddRow(nil, nil, nil, nil, nil, 10000, 1000000, 500000))
 
 	// Mock columns query
 	colRows := sqlmock.NewRows([]string{
@@ -233,6 +239,14 @@ func TestGetTableMeta(t *testing.T) {
 	mock.ExpectQuery("SELECT.*FROM information_schema.columns").
 		WithArgs("test_db", "users").
 		WillReturnRows(colRows)
+	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
+		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).
+			AddRow(SysVarInnonDBStatsPersist, "OFF"))
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY",
+		}).AddRow("PRIMARY", "id", true, true, 1, 10000))
 
 	// Call the function
 	meta, err := GetTableMeta(context.Background(), db, "test_db", "users")
@@ -245,12 +259,34 @@ func TestGetTableMeta(t *testing.T) {
 	assert.Equal(t, int64(10000), meta.Rows)
 	assert.Equal(t, "user table", meta.Comment)
 	assert.Len(t, meta.Columns, 1)
+	assert.Empty(t, meta.Partitions)
 
 	// Test GetColumn method
 	col := meta.GetColumn("id")
 	assert.NotNil(t, col)
 	assert.Equal(t, "id", col.Name)
 
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetPartitionMeta(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT.*FROM information_schema.PARTITIONS").
+		WithArgs("test_db", "orders").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"PARTITION_NAME", "PARTITION_METHOD", "PARTITION_EXPRESSION", "PARTITION_DESCRIPTION",
+			"PARTITION_ORDINAL_POSITION", "SUBPARTITION_NAME", "SUBPARTITION_METHOD",
+			"SUBPARTITION_EXPRESSION", "SUBPARTITION_ORDINAL_POSITION", "TABLE_ROWS", "DATA_LENGTH", "INDEX_LENGTH",
+		}).
+			AddRow("p0", "RANGE", "tenant_id", "100", 1, nil, nil, nil, nil, 1000, 100000, 20000).
+			AddRow("pmax", "RANGE", "tenant_id", "MAXVALUE", 2, nil, nil, nil, nil, 2000, 200000, 40000))
+
+	partitions, err := GetPartitionMeta(context.Background(), db, "test_db", "orders")
+	require.NoError(t, err)
+	require.Len(t, partitions, 2)
+	assert.Equal(t, "p0", partitions[0].Name)
+	assert.Equal(t, "tenant_id", partitions[0].Expression)
+	assert.Equal(t, int64(2000), partitions[1].Rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

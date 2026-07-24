@@ -1,0 +1,387 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+)
+
+func TestCandidateIndexUsageRequiresExactTableAndIndexSet(t *testing.T) {
+	indexes := []benchIndex{
+		{Table: "gc_users", Name: "idx_city", Columns: []string{"city"}},
+		{Table: "gc_orders", Name: "idx_user", Columns: []string{"user_id"}},
+	}
+	mysqlUsed := mysqlUsedCandidateIndexes([]explainAccess{
+		{Table: "u", Key: "idx_city"},
+	}, indexes)
+	internalUsed := internalUsedCandidateIndexes([]cost.IndexRef{
+		{Table: "gc_orders", Name: "idx_user"},
+	}, indexes)
+	if equalStrings(mysqlUsed, internalUsed) {
+		t.Fatalf("different candidate sets reported as equal: mysql=%v internal=%v", mysqlUsed, internalUsed)
+	}
+
+	internalUsed = internalUsedCandidateIndexes([]cost.IndexRef{
+		{Table: "GC_USERS", Name: "IDX_CITY"},
+	}, indexes)
+	if !equalStrings(mysqlUsed, internalUsed) {
+		t.Fatalf("case-insensitive candidate identity mismatch: mysql=%v internal=%v", mysqlUsed, internalUsed)
+	}
+}
+
+func TestMySQLUsedCandidateIndexesParsesIndexMergeKeys(t *testing.T) {
+	indexes := []benchIndex{
+		{Table: "gc_users", Name: "idx_city", Columns: []string{"city"}},
+		{Table: "gc_users", Name: "idx_age", Columns: []string{"age"}},
+		{Table: "gc_users", Name: "idx_status", Columns: []string{"status"}},
+	}
+	for _, key := range []string{
+		"union(idx_city,idx_age)",
+		"intersect(idx_city,idx_age)",
+		"sort_union(idx_city,idx_age)",
+		"union(intersect(idx_city,idx_age),idx_status)",
+	} {
+		got := mysqlUsedCandidateIndexes([]explainAccess{{Table: "gc_users", Key: key}}, indexes)
+		want := []string{"gc_users.idx_age", "gc_users.idx_city"}
+		if strings.Contains(key, "idx_status") {
+			want = append(want, "gc_users.idx_status")
+		}
+		if !equalStrings(got, want) {
+			t.Errorf("key %q candidate indexes=%v, want %v", key, got, want)
+		}
+	}
+}
+
+func TestBaselinePlansEquivalentChecksShapeAndCostTolerance(t *testing.T) {
+	before := mysqlPlan{
+		QueryCost: 100,
+		Accesses:  []explainAccess{{Table: "u", AccessType: "ALL"}, {Table: "o", AccessType: "eq_ref", Key: "PRIMARY", UsedKeyParts: []string{"id"}}},
+		UsedKeys:  []string{"PRIMARY"},
+	}
+	restored := before
+	restored.QueryCost = 109
+	if !baselinePlansEquivalent(before, restored) {
+		t.Fatal("equivalent plan inside cost tolerance was rejected")
+	}
+	restored.QueryCost = 111
+	if baselinePlansEquivalent(before, restored) {
+		t.Fatal("plan outside cost tolerance was accepted")
+	}
+	restored = before
+	restored.Accesses = append([]explainAccess(nil), before.Accesses...)
+	restored.Accesses[1].AccessType = "ALL"
+	if baselinePlansEquivalent(before, restored) {
+		t.Fatal("changed access path was accepted as restored baseline")
+	}
+}
+
+func TestBaselinePlansEquivalentAllowsCostlessDMLShape(t *testing.T) {
+	before := mysqlPlan{
+		Accesses: []explainAccess{{Table: "gc_orders", AccessType: "index", Key: "PRIMARY", UsedKeyParts: []string{"id"}}},
+		UsedKeys: []string{"PRIMARY"},
+	}
+	if !baselinePlansEquivalent(before, before) {
+		t.Fatal("costless DML plan with restored access shape was rejected")
+	}
+	changed := before
+	changed.Accesses = []explainAccess{{Table: "gc_orders", AccessType: "range", Key: "idx_gc_candidate"}}
+	changed.UsedKeys = []string{"idx_gc_candidate"}
+	if baselinePlansEquivalent(before, changed) {
+		t.Fatal("costless DML plan with a residual candidate index was accepted")
+	}
+}
+
+func TestQueryHasResultOrderOnlyUsesOutermostOrdering(t *testing.T) {
+	tests := []struct {
+		sql  string
+		want bool
+	}{
+		{"SELECT id FROM users", false},
+		{"SELECT id FROM users ORDER BY id", true},
+		{"SELECT ROW_NUMBER() OVER (ORDER BY id) FROM users", false},
+		{"SELECT id FROM users UNION ALL SELECT id FROM users ORDER BY id", true},
+	}
+	for _, test := range tests {
+		got, err := queryHasResultOrder(test.sql)
+		if err != nil {
+			t.Fatalf("%s: %v", test.sql, err)
+		}
+		if got != test.want {
+			t.Fatalf("%s: ordered=%t, want %t", test.sql, got, test.want)
+		}
+	}
+}
+
+func TestConsumeQueryChecksumDistinguishesNullEmptyAndOrdering(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT null_value")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(nil))
+	_, nullChecksum, err := consumeQuery(context.Background(), db, "SELECT null_value", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT empty_value")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(""))
+	_, emptyChecksum, err := consumeQuery(context.Background(), db, "SELECT empty_value", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nullChecksum == emptyChecksum {
+		t.Fatal("NULL and empty string produced the same checksum")
+	}
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT ordered_a")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow("a").AddRow("b"))
+	_, orderedA, err := consumeQuery(context.Background(), db, "SELECT ordered_a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT ordered_b")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow("b").AddRow("a"))
+	_, orderedB, err := consumeQuery(context.Background(), db, "SELECT ordered_b", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orderedA == orderedB {
+		t.Fatal("explicitly ordered result checksum ignored row order")
+	}
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT unordered_a")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow("a").AddRow("b"))
+	_, unorderedA, err := consumeQuery(context.Background(), db, "SELECT unordered_a", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT unordered_b")).
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow("b").AddRow("a"))
+	_, unorderedB, err := consumeQuery(context.Background(), db, "SELECT unordered_b", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unorderedA != unorderedB {
+		t.Fatal("unordered result checksum changed with row order")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplayFixtureOmitsSamplesAndReplaysDeterministically(t *testing.T) {
+	info := replayTestTableInfo()
+	caseDef := benchCase{
+		ID: "REPLAY-S1", Title: "single table", Tags: []string{"filter", "index", "select"}, Tables: []string{"gc_users"},
+		SQL:              "SELECT id FROM gc_users WHERE city = 'city_0042'",
+		CandidateIndexes: []benchIndex{{Table: "gc_users", Name: "idx_replay_city", Columns: []string{"city"}}},
+	}
+	infos := map[string]*gunyudb.TableInfo{"gc_users": info}
+	tables, candidates, err := captureReplayInputs(caseDef, infos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforePlan, afterPlan, err := optimizeReplayPlans(context.Background(), replayFixture{
+		Version: replayFixtureVersion, Case: caseDef, Tables: tables, Candidates: candidates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := rawFromEstimate(beforePlan), rawFromEstimate(afterPlan)
+	result := caseResult{
+		Case: caseDef,
+		MySQLBefore: mysqlPlan{QueryCost: before.TotalCost, Accesses: []explainAccess{{Table: "gc_users", AccessType: "ALL"}},
+			Raw: map[string]any{"attached_condition": "`TEST_SCHEMA`.`gc_users`.`city` = 'city_0042'"}},
+		MySQLAfter: mysqlPlan{QueryCost: after.TotalCost, Accesses: []explainAccess{{Table: "gc_users", AccessType: "ref", Key: "idx_replay_city"}},
+			UsedKeys: []string{"idx_replay_city"}},
+		InternalBaselineRaw: before, InternalCandidateRaw: after,
+		DirectionMatch: true, IndexUsageMatch: true, OutputRowsEqual: before.OutputRows == after.OutputRows,
+		InternalUsedCandidates: []string{"gc_users.idx_replay_city"},
+		replayTables:           tables, replayCandidates: candidates,
+	}
+	fixture, err := buildReplayFixture(context.Background(), environment{Schema: "test_schema", MySQL: "8.0.45", VCSRevision: "test"}, result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	if err := writeReplayFixture(directory, fixture); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, caseDef.ID+".json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "SECRET_RAW_SAMPLE") {
+		t.Fatal("raw sampled value leaked into replay fixture")
+	}
+	if strings.Contains(string(data), "test_schema") {
+		t.Fatal("schema name leaked into replay fixture")
+	}
+	loaded, err := loadReplayFixture(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := replayOneFixture(context.Background(), loaded)
+	if len(report.Errors) > 0 {
+		t.Fatalf("replay errors: %v", report.Errors)
+	}
+}
+
+func TestReplayFixtureExpectationsUseSerializedStatistics(t *testing.T) {
+	info := offlineP0TableInfos()["gc_orders"]
+	createdAt := info.Stats.GetColumnStats("created_at")
+	createdAt.MinValue = []byte("2024-01-01 00:00:00")
+	createdAt.MaxValue = []byte("2024-12-31 23:59:59")
+	caseDef := benchCase{
+		ID: "REPLAY-RANGE", Title: "range", Tags: []string{"filter", "index", "select"}, Tables: []string{"gc_orders"},
+		SQL:              "SELECT id FROM gc_orders WHERE created_at >= '2024-06-01'",
+		CandidateIndexes: []benchIndex{{Table: "gc_orders", Name: "idx_replay_created", Columns: []string{"created_at"}}},
+	}
+	tables, candidates, err := captureReplayInputs(caseDef, map[string]*gunyudb.TableInfo{"gc_orders": info})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after, err := optimizeReplayPlans(context.Background(), replayFixture{
+		Version: replayFixtureVersion, Case: caseDef, Tables: tables, Candidates: candidates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := buildReplayFixture(context.Background(), environment{Schema: "test_schema", MySQL: "8.0.45"}, caseResult{
+		Case:        caseDef,
+		MySQLBefore: mysqlPlan{QueryCost: before.TotalCost, Accesses: []explainAccess{{Table: "gc_orders", AccessType: "ALL"}}},
+		MySQLAfter: mysqlPlan{QueryCost: after.TotalCost, Accesses: []explainAccess{{
+			Table: "gc_orders", AccessType: "range", Key: "idx_replay_created",
+		}}},
+		replayTables: tables, replayCandidates: candidates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serialized replayFixture
+	if err := json.Unmarshal(data, &serialized); err != nil {
+		t.Fatal(err)
+	}
+	if report := replayOneFixture(context.Background(), serialized); len(report.Errors) > 0 {
+		t.Fatalf("serialized replay errors: %v", report.Errors)
+	}
+}
+
+func TestRecordedReplayFixtures(t *testing.T) {
+	cases, err := loadCases(canonicalWorkloadFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := filepath.Glob("../workloads/fixtures/*/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != len(cases) {
+		t.Fatalf("recorded replay fixture count=%d, want one for each of %d canonical cases", len(paths), len(cases))
+	}
+	wantCases := make(map[string]benchCase, len(cases))
+	for _, caseDef := range cases {
+		wantCases[caseDef.ID] = caseDef
+	}
+	seenCases := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		path := path
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			fixture, err := loadReplayFixture(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := replayOneFixture(context.Background(), fixture)
+			if len(report.Errors) > 0 {
+				t.Fatalf("%s: %v", report.CaseID, report.Errors)
+			}
+			wantCase, ok := wantCases[fixture.Case.ID]
+			if !ok {
+				t.Fatalf("fixture case %s is not in the canonical regression suite", fixture.Case.ID)
+			}
+			if fixture.Case.ID != wantCase.ID || fixture.Case.SQL != wantCase.SQL ||
+				!equalStrings(fixture.Case.Tables, wantCase.Tables) ||
+				!equalCandidateIndexes(fixture.Case.CandidateIndexes, wantCase.CandidateIndexes) {
+				t.Fatalf("fixture case %s does not match its canonical SQL and candidate indexes", fixture.Case.ID)
+			}
+			if seenCases[fixture.Case.ID] {
+				t.Fatalf("duplicate fixture for canonical case %s", fixture.Case.ID)
+			}
+			seenCases[fixture.Case.ID] = true
+		})
+	}
+	for id := range wantCases {
+		if !seenCases[id] {
+			t.Errorf("canonical case %s has no recorded replay fixture", id)
+		}
+	}
+}
+
+func TestCalibratedReplayCostsStayWithinMySQLTolerance(t *testing.T) {
+	const maxCostErrorPct = 30.0
+	caseIDs := []string{
+		"GC-J1-01",
+		"GC-J1-02",
+		"GC-J2-01",
+		"GC-J3-01",
+		"GC-Q1-01",
+		"GC-S2-01",
+		"GC-S3-01",
+		"GCX-CTE-01",
+		"GCX-CTE-03",
+		"GCX-JS-01",
+		"GCX-JS-03",
+		"GCX-JS-04",
+		"GCX-O-02",
+		"GCX-SG-01",
+		"GCX-SG-02",
+		"GCX-SG-03",
+		"GCX-SG-04",
+		"GCX-UNION-01",
+		"GCX-WIN-01",
+	}
+	for _, caseID := range caseIDs {
+		caseID := caseID
+		t.Run(caseID, func(t *testing.T) {
+			fixture, err := loadReplayFixture("../workloads/fixtures/mysql-8.0.45/" + caseID + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := replayOneFixture(context.Background(), fixture)
+			if len(report.Errors) > 0 {
+				t.Fatalf("%s: %v", report.CaseID, report.Errors)
+			}
+
+			comparisons := []struct {
+				name    string
+				project float64
+				mysql   float64
+			}{
+				{name: "before", project: report.Result.InternalBaselineRaw.TotalCost, mysql: fixture.MySQLBefore.QueryCost},
+				{name: "after", project: report.Result.InternalCandidateRaw.TotalCost, mysql: fixture.MySQLAfter.QueryCost},
+			}
+			for _, comparison := range comparisons {
+				if drift := ratioError(comparison.project, comparison.mysql); drift > maxCostErrorPct {
+					t.Errorf("%s cost drift %.2f%% exceeds %.2f%%: project=%.2f mysql=%.2f",
+						comparison.name, drift, maxCostErrorPct, comparison.project, comparison.mysql)
+				}
+			}
+		})
+	}
+}

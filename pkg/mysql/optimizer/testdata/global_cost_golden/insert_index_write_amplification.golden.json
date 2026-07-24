@@ -1,0 +1,90 @@
+{
+  "format_version": 1,
+  "case": "insert_index_write_amplification",
+  "before": {
+    "plan_digest": "f837759ea4cd5ce6",
+    "startup_cost": 1.5,
+    "total_cost": 1.5,
+    "output_rows": 2,
+    "rows_examined": 0,
+    "confidence": 0.6,
+    "used_indexes": [],
+    "warnings": [
+      "DML write cost uses page, index-height, locking, and logging heuristics"
+    ],
+    "root": {
+      "operator": "INSERT",
+      "startup_cost": 1.5,
+      "run_cost": 0,
+      "total_cost": 1.5,
+      "output_rows": 2,
+      "cost_rows": 0,
+      "rows_examined": 0,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "affected_rows": 2,
+        "maintained_indexes": 0,
+        "read_cost": 0,
+        "table": "orders",
+        "target_writes": [
+          {
+            "affected_rows": 2,
+            "alias": "orders",
+            "maintained_indexes": 0,
+            "table": "orders",
+            "unique_checks": 0,
+            "write_cost": 1.5
+          }
+        ],
+        "unique_checks": 0,
+        "write_cost": 1.5
+      }
+    }
+  },
+  "after": {
+    "plan_digest": "f837759ea4cd5ce6",
+    "startup_cost": 3.3,
+    "total_cost": 3.3,
+    "output_rows": 2,
+    "rows_examined": 0,
+    "confidence": 0.6,
+    "used_indexes": [],
+    "warnings": [
+      "DML write cost uses page, index-height, locking, and logging heuristics"
+    ],
+    "root": {
+      "operator": "INSERT",
+      "startup_cost": 3.3,
+      "run_cost": 0,
+      "total_cost": 3.3,
+      "output_rows": 2,
+      "cost_rows": 0,
+      "rows_examined": 0,
+      "row_width": 0,
+      "pipeline": false,
+      "properties": {},
+      "used_indexes": [],
+      "details": {
+        "affected_rows": 2,
+        "maintained_indexes": 1,
+        "read_cost": 0,
+        "table": "orders",
+        "target_writes": [
+          {
+            "affected_rows": 2,
+            "alias": "orders",
+            "maintained_indexes": 1,
+            "table": "orders",
+            "unique_checks": 0,
+            "write_cost": 3.3
+          }
+        ],
+        "unique_checks": 0,
+        "write_cost": 3.3
+      }
+    }
+  }
+}

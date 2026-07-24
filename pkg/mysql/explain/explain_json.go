@@ -138,6 +138,11 @@ type ExplainJsonTableAccess struct {
 	// 被访问的表的名称，可能是实体表、临时表或子查询结果
 	TableName string `json:"table_name"`
 
+	// Partitions lists the exact partition/subpartition names selected by the
+	// native optimizer. Partition pruning is independent of hypothetical
+	// secondary indexes, so whole-query what-if evaluation can safely reuse this set.
+	Partitions []string `json:"partitions,omitempty"`
+
 	// AccessType 访问类型
 	// 表示访问表的方式，常见值：
 	// - ALL: 全表扫描

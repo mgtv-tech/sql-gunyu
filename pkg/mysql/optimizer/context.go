@@ -12,7 +12,7 @@ import (
 )
 
 // AnalyzeContext 分析上下文，包含诊断所需的所有信息
-// 静态分析时 VTable/ExplainJSON/CurrentCost/DBCtx 为 nil
+// 静态分析时 VTable/ExplainJSON/NativeCost/DBCtx 为 nil
 // 动态分析时所有字段都有值
 type AnalyzeContext struct {
 	SQL      string           // 原始 SQL（始终有值）
@@ -26,7 +26,7 @@ type AnalyzeContext struct {
 	ExplainJSON  *explain.ExplainResult   // JSON EXPLAIN 结果
 	TableInfos   map[string]*db.TableInfo // 表信息 (lowercase table name -> info)
 	AllPhyTables []*explain.VirtualTable  // 所有物理表
-	CurrentCost  *cost.QueryCost          // 当前代价估算
+	NativeCost   *cost.QueryCost          // MySQL EXPLAIN 原生代价摘要
 	DBCtx        *db.DBContext            // 数据库上下文
 	CTE          *CTESemantics            // CTE 归一化语义缓存
 
@@ -222,22 +222,4 @@ func (p *dbTableInfoProvider) getBaseTableInfo(schema, tableName string) *db.Tab
 
 func tableInfoToColumns(info *db.TableInfo) []string {
 	return info.GetColumnNames()
-}
-
-// costSnapshotFromQueryCost 从 QueryCost 构建 CostSnapshot
-func costSnapshotFromQueryCost(qc *cost.QueryCost) *CostSnapshot {
-	if qc == nil {
-		return nil
-	}
-	return &CostSnapshot{
-		TotalCost:    qc.TotalCost,
-		IOCost:       qc.IOCost,
-		CPUCost:      qc.CPUCost,
-		Rows:         qc.EstimatedRows,
-		Filtered:     qc.Filtered,
-		AccessMethod: string(qc.AccessMethod),
-		IndexUsed:    qc.IndexUsed,
-		NeedsSorting: qc.NeedsSorting,
-		SortCost:     qc.SortCost,
-	}
 }

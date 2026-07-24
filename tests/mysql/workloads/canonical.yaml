@@ -1,0 +1,1357 @@
+version: 1
+cases:
+    - id: GC-S1-01
+      title: High-selectivity equality
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_users
+      sql: SELECT id, name FROM gc_users WHERE city = 'city_0042'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_s1_01_city
+          columns:
+            - city
+    - id: GC-S1-02
+      title: Low-selectivity equality
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_users
+      sql: SELECT id, name FROM gc_users WHERE status = 1
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_s1_02_status
+          columns:
+            - status
+    - id: GC-S2-01
+      title: Range predicate
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, user_id, amount FROM gc_orders WHERE created_at >= '2024-06-01' AND created_at < '2024-06-02'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_s2_01_created_at
+          columns:
+            - created_at
+    - id: GC-S3-01
+      title: Equality plus range
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, amount FROM gc_orders WHERE status = 'PAID' AND created_at >= '2024-06-01' AND created_at < '2024-07-01'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_s3_01_status_created_at
+          columns:
+            - status
+            - created_at
+    - id: GC-S4-01
+      title: Covering index
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT user_id, created_at FROM gc_orders WHERE user_id = 10001
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_s4_01_user_id_created_at
+          columns:
+            - user_id
+            - created_at
+    - id: GC-S5-01
+      title: Filter plus ordering plus LIMIT
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, created_at FROM gc_orders WHERE status = 'PAID' ORDER BY created_at DESC LIMIT 100
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_s5_01_status_created_at
+          columns:
+            - status
+            - created_at
+    - id: GC-S6-01
+      title: Large OFFSET
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, created_at FROM gc_orders WHERE status = 'PAID' ORDER BY created_at DESC LIMIT 100 OFFSET 20000
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_s6_01_status_created_at
+          columns:
+            - status
+            - created_at
+    - id: GC-J1-01
+      title: Two-table JOIN lookup
+      tags:
+        - filter
+        - index
+        - join
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+      sql: SELECT u.id, o.id, o.amount FROM gc_users u JOIN gc_orders o ON o.user_id = u.id WHERE u.city = 'city_0042'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_j1_01_city
+          columns:
+            - city
+        - table: gc_orders
+          name: idx_gc_j1_01_user_id
+          columns:
+            - user_id
+    - id: GC-J1-02
+      title: JOIN filter composite index
+      tags:
+        - filter
+        - index
+        - join
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+      sql: SELECT u.id, o.id FROM gc_users u JOIN gc_orders o ON o.user_id = u.id WHERE o.status = 'PAID' AND o.created_at >= '2024-06-01'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_j1_02_status_created_at_user_id
+          columns:
+            - status
+            - created_at
+            - user_id
+    - id: GC-J2-01
+      title: Three-table JOIN reorder
+      tags:
+        - filter
+        - index
+        - join
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: SELECT u.id, o.id, l.id FROM gc_users u JOIN gc_orders o ON o.user_id = u.id JOIN gc_logs l ON l.user_id = u.id WHERE u.city = 'city_0042' AND o.status = 'PAID' AND l.level = 'ERROR'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_j2_01_city
+          columns:
+            - city
+        - table: gc_orders
+          name: idx_gc_j2_01_user_id_status
+          columns:
+            - user_id
+            - status
+        - table: gc_logs
+          name: idx_gc_j2_01_user_id_level
+          columns:
+            - user_id
+            - level
+    - id: GC-J3-01
+      title: LEFT JOIN
+      tags:
+        - filter
+        - index
+        - join
+        - outer-join
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+      sql: SELECT u.id, o.id FROM gc_users u LEFT JOIN gc_orders o ON o.user_id = u.id AND o.status = 'PAID' WHERE u.city = 'city_0042'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_j3_01_city
+          columns:
+            - city
+        - table: gc_orders
+          name: idx_gc_j3_01_user_id_status
+          columns:
+            - user_id
+            - status
+    - id: GC-Q1-01
+      title: Uncorrelated IN
+      tags:
+        - filter
+        - index
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+      sql: SELECT id, name FROM gc_users WHERE id IN (SELECT user_id FROM gc_orders WHERE status = 'PAID' AND amount >= 9000)
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_q1_01_status_amount_user_id
+          columns:
+            - status
+            - amount
+            - user_id
+    - id: GC-Q2-01
+      title: Correlated EXISTS
+      tags:
+        - filter
+        - index
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+      sql: SELECT u.id, u.name FROM gc_users u WHERE EXISTS (SELECT 1 FROM gc_orders o WHERE o.user_id = u.id AND o.status = 'PAID')
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_q2_01_user_id_status
+          columns:
+            - user_id
+            - status
+    - id: GC-C1-01
+      title: Shared CTE
+      tags:
+        - cte
+        - filter
+        - index
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+      sql: WITH paid AS (SELECT user_id, amount FROM gc_orders WHERE status = 'PAID') SELECT u.id, (SELECT COUNT(*) FROM paid p1 WHERE p1.user_id = u.id) AS order_count, (SELECT SUM(amount) FROM paid p2 WHERE p2.user_id = u.id) AS total_amount FROM gc_users u WHERE u.city = 'city_0042'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_c1_01_city
+          columns:
+            - city
+        - table: gc_orders
+          name: idx_gc_c1_01_status_user_id_amount
+          columns:
+            - status
+            - user_id
+            - amount
+    - id: GC-O1-01
+      title: UNION DISTINCT
+      tags:
+        - filter
+        - index
+        - select
+        - set-operation
+        - subquery
+      tables:
+        - gc_orders
+        - gc_logs
+      sql: SELECT user_id FROM gc_orders WHERE status = 'PAID' UNION SELECT user_id FROM gc_logs WHERE level = 'ERROR'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_o1_01_status_user_id
+          columns:
+            - status
+            - user_id
+        - table: gc_logs
+          name: idx_gc_o1_01_level_user_id
+          columns:
+            - level
+            - user_id
+    - id: GC-W1-01
+      title: Window function
+      tags:
+        - filter
+        - index
+        - ordering
+        - select
+        - window
+      tables:
+        - gc_orders
+      sql: SELECT user_id, created_at, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC) AS rn FROM gc_orders WHERE status = 'PAID'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_w1_01_status_user_id_created_at
+          columns:
+            - status
+            - user_id
+            - created_at
+    - id: GCX-SG-01
+      title: Complex aggregation HAVING ORDER
+      tags:
+        - aggregation
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT user_id, COUNT(*) AS cnt, SUM(amount) AS total_amount FROM gc_orders WHERE status = 'PAID' AND created_at >= '2024-01-01' GROUP BY user_id HAVING total_amount > 20000 ORDER BY total_amount DESC LIMIT 200
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_sg_01_status_created_user_amount
+          columns:
+            - status
+            - created_at
+            - user_id
+            - amount
+    - id: GCX-JS-01
+      title: JOIN correlated EXISTS ordering
+      tags:
+        - filter
+        - index
+        - join
+        - limit
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT u.id, u.city, o.id, o.amount FROM gc_users u JOIN gc_orders o ON o.user_id = u.id WHERE u.status = 1
+          AND o.status = 'PAID'
+          AND o.created_at >= '2024-03-01'
+          AND o.created_at < '2024-09-01'
+          AND EXISTS (
+            SELECT 1 FROM gc_logs l
+            WHERE l.user_id = u.id
+              AND l.level = 'ERROR'
+              AND l.created_at >= o.created_at
+          )
+        ORDER BY o.created_at DESC LIMIT 300
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_js_01_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_js_01_status_created_user
+          columns:
+            - status
+            - created_at
+            - user_id
+        - table: gc_logs
+          name: idx_gc_x_js_01_user_level_created
+          columns:
+            - user_id
+            - level
+            - created_at
+    - id: GCX-CTE-01
+      title: Two CTE JOIN aggregation
+      tags:
+        - aggregation
+        - cte
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        WITH recent_paid AS (
+          SELECT user_id, id, amount, created_at
+          FROM gc_orders
+          WHERE status = 'PAID' AND created_at >= '2024-05-01'
+        ), error_users AS (
+          SELECT user_id
+          FROM gc_logs
+          WHERE level = 'ERROR' AND created_at >= '2024-05-01'
+        ) SELECT u.city,
+               COUNT(DISTINCT recent_paid.id) AS cnt,
+               SUM(recent_paid.amount) AS total_amount
+        FROM gc_users u JOIN recent_paid ON recent_paid.user_id = u.id JOIN error_users ON error_users.user_id = u.id WHERE u.status = 1 GROUP BY u.city HAVING cnt > 10 ORDER BY total_amount DESC LIMIT 50
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_cte_01_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_cte_01_status_created_user_amount
+          columns:
+            - status
+            - created_at
+            - user_id
+            - amount
+        - table: gc_logs
+          name: idx_gc_x_cte_01_level_created_user
+          columns:
+            - level
+            - created_at
+            - user_id
+    - id: GCX-WIN-01
+      title: JOIN window function TopN
+      tags:
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - select
+        - window
+      tables:
+        - gc_users
+        - gc_orders
+      sql: |-
+        SELECT u.city, o.user_id, o.created_at, o.amount,
+               ROW_NUMBER() OVER (
+                 PARTITION BY u.city
+                 ORDER BY o.amount DESC, o.created_at DESC
+               ) AS rn
+        FROM gc_orders o JOIN gc_users u ON u.id = o.user_id WHERE o.status = 'PAID' AND u.status = 1 ORDER BY u.city, rn LIMIT 500
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_win_01_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_win_01_status_user_amount_created
+          columns:
+            - status
+            - user_id
+            - amount
+            - created_at
+    - id: GCX-UNION-01
+      title: UNION DISTINCT two JOINs
+      tags:
+        - filter
+        - index
+        - join
+        - select
+        - set-operation
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: SELECT u.id AS user_id, o.id AS event_id, 'order' AS src FROM gc_users u JOIN gc_orders o ON o.user_id = u.id WHERE u.city = 'city_0042' AND o.status = 'PAID' UNION DISTINCT SELECT u.id, l.id, 'log' AS src FROM gc_users u JOIN gc_logs l ON l.user_id = u.id WHERE u.city = 'city_0042' AND l.level = 'ERROR'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_union_01_city_id
+          columns:
+            - city
+            - id
+        - table: gc_orders
+          name: idx_gc_x_union_01_user_status
+          columns:
+            - user_id
+            - status
+        - table: gc_logs
+          name: idx_gc_x_union_01_user_level
+          columns:
+            - user_id
+            - level
+    - id: GCX-ANTI-01
+      title: EXISTS plus NOT EXISTS
+      tags:
+        - anti-join
+        - filter
+        - index
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT u.id, u.name FROM gc_users u WHERE u.status = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM gc_logs l
+            WHERE l.user_id = u.id
+              AND l.level = 'ERROR'
+              AND l.created_at >= '2024-06-01'
+          )
+          AND EXISTS (
+            SELECT 1 FROM gc_orders o
+            WHERE o.user_id = u.id
+              AND o.status = 'PAID'
+              AND o.amount >= 5000
+          )
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_anti_01_status_id
+          columns:
+            - status
+            - id
+        - table: gc_logs
+          name: idx_gc_x_anti_01_user_level_created
+          columns:
+            - user_id
+            - level
+            - created_at
+        - table: gc_orders
+          name: idx_gc_x_anti_01_user_status_amount
+          columns:
+            - user_id
+            - status
+            - amount
+    - id: GCX-SG-02
+      title: Multi-column grouping date expression HAVING double sort
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT status,
+               DATE(created_at) AS order_date,
+               COUNT(*) AS cnt,
+               AVG(amount) AS avg_amount
+        FROM gc_orders WHERE created_at >= '2024-03-01'
+          AND created_at < '2024-09-01'
+        GROUP BY status, DATE(created_at) HAVING cnt >= 100 ORDER BY order_date DESC, avg_amount DESC LIMIT 120
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_sg_02_created_status_amount
+          columns:
+            - created_at
+            - status
+            - amount
+    - id: GCX-SG-03
+      title: Wide-column filter multi-column grouping aggregate ordering
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_users
+      sql: |-
+        SELECT u.city,
+               u.status,
+               COUNT(*) AS user_count,
+               MAX(u.created_at) AS last_user_created
+        FROM gc_users u WHERE u.bio LIKE 'bio_%'
+          AND u.created_at >= '2023-01-01'
+        GROUP BY u.city, u.status HAVING user_count > 20 ORDER BY user_count DESC, last_user_created DESC LIMIT 100
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_sg_03_created_city_status
+          columns:
+            - created_at
+            - city
+            - status
+    - id: GCX-SG-04
+      title: Log filter grouping MIN MAX TopN
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_logs
+      sql: |-
+        SELECT user_id,
+               COUNT(*) AS error_count,
+               MIN(created_at) AS first_error_at,
+               MAX(created_at) AS last_error_at
+        FROM gc_logs WHERE level = 'ERROR'
+          AND created_at >= '2024-01-01'
+        GROUP BY user_id HAVING error_count >= 2 ORDER BY last_error_at DESC LIMIT 300
+      candidate_indexes:
+        - table: gc_logs
+          name: idx_gc_x_sg_04_level_created_user
+          columns:
+            - level
+            - created_at
+            - user_id
+    - id: GCX-JS-02
+      title: Three-table JOIN multiple DISTINCT aggregates HAVING
+      tags:
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT u.city,
+               COUNT(DISTINCT o.id) AS paid_orders,
+               COUNT(DISTINCT l.id) AS error_logs,
+               SUM(o.amount) AS total_amount
+        FROM gc_users u JOIN gc_orders o ON o.user_id = u.id JOIN gc_logs l ON l.user_id = u.id WHERE u.status = 1
+          AND o.status = 'PAID'
+          AND o.created_at >= '2024-04-01'
+          AND l.level = 'ERROR'
+          AND l.created_at >= '2024-04-01'
+        GROUP BY u.city HAVING paid_orders >= 10 AND error_logs >= 10 ORDER BY total_amount DESC LIMIT 80
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_js_02_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_js_02_user_status_created_amount
+          columns:
+            - user_id
+            - status
+            - created_at
+            - amount
+        - table: gc_logs
+          name: idx_gc_x_js_02_user_level_created
+          columns:
+            - user_id
+            - level
+            - created_at
+    - id: GCX-JS-03
+      title: LEFT JOIN anti condition aggregation
+      tags:
+        - index
+        - join
+        - limit
+        - ordering
+        - outer-join
+        - select
+      tables:
+        - gc_users
+        - gc_logs
+      sql: |-
+        SELECT u.city,
+               COUNT(*) AS users_without_recent_error,
+               AVG(u.age) AS avg_age
+        FROM gc_users u LEFT JOIN gc_logs l
+          ON l.user_id = u.id
+         AND l.level = 'ERROR'
+         AND l.created_at >= '2024-06-01'
+        WHERE u.status = 1
+          AND l.id IS NULL
+        GROUP BY u.city ORDER BY users_without_recent_error DESC LIMIT 100
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_js_03_status_id_city_age
+          columns:
+            - status
+            - id
+            - city
+            - age
+        - table: gc_logs
+          name: idx_gc_x_js_03_user_level_created
+          columns:
+            - user_id
+            - level
+            - created_at
+    - id: GCX-JS-04
+      title: JOIN IN subquery range filter ordering
+      tags:
+        - filter
+        - index
+        - join
+        - limit
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT u.id, u.name, o.id, o.amount FROM gc_users u JOIN gc_orders o ON o.user_id = u.id WHERE u.city IN ('city_0001', 'city_0042', 'city_0099')
+          AND o.status = 'PAID'
+          AND o.amount >= 5000
+          AND u.id IN (
+            SELECT l.user_id
+            FROM gc_logs l
+            WHERE l.level = 'ERROR'
+              AND l.created_at >= '2024-01-01'
+          )
+        ORDER BY o.amount DESC LIMIT 500
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_js_04_city_id_name
+          columns:
+            - city
+            - id
+            - name
+        - table: gc_orders
+          name: idx_gc_x_js_04_user_status_amount
+          columns:
+            - user_id
+            - status
+            - amount
+        - table: gc_logs
+          name: idx_gc_x_js_04_level_created_user
+          columns:
+            - level
+            - created_at
+            - user_id
+    - id: GCX-Q-02
+      title: Correlated scalar subquery aggregate ordering
+      tags:
+        - filter
+        - index
+        - limit
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+      sql: |-
+        SELECT u.id,
+               u.city,
+               (
+                 SELECT MAX(o.amount)
+                 FROM gc_orders o
+                 WHERE o.user_id = u.id
+                   AND o.status = 'PAID'
+               ) AS max_paid_amount
+        FROM gc_users u WHERE u.status = 1
+          AND u.city LIKE 'city_00%'
+        ORDER BY max_paid_amount DESC LIMIT 200
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_q_02_status_city_id
+          columns:
+            - status
+            - city
+            - id
+        - table: gc_orders
+          name: idx_gc_x_q_02_user_status_amount
+          columns:
+            - user_id
+            - status
+            - amount
+    - id: GCX-Q-03
+      title: IN aggregate subquery HAVING outer ordering
+      tags:
+        - aggregation
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+      sql: |-
+        SELECT u.id, u.name FROM gc_users u WHERE u.id IN (
+          SELECT o.user_id
+          FROM gc_orders o
+          WHERE o.status = 'PAID'
+            AND o.created_at >= '2024-01-01'
+          GROUP BY o.user_id
+          HAVING SUM(o.amount) >= 30000
+        ) ORDER BY u.created_at DESC LIMIT 300
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_q_03_status_created_user_amount
+          columns:
+            - status
+            - created_at
+            - user_id
+            - amount
+        - table: gc_users
+          name: idx_gc_x_q_03_id_created
+          columns:
+            - id
+            - created_at
+    - id: GCX-Q-04
+      title: Two-level correlated EXISTS cross-level correlation
+      tags:
+        - filter
+        - index
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT u.id, u.city FROM gc_users u WHERE u.status = 1
+          AND EXISTS (
+            SELECT 1
+            FROM gc_orders o
+            WHERE o.user_id = u.id
+              AND o.status = 'PAID'
+              AND o.created_at >= '2024-03-01'
+              AND EXISTS (
+                SELECT 1
+                FROM gc_logs l
+                WHERE l.user_id = o.user_id
+                  AND l.level = 'ERROR'
+                  AND l.created_at >= o.created_at
+              )
+          )
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_q_04_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_q_04_user_status_created
+          columns:
+            - user_id
+            - status
+            - created_at
+        - table: gc_logs
+          name: idx_gc_x_q_04_user_level_created
+          columns:
+            - user_id
+            - level
+            - created_at
+    - id: GCX-CTE-02
+      title: Shared CTE with three correlated scalar consumers
+      tags:
+        - cte
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+      sql: |-
+        WITH paid AS (
+          SELECT user_id, id, amount
+          FROM gc_orders
+          WHERE status = 'PAID'
+            AND created_at >= '2024-01-01'
+        ) SELECT u.id,
+               (SELECT COUNT(*) FROM paid p1 WHERE p1.user_id = u.id) AS order_count,
+               (SELECT SUM(amount) FROM paid p2 WHERE p2.user_id = u.id) AS total_amount,
+               (SELECT MAX(amount) FROM paid p3 WHERE p3.user_id = u.id) AS max_amount
+        FROM gc_users u WHERE u.city = 'city_0042' ORDER BY total_amount DESC LIMIT 100
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_cte_02_city_id
+          columns:
+            - city
+            - id
+        - table: gc_orders
+          name: idx_gc_x_cte_02_status_created_user_amount
+          columns:
+            - status
+            - created_at
+            - user_id
+            - amount
+    - id: GCX-CTE-03
+      title: Derived-table aggregation joined after HAVING
+      tags:
+        - aggregation
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_orders
+      sql: |-
+        SELECT u.city,
+               recent.user_id,
+               recent.total_amount,
+               recent.order_count
+        FROM gc_users u JOIN (
+          SELECT user_id,
+                 SUM(amount) AS total_amount,
+                 COUNT(*) AS order_count
+          FROM gc_orders
+          WHERE status = 'PAID'
+            AND created_at >= '2024-01-01'
+          GROUP BY user_id
+          HAVING order_count >= 2
+        ) recent ON recent.user_id = u.id WHERE u.status = 1 ORDER BY recent.total_amount DESC LIMIT 200
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_cte_03_status_id_city
+          columns:
+            - status
+            - id
+            - city
+        - table: gc_orders
+          name: idx_gc_x_cte_03_status_created_user_amount
+          columns:
+            - status
+            - created_at
+            - user_id
+            - amount
+    - id: GCX-O-02
+      title: UNION ALL derived table outer aggregation HAVING
+      tags:
+        - aggregation
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+        - set-operation
+        - subquery
+      tables:
+        - gc_orders
+        - gc_logs
+      sql: |-
+        SELECT user_id, COUNT(*) AS event_count FROM (
+          SELECT user_id
+          FROM gc_orders
+          WHERE status = 'PAID' AND created_at >= '2024-01-01'
+          UNION ALL
+          SELECT user_id
+          FROM gc_logs
+          WHERE level = 'ERROR' AND created_at >= '2024-01-01'
+        ) events GROUP BY user_id HAVING event_count >= 3 ORDER BY event_count DESC LIMIT 300
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_o_02_status_created_user
+          columns:
+            - status
+            - created_at
+            - user_id
+        - table: gc_logs
+          name: idx_gc_x_o_02_level_created_user
+          columns:
+            - level
+            - created_at
+            - user_id
+    - id: GCX-W-02
+      title: Window rolling aggregate range filter double sort
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+        - window
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT user_id,
+               created_at,
+               amount,
+               SUM(amount) OVER (
+                 PARTITION BY user_id
+                 ORDER BY created_at
+                 ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
+               ) AS rolling_amount
+        FROM gc_orders WHERE status = 'PAID'
+          AND created_at >= '2024-01-01'
+        ORDER BY user_id, created_at LIMIT 1000
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_w_02_status_user_created_amount
+          columns:
+            - status
+            - user_id
+            - created_at
+            - amount
+    - id: GCX-W-03
+      title: Window ranking derived table outer filter
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+        - subquery
+        - window
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT ranked.user_id, ranked.id, ranked.amount, ranked.rn FROM (
+          SELECT o.user_id,
+                 o.id,
+                 o.amount,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY o.user_id
+                   ORDER BY o.amount DESC, o.created_at DESC
+                 ) AS rn
+          FROM gc_orders o
+          WHERE o.status = 'PAID'
+            AND o.created_at >= '2024-01-01'
+        ) ranked WHERE ranked.rn <= 3 ORDER BY ranked.user_id, ranked.rn LIMIT 1000
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_w_03_status_user_amount_created
+          columns:
+            - status
+            - user_id
+            - amount
+            - created_at
+    - id: GCX-IM-01
+      title: OR predicates using index merge union
+      tags:
+        - filter
+        - index
+        - index-merge
+        - select
+      tables:
+        - gc_users
+      sql: SELECT id, name FROM gc_users WHERE city = 'city_0042' OR age = 30
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_im_01_city
+          columns:
+            - city
+        - table: gc_users
+          name: idx_gc_x_im_01_age
+          columns:
+            - age
+    - id: GCX-IM-02
+      title: Three-way index merge intersection
+      tags:
+        - filter
+        - index
+        - index-merge
+        - select
+      tables:
+        - gc_users
+      sql: SELECT id, name FROM gc_users WHERE city = 'city_0042' AND age = 30 AND status = 1
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_im_02_city
+          columns:
+            - city
+        - table: gc_users
+          name: idx_gc_x_im_02_age
+          columns:
+            - age
+    - id: GCX-PAGE-01
+      title: Keyset pagination with deterministic tie breaker
+      tags:
+        - filter
+        - index
+        - keyset-pagination
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT id, created_at FROM gc_orders
+        WHERE status = 'PAID'
+          AND (created_at < '2024-06-15 12:00:00'
+               OR (created_at = '2024-06-15 12:00:00' AND id < 100000))
+        ORDER BY created_at DESC, id DESC LIMIT 100
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_page_01_status_created_id
+          columns:
+            - status
+            - created_at
+            - id
+    - id: GCX-RJ-01
+      title: RIGHT JOIN preserved-side filtering
+      tags:
+        - filter
+        - index
+        - join
+        - outer-join
+        - select
+      tables:
+        - gc_orders
+        - gc_users
+      sql: |-
+        SELECT u.id, o.id FROM gc_orders o RIGHT JOIN gc_users u
+          ON o.user_id = u.id AND o.status = 'PAID'
+        WHERE u.city = 'city_0042'
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_rj_01_city
+          columns:
+            - city
+        - table: gc_orders
+          name: idx_gc_x_rj_01_user_status
+          columns:
+            - user_id
+            - status
+    - id: GCX-SELF-01
+      title: Self JOIN with alias-specific access paths
+      tags:
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - select
+        - self-join
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT recent.id, previous.id
+        FROM gc_orders recent JOIN gc_orders previous
+          ON previous.user_id = recent.user_id
+         AND previous.created_at < recent.created_at
+         AND previous.status = 'DONE'
+        WHERE recent.status = 'PAID'
+          AND recent.created_at >= '2024-06-01'
+        ORDER BY recent.created_at DESC LIMIT 200
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_self_01_status_created_user
+          columns:
+            - status
+            - created_at
+            - user_id
+        - table: gc_orders
+          name: idx_gc_x_self_01_user_status_created
+          columns:
+            - user_id
+            - status
+            - created_at
+    - id: GCX-DIST-01
+      title: DISTINCT ordering with LIMIT
+      tags:
+        - distinct
+        - filter
+        - index
+        - limit
+        - ordering
+        - select
+      tables:
+        - gc_users
+      sql: SELECT DISTINCT city FROM gc_users WHERE status = 1 ORDER BY city LIMIT 100
+      candidate_indexes:
+        - table: gc_users
+          name: idx_gc_x_dist_01_status_city
+          columns:
+            - status
+            - city
+    - id: GCX-DML-01
+      title: Bounded UPDATE with ordered range access
+      tags:
+        - dml
+        - filter
+        - index
+        - limit
+        - ordering
+        - update
+      tables:
+        - gc_orders
+      sql: |-
+        UPDATE gc_orders
+        SET note = CONCAT(note, '_reviewed')
+        WHERE status = 'NEW'
+          AND created_at >= '2024-06-01'
+          AND created_at < '2024-07-01'
+        ORDER BY created_at LIMIT 500
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_dml_01_status_created
+          columns:
+            - status
+            - created_at
+    - id: GCX-DML-02
+      title: Bounded DELETE with ordered range access
+      tags:
+        - delete
+        - dml
+        - filter
+        - index
+        - limit
+        - ordering
+      tables:
+        - gc_logs
+      sql: |-
+        DELETE FROM gc_logs
+        WHERE level = 'DEBUG'
+          AND created_at < '2024-02-01'
+        ORDER BY created_at LIMIT 500
+      candidate_indexes:
+        - table: gc_logs
+          name: idx_gc_x_dml_02_level_created
+          columns:
+            - level
+            - created_at
+    - id: GCX-NULL-01
+      title: NOT IN nullable subquery result
+      tags:
+        - anti-join
+        - filter
+        - index
+        - nullable
+        - select
+        - subquery
+      tables:
+        - gc_users
+        - gc_events
+      sql: |-
+        SELECT u.id, u.name FROM gc_users u
+        WHERE u.status = 1
+          AND u.id NOT IN (
+            SELECT e.user_id FROM gc_events e
+            WHERE e.event_type = 'PAID'
+              AND e.created_at >= '2024-06-01'
+          )
+      candidate_indexes:
+        - table: gc_events
+          name: idx_gc_x_null_01_type_created_user
+          columns:
+            - event_type
+            - created_at
+            - user_id
+    - id: GCX-PRED-01
+      title: Non-sargable date function predicate
+      tags:
+        - filter
+        - index
+        - non-sargable
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, user_id FROM gc_orders WHERE DATE(created_at) = '2024-06-01' AND status = 'PAID'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_pred_01_created_status
+          columns:
+            - created_at
+            - status
+    - id: GCX-PRED-02
+      title: Sargable half-open date range predicate
+      tags:
+        - filter
+        - index
+        - sargable
+        - select
+      tables:
+        - gc_orders
+      sql: SELECT id, user_id FROM gc_orders WHERE created_at >= '2024-06-01' AND created_at < '2024-06-02' AND status = 'PAID'
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_pred_02_created_status
+          columns:
+            - created_at
+            - status
+    - id: GCX-RANGE-01
+      title: Row constructor lexicographic range
+      tags:
+        - filter
+        - index
+        - limit
+        - ordering
+        - row-constructor
+        - select
+      tables:
+        - gc_orders
+      sql: |-
+        SELECT id, user_id, created_at FROM gc_orders
+        WHERE (created_at, id) > ('2024-06-01 12:00:00', 100000)
+        ORDER BY created_at, id LIMIT 200
+      candidate_indexes:
+        - table: gc_orders
+          name: idx_gc_x_range_01_created_id
+          columns:
+            - created_at
+            - id
+    - id: GCX-RCTE-01
+      title: Recursive event hierarchy traversal
+      tags:
+        - cte
+        - filter
+        - index
+        - join
+        - limit
+        - ordering
+        - recursive-cte
+        - select
+      tables:
+        - gc_events
+      sql: |-
+        WITH RECURSIVE event_chain AS (
+          SELECT id, user_id, parent_event_id, 1 AS depth
+          FROM gc_events
+          WHERE event_type = 'NEW' AND parent_event_id IS NULL
+          UNION ALL
+          SELECT e.id, e.user_id, e.parent_event_id, c.depth + 1
+          FROM event_chain c JOIN gc_events e ON e.parent_event_id = c.id
+          WHERE c.depth < 4
+        )
+        SELECT id, user_id, depth FROM event_chain
+        WHERE depth >= 2 ORDER BY user_id, id LIMIT 500
+      candidate_indexes:
+        - table: gc_events
+          name: idx_gc_x_rcte_01_type_parent_id_user
+          columns:
+            - event_type
+            - parent_event_id
+            - id
+            - user_id
+        - table: gc_events
+          name: idx_gc_x_rcte_01_parent_id_user
+          columns:
+            - parent_event_id
+            - id
+            - user_id
+    - id: GCX-JSON-01
+      title: Indexed JSON generated column range
+      tags:
+        - filter
+        - generated-column
+        - index
+        - json
+        - select
+      tables:
+        - gc_events
+      sql: |-
+        SELECT id, user_id, created_at FROM gc_events
+        WHERE priority = 'HIGH'
+          AND created_at >= '2024-06-01'
+          AND created_at < '2024-07-01'
+      candidate_indexes:
+        - table: gc_events
+          name: idx_gc_x_json_01_priority_created_user
+          columns:
+            - priority
+            - created_at
+            - user_id
+    - id: GCX-PART-01
+      title: Inferred RANGE partition pruning
+      tags:
+        - filter
+        - index
+        - partition
+        - select
+      tables:
+        - gc_events
+      sql: |-
+        SELECT id, user_id, created_at FROM gc_events
+        WHERE event_type = 'ERROR'
+          AND created_at >= '2024-04-01'
+          AND created_at < '2024-07-01'
+      candidate_indexes:
+        - table: gc_events
+          name: idx_gc_x_part_01_type_created_user
+          columns:
+            - event_type
+            - created_at
+            - user_id

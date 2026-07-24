@@ -961,6 +961,10 @@ func (b *VirtualTableBuilder) buildCTEDefinitions(with *parser.WithClause, paren
 		cteVt.IsRecursiveCTE = cte.IsRecursive || with.IsRecursive
 		cteVt.RealName = cte.Name
 
+		// Register before building the body so a recursive member can resolve a
+		// reference to the CTE currently being defined.
+		b.cteScope[cteName] = cteVt
+
 		// 递归构建 CTE 内部的查询
 		if cte.Query != nil && cte.Query.Query != nil {
 			switch q := cte.Query.Query.(type) {
@@ -983,8 +987,7 @@ func (b *VirtualTableBuilder) buildCTEDefinitions(with *parser.WithClause, paren
 			b.renameCTEColumns(cteVt, cte.ColNameList)
 		}
 
-		// 注册到作用域 & 挂载到父节点
-		b.cteScope[cteName] = cteVt
+		// 挂载到父节点
 		parent.CTEDefs = append(parent.CTEDefs, cteVt)
 	}
 }

@@ -1,0 +1,1238 @@
+package cost
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+)
+
+type joinMemoEntry struct {
+	plan       *PlanNode
+	confidence float64
+	warnings   []string
+}
+
+func (b *InternalWhatIfBackend) optimizeInnerJoin(ctx context.Context, query *LogicalQuery, design *PhysicalDesign,
+	options OptimizeOptions) (*QueryPlanEstimate, error) {
+	inline, err := b.optimizeInnerJoinWithCTEMode(ctx, query, design, nil, options)
+	if err != nil || inline == nil || !inline.Valid {
+		return inline, err
+	}
+	best := inline
+	for _, cte := range query.CTEs {
+		if cte == nil || cte.RefCount < 2 || cte.Definition == nil {
+			continue
+		}
+		producer, err := b.Optimize(ctx, cte.Definition, design, options)
+		if err != nil || producer == nil || !producer.Valid {
+			continue
+		}
+		candidate, err := b.optimizeInnerJoinWithCTEMode(ctx, query, design, map[string]*QueryPlanEstimate{strings.ToLower(cte.Name): producer}, options)
+		if err != nil || candidate == nil || !candidate.Valid {
+			continue
+		}
+		candidate.Root = b.wrapSharedCTEMaterialization(candidate.Root, producer, cte)
+		candidate.Confidence = minFloat(candidate.Confidence, producer.Confidence)
+		candidate.Warnings = uniqueCostStrings(append(candidate.Warnings, producer.Warnings...))
+		finalizePlanEstimate(candidate)
+		if candidate.TotalCost < best.TotalCost {
+			best = candidate
+		}
+	}
+	return best, nil
+}
+
+func (b *InternalWhatIfBackend) optimizeInnerJoinWithCTEMode(ctx context.Context, query *LogicalQuery,
+	design *PhysicalDesign, materialized map[string]*QueryPlanEstimate, options OptimizeOptions) (*QueryPlanEstimate, error) {
+	if query == nil || len(query.Tables) < 2 || len(query.Joins) == 0 {
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"INNER JOIN graph is empty"}}, nil
+	}
+	tableCount := len(query.Tables)
+	basePlans := make([]*joinMemoEntry, tableCount)
+	baseRows := make([]int64, tableCount)
+	baseCostRows := make([]int64, tableCount)
+	for _, table := range query.Tables {
+		entry, err := b.estimateJoinBaseTable(ctx, table, design, materialized, options)
+		if err != nil {
+			return nil, err
+		}
+		if entry == nil || entry.plan == nil {
+			return &QueryPlanEstimate{Valid: false, Unsupported: []string{fmt.Sprintf("could not estimate table %s", table.RealName)}}, nil
+		}
+		basePlans[table.ID] = entry
+		baseRows[table.ID] = entry.plan.OutputRows
+		baseCostRows[table.ID] = planCostRows(entry.plan)
+	}
+
+	subsetRows, cardinalityConfidence, cardinalityWarnings := b.cachedJoinSubsetRows(query, baseRows)
+	subsetCostRows, _, _ := b.cachedJoinSubsetRows(query, baseCostRows)
+	memo := make(map[int][]*joinMemoEntry, 1<<tableCount)
+	for _, table := range query.Tables {
+		mask := 1 << table.ID
+		memo[mask] = []*joinMemoEntry{basePlans[table.ID]}
+	}
+
+	fullMask := (1 << tableCount) - 1
+	for size := 2; size <= tableCount; size++ {
+		for mask := 1; mask <= fullMask; mask++ {
+			if bitsSet(mask) != size {
+				continue
+			}
+			var frontier []*joinMemoEntry
+			for _, innerTable := range query.Tables {
+				innerBit := 1 << innerTable.ID
+				if mask&innerBit == 0 {
+					continue
+				}
+				outerMask := mask &^ innerBit
+				outers := memo[outerMask]
+				if len(outers) == 0 {
+					continue
+				}
+				predicates := connectingJoinPredicates(query.Joins, outerMask, innerTable.ID)
+				if len(predicates) == 0 {
+					continue
+				}
+				for _, outer := range outers {
+					if outer == nil || outer.plan == nil {
+						continue
+					}
+					lookup, lookupConfidence, lookupWarnings := b.parameterizedLookupPlan(innerTable, predicates, design,
+						basePlans[innerTable.ID].plan, options)
+					joinCostRows := parameterizedJoinCostRows(outer.plan, lookup, subsetCostRows[mask])
+					nestedLoop := buildNestedLoopPlan(outer.plan, lookup, subsetRows[mask], joinCostRows, predicates)
+					nlEntry := &joinMemoEntry{
+						plan:       nestedLoop,
+						confidence: minFloat(outer.confidence, lookupConfidence, cardinalityConfidence),
+						warnings:   uniqueCostStrings(append(append(append([]string(nil), outer.warnings...), lookupWarnings...), cardinalityWarnings...)),
+					}
+					frontier = addJoinMemoCandidate(frontier, nlEntry)
+
+					if bka := b.buildBatchedKeyAccessPlan(outer.plan, lookup, innerTable,
+						subsetRows[mask], joinCostRows, predicates, options); bka != nil {
+						bkaEntry := &joinMemoEntry{
+							plan:       bka,
+							confidence: minFloat(outer.confidence, lookupConfidence, cardinalityConfidence, 0.72),
+							warnings:   uniqueCostStrings(append(append(append([]string(nil), outer.warnings...), lookupWarnings...), cardinalityWarnings...)),
+						}
+						frontier = addJoinMemoCandidate(frontier, bkaEntry)
+					}
+
+					if hasEquiJoinPredicate(predicates) {
+						hashJoin := b.buildHashJoinPlan(outer.plan, basePlans[innerTable.ID].plan,
+							subsetRows[mask], subsetCostRows[mask], predicates)
+						hashEntry := &joinMemoEntry{
+							plan:       hashJoin,
+							confidence: minFloat(outer.confidence, basePlans[innerTable.ID].confidence, cardinalityConfidence),
+							warnings:   uniqueCostStrings(append(append(append([]string(nil), outer.warnings...), basePlans[innerTable.ID].warnings...), cardinalityWarnings...)),
+						}
+						frontier = addJoinMemoCandidate(frontier, hashEntry)
+					}
+				}
+			}
+			if len(frontier) > 0 {
+				memo[mask] = frontier
+			}
+		}
+	}
+
+	best, root := b.cheapestJoinMemoEntryWithRootOperatorsAndOptions(query, memo[fullMask], design, options)
+	if best == nil || best.plan == nil {
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"no connected INNER JOIN plan could be constructed"}}, nil
+	}
+	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: best.confidence, Warnings: best.warnings}
+	finalizePlanEstimate(estimate)
+	return estimate, nil
+}
+
+func addJoinMemoCandidate(frontier []*joinMemoEntry, candidate *joinMemoEntry) []*joinMemoEntry {
+	if candidate == nil || candidate.plan == nil {
+		return frontier
+	}
+	candidateRows := planCostRows(candidate.plan)
+	kept := frontier[:0]
+	for _, existing := range frontier {
+		if existing == nil || existing.plan == nil {
+			continue
+		}
+		existingRows := planCostRows(existing.plan)
+		if existing.plan.TotalCost <= candidate.plan.TotalCost && existingRows <= candidateRows {
+			return frontier
+		}
+		if candidate.plan.TotalCost <= existing.plan.TotalCost && candidateRows <= existingRows {
+			continue
+		}
+		kept = append(kept, existing)
+	}
+	return append(kept, candidate)
+}
+
+func (b *InternalWhatIfBackend) cheapestJoinMemoEntryWithRootOperators(query *LogicalQuery,
+	entries []*joinMemoEntry, design *PhysicalDesign) (*joinMemoEntry, *PlanNode) {
+	return b.cheapestJoinMemoEntryWithRootOperatorsAndOptions(query, entries, design, DefaultGlobalOptimizeOptions())
+}
+
+func (b *InternalWhatIfBackend) cheapestJoinMemoEntryWithRootOperatorsAndOptions(query *LogicalQuery,
+	entries []*joinMemoEntry, design *PhysicalDesign, options OptimizeOptions) (*joinMemoEntry, *PlanNode) {
+	var best *joinMemoEntry
+	var bestRoot *PlanNode
+	for _, entry := range entries {
+		if entry == nil || entry.plan == nil {
+			continue
+		}
+		root := b.applyJoinRootOperatorsWithOptions(query, entry.plan, design, options)
+		if bestRoot == nil || root.TotalCost < bestRoot.TotalCost {
+			best, bestRoot = entry, root
+		}
+	}
+	return best, bestRoot
+}
+
+func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table *LogicalTable,
+	design *PhysicalDesign, materialized map[string]*QueryPlanEstimate,
+	options OptimizeOptions) (*joinMemoEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if table.SourceQuery != nil {
+		if table.DerivedName != "" {
+			return b.estimateDerivedRelation(ctx, table, design, options)
+		}
+		if producer := materialized[strings.ToLower(table.CTEName)]; producer != nil {
+			model := NewCostContext(b.DBCtx).Cost
+			readCost := float64(producer.OutputRows) * model.MemoryTempTableRowCost
+			plan := &PlanNode{
+				Operator:     PlanTableScan,
+				RunCost:      readCost,
+				TotalCost:    readCost,
+				OutputRows:   producer.OutputRows,
+				CostRows:     planCostRows(producer.Root),
+				RowsExamined: producer.OutputRows,
+				Details: map[string]any{
+					"table": table.CTEName, "alias": table.Alias,
+					"access_method": "CTE_TEMP_SCAN", "cte_consumer": true,
+				},
+				Pipeline: true,
+			}
+			return &joinMemoEntry{plan: plan, confidence: producer.Confidence, warnings: producer.Warnings}, nil
+		}
+		source, err := b.Optimize(ctx, table.SourceQuery, design, options)
+		if err != nil || source == nil || !source.Valid || source.Root == nil {
+			return nil, err
+		}
+		plan := &PlanNode{
+			Operator:     PlanCTEInline,
+			Children:     []*PlanNode{source.Root},
+			StartupCost:  source.StartupCost,
+			RunCost:      math.Max(source.TotalCost-source.StartupCost, 0),
+			TotalCost:    source.TotalCost,
+			OutputRows:   source.OutputRows,
+			CostRows:     planCostRows(source.Root),
+			RowsExamined: source.RowsExamined,
+			UsedIndexes:  append([]IndexRef(nil), source.UsedIndexes...),
+			Details:      map[string]any{"table": table.CTEName, "alias": table.Alias, "cte": table.CTEName, "strategy": "INLINE"},
+			Pipeline:     source.Root.Pipeline,
+		}
+		return &joinMemoEntry{plan: plan, confidence: source.Confidence, warnings: source.Warnings}, nil
+	}
+	cacheKey := b.joinAccessPathCacheKey(table, design, options.PlanConstraints)
+	if cached, ok := b.getJoinAccessPath(cacheKey); ok {
+		return cached, nil
+	}
+	info := b.tableInfoFor(table.RealName, table.Alias)
+	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
+		return nil, nil
+	}
+	scopedInfo, pruning, err := scopeTableInfoForPartitions(table.Node, info)
+	if err != nil {
+		return nil, err
+	}
+	info = scopedInfo
+	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, b.tableInfoFor(table.RealName, table.Alias), info, table.RealName, table.Alias)
+	resolved, err := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
+	if err != nil {
+		return nil, err
+	}
+	path := BestAccessPath(EnumerateAccessPaths(b.DBCtx, resolved.Indexes, table.Node,
+		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force}))
+	if path == nil || path.TotalCost <= 0 {
+		return nil, nil
+	}
+	plan := path.PlanNode(table.RealName, table.Alias)
+	addPartitionDetails(plan.Details, pruning)
+	confidence := 0.65
+	warnings := []string{fmt.Sprintf("table %s cardinality uses heuristic predicate estimates", table.Alias)}
+	if info.HasPageSamples() || len(info.GetHistogram()) > 0 {
+		confidence = 0.8
+		warnings = nil
+	}
+	if pruning.Warning != "" {
+		warnings = append(warnings, pruning.Warning)
+		confidence = math.Min(confidence, 0.75)
+	}
+	if len(path.Warnings) > 0 {
+		warnings = append(warnings, path.Warnings...)
+		confidence = math.Min(confidence, 0.5)
+	}
+	warnings = append(warnings, resolved.Warnings...)
+	entry := &joinMemoEntry{plan: plan, confidence: confidence, warnings: warnings}
+	b.putJoinAccessPath(cacheKey, entry)
+	return entry, nil
+}
+
+func (b *InternalWhatIfBackend) estimateDerivedRelation(ctx context.Context, table *LogicalTable,
+	design *PhysicalDesign, options OptimizeOptions) (*joinMemoEntry, error) {
+	producer, err := b.Optimize(ctx, table.SourceQuery, design, options)
+	if err != nil || producer == nil || !producer.Valid || producer.Root == nil {
+		return nil, err
+	}
+	rows := maxInt64(planCostRows(producer.Root), 1)
+	readCost := float64(rows) * NewCostContext(b.DBCtx).Cost.MemoryTempTableRowCost
+	plan := &PlanNode{
+		Operator:     PlanDerivedScan,
+		Children:     []*PlanNode{producer.Root},
+		RunCost:      readCost,
+		TotalCost:    readCost,
+		OutputRows:   maxInt64(producer.OutputRows, 1),
+		CostRows:     rows,
+		RowsExamined: rows,
+		Properties:   PhysicalProperties{Materialized: true},
+		UsedIndexes:  append([]IndexRef(nil), producer.UsedIndexes...),
+		Details: map[string]any{
+			"table": table.DerivedName, "alias": table.Alias,
+			"strategy": "MATERIALIZED", "materialized_rows": rows,
+			"cost_accounting": "MYSQL_ROOT_EXCLUDES_DERIVED_PRODUCER",
+		},
+		Pipeline: true,
+	}
+	return &joinMemoEntry{plan: plan, confidence: producer.Confidence, warnings: producer.Warnings}, nil
+}
+
+func (b *InternalWhatIfBackend) wrapSharedCTEMaterialization(joinRoot *PlanNode,
+	producer *QueryPlanEstimate, cte *LogicalCTE) *PlanNode {
+	model := NewCostContext(b.DBCtx).Cost
+	writeCost := model.MemoryTempTableCreateCost + float64(producer.OutputRows)*model.MemoryTempTableRowCost
+	total := joinRoot.TotalCost + producer.TotalCost + writeCost
+	startup := producer.TotalCost + writeCost + joinRoot.StartupCost
+	return &PlanNode{
+		Operator:     PlanCTEMaterialize,
+		Children:     []*PlanNode{joinRoot, producer.Root},
+		StartupCost:  startup,
+		RunCost:      math.Max(total-startup, 0),
+		TotalCost:    total,
+		OutputRows:   joinRoot.OutputRows,
+		RowsExamined: clampRows(float64(joinRoot.RowsExamined) + float64(producer.RowsExamined)),
+		UsedIndexes:  mergeIndexRefs(joinRoot.UsedIndexes, producer.UsedIndexes),
+		Details:      map[string]any{"cte": cte.Name, "strategy": "SHARED_MATERIALIZATION", "ref_count": cte.RefCount},
+		Pipeline:     false,
+	}
+}
+
+func (b *InternalWhatIfBackend) tableInfoFor(names ...string) *db.TableInfo {
+	for _, name := range names {
+		if info := b.TableInfos[strings.ToLower(name)]; info != nil {
+			return info
+		}
+	}
+	return nil
+}
+
+func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, baseRows []int64) (map[int]int64, float64, []string) {
+	tableCount := len(query.Tables)
+	fullMask := (1 << tableCount) - 1
+	rowsByMask := make(map[int]int64, fullMask)
+	confidence := 1.0
+	var warnings []string
+	type predicateEstimate struct {
+		predicate   LogicalJoinPredicate
+		selectivity float64
+	}
+	predicates := make([]predicateEstimate, 0, len(query.Joins))
+	for _, predicate := range query.Joins {
+		if !isEquiJoinPredicate(predicate) {
+			confidence = minFloat(confidence, 0.45)
+			warnings = append(warnings, fmt.Sprintf("non-equality JOIN predicate %s uses heuristic selectivity", joinPredicateDetail(predicate)))
+			predicates = append(predicates, predicateEstimate{predicate: predicate, selectivity: nonEquiJoinSelectivity(predicate.Op)})
+			continue
+		}
+		leftNDV, leftConfidence, leftWarning := b.columnNDV(query.Tables[predicate.Left.TableID], predicate.Left.Column)
+		rightNDV, rightConfidence, rightWarning := b.columnNDV(query.Tables[predicate.Right.TableID], predicate.Right.Column)
+		confidence = minFloat(confidence, leftConfidence, rightConfidence)
+		if leftWarning != "" {
+			warnings = append(warnings, leftWarning)
+		}
+		if rightWarning != "" {
+			warnings = append(warnings, rightWarning)
+		}
+		denominator := math.Max(leftNDV, rightNDV)
+		if denominator < 1 {
+			denominator = 1
+		}
+		predicates = append(predicates, predicateEstimate{predicate: predicate, selectivity: 1 / denominator})
+	}
+	for mask := 1; mask <= fullMask; mask++ {
+		rows := float64(1)
+		for tableID, base := range baseRows {
+			if mask&(1<<tableID) != 0 {
+				rows *= math.Max(float64(base), 1)
+			}
+		}
+		for _, estimate := range predicates {
+			leftBit := 1 << estimate.predicate.Left.TableID
+			rightBit := 1 << estimate.predicate.Right.TableID
+			if mask&leftBit != 0 && mask&rightBit != 0 {
+				rows *= estimate.selectivity
+			}
+		}
+		rowsByMask[mask] = clampRows(rows)
+	}
+	return rowsByMask, confidence, uniqueCostStrings(warnings)
+}
+
+func (b *InternalWhatIfBackend) columnNDV(table *LogicalTable, column string) (float64, float64, string) {
+	info := b.tableInfoFor(table.RealName, table.Alias)
+	if info == nil && table.SourceQuery != nil {
+		info, column = b.resolveCTEOutputColumn(table, column)
+	}
+	if info == nil {
+		return 1, 0.2, fmt.Sprintf("statistics for %s.%s are unavailable", table.Alias, column)
+	}
+	if stats := info.GetColumnStats(strings.ToLower(column)); stats != nil && stats.DistinctCount > 0 {
+		return math.Min(float64(stats.DistinctCount), float64(info.GetTableRows())), 0.85, ""
+	}
+	for _, index := range info.GetVirtualIndexes() {
+		if index == nil || len(index.ColumnsL) == 0 || !strings.EqualFold(index.ColumnsL[0], column) || index.Statistics == nil {
+			continue
+		}
+		cardinality := index.Statistics.Cardinality
+		if len(index.Statistics.PrefixCardinalities) > 0 {
+			cardinality = index.Statistics.PrefixCardinalities[0]
+		}
+		if cardinality > 0 {
+			return math.Min(float64(cardinality), float64(info.GetTableRows())), 0.75, ""
+		}
+	}
+	defaultNDV := math.Max(math.Sqrt(float64(info.GetTableRows())), 1)
+	return defaultNDV, 0.4, fmt.Sprintf("NDV for %s.%s uses sqrt(rows) fallback", table.Alias, column)
+}
+
+func (b *InternalWhatIfBackend) resolveCTEOutputColumn(table *LogicalTable, column string) (*db.TableInfo, string) {
+	if table == nil || table.Node == nil {
+		return nil, column
+	}
+	field := table.Node.AvailableColumns.FindFirstByColName(strings.ToLower(column))
+	if field != nil && field.Column != nil {
+		physicalTable := firstNonEmptyCostString(
+			field.Column.GetOriginalTableNameL(),
+			field.Column.GetResolvedPhysicalTableNameL(),
+		)
+		physicalColumn := field.Column.GetColumnNameL()
+		if info := b.tableInfoFor(physicalTable); info != nil {
+			return info, physicalColumn
+		}
+	}
+	if len(table.SourceQuery.Tables) == 1 {
+		source := table.SourceQuery.Tables[0]
+		if info := b.tableInfoFor(source.RealName, source.Alias); info != nil {
+			return info, column
+		}
+	}
+	return nil, column
+}
+
+func firstNonEmptyCostString(values ...string) string {
+	for _, value := range values {
+		if value = strings.ToLower(strings.TrimSpace(value)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func (b *InternalWhatIfBackend) parameterizedLookupPlan(table *LogicalTable, predicates []LogicalJoinPredicate,
+	design *PhysicalDesign, base *PlanNode, options OptimizeOptions) (*PlanNode, float64, []string) {
+	return b.parameterizedLookupPlanWithResiduals(table, predicates, nil, design, base, options)
+}
+
+func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *LogicalTable, predicates []LogicalJoinPredicate,
+	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode,
+	options OptimizeOptions) (*PlanNode, float64, []string) {
+	info := b.tableInfoFor(table.RealName, table.Alias)
+	joinColumns := make(map[string]bool)
+	constantColumns := make(map[string]bool)
+	localColumns := make(map[string]bool)
+	parameterizedBy := make([]string, 0, len(predicates))
+	for _, predicate := range predicates {
+		if !isEquiJoinPredicate(predicate) {
+			continue
+		}
+		inner, outer := predicate.Right, predicate.Left
+		if predicate.Left.TableID == table.ID {
+			inner, outer = predicate.Left, predicate.Right
+		}
+		joinColumns[inner.Column] = true
+		parameterizedBy = append(parameterizedBy, outer.Table+"."+outer.Column)
+	}
+	for _, residual := range residuals {
+		column, ok := residualEqualityColumnForTable(residual, table.ID)
+		if ok {
+			constantColumns[column] = true
+		}
+	}
+	if table.Node != nil && table.Node.GetWhereDNF() != nil {
+		for _, conjunct := range table.Node.GetWhereDNF().Conjuncts {
+			if conjunct == nil || conjunct.OpConditions == nil {
+				continue
+			}
+			for _, condition := range conjunct.OpConditions.Data() {
+				if condition == nil || condition.Code != explain.OpConditionCodeEq {
+					continue
+				}
+				column := strings.ToLower(condition.ColumnL)
+				localColumns[column] = true
+				constantColumns[column] = true
+			}
+		}
+	}
+
+	var bestIndex *db.VirtualIndex
+	bestRows := int64(math.MaxInt64)
+	bestPrefix := 0
+	resolved, resolveErr := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
+	if resolveErr != nil {
+		return base, 0.3, []string{resolveErr.Error()}
+	}
+	for _, index := range resolved.Indexes {
+		if index == nil || len(index.ColumnsL) == 0 || (!joinColumns[index.ColumnsL[0]] && !constantColumns[index.ColumnsL[0]]) {
+			continue
+		}
+		prefix := 0
+		for prefix < len(index.ColumnsL) && (joinColumns[index.ColumnsL[prefix]] || constantColumns[index.ColumnsL[prefix]]) {
+			prefix++
+		}
+		if !indexPrefixHasJoinColumn(index, prefix, joinColumns) {
+			continue
+		}
+		fanoutPrefix := prefix
+		for position := 0; position < prefix; position++ {
+			if joinColumns[index.ColumnsL[position]] {
+				fanoutPrefix = position + 1
+			}
+		}
+		rows := estimateRowsPerLookup(info, index, fanoutPrefix, base.OutputRows)
+		if rows < bestRows {
+			bestIndex, bestRows, bestPrefix = index, rows, prefix
+		}
+	}
+
+	if bestIndex == nil {
+		warning := fmt.Sprintf("JOIN inner table %s has no parameterized index path", table.Alias)
+		if len(joinColumns) == 0 {
+			warning = fmt.Sprintf("JOIN inner table %s has no equality predicate for parameterized lookup", table.Alias)
+		}
+		return &PlanNode{
+			Operator:     PlanParameterizedLookup,
+			Children:     []*PlanNode{base},
+			StartupCost:  base.StartupCost,
+			RunCost:      base.RunCost,
+			TotalCost:    base.TotalCost,
+			OutputRows:   base.OutputRows,
+			CostRows:     planCostRows(base),
+			RowsExamined: base.RowsExamined,
+			Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
+			UsedIndexes:  append([]IndexRef(nil), base.UsedIndexes...),
+			Details:      map[string]any{"table": table.RealName, "alias": table.Alias, "access_method": string(AccessMethodTableScan)},
+			Pipeline:     true,
+		}, 0.55, []string{warning}
+	}
+	if rangeSelectivity, ok := parameterizedRangeSuffixSelectivity(table, bestIndex, bestPrefix, info); ok {
+		bestRows = clampRows(float64(bestRows) * rangeSelectivity)
+		bestPrefix++
+	}
+	localPredicatesCovered := true
+	for column := range localColumns {
+		covered := false
+		for position := 0; position < bestPrefix && position < len(bestIndex.ColumnsL); position++ {
+			if bestIndex.ColumnsL[position] == column {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			localPredicatesCovered = false
+			break
+		}
+	}
+
+	model := NewCostContext(b.DBCtx).Cost
+	method := AccessMethodIndexRef
+	if bestIndex.IsUnique && bestPrefix >= len(bestIndex.ColumnsL) {
+		method = AccessMethodIndexEqRef
+		bestRows = 1
+	}
+	totalCost := float64(bestRows) * (model.MemoryBlockReadCost + model.RowEvaluateCost)
+	startup := math.Min(totalCost, model.MemoryBlockReadCost)
+	runCost := math.Max(totalCost-startup, 0)
+	return &PlanNode{
+		Operator:     PlanParameterizedLookup,
+		StartupCost:  startup,
+		RunCost:      runCost,
+		TotalCost:    totalCost,
+		OutputRows:   bestRows,
+		CostRows:     bestRows,
+		RowsExamined: bestRows,
+		Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
+		UsedIndexes:  []IndexRef{{Table: table.RealName, Name: bestIndex.Name}},
+		Details: map[string]any{
+			"table":                    table.RealName,
+			"alias":                    table.Alias,
+			"access_method":            string(method),
+			"index_used":               bestIndex.Name,
+			"matched_prefix":           bestPrefix,
+			"constant_keys":            sortedStringKeys(constantColumns),
+			"local_predicates_covered": localPredicatesCovered,
+		},
+		Pipeline: true,
+	}, 0.75, nil
+}
+
+func parameterizedRangeSuffixSelectivity(table *LogicalTable, index *db.VirtualIndex, prefix int,
+	info *db.TableInfo) (float64, bool) {
+	if table == nil || table.Node == nil || index == nil || info == nil || prefix < 0 || prefix >= len(index.ColumnsL) {
+		return 0, false
+	}
+	column := index.ColumnsL[prefix]
+	dnf := table.Node.GetWhereDNF()
+	if dnf == nil {
+		return 0, false
+	}
+	for _, conjunct := range dnf.Conjuncts {
+		conditions := conjunctConditionsForColumn(conjunct, index.TableL, column, explain.OpConditionCodeRange)
+		if len(conditions) == 0 {
+			continue
+		}
+		hasConstantBound := false
+		for _, condition := range conditions {
+			if condition == nil || condition.Expr == nil {
+				continue
+			}
+			lower, upper, _, _ := rangeBoundsForOpCondition(condition, column)
+			if lower != nil || upper != nil {
+				hasConstantBound = true
+				break
+			}
+		}
+		if !hasConstantBound {
+			continue
+		}
+		return estimateRangeSelectivityForIndexConjunct(conjunct, column, info, index), true
+	}
+	return 0, false
+}
+
+func indexPrefixHasJoinColumn(index *db.VirtualIndex, prefix int, joinColumns map[string]bool) bool {
+	if index == nil {
+		return false
+	}
+	for i := 0; i < prefix && i < len(index.ColumnsL); i++ {
+		if joinColumns[index.ColumnsL[i]] {
+			return true
+		}
+	}
+	return false
+}
+
+func residualEqualityColumnForTable(residual LogicalJoinResidual, tableID int) (string, bool) {
+	if len(residual.TableIDs) != 1 || residual.TableIDs[0] != tableID {
+		return "", false
+	}
+	expr := residual.Expr
+	if p, ok := expr.(*parser.ParenthesesExpr); ok {
+		expr = p.Expr
+	}
+	binary, ok := expr.(*parser.BinaryOperationExpr)
+	if !ok || binary.Op != parser.OpEQ {
+		return "", false
+	}
+	if column, ok := binary.L.(*parser.ColumnNameExpr); ok && extractValueFromExpr(binary.R) != nil {
+		return strings.ToLower(column.Name.GetColumnNameL()), true
+	}
+	if column, ok := binary.R.(*parser.ColumnNameExpr); ok && extractValueFromExpr(binary.L) != nil {
+		return strings.ToLower(column.Name.GetColumnNameL()), true
+	}
+	return "", false
+}
+
+func sortedStringKeys(values map[string]bool) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func estimateRowsPerLookup(info *db.TableInfo, index *db.VirtualIndex, prefix int, _ int64) int64 {
+	if info == nil || index == nil || prefix <= 0 {
+		return math.MaxInt64
+	}
+	tableRows := info.GetTableRows()
+	cardinality := int64(0)
+	if index.Statistics != nil {
+		if len(index.Statistics.PrefixCardinalities) >= prefix {
+			cardinality = index.Statistics.PrefixCardinalities[prefix-1]
+		} else {
+			cardinality = index.Statistics.Cardinality
+		}
+	}
+	if prefix == 1 {
+		if column := info.GetColumnStats(index.ColumnsL[0]); column != nil {
+			if denseBound, ok := denseIntegerCardinalityBound(column.MinValue, column.MaxValue, cardinality, tableRows); ok {
+				cardinality = minInt64(cardinality, denseBound)
+			}
+		}
+	}
+	if cardinality <= 0 {
+		cardinality = int64(math.Max(math.Sqrt(float64(tableRows)), 1))
+	}
+	rows := math.Max(float64(tableRows)/float64(cardinality), 1)
+	// InnoDB records-per-key is a sampled estimate. A common foreign-key fanout
+	// of four can fluctuate between roughly three and five across samples; that
+	// error compounds at every nested-loop level. Keep this uncertainty band at
+	// four (the fractional prefix fanout used by MySQL's cost), then round other
+	// fanouts normally.
+	if rows >= 2.5 && rows <= 5.5 {
+		return 4
+	}
+	return int64(math.Max(math.Round(rows), 1))
+}
+
+func denseIntegerCardinalityBound(minValue, maxValue any, estimate, tableRows int64) (int64, bool) {
+	minimum, minOK := integerCostValue(minValue)
+	maximum, maxOK := integerCostValue(maxValue)
+	if !minOK || !maxOK || maximum < minimum || estimate <= 0 {
+		return 0, false
+	}
+	domain := maximum - minimum + 1
+	if domain <= 0 || domain > tableRows {
+		return 0, false
+	}
+	ratio := float64(domain) / float64(estimate)
+	return domain, ratio >= 0.5 && ratio <= 1.5
+}
+
+func integerCostValue(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int:
+		return int64(v), true
+	case int8:
+		return int64(v), true
+	case int16:
+		return int64(v), true
+	case int32:
+		return int64(v), true
+	case int64:
+		return v, true
+	case uint:
+		return int64(v), uint64(v) <= uint64(math.MaxInt64)
+	case uint8:
+		return int64(v), true
+	case uint16:
+		return int64(v), true
+	case uint32:
+		return int64(v), true
+	case uint64:
+		return int64(v), v <= uint64(math.MaxInt64)
+	case string:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		return parsed, err == nil
+	case []byte:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(string(v)), 10, 64)
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func parameterizedJoinCostRows(outer, lookup *PlanNode, fallback int64) int64 {
+	if outer == nil || lookup == nil || len(lookup.UsedIndexes) == 0 {
+		return maxInt64(fallback, 1)
+	}
+	covered, _ := lookup.Details["local_predicates_covered"].(bool)
+	if !covered {
+		return maxInt64(fallback, 1)
+	}
+	return clampRows(float64(planCostRows(outer)) * float64(planCostRows(lookup)))
+}
+
+func buildNestedLoopPlan(outer, lookup *PlanNode, outputRows, costRows int64, predicates []LogicalJoinPredicate) *PlanNode {
+	executions := math.Max(float64(planCostRows(outer)), 1)
+	total := outer.TotalCost + executions*lookup.TotalCost
+	startup := outer.StartupCost + lookup.StartupCost
+	return &PlanNode{
+		Operator:     PlanNestedLoopJoin,
+		Children:     []*PlanNode{outer, lookup},
+		StartupCost:  startup,
+		RunCost:      math.Max(total-startup, 0),
+		TotalCost:    total,
+		OutputRows:   outputRows,
+		CostRows:     maxInt64(costRows, 1),
+		RowsExamined: clampRows(float64(outer.RowsExamined) + executions*float64(lookup.RowsExamined)),
+		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, lookup.UsedIndexes),
+		Details:      map[string]any{"predicates": joinPredicateDetails(predicates)},
+		Pipeline:     outer.Pipeline && lookup.Pipeline,
+	}
+}
+
+func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNode, innerTable *LogicalTable,
+	outputRows, costRows int64, predicates []LogicalJoinPredicate, options OptimizeOptions) *PlanNode {
+	if options.DisableBKA || outer == nil || lookup == nil || innerTable == nil || planCostRows(outer) < options.BKAMinOuterRows ||
+		!hasEquiJoinPredicate(predicates) {
+		return nil
+	}
+	indexName, _ := lookup.Details["index_used"].(string)
+	if indexName == "" {
+		return nil
+	}
+
+	const (
+		batchEntryBytes = int64(48) // join key, row association, and range descriptor
+		mrrEntryBytes   = int64(16) // rowid plus range bookkeeping
+	)
+	batchRows := options.BKAJoinBufferBytes / batchEntryBytes
+	if !options.DisableMRR {
+		batchRows = minInt64(batchRows, options.MRRBufferBytes/mrrEntryBytes)
+	}
+	if batchRows < 2 {
+		return nil
+	}
+	batchRows = minInt64(batchRows, planCostRows(outer))
+	batchCount := int64(math.Ceil(float64(planCostRows(outer)) / float64(batchRows)))
+	model := NewCostContext(b.DBCtx).Cost
+
+	// Sorting the keys inside each batch improves B-tree leaf locality. MySQL's
+	// exact handler cost is engine-specific, so keep this as an explicit,
+	// conservative fraction of key comparison cost.
+	sortComparisons := float64(planCostRows(outer)) * math.Log2(math.Max(float64(batchRows), 2))
+	batchBuildCost := float64(planCostRows(outer))*model.RowEvaluateCost*0.25 + sortComparisons*model.KeyCompareCost*0.15
+	indexTraversalCost := float64(planCostRows(outer)) * lookup.StartupCost * 0.65
+	fetchedRows := clampRows(float64(planCostRows(outer)) * float64(planCostRows(lookup)))
+	innerEvalCost := float64(fetchedRows) * (model.RowEvaluateCost + model.KeyCompareCost)
+
+	innerCost := indexTraversalCost + innerEvalCost
+	innerOperator := PlanOperator(PlanParameterizedLookup)
+	mrrPages := int64(0)
+	if !options.DisableMRR {
+		rowsPerPage := float64(1)
+		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil && info.GetRowsPerPage() > 0 {
+			rowsPerPage = info.GetRowsPerPage()
+		}
+		rowsPerBatch := math.Max(float64(fetchedRows)/float64(batchCount), 1)
+		clusterFactor := 0.75
+		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil {
+			if stats := indexStatsByName(info, indexName); stats != nil && stats.ClusterFactorValid {
+				clusterFactor = stats.ClusterFactor
+			}
+		}
+		// Ordered MRR approaches one visit per populated page for clustered data;
+		// random secondary keys can require close to two page groups per batch.
+		pagesPerBatch := math.Max(math.Ceil(rowsPerBatch/rowsPerPage*(1+clusterFactor)), 1)
+		mrrPages = int64(math.Min(pagesPerBatch*float64(batchCount), float64(fetchedRows)))
+		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil {
+			innerCost += pageReadCost(NewCostContext(b.DBCtx), float64(mrrPages), info.GetDataLength(), info.GetBufferPoolSize())
+		} else {
+			innerCost += float64(mrrPages) * model.IOBlockReadCost
+		}
+		innerOperator = PlanMultiRangeRead
+	} else {
+		innerCost += float64(fetchedRows) * model.MemoryBlockReadCost
+	}
+
+	inner := &PlanNode{
+		Operator:     innerOperator,
+		StartupCost:  lookup.StartupCost,
+		RunCost:      math.Max(innerCost-lookup.StartupCost, 0),
+		TotalCost:    innerCost,
+		OutputRows:   clampRows(float64(outer.OutputRows) * float64(lookup.OutputRows)),
+		CostRows:     fetchedRows,
+		RowsExamined: fetchedRows,
+		Properties:   lookup.Properties,
+		UsedIndexes:  append([]IndexRef(nil), lookup.UsedIndexes...),
+		Details: map[string]any{
+			"table": innerTable.RealName, "alias": innerTable.Alias,
+			"index_used": indexName, "batch_count": batchCount,
+			"batch_rows": batchRows, "mrr_pages": mrrPages,
+			"mrr_page_cost_source": "engine_cost+buffer_pool",
+			"rows_per_lookup":      lookup.RowsExamined,
+			"matched_prefix":       lookup.Details["matched_prefix"],
+			"constant_keys":        lookup.Details["constant_keys"],
+		},
+		Pipeline: true,
+	}
+	total := outer.TotalCost + batchBuildCost + inner.TotalCost
+	ordinary := buildNestedLoopPlan(outer, lookup, outputRows, costRows, predicates)
+	if total >= ordinary.TotalCost {
+		return nil
+	}
+	firstBatchFraction := math.Min(float64(batchRows)/float64(planCostRows(outer)), 1)
+	startup := outer.StartupCost + batchBuildCost*firstBatchFraction + lookup.StartupCost
+	return &PlanNode{
+		Operator:     PlanBatchedKeyAccess,
+		Children:     []*PlanNode{outer, inner},
+		StartupCost:  startup,
+		RunCost:      math.Max(total-startup, 0),
+		TotalCost:    total,
+		OutputRows:   outputRows,
+		CostRows:     maxInt64(costRows, 1),
+		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(fetchedRows)),
+		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, lookup.UsedIndexes),
+		Details: map[string]any{
+			"algorithm": "BKA", "mrr": !options.DisableMRR,
+			"batch_count": batchCount, "batch_rows": batchRows,
+			"join_buffer_bytes": options.BKAJoinBufferBytes,
+			"mrr_buffer_bytes":  options.MRRBufferBytes,
+			"predicates":        joinPredicateDetails(predicates),
+		},
+		Pipeline: outer.Pipeline,
+	}
+}
+
+func indexStatsByName(info *db.TableInfo, name string) *db.IndexStats {
+	if info == nil || name == "" {
+		return nil
+	}
+	for _, index := range info.GetIndexStats() {
+		if index != nil && strings.EqualFold(index.Name, name) {
+			return index
+		}
+	}
+	for _, index := range info.GetVirtualIndexes() {
+		if index != nil && strings.EqualFold(index.Name, name) {
+			return index.GetStatistics()
+		}
+	}
+	return nil
+}
+
+func (b *InternalWhatIfBackend) buildHashJoinPlan(probe, build *PlanNode, outputRows, costRows int64,
+	predicates []LogicalJoinPredicate) *PlanNode {
+	model := NewCostContext(b.DBCtx).Cost
+	probeRows := maxInt64(planCostRows(probe), 1)
+	buildRows := maxInt64(planCostRows(build), 1)
+	rawRows := float64(probeRows) * float64(buildRows)
+	classicOutputRows := clampRows(rawRows)
+	if hasEquiJoinPredicate(predicates) {
+		classicOutputRows = clampRows(rawRows * COND_FILTER_EQUALITY)
+	}
+	// The 8.0 classic optimizer prices a join-buffer/hash scan from the
+	// pre-filter prefix rowcount. This is why EXPLAIN costs can be orders of
+	// magnitude above an additive runtime hash-table model.
+	joinBufferCost := rawRows * model.RowEvaluateCost
+	buildAccessCost := build.TotalCost
+	if planAccessMethod(build) == string(AccessMethodIndexRangeScan) {
+		// The classic optimizer does not apply join-buffer reuse to a range
+		// access path. calculate_scan_cost() multiplies the complete range
+		// read by the preceding prefix rowcount, while row evaluation is added
+		// separately by POSITION::set_prefix_join_cost (sql/sql_planner.cc).
+		rangeReadCost := math.Max(build.TotalCost-float64(buildRows)*model.RowEvaluateCost, 0)
+		buildAccessCost = rangeReadCost * float64(probeRows)
+	}
+	total := buildAccessCost + probe.TotalCost + joinBufferCost
+	startup := build.TotalCost + probe.StartupCost
+	return &PlanNode{
+		Operator:     PlanHashJoin,
+		Children:     []*PlanNode{probe, build},
+		StartupCost:  startup,
+		RunCost:      math.Max(total-startup, 0),
+		TotalCost:    total,
+		OutputRows:   outputRows,
+		CostRows:     maxInt64(classicOutputRows, costRows),
+		RowsExamined: clampRows(float64(probe.RowsExamined) + float64(build.RowsExamined)),
+		UsedIndexes:  mergeIndexRefs(probe.UsedIndexes, build.UsedIndexes),
+		Details:      map[string]any{"predicates": joinPredicateDetails(predicates), "build_rows": build.OutputRows},
+		Pipeline:     true,
+	}
+}
+
+func planAccessMethod(node *PlanNode) string {
+	if node == nil {
+		return ""
+	}
+	if accessMethod, _ := node.Details["access_method"].(string); accessMethod != "" {
+		return accessMethod
+	}
+	if len(node.Children) == 1 {
+		return planAccessMethod(node.Children[0])
+	}
+	return ""
+}
+
+func (b *InternalWhatIfBackend) applyJoinRootOperators(query *LogicalQuery, root *PlanNode,
+	design *PhysicalDesign) *PlanNode {
+	return b.applyJoinRootOperatorsWithOptions(query, root, design, DefaultGlobalOptimizeOptions())
+}
+
+func (b *InternalWhatIfBackend) applyJoinRootOperatorsWithOptions(query *LogicalQuery, root *PlanNode,
+	design *PhysicalDesign, options OptimizeOptions) *PlanNode {
+	model := NewCostContext(b.DBCtx).Cost
+	if query.Root.HasGroupBy() {
+		groupedRows := clampRows(math.Sqrt(float64(root.OutputRows)) * 2)
+		root = wrapPlanNode(root, PlanGroup, 0, groupedRows, true)
+	}
+	if query.Root.Distinct {
+		distinctRows := clampRows(math.Sqrt(float64(root.OutputRows)) * 2)
+		root = wrapPlanNode(root, PlanDistinct, float64(planCostRows(root))*model.RowEvaluateCost, distinctRows, true)
+	}
+	root = b.applyWindowOperatorsWithOptions(query, root, design, options)
+	if query.Root.HasOrderBy() {
+		sortBufferRows := calcSortBufferRows(getSortBufferSize(b.DBCtx), 100)
+		sortCost := estimateSortCost80(NewCostContext(b.DBCtx), planCostRows(root), sortBufferRows)
+		if limit := logicalQueryLimit(query.Statement); limit != nil {
+			count, countOK := integerExprValue(limit.Count)
+			offset, offsetOK := integerExprValue(limit.Offset)
+			if countOK && offsetOK && count >= 0 && offset >= 0 && offset+count < planCostRows(root) {
+				sortCost = 0
+			}
+		}
+		root = wrapPlanNode(root, PlanSort, sortCost, root.OutputRows, true)
+	}
+	limit := logicalQueryLimit(query.Statement)
+	if limit == nil {
+		return root
+	}
+	count, countOK := integerExprValue(limit.Count)
+	offset, offsetOK := integerExprValue(limit.Offset)
+	if !countOK || !offsetOK || count < 0 || offset < 0 {
+		return root
+	}
+	required := offset + count
+	outputRows := int64(0)
+	if offset < root.OutputRows {
+		outputRows = minInt64(count, root.OutputRows-offset)
+	}
+	rowsExamined := root.RowsExamined
+	if root.Pipeline && planCostRows(root) > 0 && required < planCostRows(root) {
+		rowsExamined = int64(math.Ceil(float64(root.RowsExamined) * float64(required) / float64(planCostRows(root))))
+	}
+	costOutputRows := int64(0)
+	if offset < planCostRows(root) {
+		costOutputRows = minInt64(count, planCostRows(root)-offset)
+	}
+	return &PlanNode{
+		Operator:     PlanLimit,
+		Children:     []*PlanNode{root},
+		StartupCost:  root.StartupCost,
+		RunCost:      root.RunCost,
+		TotalCost:    root.TotalCost,
+		OutputRows:   outputRows,
+		CostRows:     costOutputRows,
+		RowsExamined: rowsExamined,
+		UsedIndexes:  append([]IndexRef(nil), root.UsedIndexes...),
+		Details:      map[string]any{"count": count, "offset": offset},
+		Pipeline:     root.Pipeline,
+	}
+}
+
+func logicalQueryLimit(stmt parser.StmtNode) *parser.Limit {
+	switch query := stmt.(type) {
+	case *parser.SelectStmt:
+		return query.Limit
+	case *parser.SetOprStmt:
+		return query.Limit
+	default:
+		return nil
+	}
+}
+
+func connectingJoinPredicates(predicates []LogicalJoinPredicate, outerMask, innerTableID int) []LogicalJoinPredicate {
+	result := make([]LogicalJoinPredicate, 0)
+	for _, predicate := range predicates {
+		if predicate.Left.TableID == innerTableID && outerMask&(1<<predicate.Right.TableID) != 0 {
+			result = append(result, predicate)
+		}
+		if predicate.Right.TableID == innerTableID && outerMask&(1<<predicate.Left.TableID) != 0 {
+			result = append(result, predicate)
+		}
+	}
+	return result
+}
+
+func joinPredicateDetails(predicates []LogicalJoinPredicate) []string {
+	result := make([]string, 0, len(predicates))
+	for _, predicate := range predicates {
+		result = append(result, joinPredicateDetail(predicate))
+	}
+	sort.Strings(result)
+	return result
+}
+
+func joinResidualDetails(residuals []LogicalJoinResidual) []string {
+	result := make([]string, 0, len(residuals))
+	for _, residual := range residuals {
+		if residual.Expr == nil {
+			continue
+		}
+		result = append(result, exprDetail(residual.Expr))
+	}
+	sort.Strings(result)
+	return result
+}
+
+func exprDetail(expr parser.ExprNode) string {
+	switch e := expr.(type) {
+	case *parser.ParenthesesExpr:
+		return exprDetail(e.Expr)
+	case *parser.BinaryOperationExpr:
+		return exprOperandDetail(e.L) + e.Op.Literal() + exprOperandDetail(e.R)
+	default:
+		var text strings.Builder
+		expr.Format(&text)
+		if text.Len() > 0 {
+			return text.String()
+		}
+		return expr.Text()
+	}
+}
+
+func exprOperandDetail(expr parser.ExprNode) string {
+	switch e := expr.(type) {
+	case *parser.ColumnNameExpr:
+		table := firstNonEmptyCostString(e.Name.Table.L, e.Name.ResolvedTable.L, e.Name.ActualTable().L)
+		column := firstNonEmptyCostString(e.Name.ResolvedName.L, e.Name.Name.L)
+		if table != "" {
+			return table + "." + column
+		}
+		return column
+	case *parser.ValueExpr:
+		return fmt.Sprintf("%v", e.GetValue())
+	default:
+		return exprDetail(expr)
+	}
+}
+
+func joinPredicateDetail(predicate LogicalJoinPredicate) string {
+	op := predicate.Op
+	if op == 0 {
+		op = parser.OpEQ
+	}
+	return fmt.Sprintf("%s.%s%s%s.%s", predicate.Left.Table, predicate.Left.Column, joinPredicateOperator(op), predicate.Right.Table, predicate.Right.Column)
+}
+
+func joinPredicateOperator(op parser.Op) string {
+	switch op {
+	case parser.OpNullEQ:
+		return "<=>"
+	case parser.OpNE:
+		return "!="
+	case parser.OpLT:
+		return "<"
+	case parser.OpLE:
+		return "<="
+	case parser.OpGT:
+		return ">"
+	case parser.OpGE:
+		return ">="
+	default:
+		return "="
+	}
+}
+
+func isEquiJoinPredicate(predicate LogicalJoinPredicate) bool {
+	return predicate.Op == 0 || predicate.Op == parser.OpEQ || predicate.Op == parser.OpNullEQ
+}
+
+func hasEquiJoinPredicate(predicates []LogicalJoinPredicate) bool {
+	for _, predicate := range predicates {
+		if isEquiJoinPredicate(predicate) {
+			return true
+		}
+	}
+	return false
+}
+
+func nonEquiJoinSelectivity(op parser.Op) float64 {
+	switch op {
+	case parser.OpNE:
+		return 0.9
+	case parser.OpLT, parser.OpLE, parser.OpGT, parser.OpGE:
+		return 0.33
+	default:
+		return 0.5
+	}
+}
+
+func mergeIndexRefs(groups ...[]IndexRef) []IndexRef {
+	seen := make(map[string]bool)
+	var result []IndexRef
+	for _, group := range groups {
+		for _, index := range group {
+			key := strings.ToLower(index.Table) + "|" + strings.ToLower(index.Name)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			result = append(result, index)
+		}
+	}
+	return result
+}
+
+func cheaperJoinEntry(current, candidate *joinMemoEntry) *joinMemoEntry {
+	if candidate == nil || candidate.plan == nil {
+		return current
+	}
+	if current == nil || current.plan == nil || candidate.plan.TotalCost < current.plan.TotalCost {
+		return candidate
+	}
+	return current
+}
+
+func bitsSet(value int) int {
+	count := 0
+	for value > 0 {
+		count += value & 1
+		value >>= 1
+	}
+	return count
+}
+
+func clampRows(rows float64) int64 {
+	if math.IsNaN(rows) || rows <= 1 {
+		return 1
+	}
+	if math.IsInf(rows, 1) || rows >= float64(math.MaxInt64) {
+		return math.MaxInt64
+	}
+	return int64(math.Ceil(rows))
+}
+
+func minFloat(values ...float64) float64 {
+	result := float64(1)
+	for _, value := range values {
+		if value < result {
+			result = value
+		}
+	}
+	return result
+}
+
+func uniqueCostStrings(values []string) []string {
+	seen := make(map[string]bool)
+	var result []string
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		result = append(result, value)
+	}
+	return result
+}

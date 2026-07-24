@@ -1,0 +1,332 @@
+package cost
+
+import (
+	"math"
+	"sort"
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+)
+
+// AccessPathOptions controls leaf access-path enumeration. Upper relational
+// operators such as sort, group, join, and subquery execution are deliberately
+// outside this layer.
+type AccessPathOptions struct {
+	// RequireIndex models FORCE INDEX-style evaluation. A table scan remains the
+	// fallback when no legal index path can be constructed.
+	RequireIndex bool
+}
+
+// AccessPathEstimate is the native leaf-plan representation consumed by the
+// whole-query optimizer. QueryCost is retained only as a compatibility view at
+// the package boundary.
+type AccessPathEstimate struct {
+	AccessMethod AccessMethod
+	StartupCost  float64
+	RunCost      float64
+	TotalCost    float64
+	IOCost       float64
+	CPUCost      float64
+
+	OutputRows   int64
+	CostRows     int64
+	RowsExamined int64
+	Filtered     float64
+
+	IndexUsed   string
+	UsedIndexes []IndexRef
+	Properties  PhysicalProperties
+	Details     map[string]any
+	Warnings    []string
+
+	indexes   []*db.VirtualIndex
+	queryCost *QueryCost
+}
+
+// EnumerateAccessPaths returns all materially distinct table access paths that
+// are legal under the supplied physical design. It does not choose a winner;
+// callers select paths at the planner phase where MySQL compares them. In
+// particular, the classic optimizer chooses a single-table access path before
+// adding window query-block cost, while join planning can retain alternatives.
+func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
+	table *explain.VirtualTable, tableInfo TableInfoMap, options *AccessPathOptions) []*AccessPathEstimate {
+
+	if table == nil || tableInfo.Len() == 0 || table.GetTable() == nil {
+		return nil
+	}
+	if options == nil {
+		options = &AccessPathOptions{}
+	}
+
+	tableName := table.GetTable()
+	info := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
+	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
+		return nil
+	}
+
+	costCtx := NewCostContext(dbCtx)
+	logicalRows := estimateVirtualTableOutputRows(table, info)
+	if logicalRows < 1 {
+		logicalRows = 1
+	}
+
+	paths := make([]*AccessPathEstimate, 0, len(indexes)+2)
+	addCost := func(qc *QueryCost, pathIndexes []*db.VirtualIndex, warnings ...string) {
+		if qc == nil || qc.TotalCost <= 0 {
+			return
+		}
+		path := accessPathFromQueryCost(qc, logicalRows, table.GetRealNameL(), pathIndexes)
+		path.Warnings = append(path.Warnings, warnings...)
+		paths = appendDistinctAccessPath(paths, path)
+	}
+
+	// DNF overflow means the expanded predicate is incomplete. Do not reuse the
+	// old recursive estimator: retain only conservative scan paths and report the
+	// loss of predicate-level index enumeration to the plan layer.
+	overflow := table.GetWhereDNF() != nil && table.GetWhereDNF().Overflow
+	warnings := []string(nil)
+	if overflow {
+		warnings = []string{"predicate DNF exceeded enumeration limits; predicate index paths were skipped conservatively"}
+	}
+
+	if !overflow {
+		for _, index := range indexes {
+			if index == nil {
+				continue
+			}
+			qc := evaluateBestIndexAccessCost(costCtx, []*db.VirtualIndex{index},
+				table.GetWhereDNF(), table, info)
+			addCost(qc, []*db.VirtualIndex{index})
+		}
+		if len(indexes) > 1 {
+			qc := evaluateBestIndexAccessCost(costCtx, indexes,
+				table.GetWhereDNF(), table, info)
+			addCost(qc, indexes)
+		}
+	}
+
+	// Full index scans are separate candidates when the query explicitly needs
+	// ORDER/GROUP properties, or when there is no filtering predicate. For a
+	// filtered query, manufacturing an index-full-scan candidate solely because
+	// it is covering can substantially understate MySQL's range/window prefix
+	// accounting; predicate paths above remain authoritative in that case.
+	scanSelectivity := accessPathScanSelectivity(table)
+	filteredRows := int64(math.Max(float64(info.GetTableRows())*scanSelectivity, 1))
+	enumerateFullIndexScans := table.HasOrderBy() || table.HasGroupBy() || table.GetWhereExpr() == nil || options.RequireIndex
+	if enumerateFullIndexScans {
+		for _, index := range indexes {
+			if index == nil {
+				continue
+			}
+			covering := isCoveringIndex(table, index, info)
+			qc := estimateIndexScanCost80(costCtx, index, info, scanSelectivity, filteredRows, covering)
+			addCost(qc, []*db.VirtualIndex{index}, warnings...)
+		}
+	}
+
+	// FORCE INDEX-style callers exclude the scan only when at least one legal
+	// index path exists. Ordinary what-if optimization always keeps the baseline
+	// table scan as a legal candidate.
+	if !options.RequireIndex || len(paths) == 0 {
+		qc := estimateTableScanCost80(costCtx, info, scanSelectivity, filteredRows)
+		addCost(qc, nil, warnings...)
+	}
+
+	sort.SliceStable(paths, func(i, j int) bool {
+		return paths[i].TotalCost < paths[j].TotalCost
+	})
+	return paths
+}
+
+// BestAccessPath returns the cheapest leaf path. This is also the selection
+// order used by MySQL classic single-table planning before window query-block
+// cost is attached to the chosen plan.
+func BestAccessPath(paths []*AccessPathEstimate) *AccessPathEstimate {
+	var best *AccessPathEstimate
+	for _, path := range paths {
+		if path == nil || path.TotalCost <= 0 {
+			continue
+		}
+		if best == nil || path.TotalCost < best.TotalCost {
+			best = path
+		}
+	}
+	return best
+}
+
+// EstimateBestAccessPathCost exposes the cheapest enumerated leaf path through
+// QueryCost for local index scoring. Whole-query optimization consumes the full
+// AccessPathEstimate set instead.
+func EstimateBestAccessPathCost(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
+	table *explain.VirtualTable, tableInfo TableInfoMap, options *AccessPathOptions) *QueryCost {
+
+	best := BestAccessPath(EnumerateAccessPaths(dbCtx, indexes, table, tableInfo, options))
+	if best == nil {
+		return &QueryCost{}
+	}
+	return best.QueryCost()
+}
+
+// PlanNode builds the leaf node consumed by the whole-query optimizer.
+func (p *AccessPathEstimate) PlanNode(table, alias string) *PlanNode {
+	if p == nil {
+		return nil
+	}
+	details := cloneAccessPathDetails(p.Details)
+	details["table"] = table
+	details["alias"] = alias
+	details["access_method"] = string(p.AccessMethod)
+	details["index_used"] = p.IndexUsed
+	operator := PlanTableScan
+	if p.AccessMethod != AccessMethodTableScan {
+		operator = PlanIndexScan
+	}
+	return &PlanNode{
+		Operator:     operator,
+		StartupCost:  p.StartupCost,
+		RunCost:      p.RunCost,
+		TotalCost:    p.TotalCost,
+		OutputRows:   p.OutputRows,
+		CostRows:     p.CostRows,
+		RowsExamined: p.RowsExamined,
+		Properties:   p.Properties,
+		UsedIndexes:  append([]IndexRef(nil), p.UsedIndexes...),
+		Details:      details,
+		Pipeline:     true,
+	}
+}
+
+// QueryCost returns a defensive compatibility copy.
+func (p *AccessPathEstimate) QueryCost() *QueryCost {
+	if p == nil {
+		return nil
+	}
+	if p.queryCost != nil {
+		return cloneQueryCost(p.queryCost)
+	}
+	indexes := make([]string, 0, len(p.UsedIndexes))
+	for _, index := range p.UsedIndexes {
+		indexes = append(indexes, index.Name)
+	}
+	return &QueryCost{
+		TotalCost: p.TotalCost, IOCost: p.IOCost, CPUCost: p.CPUCost,
+		EstimatedRows: p.RowsExamined, AccessMethod: p.AccessMethod,
+		IndexUsed: p.IndexUsed, indexesUsed: indexes, Filtered: p.Filtered,
+		RowsExaminedPerScan: p.RowsExamined, RowsProducedPerJoin: p.OutputRows,
+	}
+}
+
+func accessPathFromQueryCost(qc *QueryCost, logicalRows int64, table string,
+	indexes []*db.VirtualIndex) *AccessPathEstimate {
+
+	rowsExamined := qc.RowsExaminedPerScan
+	if rowsExamined <= 0 {
+		rowsExamined = qc.EstimatedRows
+	}
+	costRows := qc.RowsProducedPerJoin
+	if costRows <= 0 {
+		costRows = logicalRows
+	}
+	startup := float64(0)
+	if qc.AccessMethod != AccessMethodTableScan {
+		startup = math.Min(qc.IOCost, math.Max(qc.TotalCost*0.1, 0))
+	}
+	used := make([]IndexRef, 0, len(qc.MatchedIndexes()))
+	usedNames := make(map[string]bool, len(qc.MatchedIndexes()))
+	for _, name := range qc.MatchedIndexes() {
+		used = append(used, IndexRef{Table: table, Name: name})
+		usedNames[strings.ToLower(name)] = true
+	}
+	selectedIndexes := make([]*db.VirtualIndex, 0, len(usedNames))
+	for _, index := range indexes {
+		if index != nil && usedNames[strings.ToLower(index.Name)] {
+			selectedIndexes = append(selectedIndexes, index)
+		}
+	}
+	properties := PhysicalProperties{}
+	if len(selectedIndexes) == 1 && len(used) == 1 {
+		for _, column := range selectedIndexes[0].ColumnsL {
+			properties.Ordering = append(properties.Ordering, OrderKey{Table: table, Column: column, Direction: "ASC"})
+		}
+	}
+	return &AccessPathEstimate{
+		AccessMethod: qc.AccessMethod,
+		StartupCost:  startup,
+		RunCost:      math.Max(qc.TotalCost-startup, 0),
+		TotalCost:    qc.TotalCost,
+		IOCost:       qc.IOCost,
+		CPUCost:      qc.CPUCost,
+		OutputRows:   logicalRows,
+		CostRows:     maxInt64(costRows, 1),
+		RowsExamined: rowsExamined,
+		Filtered:     qc.Filtered,
+		IndexUsed:    qc.IndexUsed,
+		UsedIndexes:  used,
+		Properties:   properties,
+		Details:      map[string]any{"cost_details": qc.Details},
+		indexes:      selectedIndexes,
+		queryCost:    cloneQueryCost(qc),
+	}
+}
+
+func accessPathScanSelectivity(table *explain.VirtualTable) float64 {
+	if table == nil {
+		return 1
+	}
+	if table.GetWhereExpr() != nil {
+		return estimateExprTreeSelectivity(table.GetWhereExpr(), nil)
+	}
+	if table.GetWhereDNF() != nil && !table.GetWhereDNF().Overflow {
+		return estimateDNFLogicalSelectivity(table.GetWhereDNF(), nil)
+	}
+	return 1
+}
+
+func appendDistinctAccessPath(paths []*AccessPathEstimate, candidate *AccessPathEstimate) []*AccessPathEstimate {
+	if candidate == nil {
+		return paths
+	}
+	key := accessPathIdentity(candidate)
+	for i, existing := range paths {
+		if accessPathIdentity(existing) != key {
+			continue
+		}
+		if candidate.TotalCost < existing.TotalCost {
+			paths[i] = candidate
+		}
+		return paths
+	}
+	return append(paths, candidate)
+}
+
+func accessPathIdentity(path *AccessPathEstimate) string {
+	if path == nil {
+		return ""
+	}
+	names := make([]string, 0, len(path.UsedIndexes))
+	for _, index := range path.UsedIndexes {
+		names = append(names, strings.ToLower(index.Name))
+	}
+	sort.Strings(names)
+	return string(path.AccessMethod) + "|" + strings.Join(names, ",")
+}
+
+func cloneQueryCost(cost *QueryCost) *QueryCost {
+	if cost == nil {
+		return nil
+	}
+	clone := *cost
+	clone.indexesUsed = append([]string(nil), cost.indexesUsed...)
+	clone.JoinCosts = append([]JoinCost(nil), cost.JoinCosts...)
+	clone.SubqueryCosts = append([]SubqueryCost(nil), cost.SubqueryCosts...)
+	return &clone
+}
+
+func cloneAccessPathDetails(details map[string]any) map[string]any {
+	clone := make(map[string]any, len(details)+4)
+	for key, value := range details {
+		clone[key] = value
+	}
+	return clone
+}

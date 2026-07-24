@@ -170,6 +170,52 @@ func TestWhereAuditRuleAnalyze_KeepOpOnColumnWhenIndexInvalidOpDisabled(t *testi
 	}
 }
 
+func TestWhereAuditRuleCheckCompareNullKeepsNullSafeForms(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		sql       string
+		wantIssue bool
+	}{
+		{
+			name:      "equals null is unsafe",
+			sql:       "SELECT * FROM users WHERE deleted_at = NULL",
+			wantIssue: true,
+		},
+		{
+			name:      "is null is semantically correct",
+			sql:       "SELECT * FROM users WHERE deleted_at IS NULL",
+			wantIssue: false,
+		},
+		{
+			name:      "is not null is semantically correct",
+			sql:       "SELECT * FROM users WHERE deleted_at IS NOT NULL",
+			wantIssue: false,
+		},
+		{
+			name:      "null safe equality is semantically correct",
+			sql:       "SELECT * FROM users WHERE deleted_at <=> NULL",
+			wantIssue: false,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tidbStmt, err := parser.ParseOneStmt(test.sql)
+			if err != nil {
+				t.Fatalf("parse SQL failed: %v", err)
+			}
+			ctx := &AnalyzeContext{
+				SQL:      test.sql,
+				Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
+				Language: "en",
+				Config:   DefaultOptimizeConfig(),
+			}
+			issues := (&WhereAuditRule{}).checkCompareNull(ctx, collectWhereExprs(ctx.Stmt))
+			if got := hasIssue(issues, IssueWhereCompareNull); got != test.wantIssue {
+				t.Fatalf("has %s = %v, want %v (issues=%+v)", IssueWhereCompareNull, got, test.wantIssue, issues)
+			}
+		})
+	}
+}
+
 func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, indexedColumns []string, disableIndexInvalidOp bool) *AnalyzeContext {
 	t.Helper()
 

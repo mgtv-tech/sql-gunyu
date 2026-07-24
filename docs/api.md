@@ -1,0 +1,264 @@
+# SQL GunYu Public API
+
+This document describes the public Go API and serializable JSON contract exposed
+by `sql-gunyu`. The project is a Go library and does not provide an HTTP server
+or routes. For that reason, the [OpenAPI file](openapi.yaml) defines only the
+response models that already exist in the library, and its `paths` object is
+empty. If a service layer exposes HTTP endpoints, it should reference these
+schemas only after defining its own authentication, status codes, routes,
+request envelopes, tenant boundaries, and error model.
+
+## Compatibility
+
+- Go: 1.22+
+- Database: MySQL 5.6+; connected analysis uses `EXPLAIN FORMAT=JSON`, so
+  MySQL 5.7/8.0+ is recommended
+- Current adapter: `git.imgo.tv/ft/sql-gunyu/pkg/mysql`
+- Default language: English; built-in English and Chinese messages are provided
+
+The public `Agent` entry points after the API naming cleanup are:
+
+| Previous name | Current name | Description |
+|---|---|---|
+| `ExplainSQL` | `Explain` | Returns only normalized traditional EXPLAIN rows. |
+| `Audit` | `Analyze` | Runs full connected database analysis. |
+| `AnalyzeAST` | `AnalyzeStatic` | Runs static SQL analysis without database access. |
+
+The previous names are no longer exposed by `Agent`. Callers should update their
+integrations when upgrading.
+
+## Agent Lifecycle
+
+### Create an Agent
+
+```go
+func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
+```
+
+`NewAgent` opens the MySQL connection, initializes the optimizer, metadata
+cache, what-if plan cache, and agent-scoped localization catalog. The `dsn`
+should identify an account that can read metadata and execute `EXPLAIN`. Include
+a schema in the DSN or provide one with `WithSchema`.
+
+```go
+agent, err := mysql.NewAgent(ctx, dsn,
+	mysql.WithSchema("app"),
+	mysql.WithDefaultLanguage("zh"),
+)
+if err != nil {
+	return err
+}
+defer agent.Close()
+```
+
+Library analysis paths only parse SQL, read metadata/statistics, and run
+`EXPLAIN`. They never execute caller-supplied DML, caller-supplied DDL, or
+generated recommendation SQL.
+
+### Release Resources
+
+```go
+func (a *Agent) Close()
+```
+
+`Close` shuts down the optimization cache, table information cache, and database
+connection. Call it when the `Agent` is no longer in use.
+
+## Analysis Entry Points
+
+### Explain
+
+```go
+func (a *Agent) Explain(
+	ctx context.Context,
+	sql string,
+	opts ...RequestOption,
+) (*SQLExplainResult, error)
+```
+
+`Explain` executes traditional `EXPLAIN` and returns normalized, localized row
+data. It does not run audit rules and does not run what-if optimization. Its JSON
+field names use camelCase:
+
+```json
+{
+  "sql": "SELECT * FROM users WHERE id = 1",
+  "explainRowHeaders": ["ID", "Select Type", "Table"],
+  "explainRows": [
+    {
+      "id": 1,
+      "selectType": {"rawValue": "SIMPLE", "toolTip": "...", "results": []},
+      "tableName": "users",
+      "partitions": "NULL",
+      "accessType": {"rawValue": "const", "toolTip": "...", "results": []},
+      "possibleKeys": ["PRIMARY"],
+      "key": "PRIMARY",
+      "keyLen": "8",
+      "ref": ["const"],
+      "rows": {"rawValue": 1, "toolTip": "", "results": []},
+      "filtered": 100,
+      "scalability": "O(1)",
+      "extra": {"rawValue": "", "toolTip": "", "results": []}
+    }
+  ]
+}
+```
+
+### Analyze
+
+```go
+func (a *Agent) Analyze(
+	ctx context.Context,
+	sql string,
+	opts ...RequestOption,
+) (*optimizer.OptimizeResult, error)
+```
+
+`Analyze` runs full connected analysis: it parses the SQL AST, reads read-only
+metadata and statistics, executes native EXPLAIN, runs optimizer/audit rules, and
+performs whole-query what-if comparison when modelable candidates exist.
+
+`OptimizeResult` uses snake_case JSON fields:
+
+| JSON field | Type | Meaning |
+|---|---|---|
+| `sql` | string | Original SQL statement. |
+| `issues` | `Issue[]` | Stable semantic diagnostics and suggestions. |
+| `native_explain` | `NativeExplainBaseline` | Current MySQL/MariaDB native plan facts; omitted when unavailable. |
+| `what_if` | `WhatIfEvaluation` | Internal whole-query candidate comparison; omitted when unavailable. |
+| `tables_analyzed` | `string[]` | Physical tables involved in the analysis. |
+
+Important constraints:
+
+- `native_explain.query_cost` belongs to the database-native EXPLAIN cost space.
+- `what_if.baseline.total_cost` and `what_if.candidate.total_cost` belong to the
+  same `SQL_GUNYU_INTERNAL` cost space and may be compared with each other.
+- Native costs and internal costs are not comparable by absolute value. Internal
+  costs are not milliseconds or measured execution time.
+- Always inspect `what_if.status` first. When the status starts with
+  `NOT_EVALUABLE_`, zero values in `baseline`, `candidate`, and `change` have no
+  business meaning.
+- `confidence` is a 0..1 model-quality indicator, not the probability of a
+  speedup. Read it together with `alignment`, `warnings`, and `unsupported`.
+- Multiple `Suggestion.actions` under one suggestion are an AND relationship.
+  Multiple suggestions under one issue are alternatives. The library never
+  executes actions automatically.
+- `severity` is serialized as an integer:
+  0=INFO, 1=NOTICE, 2=WARNING, 3=ERROR, 4=CRITICAL.
+
+Use these relative fields when presenting predicted benefit:
+
+| Field | Calculation |
+|---|---|
+| `cost_ratio` | Candidate / baseline; below 1 means the candidate is cheaper in the internal model. |
+| `cost_reduction_percent` | Percentage decrease in internal total cost. |
+| `predicted_speedup_ratio` | Baseline / candidate; a model ratio only. |
+| `rows_reduced_percent` | Percentage decrease in accumulated modeled row-processing work for the whole plan. |
+
+The complete field list, enumerations, and required-field rules are defined by
+the [OpenAPI data contract](openapi.yaml).
+
+### AnalyzeStatic
+
+```go
+func (a *Agent) AnalyzeStatic(
+	ctx context.Context,
+	sql string,
+	opts ...RequestOption,
+) (*optimizer.OptimizeResult, error)
+```
+
+`AnalyzeStatic` parses SQL text and runs only rules that can be proven from the
+AST. It does not connect to the database, read metadata, or execute EXPLAIN. Its
+result normally omits `native_explain` and `what_if`. Problems that depend on
+indexes, data volume, selectivity, or the actual execution plan are not asserted
+by this entry point.
+
+The current implementation keeps the `ctx` parameter for symmetry with connected
+entry points, but the synchronous parser does not consume it yet. Callers should
+still pass their request context for forward compatibility.
+
+## Request Options
+
+```go
+func WithRequestLanguage(lang string) RequestOption
+```
+
+`WithRequestLanguage` applies to `Explain`, `Analyze`, and `AnalyzeStatic`. It
+overrides the response language for a single call. When omitted, the agent
+default language is used, then English.
+
+## Agent Options
+
+| Option | Purpose |
+|---|---|
+| `WithCharset(string)` | Overrides the charset; when unset, the schema default is used when available. |
+| `WithCollation(string)` | Overrides the collation; when unset, the schema default is used when available. |
+| `WithSchema(string)` | Sets the default schema. |
+| `WithDefaultLanguage(string)` | Sets the default response language. |
+| `WithLanguage(string)` | Deprecated compatibility alias for `WithDefaultLanguage`. |
+| `WithTranslationFiles(...string)` | Loads agent-level translation files after the built-in common/mysql messages. |
+| `WithLocaleCatalog(*sqlgunyu.Catalog)` | Injects and fully owns the agent localization catalog. |
+| `WithOptimizeConfig(*optimizer.OptimizeConfig)` | Sets rule thresholds, disabled rules, search budgets, and trace behavior. |
+| `WithTableInfoCacheConfig(*db.TableInfoCacheConfig)` | Configures the layered table metadata/statistics cache. |
+| `WithOptimizationCacheConfig(*cost.OptimizationCacheConfig)` | Configures the shared what-if plan cache and optional persistence path. |
+
+When `WithOptimizationCacheConfig` sets `PersistencePath`, the agent reads and
+writes cache files locally. The path should not point to an untrusted shared
+location, and cached internal estimates are not a substitute for native database
+EXPLAIN or real validation.
+
+## Cache Invalidation
+
+```go
+func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string)
+func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string)
+```
+
+- `InvalidateTableInfoCache` removes sampled metadata for one table.
+- `InvalidateTableCacheAll` removes every metadata cache layer for one table.
+
+Callers should invalidate affected table cache entries after test setup or an
+external process changes DDL or refreshes statistics. These methods do not
+execute DDL.
+
+## Error Handling and Concurrency
+
+- Check returned errors before using returned results. Errors are not wrapped
+  into JSON response bodies by the library.
+- `ctx` controls cancellation and timeouts for database and metadata operations.
+  Online services should set deadlines.
+- `Agent` owns a connection pool and concurrent-safe shared caches and may be
+  reused. Do not call `Close` while concurrent analysis calls are still running.
+- Returned `Issue`, `Suggestion`, and what-if objects belong to the current
+  request. Callers that store or mutate them across requests should copy them and
+  use a versioned storage format.
+
+## Swagger and OpenAPI Usage
+
+The repository provides `docs/openapi.yaml` as an OpenAPI 3.0.3 components-only
+data contract:
+
+```bash
+npx @redocly/cli lint docs/openapi.yaml
+npx @openapitools/openapi-generator-cli generate \
+  -i docs/openapi.yaml -g <target> -o <output>
+```
+
+Because `paths` is empty, Swagger UI can display schemas but cannot display
+callable endpoints. If an upper-layer service defines HTTP routes, it can
+reference the schemas from its own OpenAPI document:
+
+```yaml
+responses:
+  '200':
+    description: Analysis complete
+    content:
+      application/json:
+        schema:
+          $ref: './openapi.yaml#/components/schemas/OptimizeResult'
+```
+
+The upper-layer service must define request bodies, authentication, error
+statuses, rate limits, timeouts, and DSN/schema tenant isolation itself. Those
+concerns are outside the current Go library contract.

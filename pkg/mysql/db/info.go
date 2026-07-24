@@ -119,7 +119,84 @@ func (ti *TableInfo) GetVirtualIndexes() []*VirtualIndex {
 }
 
 func (ti *TableInfo) BuildVirtualIndex(tableName string, columns []string, isUnique bool) (*VirtualIndex, error) {
-	return CreateVirtualIndex(tableName, columns, ti.GetStats(), isUnique)
+	index, err := CreateVirtualIndex(tableName, columns, ti.GetStats(), isUnique)
+	if err != nil || index == nil || index.Statistics == nil {
+		return index, err
+	}
+	index.Statistics.KeyLength = ti.estimateSecondaryIndexKeyLength(columns)
+	return index, nil
+}
+
+// estimateSecondaryIndexKeyLength approximates TABLE_SHARE::key_info[key].key_length.
+// InnoDB secondary index records also carry the clustered primary-key columns,
+// which are part of the index-only scan fanout used by MySQL's cost model.
+func (ti *TableInfo) estimateSecondaryIndexKeyLength(columns []string) int64 {
+	if ti == nil || ti.Meta == nil {
+		return 0
+	}
+	seen := make(map[string]bool, len(columns))
+	var length int64
+	for _, name := range columns {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		length += estimateIndexColumnKeyLength(ti.Meta.GetColumn(name))
+	}
+	for _, column := range ti.Meta.Columns {
+		if column == nil || !column.PrimaryKey || seen[column.NameL] {
+			continue
+		}
+		seen[column.NameL] = true
+		length += estimateIndexColumnKeyLength(column)
+	}
+	return length
+}
+
+func estimateIndexColumnKeyLength(column *TableColumnMeta) int64 {
+	if column == nil {
+		return 0
+	}
+	typeName := strings.ToLower(column.DataType)
+	switch typeName {
+	case "tinyint", "bool", "boolean", "year":
+		return 1
+	case "smallint":
+		return 2
+	case "mediumint", "date", "time":
+		return 3
+	case "int", "integer", "float", "timestamp":
+		return 4
+	case "bigint", "double", "real", "datetime":
+		return 8
+	case "decimal", "numeric":
+		precision := column.NumericPrecision
+		if precision <= 0 {
+			return 8
+		}
+		// MySQL stores DECIMAL in groups of nine digits using four bytes.
+		return (precision + 8) / 9 * 4
+	case "char", "varchar", "binary", "varbinary":
+		length := column.CharacterOctetLength
+		if length <= 0 {
+			length = column.CharacterMaximumLength
+		}
+		if typeName == "varchar" || typeName == "varbinary" {
+			if length > 255 {
+				length += 2
+			} else {
+				length++
+			}
+		}
+		return length
+	case "enum":
+		return 2
+	case "set":
+		return 8
+	default:
+		return 8
+	}
 }
 
 func (ti *TableInfo) GetColumnNames() []string {
@@ -529,9 +606,28 @@ type TableMeta struct {
 	//MaxIndexLength int64
 	//Temporary string
 
-	Columns   []*TableColumnMeta
-	ColumnMap *collections.Map[string, *TableColumnMeta]
-	Indexes   *collections.Map[string, *TableIndexMeta]
+	Columns    []*TableColumnMeta
+	ColumnMap  *collections.Map[string, *TableColumnMeta]
+	Indexes    *collections.Map[string, *TableIndexMeta]
+	Partitions []*PartitionMeta
+}
+
+// PartitionMeta contains the optimizer-relevant subset of
+// information_schema.PARTITIONS. Rows and byte sizes are estimates reported by
+// MySQL and are therefore used only to scope an existing table estimate.
+type PartitionMeta struct {
+	Name                   string
+	Method                 string
+	Expression             string
+	Description            string
+	OrdinalPosition        int
+	SubpartitionName       string
+	SubpartitionMethod     string
+	SubpartitionExpression string
+	SubpartitionOrdinal    int
+	Rows                   int64
+	DataLength             int64
+	IndexLength            int64
 }
 
 func (t *TableMeta) GetColumn(nameL string) *TableColumnMeta {
@@ -665,7 +761,14 @@ type IndexStats struct {
 	IndexPages    int64   // Estimated number of index pages
 	LeafPages     int64   // Estimated number of leaf pages
 	TreeHeight    int     // Estimated B-tree height
+	KeyLength     int64   // Maximum encoded key length used by index-only read cost
 	Selectivity   float64 // Selectivity ratio (0-1, lower means more selective)
+	// ClusterFactor describes how scattered table rows are when the index is
+	// traversed in key order. 0 means clustered/sequential and 1 means random.
+	// The value is sampled from page data when available and is used to price
+	// secondary-index row lookups and MRR locality.
+	ClusterFactor      float64
+	ClusterFactorValid bool
 }
 
 func (is *IndexStats) GetTreeHeight() int {
@@ -713,6 +816,8 @@ type TableStats struct {
 	SamplingMethod    string
 	MySQLVersion      util.MySQLVersion
 	BufferPoolSize    int64 // InnoDB buffer pool size from innodb_buffer_pool_size
+	JoinBufferSize    int64 // join_buffer_size used by BKA batching
+	ReadRndBufferSize int64 // read_rnd_buffer_size used as the MRR row-id buffer budget
 	Columns           []*ColumnStats
 	columnsMap        *collections.Map[string, *ColumnStats]
 	Indexes           []*IndexStats         // Index information
