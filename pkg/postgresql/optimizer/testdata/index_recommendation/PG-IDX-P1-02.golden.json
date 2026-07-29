@@ -1,0 +1,20 @@
+[
+  {
+    "design": {
+      "name": "idx_pg_orders_tenant_id_created_at",
+      "schema": "sales",
+      "table": "pg_orders",
+      "method": "btree",
+      "keys": [
+        {"Name": "tenant_id", "Direction": "ASC", "Nulls": "NULLS LAST"},
+        {"Name": "created_at", "Direction": "ASC", "Nulls": "NULLS LAST"}
+      ],
+      "include": ["id", "amount"],
+      "predicate": "tenant_id = 42"
+    },
+    "safe": false,
+    "reason": "partial or expression index rendering requires a proven structured predicate/expression",
+    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "diagnostic_code": "UNSAFE_RECOMMENDATION"
+  }
+]

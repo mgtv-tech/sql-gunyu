@@ -1,0 +1,71 @@
+{
+  "id": "PG-A1-04",
+  "cost_class": "LOW_CONFIDENCE",
+  "recommendation": "DIAGNOSTIC",
+  "reason_code": "HASH_AGG_SPILL_UNMODELED",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-A1-04",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "f4673ea57ec1d2a1070b9767e9806b8f0ae8e9a50c7ae18f5070be3a5954b58e",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "AGGREGATE",
+      "status": "EVALUABLE",
+      "startup_cost": 2250.5,
+      "total_cost": 3250.5,
+      "output_rows": 100000,
+      "plan_rows": 100000,
+      "row_width": 4096,
+      "confidence": "LOW",
+      "reason": "cost_agg hash spill dependencies are not modeled; estimate is low confidence",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "AGGREGATE",
+      "status": "EVALUABLE",
+      "startup_cost": 2250.5,
+      "total_cost": 3250.5,
+      "output_rows": 100000,
+      "plan_rows": 100000,
+      "row_width": 4096,
+      "confidence": "LOW",
+      "reason": "cost_agg hash spill dependencies are not modeled; estimate is low confidence",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "PG-SYNTAX-33",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "NONE",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-SYNTAX-33",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "1daad1326d6f221fb41006619fb0fd0dee7d04e49aa1aab2e59ad6a9b9c8d424",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "HIGH",
+      "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+    },
+    "after": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "HIGH",
+      "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+    }
+  }
+}

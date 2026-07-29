@@ -1,0 +1,17 @@
+package optimizer
+
+import (
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+)
+
+// AnalyzeStatic runs the PostgreSQL AST-only rules with English fallback.
+func AnalyzeStatic(statement *parser.Statement, language string) []*analysis.Issue {
+	return AnalyzeStaticWithCatalog(statement, language, nil)
+}
+
+// AnalyzeStaticWithCatalog runs only rules whose evidence is SQL text/AST.
+func AnalyzeStaticWithCatalog(statement *parser.Statement, language string, catalog *sqli18n.Catalog) []*analysis.Issue {
+	return NewDefaultRegistry().Analyze(&AnalyzeContext{Statement: statement, Language: language, Catalog: catalog})
+}

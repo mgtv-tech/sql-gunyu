@@ -1,0 +1,931 @@
+version: 1
+cases:
+  - id: PG-S1-01
+    title: High-selectivity equality
+    profiles: &both_profiles [postgresql/16/v1, postgresql/17/v1]
+    sql: SELECT id, payload FROM pg_items WHERE tenant_id = 42 AND id = 7001
+    tables: [pg_items]
+    candidate_indexes: &item_lookup
+      - {table: pg_items, name: idx_pg_s1_01_tenant_id, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}], include: [payload]}
+    # These cases are intended for native calibration, but remain direction-only
+    # until reviewed PostgreSQL 16 and 17 replay evidence is committed.
+    expected: &calibrated_action {recommendation: ACTION, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: true}
+
+  - id: PG-S1-02
+    title: Low-selectivity equality keeps the baseline
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE active IS TRUE
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s1_02_active, method: btree, keys: [{column: active, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S1-03
+    title: MCV hot value versus non-MCV value
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE status = 'rare'
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s1_03_status, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S1-04
+    title: NULL fraction selectivity
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE optional_code IS NULL
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s1_04_optional_code, method: btree, keys: [{column: optional_code, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S2-01
+    title: Range inside a histogram
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE created_at >= DATE '2026-01-01' AND created_at < DATE '2026-02-01'
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s2_01_created_at, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S2-02
+    title: Range outside histogram bounds
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE amount < -1 OR amount > 1000000
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s2_02_amount, method: btree, keys: [{column: amount, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S3-01
+    title: Equality plus range composite B-tree
+    profiles: *both_profiles
+    sql: SELECT id, amount FROM pg_orders WHERE tenant_id = 42 AND created_at >= DATE '2026-01-01'
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s3_01_tenant_created, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: created_at, direction: ASC, nulls: LAST}], include: [id, amount]}
+    expected: *calibrated_action
+
+  - id: PG-S3-02
+    title: Extended-statistics dependency
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42 AND region_id = 7
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s3_02_tenant_region, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: region_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S4-01
+    title: Index Scan with heap fetches
+    profiles: *both_profiles
+    sql: SELECT payload FROM pg_items WHERE tenant_id = 42
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s4_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S4-02
+    title: Index Only Scan after vacuum analyze
+    profiles: *both_profiles
+    sql: SELECT id, payload FROM pg_items WHERE tenant_id = 42
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s4_02_tenant_cover, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id, payload]}
+    expected: *calibrated_action
+
+  - id: PG-S4-03
+    title: Partial visibility map
+    profiles: *both_profiles
+    sql: SELECT id, payload FROM pg_items WHERE tenant_id = 42
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s4_03_tenant_cover, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id, payload]}
+    expected: &direction_action {recommendation: ACTION, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: true}
+
+  - id: PG-S5-01
+    title: Filter with ordered limit
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42 ORDER BY created_at DESC NULLS FIRST LIMIT 20
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s5_01_tenant_created, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: created_at, direction: DESC, nulls: FIRST}], include: [id]}
+    expected: *calibrated_action
+
+  - id: PG-S5-02
+    title: Incremental sort with presorted prefix
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42 ORDER BY region_id, created_at DESC
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s5_02_tenant_region, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: region_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-S6-01
+    title: Large offset
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders ORDER BY created_at, id OFFSET 50000 LIMIT 20
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_s6_01_created_id, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-S7-01
+    title: Bitmap AND intersection
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE tenant_id = 42 AND status = 'open'
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s7_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+      - {table: pg_items, name: idx_pg_s7_01_status, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S7-02
+    title: Bitmap OR union
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE tenant_id = 42 OR status = 'rare'
+    tables: [pg_items]
+    candidate_indexes:
+      - {table: pg_items, name: idx_pg_s7_02_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+      - {table: pg_items, name: idx_pg_s7_02_status, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-S7-03
+    title: Lossy bitmap risk under constrained work_mem
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE tenant_id BETWEEN 1 AND 90
+    tables: [pg_items]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OPERATOR, output_rows_equal: true, native_candidate_index_required: false, reason_code: LOSSY_BITMAP_UNMODELED, native_baseline_root: Bitmap Heap Scan, no_candidate_reason: "Diagnostic operator boundary: the controlled tenant_id index reproduces a lossy-bitmap risk and is not an optimization recommendation."}
+
+  - id: PG-S8-01
+    title: Non-sargable collation mismatch
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_items WHERE lower(status COLLATE "C") = 'open'
+    tables: [pg_items]
+    expected: {recommendation: DIAGNOSTIC, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false, native_baseline_root: Seq Scan, no_candidate_reason: "A plain status B-tree cannot serve lower(status COLLATE \"C\"); automatic expression-index DDL requires proven expression, volatility, operator-class, and collation compatibility."}
+
+  - id: PG-J1-01
+    title: Parameterized lookup nested loop
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.tenant_id = 42
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j1_01_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *calibrated_action
+
+  - id: PG-J1-02
+    title: Join lookup plus composite inner filter
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.tenant_id = 42 AND o.status = 'open'
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j1_02_account_status, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *calibrated_action
+
+  - id: PG-J2-01
+    title: Three-table join reorder
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_tenants t JOIN pg_accounts a ON a.tenant_id = t.id JOIN pg_orders o ON o.account_id = a.id WHERE t.slug = 'selected'
+    tables: [pg_tenants, pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_accounts, name: idx_pg_j2_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+      - {table: pg_orders, name: idx_pg_j2_01_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-J3-01
+    title: Hash join over two scans
+    profiles: *both_profiles
+    sql: SELECT count(*) FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j3_01_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-J3-02
+    title: Merge join with ordered inputs
+    profiles: *both_profiles
+    sql: SELECT a.id, o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id ORDER BY a.id, o.id
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j3_02_account_id, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-J3-03
+    title: Nested loop versus hash join crossover
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.id < 100
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j3_03_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-J4-01
+    title: Left join preserved rows
+    profiles: *both_profiles
+    sql: SELECT a.id, o.id FROM pg_accounts a LEFT JOIN pg_orders o ON o.account_id = a.id AND o.status = 'open'
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_j4_01_account_status, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-J4-02
+    title: Right join preserved rows
+    profiles: *both_profiles
+    sql: SELECT a.id, o.id FROM pg_accounts a RIGHT JOIN pg_orders o ON o.account_id = a.id
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_accounts, name: idx_pg_j4_02_id, method: btree, keys: [{column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-J4-03
+    title: Full join preserved rows
+    profiles: *both_profiles
+    sql: SELECT a.id, o.id FROM pg_accounts a FULL JOIN pg_orders o ON o.account_id = a.id
+    tables: [pg_accounts, pg_orders]
+    expected: {recommendation: NONE, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false}
+
+  - id: PG-J5-01
+    title: Non-equi join
+    profiles: *both_profiles
+    sql: SELECT a.id, o.id FROM pg_accounts a JOIN pg_orders o ON o.created_at >= a.created_at
+    tables: [pg_accounts, pg_orders]
+    expected: &low_operator {recommendation: DIAGNOSTIC, cost_class: LOW_CONFIDENCE, output_rows_equal: true, native_candidate_index_required: false, reason_code: OPERATOR_SELECTIVITY_UNMODELED}
+
+  - id: PG-J6-01
+    title: Memoize parameterized lookup
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_orders o JOIN LATERAL (SELECT id FROM pg_accounts a WHERE a.id = o.account_id) a ON true
+    tables: [pg_orders, pg_accounts]
+    candidate_indexes:
+      - {table: pg_accounts, name: idx_pg_j6_01_id, method: btree, keys: [{column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-Q1-01
+    title: Uncorrelated IN semi join
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE id IN (SELECT account_id FROM pg_orders WHERE status = 'open')
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_q1_01_status_account, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}, {column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-Q2-01
+    title: Correlated EXISTS
+    profiles: *both_profiles
+    sql: SELECT a.id FROM pg_accounts a WHERE EXISTS (SELECT 1 FROM pg_orders o WHERE o.account_id = a.id AND o.status = 'open')
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_q2_01_account_status, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-Q2-02
+    title: Correlated scalar aggregate
+    profiles: *both_profiles
+    sql: SELECT a.id, (SELECT max(o.amount) FROM pg_orders o WHERE o.account_id = a.id) FROM pg_accounts a
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_q2_02_account_amount, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: amount, direction: DESC, nulls: FIRST}]}
+    expected: *direction_action
+
+  - id: PG-Q3-01
+    title: Nullable NOT IN
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE id NOT IN (SELECT nullable_account_id FROM pg_orders)
+    tables: [pg_accounts, pg_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OPERATOR, output_rows_equal: true, native_candidate_index_required: false, reason_code: NULL_AWARE_NOT_IN_UNMODELED}
+
+  - id: PG-Q3-02
+    title: NOT EXISTS anti join
+    profiles: *both_profiles
+    sql: SELECT a.id FROM pg_accounts a WHERE NOT EXISTS (SELECT 1 FROM pg_orders o WHERE o.account_id = a.id)
+    tables: [pg_accounts, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_q3_02_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-C1-01
+    title: Inlined single-use CTE
+    profiles: *both_profiles
+    sql: WITH selected AS (SELECT id FROM pg_orders WHERE tenant_id = 42) SELECT id FROM selected
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_c1_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-C1-02
+    title: Materialized shared CTE
+    profiles: *both_profiles
+    sql: WITH selected AS MATERIALIZED (SELECT id, account_id FROM pg_orders WHERE tenant_id = 42) SELECT count(*) FROM selected s1 JOIN selected s2 ON s1.account_id = s2.account_id
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_c1_02_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id, account_id]}
+    expected: *direction_action
+
+  - id: PG-C1-03
+    title: Not materialized CTE
+    profiles: *both_profiles
+    sql: WITH selected AS NOT MATERIALIZED (SELECT id FROM pg_orders WHERE tenant_id = 42) SELECT id FROM selected
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_c1_03_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-C2-01
+    title: Recursive CTE with bounded growth
+    profiles: *both_profiles
+    sql: WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 100) SELECT sum(n) FROM r
+    expected: {recommendation: DIAGNOSTIC, cost_class: LOW_CONFIDENCE, output_rows_equal: true, native_candidate_index_required: false, reason_code: RECURSIVE_GROWTH_UNMODELED}
+
+  - id: PG-O1-01
+    title: Union all
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 1 UNION ALL SELECT id FROM pg_orders WHERE tenant_id = 2
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_o1_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-O1-02
+    title: Union distinct blocking deduplication
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 1 UNION SELECT id FROM pg_orders WHERE tenant_id = 2
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_o1_02_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-O1-03
+    title: Intersect and except
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 1 INTERSECT SELECT id FROM pg_orders WHERE status = 'open'
+    tables: [pg_orders]
+    expected: {recommendation: NONE, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false}
+
+  - id: PG-A1-01
+    title: Plain aggregate
+    profiles: *both_profiles
+    sql: SELECT count(*) FROM pg_orders WHERE tenant_id = 42
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_a1_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-A1-02
+    title: Group aggregate with sort
+    profiles: *both_profiles
+    sql: SELECT account_id, count(*) FROM pg_orders WHERE tenant_id = 42 GROUP BY account_id ORDER BY account_id
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_a1_02_tenant_account, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-A1-03
+    title: Hash aggregate in work_mem
+    profiles: *both_profiles
+    sql: SELECT status, count(*) FROM pg_orders WHERE tenant_id = 42 GROUP BY status
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_a1_03_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [status]}
+    expected: *calibrated_action
+
+  - id: PG-A1-04
+    title: Hash aggregate spill risk
+    profiles: *both_profiles
+    sql: SELECT payload, count(*) FROM pg_orders GROUP BY payload
+    tables: [pg_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: LOW_CONFIDENCE, output_rows_equal: true, native_candidate_index_required: false, reason_code: HASH_AGG_SPILL_UNMODELED}
+
+  - id: PG-W1-01
+    title: Window aggregate reuses candidate ordering
+    profiles: *both_profiles
+    sql: SELECT id, row_number() OVER (PARTITION BY tenant_id ORDER BY created_at) FROM pg_orders
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_w1_01_tenant_created, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: created_at, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-W1-02
+    title: Window aggregate requires sort
+    profiles: *both_profiles
+    sql: SELECT id, rank() OVER (ORDER BY amount DESC) FROM pg_orders
+    tables: [pg_orders]
+    expected: {recommendation: NONE, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false}
+
+  - id: PG-W1-03
+    title: Top-N over a window result
+    profiles: *both_profiles
+    sql: SELECT id FROM (SELECT id, row_number() OVER (ORDER BY amount DESC) AS rn FROM pg_orders) ranked WHERE rn <= 10
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_w1_03_amount, method: btree, keys: [{column: amount, direction: DESC, nulls: FIRST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-DIST-01
+    title: Distinct on with deterministic ordering
+    profiles: *both_profiles
+    sql: SELECT DISTINCT ON (account_id) account_id, id FROM pg_orders ORDER BY account_id, created_at DESC, id DESC
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dist_01_account_created_id, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: created_at, direction: DESC, nulls: FIRST}, {column: id, direction: DESC, nulls: FIRST}]}
+    expected: *direction_action
+
+  - id: PG-PAR-01
+    title: Parallel sequential scan and gather
+    profiles: *both_profiles
+    sql: SELECT count(*) FROM pg_large_events WHERE tenant_id = 42
+    tables: [pg_large_events]
+    candidate_indexes:
+      - {table: pg_large_events, name: idx_pg_par_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
+    expected: *calibrated_action
+
+  - id: PG-PAR-02
+    title: Gather merge
+    profiles: *both_profiles
+    sql: SELECT id, created_at FROM pg_large_events ORDER BY created_at, id
+    tables: [pg_large_events]
+    candidate_indexes:
+      - {table: pg_large_events, name: idx_pg_par_02_created_id, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-PART-01
+    title: Range partition pruning
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_partitioned_orders WHERE created_at >= DATE '2026-01-01' AND created_at < DATE '2026-02-01'
+    tables: [pg_partitioned_orders]
+    candidate_indexes:
+      - {table: pg_partitioned_orders, name: idx_pg_part_01_created, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *calibrated_action
+
+  - id: PG-PART-02
+    title: Runtime parameterized partition pruning
+    profiles: *both_profiles
+    sql: SELECT o.id FROM pg_tenants t JOIN LATERAL (SELECT id FROM pg_partitioned_orders p WHERE p.tenant_id = t.id) o ON true
+    tables: [pg_tenants, pg_partitioned_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: LOW_CONFIDENCE, output_rows_equal: true, native_candidate_index_required: false, reason_code: RUNTIME_PRUNING_UNMODELED}
+
+  - id: PG-PART-03
+    title: Append across selected partitions
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_partitioned_orders WHERE created_at >= DATE '2026-01-01' ORDER BY created_at
+    tables: [pg_partitioned_orders]
+    candidate_indexes:
+      - {table: pg_partitioned_orders, name: idx_pg_part_03_created, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-DML-01
+    title: Bounded update lookup
+    profiles: *both_profiles
+    sql: UPDATE pg_orders SET status = 'closed' WHERE tenant_id = 42 AND id = 7001
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dml_01_tenant_id, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-DML-02
+    title: Bounded delete lookup
+    profiles: *both_profiles
+    sql: DELETE FROM pg_orders WHERE tenant_id = 42 AND id = 7001
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dml_02_tenant_id, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-DML-03
+    title: Insert select write amplification
+    profiles: *both_profiles
+    sql: INSERT INTO pg_order_archive (id, tenant_id, payload) SELECT id, tenant_id, payload FROM pg_orders WHERE created_at < DATE '2025-01-01'
+    tables: [pg_order_archive, pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dml_03_created, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}], include: [id, tenant_id, payload]}
+    expected: *direction_action
+
+  - id: PG-DML-04
+    title: Candidate index adds write cost
+    profiles: *both_profiles
+    sql: INSERT INTO pg_orders (id, tenant_id, status) VALUES (900001, 42, 'open')
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dml_04_tenant_status, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-DML-05
+    title: Update from multiple source matches
+    profiles: *both_profiles
+    sql: UPDATE pg_orders o SET status = s.status FROM pg_order_status_updates s WHERE s.order_id = o.id
+    tables: [pg_orders, pg_order_status_updates]
+    expected: {recommendation: DIAGNOSTIC, cost_class: LOW_CONFIDENCE, output_rows_equal: true, native_candidate_index_required: false, reason_code: UPDATE_FROM_MULTI_MATCH}
+
+  - id: PG-DML-06
+    title: Delete using
+    profiles: *both_profiles
+    sql: DELETE FROM pg_orders o USING pg_accounts a WHERE o.account_id = a.id AND a.disabled IS TRUE
+    tables: [pg_orders, pg_accounts]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_dml_06_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
+    expected: *direction_action
+
+  - id: PG-DML-07
+    title: Insert on conflict do update
+    profiles: *both_profiles
+    sql: INSERT INTO pg_accounts (id, tenant_id) VALUES (1, 42) ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id
+    tables: [pg_accounts]
+    expected: {recommendation: NONE, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false}
+
+  - id: PG-LOCK-01
+    title: Select for update retains LockRows
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42 FOR UPDATE
+    tables: [pg_orders]
+    candidate_indexes:
+      - {table: pg_orders, name: idx_pg_lock_01_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}], include: [id]}
+    expected: *direction_action
+
+  - id: PG-X-01
+    title: Foreign scan
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_foreign_orders WHERE tenant_id = 42
+    tables: [pg_foreign_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OPERATOR, output_rows_equal: true, native_candidate_index_required: false, reason_code: FOREIGN_SCAN_UNMODELED}
+
+  - id: PG-X-02
+    title: Custom scan extension access method
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_custom_orders WHERE tenant_id = 42
+    tables: [pg_custom_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OPERATOR, output_rows_equal: true, native_candidate_index_required: false, reason_code: CUSTOM_SCAN_UNMODELED}
+
+  - id: PG-X-03
+    title: Missing relation statistics
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_unanalyzed_orders WHERE tenant_id = 42
+    tables: [pg_unanalyzed_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_STATS, output_rows_equal: true, native_candidate_index_required: false, reason_code: RELATION_STATS_MISSING}
+
+  - id: PG-X-04
+    title: Unsafe numerical input
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42
+    tables: [pg_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OVERFLOW, output_rows_equal: true, native_candidate_index_required: false, reason_code: NON_FINITE_COST_INPUT}
+
+  - id: PG-X-05
+    title: Planning identity mismatch
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 42
+    tables: [pg_orders]
+    expected: {recommendation: DIAGNOSTIC, cost_class: NOT_EVALUABLE_OPERATOR, output_rows_equal: true, native_candidate_index_required: false, reason_code: PLANNING_IDENTITY_MISMATCH}
+
+  - id: PG-SYNTAX-01
+    title: JSONB containment and text extraction
+    tags: &postgres_syntax [syntax, postgresql-specific]
+    profiles: *both_profiles
+    sql: SELECT id, metadata ->> 'source' AS source FROM pg_events WHERE metadata @> '{"kind":"login"}'::jsonb
+    tables: [pg_events]
+    expected: &syntax_shape {recommendation: NONE, cost_class: DIRECTION_AND_SHAPE, output_rows_equal: true, native_candidate_index_required: false}
+
+  - id: PG-SYNTAX-02
+    title: SQL JSONPath predicate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_events WHERE metadata @@ '$.amount > 100'::jsonpath
+    tables: [pg_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-03
+    title: Scalar equals any array
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_events WHERE 42 = ANY(tag_ids)
+    tables: [pg_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-04
+    title: Array overlap operator
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_events WHERE tag_ids && ARRAY[1, 2, 3]
+    tables: [pg_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-05
+    title: Array slice subscript
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, tag_ids[1:3] AS first_tags FROM pg_events WHERE cardinality(tag_ids) >= 3
+    tables: [pg_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-06
+    title: Date range containment
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_campaigns WHERE active_period @> DATE '2026-01-15'
+    tables: [pg_campaigns]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-07
+    title: ILIKE with escape
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE display_name ILIKE 'acme\_%' ESCAPE '\'
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-08
+    title: Case-insensitive regular expression
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE display_name ~* '^(acme|example)'
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-09
+    title: IS DISTINCT FROM null-safe comparison
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE optional_code IS DISTINCT FROM previous_code
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-10
+    title: Row constructor comparison
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE (tenant_id, id) > (42, 1000) ORDER BY tenant_id, id
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-11
+    title: Aggregate filter clause
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT tenant_id, count(*) FILTER (WHERE status = 'open') AS open_count FROM pg_orders GROUP BY tenant_id
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-12
+    title: Ordered aggregate with filter
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT tenant_id, string_agg(status, ',' ORDER BY created_at DESC) FILTER (WHERE status IS NOT NULL) FROM pg_orders GROUP BY tenant_id
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-13
+    title: Grouping sets and grouping function
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT tenant_id, status, grouping(tenant_id, status), count(*) FROM pg_orders GROUP BY GROUPING SETS ((tenant_id, status), (tenant_id), ())
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-14
+    title: Named window frame with exclusion
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, sum(amount) OVER w FROM pg_orders WINDOW w AS (PARTITION BY tenant_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW)
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-15
+    title: Fetch first with ties
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, amount FROM pg_orders ORDER BY amount DESC NULLS LAST FETCH FIRST 10 ROWS WITH TIES
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-16
+    title: Lateral unnest with ordinality
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT o.id, u.tag_id, u.ordinality FROM pg_orders o CROSS JOIN LATERAL unnest(o.tag_ids) WITH ORDINALITY AS u(tag_id, ordinality)
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-17
+    title: Table sample with repeatable seed
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_large_events TABLESAMPLE SYSTEM (10) REPEATABLE (42)
+    tables: [pg_large_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-18
+    title: Recursive CTE search and cycle clauses
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: WITH RECURSIVE tree(id, parent_id) AS (SELECT id, parent_id FROM pg_nodes WHERE parent_id IS NULL UNION ALL SELECT n.id, n.parent_id FROM pg_nodes n JOIN tree t ON n.parent_id = t.id) SEARCH DEPTH FIRST BY id SET order_path CYCLE id SET is_cycle USING cycle_path SELECT id, order_path, is_cycle FROM tree
+    tables: [pg_nodes]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-19
+    title: Data-modifying CTE with returning
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: WITH changed AS (UPDATE pg_orders SET status = 'closed' WHERE tenant_id = 42 RETURNING id) SELECT count(*) FROM changed
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-20
+    title: Insert overriding system value and returning
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: INSERT INTO pg_orders (id, tenant_id, status) OVERRIDING SYSTEM VALUE VALUES (900002, 42, 'open') RETURNING id
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-21
+    title: Merge with matched and not matched branches
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: MERGE INTO pg_accounts a USING pg_account_updates s ON a.id = s.id WHEN MATCHED AND a.tenant_id IS DISTINCT FROM s.tenant_id THEN UPDATE SET tenant_id = s.tenant_id WHEN NOT MATCHED THEN INSERT (id, tenant_id) VALUES (s.id, s.tenant_id)
+    tables: [pg_accounts, pg_account_updates]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-22
+    title: No-key-update locking with skip locked
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE status = 'open' ORDER BY id FOR NO KEY UPDATE SKIP LOCKED
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-23
+    title: Only relation inheritance boundary
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM ONLY pg_orders WHERE tenant_id = 42
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-24
+    title: Values relation in from clause
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT v.tenant_id, v.status FROM (VALUES (1, 'open'), (2, 'closed')) AS v(tenant_id, status) ORDER BY v.tenant_id
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-25
+    title: Generate series range function
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT g.day::date FROM generate_series(TIMESTAMPTZ '2026-01-01 00:00:00+00', TIMESTAMPTZ '2026-01-07 00:00:00+00', INTERVAL '1 day') AS g(day)
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-26
+    title: Explicit collation and null ordering
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, display_name FROM pg_accounts ORDER BY display_name COLLATE "C" ASC NULLS FIRST
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-27
+    title: At time zone expression
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, created_at AT TIME ZONE 'Asia/Shanghai' AS local_created_at FROM pg_events WHERE created_at >= TIMESTAMPTZ '2026-01-01 00:00:00+00'
+    tables: [pg_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-28
+    title: Except set operation
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE tenant_id = 1 EXCEPT SELECT id FROM pg_orders WHERE status = 'closed'
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-29
+    title: Similar to pattern predicate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE display_name SIMILAR TO '(Acme|Example)%'
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-30
+    title: Full-text search match
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_documents WHERE to_tsvector('english', body) @@ plainto_tsquery('english', 'database tuning')
+    tables: [pg_documents]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-31
+    title: Network containment operator
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_network_events WHERE network >>= ip_address AND ip_address << inet '10.0.0.0/8'
+    tables: [pg_network_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-32
+    title: Geometric distance operator
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id, location <-> point(0, 0) AS distance FROM pg_places WHERE location <@ circle(point(0, 0), 10)
+    tables: [pg_places]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-33
+    title: XML parse and xpath expression
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT xpath('/order/id/text()', XMLPARSE(DOCUMENT payload)) FROM pg_xml_messages
+    tables: [pg_xml_messages]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-34
+    title: Ordered-set percentile aggregate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT tenant_id, percentile_cont(0.95) WITHIN GROUP (ORDER BY amount) FROM pg_orders GROUP BY tenant_id
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-35
+    title: Rollup grouping hierarchy
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT tenant_id, status, count(*) FROM pg_orders GROUP BY ROLLUP (tenant_id, status)
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-36
+    title: Temporal overlaps predicate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_reservations WHERE (starts_at, ends_at) OVERLAPS (TIMESTAMPTZ '2026-01-01 00:00:00+00', TIMESTAMPTZ '2026-01-02 00:00:00+00')
+    tables: [pg_reservations]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-37
+    title: Between symmetric predicate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders WHERE amount BETWEEN SYMMETRIC 100 AND 10
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-38
+    title: Boolean is unknown predicate
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_accounts WHERE active IS UNKNOWN
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-39
+    title: Rows from multiple set-returning functions
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT x.n, x.label FROM ROWS FROM (generate_series(1, 3), unnest(ARRAY['a', 'b', 'c'])) AS x(n, label)
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-40
+    title: Table command shorthand
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: TABLE pg_orders
+    tables: [pg_orders]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-41
+    title: Insert default values returning
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: INSERT INTO pg_audit_events DEFAULT VALUES RETURNING id, created_at
+    tables: [pg_audit_events]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-42
+    title: On conflict do nothing
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: INSERT INTO pg_accounts (id, tenant_id) VALUES (1, 42) ON CONFLICT (id) DO NOTHING
+    tables: [pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-43
+    title: Delete using returning
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: DELETE FROM pg_orders o USING pg_accounts a WHERE o.account_id = a.id AND a.disabled IS TRUE RETURNING o.id
+    tables: [pg_orders, pg_accounts]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-44
+    title: Merge matched do nothing branch
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: MERGE INTO pg_accounts a USING pg_account_updates s ON a.id = s.id WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (id, tenant_id) VALUES (s.id, s.tenant_id)
+    tables: [pg_accounts, pg_account_updates]
+    expected: *syntax_shape
+
+  - id: PG-SYNTAX-45
+    title: Limit all with offset
+    tags: *postgres_syntax
+    profiles: *both_profiles
+    sql: SELECT id FROM pg_orders ORDER BY id OFFSET 10 LIMIT ALL
+    tables: [pg_orders]
+    expected: *syntax_shape

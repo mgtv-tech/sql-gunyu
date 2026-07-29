@@ -1,0 +1,96 @@
+{
+  "id": "PG-SYNTAX-43",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "NONE",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-SYNTAX-43",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "44430deb1da6fa086ccbaed10ff01e0dd26b66a27ecc186a94eee52032b40667",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "NESTED_LOOP",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 227375,
+      "output_rows": 10,
+      "plan_rows": 10,
+      "row_width": 32,
+      "confidence": "HIGH",
+      "reason": "initial/final cost_nestloop simplification",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        {
+          "path": "0.1",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 101,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "NESTED_LOOP",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 227375,
+      "output_rows": 10,
+      "plan_rows": 10,
+      "row_width": 32,
+      "confidence": "HIGH",
+      "reason": "initial/final cost_nestloop simplification",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        {
+          "path": "0.1",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 101,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    }
+  }
+}

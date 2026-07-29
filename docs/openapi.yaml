@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SQL GunYu JSON Model Contract
-  version: 0.2.0
+  version: 0.3.0
   description: |
     sql-gunyu is a Go library and does not expose HTTP routes. This OpenAPI
     document defines only the JSON models returned by its public Go methods.
@@ -15,6 +15,12 @@ x-go-entrypoints:
     responseSchema: "#/components/schemas/OptimizeResult"
   - signature: "(*mysql.Agent).AnalyzeStatic(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
     responseSchema: "#/components/schemas/OptimizeResult"
+  - signature: "(*postgresql.AnalysisAgent).Explain(context.Context, string, ...analysis.RequestOption) (*analysis.ExplainResult, error)"
+    responseSchema: "#/components/schemas/AnalysisExplainResult"
+  - signature: "(*postgresql.AnalysisAgent).Analyze(context.Context, string, ...analysis.RequestOption) (*analysis.AnalyzeResult, error)"
+    responseSchema: "#/components/schemas/AnalysisAnalyzeResult"
+  - signature: "(*postgresql.AnalysisAgent).AnalyzeStatic(context.Context, string, ...analysis.RequestOption) (*analysis.AnalyzeResult, error)"
+    responseSchema: "#/components/schemas/AnalysisAnalyzeResult"
 components:
   schemas:
     SQLExplainResult:
@@ -693,4 +699,391 @@ components:
           type: integer
           format: int64
         version:
+          type: string
+
+    AnalysisAnalyzeResult:
+      type: object
+      description: Engine-neutral PostgreSQL Analyze/AnalyzeStatic summary. Engine internals are intentionally excluded.
+      required: [sql, engine, profile, status]
+      properties:
+        sql:
+          type: string
+        engine:
+          $ref: "#/components/schemas/AnalysisEngine"
+        engine_version:
+          type: string
+        profile:
+          $ref: "#/components/schemas/AnalysisVersionProfile"
+        capabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisCapabilityStatus"
+        status:
+          $ref: "#/components/schemas/AnalysisStatus"
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisIssue"
+        native_explain:
+          $ref: "#/components/schemas/AnalysisNativeExplainSummary"
+        what_if:
+          $ref: "#/components/schemas/AnalysisWhatIfEvaluation"
+        tables_analyzed:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+        unsupported:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+
+    AnalysisExplainResult:
+      type: object
+      description: Engine-neutral stable EXPLAIN summary.
+      required: [sql, engine, profile, status]
+      properties:
+        sql:
+          type: string
+        engine:
+          $ref: "#/components/schemas/AnalysisEngine"
+        engine_version:
+          type: string
+        profile:
+          $ref: "#/components/schemas/AnalysisVersionProfile"
+        capabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisCapabilityStatus"
+        status:
+          $ref: "#/components/schemas/AnalysisStatus"
+        native_explain:
+          $ref: "#/components/schemas/AnalysisNativeExplainSummary"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+        unsupported:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+
+    AnalysisEngine:
+      type: string
+      enum: [MYSQL, POSTGRESQL]
+
+    AnalysisStatus:
+      type: string
+      enum: [COMPLETE, PARTIAL, UNSUPPORTED]
+
+    AnalysisVersionProfile:
+      type: object
+      required: [id, major]
+      properties:
+        id:
+          type: string
+          example: postgresql/17/v1
+        major:
+          type: integer
+          format: int32
+        reference:
+          type: boolean
+        cost_model_revision:
+          type: string
+
+    AnalysisCapabilityStatus:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          enum: [PARSER, JSON_EXPLAIN, PARAMETERIZED_SQL, METADATA, STATISTICS, EXTENDED_STATISTICS, STATIC_RULES, DYNAMIC_RULES, INDEX_SUGGESTION, INTERNAL_COST, HYPOPG, SAMPLES]
+        status:
+          type: string
+          enum: [SUPPORTED, DEGRADED, UNAVAILABLE]
+        reason:
+          type: string
+
+    AnalysisDiagnostic:
+      type: object
+      required: [code, stage]
+      properties:
+        code:
+          type: string
+          enum: [COST_ESTIMATE_ONLY, NOT_EVALUABLE_STATS, NOT_EVALUABLE_PLAN, NOT_EVALUABLE_OVERFLOW, UNKNOWN_AST_NODE, UNKNOWN_PLAN_NODE, PLANNING_CONTEXT_MISMATCH, PROVIDER_FALLBACK, UNSAFE_RECOMMENDATION, STATISTICS_MISSING, STATISTICS_TARGET_DISABLED, STATISTICS_STALE, PARTITION_STATISTICS_STALE, EXTENDED_STATISTICS_MISSING]
+        stage:
+          type: string
+          enum: [PROFILE, PARSE, BIND, METADATA, EXPLAIN, RULE, COST, PROVIDER]
+        feature:
+          type: string
+        message:
+          type: string
+
+    AnalysisLocation:
+      type: object
+      required: [start_offset]
+      properties:
+        start_offset:
+          type: integer
+          format: int32
+        end_offset:
+          type: integer
+          format: int32
+        line:
+          type: integer
+          format: int32
+        column:
+          type: integer
+          format: int32
+
+    AnalysisAction:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [SQL, OPERATIONAL]
+        sql:
+          type: string
+        explanation:
+          type: string
+
+    AnalysisSuggestion:
+      type: object
+      required: [type, summary]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [REWRITE, INDEX, CONFIGURATION]
+        summary:
+          type: string
+        reason:
+          type: string
+        action:
+          $ref: "#/components/schemas/AnalysisAction"
+
+    AnalysisIssue:
+      type: object
+      required: [rule, source, category, type, severity, description]
+      properties:
+        rule:
+          type: string
+        source:
+          type: string
+          enum: [AST, METADATA, EXPLAIN, COMBINED]
+        category:
+          type: string
+        type:
+          type: string
+        severity:
+          type: string
+          enum: [INFO, WARNING, CRITICAL]
+        clause:
+          type: string
+        schema:
+          type: string
+        table:
+          type: string
+        column:
+          type: string
+        location:
+          $ref: "#/components/schemas/AnalysisLocation"
+        description:
+          type: string
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisSuggestion"
+
+    AnalysisNativeRelationAccess:
+      type: object
+      required: [relation, native_method, estimated_rows]
+      properties:
+        schema:
+          type: string
+        relation:
+          type: string
+        alias:
+          type: string
+        native_method:
+          type: string
+        index_used:
+          type: string
+        estimated_rows:
+          type: integer
+          format: int64
+
+    AnalysisNativeExplainSummary:
+      type: object
+      required: [engine, engine_version, total_cost, root_node_type, estimated_rows]
+      properties:
+        engine:
+          $ref: "#/components/schemas/AnalysisEngine"
+        engine_version:
+          type: string
+        total_cost:
+          type: number
+          format: double
+          minimum: 0
+        root_node_type:
+          type: string
+        estimated_rows:
+          type: integer
+          format: int64
+          minimum: 0
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisNativeRelationAccess"
+        limitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+
+    AnalysisCostModelIdentity:
+      type: object
+      description: Costs are comparable only when every populated identity field and unit match.
+      required: [engine, provider, unit]
+      properties:
+        engine:
+          $ref: "#/components/schemas/AnalysisEngine"
+        provider:
+          type: string
+          enum: [SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
+        profile:
+          type: string
+        server_version:
+          type: string
+        revision:
+          type: string
+        extension_version:
+          type: string
+        database_oid:
+          type: integer
+          format: int64
+          minimum: 0
+        effective_role_oid:
+          type: integer
+          format: int64
+          minimum: 0
+        search_path_digest:
+          type: string
+        rls_context_digest:
+          type: string
+        planner_settings_digest:
+          type: string
+        catalog_statistics_digest:
+          type: string
+        unit:
+          type: string
+          enum: [INTERNAL_COST_UNIT, POSTGRESQL_NATIVE_COST]
+
+    AnalysisCostEstimate:
+      type: object
+      required: [cost, confidence]
+      properties:
+        cost:
+          type: number
+          format: double
+          minimum: 0
+        output_rows:
+          type: number
+          format: double
+          minimum: 0
+        confidence:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        reason:
+          type: string
+
+    AnalysisCandidateCost:
+      type: object
+      required: [id, design, status]
+      properties:
+        id:
+          type: string
+        design:
+          type: string
+        estimate:
+          $ref: "#/components/schemas/AnalysisCostEstimate"
+        cost_ratio:
+          type: number
+          format: double
+        cost_reduction_percent:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL, NOT_EVALUABLE]
+        reason:
+          type: string
+        suggestion_ids:
+          type: array
+          items:
+            type: string
+
+    AnalysisWhatIfEvaluation:
+      type: object
+      description: Whole-query comparison in exactly one provider/model identity.
+      required: [status, scope, provider, model_identity]
+      properties:
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL, NOT_EVALUABLE]
+        scope:
+          type: string
+          enum: [WHOLE_QUERY, ACCESS_PATH]
+        provider:
+          type: string
+          enum: [SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
+        model_identity:
+          $ref: "#/components/schemas/AnalysisCostModelIdentity"
+        baseline:
+          $ref: "#/components/schemas/AnalysisCostEstimate"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisCandidateCost"
+        cost_ratio:
+          type: number
+          format: double
+        cost_reduction_percent:
+          type: number
+          format: double
+        confidence:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        selected_suggestions:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+        unsupported:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisDiagnostic"
+
+    AnalysisError:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [PARSE_ERROR, UNSUPPORTED_PARAMETERIZED_SQL, UNSUPPORTED_SERVER_VERSION, UNSUPPORTED_SQL_SHAPE, EXPLAIN_ERROR, PLANNING_CONTEXT_MISMATCH, PROVIDER_UNAVAILABLE, INSUFFICIENT_PRIVILEGES]
+        engine:
+          $ref: "#/components/schemas/AnalysisEngine"
+        stage:
+          type: string
+          enum: [PROFILE, PARSE, BIND, METADATA, EXPLAIN, RULE, COST, PROVIDER]
+        capability:
+          type: string
+        message:
           type: string

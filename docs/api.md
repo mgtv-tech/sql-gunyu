@@ -16,6 +16,63 @@ request envelopes, tenant boundaries, and error model.
 - Current adapter: `git.imgo.tv/ft/sql-gunyu/pkg/mysql`
 - Default language: English; built-in English and Chinese messages are provided
 
+The repository also exposes the engine-neutral `pkg/analysis` contract and the independent PostgreSQL 16/17 implementation in `pkg/postgresql`. The legacy MySQL adapter does not implement `analysis.Agent` in this release, so its existing Go and JSON contracts remain unchanged.
+
+## PostgreSQL 16/17 Agent
+
+```go
+func postgresql.NewAnalysisAgent(
+	ctx context.Context,
+	dsn string,
+	options ...postgresql.Option,
+) (*postgresql.AnalysisAgent, error)
+```
+
+`postgresql.AnalysisAgent` implements `analysis.Agent`:
+
+```go
+type Agent interface {
+	Engine() Engine
+	ServerVersion() ServerVersion
+	VersionProfile() VersionProfile
+	Capabilities() []CapabilityStatus
+	Analyze(context.Context, string, ...RequestOption) (*AnalyzeResult, error)
+	AnalyzeStatic(context.Context, string, ...RequestOption) (*AnalyzeResult, error)
+	Explain(context.Context, string, ...RequestOption) (*ExplainResult, error)
+	Close()
+}
+```
+
+An empty DSN supports `AnalyzeStatic` only. Connected construction reads `server_version_num` and selects `postgresql/16/v1` or `postgresql/17/v1`; other majors fail with `UnsupportedServerVersion`. A PostgreSQL `$n` parameter reference fails before any database request with `UnsupportedParameterizedSQL`.
+
+PostgreSQL request language overrides use `analysis.WithLanguage`. Agent options include `postgresql.WithLanguage`, `WithLocaleCatalog`, `WithSamples`, and `WithHypoPG`. HypoPG is disabled by default. `WithSamples` is currently a reserved/degraded capability flag: ordinary analysis always uses PostgreSQL-maintained catalog statistics and never reads user rows with `TABLESAMPLE`. The library detects an existing HypoPG extension but never installs it.
+
+### PostgreSQL result and costs
+
+`analysis.AnalyzeResult` contains `engine`, `profile`, effective `capabilities`, semantic `issues`, `native_explain`, optional whole-query `what_if`, and structured `warnings`/`unsupported` diagnostics. `analysis.ExplainResult` returns only the stable native summary. PostgreSQL also exposes `NativeExplain` as its engine-specific full-plan extension; full native nodes are not part of the common contract.
+
+Every PostgreSQL `what_if` declares:
+
+- `scope`: `WHOLE_QUERY` for public benefit comparisons;
+- `provider`: either `SQL_GUNYU_POSTGRESQL_INTERNAL` or `POSTGRESQL_NATIVE_HYPOPG`;
+- `model_identity`: profile, version/provider revision, database/role/search-path/RLS/planner-setting/catalog-statistics digests, and unit;
+- `baseline` and `candidates`: comparable only inside that exact identity.
+
+The internal unit is `INTERNAL_COST_UNIT`; the HypoPG provider unit is `POSTGRESQL_NATIVE_COST`. They must never be compared or combined. Neither unit is execution time. The opt-in real-index canonical calibration requires internal candidate cost and PostgreSQL native EXPLAIN estimated total cost to differ by no more than 30%; unsupported shapes return `NOT_EVALUABLE_*` or lower confidence instead of being force-fit.
+Low-confidence PostgreSQL cost estimates include a non-empty `reason`; unsafe
+numeric arithmetic uses the distinct `NOT_EVALUABLE_OVERFLOW` diagnostic and
+returns finite zero-valued public estimates rather than NaN or infinity.
+
+### PostgreSQL safety and privileges
+
+The ordinary library path parses SQL, reads `pg_catalog`, `pg_stats`, and supported extended-statistics metadata, and executes `EXPLAIN (FORMAT JSON, VERBOSE TRUE, SETTINGS TRUE, COSTS TRUE)` without `ANALYZE`. It never executes caller statements, recommendations, DDL, DML, `ANALYZE`, or `CREATE EXTENSION`.
+
+Use a role with `CONNECT`, `USAGE` on analyzed schemas, `SELECT` on analyzed tables, read access to required catalog/statistics views, and enough additional privilege for PostgreSQL to plan the statement. If `pg_stats` is hidden because table `SELECT` privilege is absent, connected analysis returns `INSUFFICIENT_PRIVILEGES` rather than misclassifying the table as unanalyzed. HypoPG additionally requires an already-installed extension and `EXECUTE` on its verified extension-owned functions. `HypoPGPreferred` discards all native intermediate results and recomputes the internal baseline/candidates on failure. `HypoPGRequired` returns `PROVIDER_UNAVAILABLE`.
+
+Missing statistics, a zero statistics target, a reached auto-analyze threshold, and partition-parent statistics that may lag child changes produce localized `PARTIAL` diagnostics with DBA guidance. The library does not run `ANALYZE`. When multiple value predicates target the same relation and no matching `pg_stats_ext` object exists, it reports that cross-column correlation is unknown; it does not execute `CREATE STATISTICS`. PostgreSQL extended-statistics objects are built-in persistent objects, are populated and refreshed by `ANALYZE`, and normally should not be dropped after one analysis.
+
+See [PostgreSQL release notes](postgresql_release.md), [cost model mapping](postgresql_cost_model.md), and [rule status](postgresql_sql_rules.md).
+
 The public `Agent` entry points after the API naming cleanup are:
 
 | Previous name | Current name | Description |

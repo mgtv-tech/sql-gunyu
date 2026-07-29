@@ -1,0 +1,596 @@
+// Package postgresql provides an analysis.Agent implementation for PostgreSQL.
+// Its parser, metadata, EXPLAIN, rules, cost model, and caches are independent
+// from the existing MySQL pipeline.
+package postgresql
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	pgcost "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost"
+	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
+	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
+)
+
+type connectedServices interface {
+	metadata(context.Context)
+	explain(context.Context)
+}
+
+type hypoPGWhatIfProvider interface {
+	Evaluate(context.Context, pgnative.Request) (*analysis.WhatIfEvaluation, error)
+}
+
+// AnalysisAgent is the PostgreSQL implementation of analysis.Agent.
+type AnalysisAgent struct {
+	options          agentOptions
+	server           analysis.ServerVersion
+	profile          profile.Profile
+	capabilities     []analysis.CapabilityStatus
+	connected        connectedServices
+	store            *pgdb.Store
+	planningIdentity pgdb.PlanningIdentity
+	metadataCache    *pgdb.MetadataCache
+	catalog          *locale.Catalog
+	hypoPGProvider   hypoPGWhatIfProvider
+	closeOnce        sync.Once
+}
+
+var _ analysis.Agent = (*AnalysisAgent)(nil)
+
+// NewAnalysisAgent constructs the PostgreSQL agent. An empty DSN creates an
+// offline agent suitable for static analysis once parser support is available.
+// Connected initialization is completed by the connection layer; until then,
+// connected methods return a structured unsupported error rather than panic.
+func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*AnalysisAgent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	resolved := defaultAgentOptions()
+	for _, option := range options {
+		if option != nil {
+			option(&resolved)
+		}
+	}
+	catalog := resolved.catalog
+	if catalog == nil {
+		var err error
+		catalog, err = locale.NewCatalog()
+		if err != nil {
+			return nil, fmt.Errorf("load PostgreSQL locale catalog: %w", err)
+		}
+	}
+	offlineCapabilities := profile.MergeCapabilities(
+		resolved.buildCapability,
+		profile.CapabilitySet{
+			analysis.CapabilityParameterizedSQL: {
+				ID:     analysis.CapabilityParameterizedSQL,
+				Status: analysis.CapabilityUnavailable,
+				Reason: "PostgreSQL parameter references are not supported in the first version",
+			},
+		},
+		resolved.configurationCapabilities(),
+	)
+	if dsn == "" {
+		return &AnalysisAgent{
+			options: resolved, capabilities: offlineCapabilities, metadataCache: pgdb.NewMetadataCache(), catalog: catalog,
+		}, nil
+	}
+	store, err := pgdb.Open(ctx, dsn, pgdb.ConnectionConfig{})
+	if err != nil {
+		return nil, err
+	}
+	planning, err := store.PlanningContext(ctx)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	agent, err := newAnalysisAgentForVersion(resolved, planning.ServerVersion, planning.ServerVersionNum)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	agent.store = store
+	agent.catalog = catalog
+	agent.planningIdentity = planning.Identity(agent.profile.ID, "")
+	if resolved.hypoPGMode != HypoPGDisabled {
+		agent.hypoPGProvider = pgnative.NewProvider(pgnative.NewSQLFactory(store.SQLDB()))
+	}
+	return agent, nil
+}
+
+func newAnalysisAgentForVersion(options agentOptions, rawVersion string, versionNum int) (*AnalysisAgent, error) {
+	selected, err := profile.ForServerVersionNum(versionNum)
+	if err != nil {
+		return nil, &analysis.AnalysisError{
+			Code:    analysis.ErrUnsupportedServerVersion,
+			Engine:  analysis.EnginePostgreSQL,
+			Stage:   analysis.StageProfile,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	}
+	capabilities := profile.MergeCapabilities(
+		selected.Capabilities(),
+		options.buildCapability,
+		options.runtimeCapability,
+		options.configurationCapabilities(),
+	)
+	return &AnalysisAgent{
+		options: options,
+		server: analysis.ServerVersion{
+			Raw:   rawVersion,
+			Num:   versionNum,
+			Major: versionNum / 10000,
+			Minor: versionNum % 10000,
+		},
+		profile:       selected,
+		capabilities:  capabilities,
+		metadataCache: pgdb.NewMetadataCache(),
+	}, nil
+}
+
+// Engine returns PostgreSQL.
+func (*AnalysisAgent) Engine() analysis.Engine {
+	return analysis.EnginePostgreSQL
+}
+
+// ServerVersion returns the connected server summary, or zero values offline.
+func (agent *AnalysisAgent) ServerVersion() analysis.ServerVersion {
+	if agent == nil {
+		return analysis.ServerVersion{}
+	}
+	return agent.server
+}
+
+// VersionProfile returns the selected 16/17 profile, or zero values offline.
+func (agent *AnalysisAgent) VersionProfile() analysis.VersionProfile {
+	if agent == nil || agent.profile.ID == "" {
+		return analysis.VersionProfile{}
+	}
+	return agent.profile.Public()
+}
+
+// Capabilities returns a copy in stable ID order.
+func (agent *AnalysisAgent) Capabilities() []analysis.CapabilityStatus {
+	if agent == nil {
+		return nil
+	}
+	return append([]analysis.CapabilityStatus(nil), agent.capabilities...)
+}
+
+// Explain safely plans one non-parameterized statement without ANALYZE and
+// returns only the stable public summary.
+func (agent *AnalysisAgent) Explain(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.ExplainResult, error) {
+	_ = analysis.ResolveRequestOptions(options...)
+	plan, err := agent.NativeExplain(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	result := &analysis.ExplainResult{
+		SQL: sql, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
+		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(),
+		Status: analysis.AnalysisStatusComplete, NativeExplain: pgexplain.Summarize(plan),
+	}
+	if len(result.NativeExplain.Limitations) > 0 {
+		result.Status = analysis.AnalysisStatusPartial
+		result.Unsupported = append(result.Unsupported, result.NativeExplain.Limitations...)
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
+// NativeExplain returns the PostgreSQL-native decoded plan for callers that
+// explicitly opt into the engine extension API.
+func (agent *AnalysisAgent) NativeExplain(ctx context.Context, sqlText string) (*pgexplain.NativePlan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := parser.Parse(sqlText); err != nil {
+		return nil, mapParserError(err)
+	}
+	if agent == nil || agent.store == nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: "PostgreSQL EXPLAIN requires a connected AnalysisAgent",
+		}
+	}
+	planning, err := agent.store.PlanningContext(ctx)
+	if err != nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: "capture PostgreSQL planning context before EXPLAIN", Cause: err,
+		}
+	}
+	currentIdentity := planning.Identity(agent.profile.ID, agent.planningIdentity.SnapshotDigest)
+	if err := pgdb.ComparePlanningIdentities(agent.planningIdentity, currentIdentity); err != nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrPlanningContextMismatch, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: err.Error(), Cause: err,
+		}
+	}
+	plan, err := pgexplain.Execute(ctx, agent.store.SQLDB(), sqlText, agent.server.Raw)
+	if err != nil {
+		if mapped := parserErrorOrNil(err); mapped != nil {
+			return nil, mapped
+		}
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: "execute PostgreSQL JSON EXPLAIN", Cause: err,
+		}
+	}
+	return plan, nil
+}
+
+// Analyze performs the PostgreSQL connected parser, identity, metadata,
+// binding, native EXPLAIN, dynamic-rule, and index-recommendation pipeline.
+func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	statement, err := parser.Parse(sqlText)
+	if err != nil {
+		return nil, mapParserError(err)
+	}
+	if agent == nil || agent.store == nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageMetadata,
+			Message: "PostgreSQL connected analysis requires a DSN",
+		}
+	}
+	language := agent.resolveLanguage(options...)
+	planningBefore, err := agent.store.PlanningContext(ctx)
+	if err != nil {
+		return nil, connectedStageError(analysis.StageMetadata, "capture PostgreSQL planning context", err)
+	}
+	beforeIdentity := planningBefore.Identity(agent.profile.ID, "")
+	if err := pgdb.ComparePlanningIdentities(agent.planningIdentity, beforeIdentity); err != nil {
+		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
+	}
+
+	requests := relationRequests(statement)
+	resolved, err := pgdb.ResolveRelationOIDs(ctx, agent.store.SQLDB(), requests)
+	if err != nil {
+		return nil, connectedStageError(analysis.StageBind, "resolve PostgreSQL relation OIDs", err)
+	}
+	oids := make([]uint32, 0, len(resolved))
+	catalog := make([]parser.RelationMetadata, 0, len(resolved))
+	for _, relation := range resolved {
+		oids = append(oids, relation.OID)
+		catalog = append(catalog, parser.RelationMetadata{
+			OID: relation.OID, NamespaceOID: relation.NamespaceOID, Schema: relation.Schema, Name: relation.Name,
+		})
+	}
+	relations, err := pgdb.NewCollector(agent.store.SQLDB()).Collect(ctx, oids, pgdb.MetadataStats)
+	if err != nil {
+		return nil, connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", err)
+	}
+	searchPath := make([]string, 0, len(planningBefore.SearchPath))
+	for _, namespace := range planningBefore.SearchPath {
+		searchPath = append(searchPath, namespace.Name)
+	}
+	bound, err := parser.Bind(statement, catalog, searchPath)
+	if err != nil {
+		return nil, connectedStageError(analysis.StageBind, "bind PostgreSQL statement", err)
+	}
+	plan, err := agent.NativeExplain(ctx, sqlText)
+	if err != nil {
+		return nil, err
+	}
+	planningAfter, err := agent.store.PlanningContext(ctx)
+	if err != nil {
+		return nil, connectedStageError(analysis.StageMetadata, "recapture PostgreSQL planning context", err)
+	}
+	snapshot := pgdb.SnapshotDigest(relations)
+	requestIdentity := planningBefore.Identity(agent.profile.ID, snapshot)
+	if err := pgdb.ComparePlanningIdentities(requestIdentity, planningAfter.Identity(agent.profile.ID, snapshot)); err != nil {
+		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
+	}
+
+	registry := pgoptimizer.NewDefaultRegistry()
+	issues := registry.Analyze(&pgoptimizer.AnalyzeContext{
+		Statement: statement, Plan: plan, Language: language, Catalog: agent.catalog,
+	})
+	warnings := statisticsDiagnostics(statement, bound, relations, agent.catalog, language)
+	candidateGroups := pgoptimizer.GenerateStatementIndexCandidates(statement, bound, relations)
+	issues = attachIndexRecommendations(issues, &warnings, plan, candidateGroups)
+	var whatIf *analysis.WhatIfEvaluation
+	if len(candidateGroups) > 0 {
+		whatIf, err = agent.evaluateWhatIf(ctx, sqlText, planningBefore, requestIdentity, plan, relations, candidateGroups)
+		if err != nil {
+			return nil, connectedStageError(analysis.StageCost, "configure PostgreSQL internal cost model", err)
+		}
+	}
+	summary := pgexplain.Summarize(plan)
+	result := &analysis.AnalyzeResult{
+		SQL: sqlText, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
+		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(), Status: analysis.AnalysisStatusComplete,
+		Issues: issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
+	}
+	for _, relation := range relations {
+		result.TablesAnalyzed = append(result.TablesAnalyzed, relation.Schema+"."+relation.Name)
+		key := pgdb.MetadataCacheKey{Identity: requestIdentity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
+		agent.metadataCache.Put(key, relation)
+	}
+	if summary != nil && len(summary.Limitations) > 0 {
+		result.Unsupported = append(result.Unsupported, summary.Limitations...)
+	}
+	if whatIf != nil && whatIf.Status != analysis.WhatIfComplete {
+		result.Unsupported = append(result.Unsupported, whatIf.Unsupported...)
+	}
+	if len(result.Warnings) > 0 || len(result.Unsupported) > 0 {
+		result.Status = analysis.AnalysisStatusPartial
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
+func (agent *AnalysisAgent) evaluateInternalWhatIf(planning pgdb.PlanningContext, identity pgdb.PlanningIdentity, plan *pgexplain.NativePlan, relations []*pgdb.Relation, candidates []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
+	settings, err := pgcost.SettingsFromPlanningContext(planning)
+	if err != nil {
+		return nil, err
+	}
+	return pgcost.EvaluateInternal(pgcost.InternalRequest{
+		Profile: agent.profile.ID, ServerVersion: agent.server.Raw, Identity: identity,
+		Settings: settings, Plan: plan, Relations: relations, Candidates: candidates,
+	}), nil
+}
+
+func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, planning pgdb.PlanningContext, identity pgdb.PlanningIdentity, plan *pgexplain.NativePlan, relations []*pgdb.Relation, candidateGroups []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
+	evaluateInternal := func() (*analysis.WhatIfEvaluation, error) {
+		return agent.evaluateInternalWhatIf(planning, identity, plan, relations, candidateGroups)
+	}
+	if agent.options.hypoPGMode == HypoPGDisabled {
+		return evaluateInternal()
+	}
+	candidates := make([]pgoptimizer.IndexCandidate, 0)
+	for _, group := range candidateGroups {
+		candidates = append(candidates, group.Candidates...)
+	}
+	var nativeResult *analysis.WhatIfEvaluation
+	var nativeErr error
+	if agent.hypoPGProvider == nil {
+		nativeErr = fmt.Errorf("HypoPG provider is not initialized")
+	} else {
+		nativeResult, nativeErr = agent.hypoPGProvider.Evaluate(ctx, pgnative.Request{
+			SQL: sqlText, Profile: agent.profile.ID, ServerVersion: agent.server.Raw,
+			Identity: identity, Candidates: candidates,
+		})
+	}
+	if nativeErr == nil && nativeResult != nil &&
+		nativeResult.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
+		nativeResult.ModelIdentity.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
+		nativeResult.ModelIdentity.Unit == "POSTGRESQL_NATIVE_COST" {
+		return nativeResult, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if nativeErr == nil {
+		nativeErr = fmt.Errorf("HypoPG returned an invalid provider identity")
+	}
+	if agent.options.hypoPGMode == HypoPGRequired {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
+			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
+			Message: "required HypoPG provider is unavailable or failed", Cause: nativeErr,
+		}
+	}
+	internalResult, err := evaluateInternal()
+	if err != nil {
+		return nil, err
+	}
+	internalResult.Warnings = append(internalResult.Warnings, analysis.Diagnostic{
+		Code: analysis.DiagnosticProviderFallback, Stage: analysis.StageProvider, Feature: "hypopg",
+		Message: "HypoPG was unavailable or failed; all native intermediate results were discarded and the internal baseline and candidates were recomputed.",
+	})
+	if internalResult.Status == analysis.WhatIfComplete {
+		internalResult.Status = analysis.WhatIfPartial
+	}
+	return internalResult, nil
+}
+
+// AnalyzeStatic parses one statement and runs PostgreSQL AST-only rules. It
+// never accesses connected services, metadata, or EXPLAIN.
+func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	language := agent.resolveLanguage(options...)
+	statement, err := parser.Parse(sql)
+	if err != nil {
+		return nil, mapParserError(err)
+	}
+	result := &analysis.AnalyzeResult{
+		SQL:           sql,
+		Engine:        analysis.EnginePostgreSQL,
+		EngineVersion: agent.server.Raw,
+		Profile:       agent.VersionProfile(),
+		Capabilities:  agent.Capabilities(),
+		Status:        analysis.AnalysisStatusComplete,
+		Issues:        pgoptimizer.AnalyzeStaticWithCatalog(statement, language, agent.catalog),
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
+func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) string {
+	request := analysis.ResolveRequestOptions(options...)
+	if request.Language != "" {
+		return request.Language
+	}
+	if agent != nil && agent.options.language != "" {
+		return agent.options.language
+	}
+	return "en"
+}
+
+func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
+	ctes := make(map[string]struct{}, len(statement.CTEs))
+	for _, cte := range statement.CTEs {
+		ctes[cte.Value] = struct{}{}
+	}
+	requests := make([]pgdb.RelationRequest, 0, len(statement.Relations))
+	for _, relation := range statement.Relations {
+		if relation.Schema.Value == "" {
+			if _, isCTE := ctes[relation.Name.Value]; isCTE {
+				continue
+			}
+		}
+		requests = append(requests, pgdb.RelationRequest{
+			Position: relation.Location.StartOffset, Schema: relation.Schema.Value, Name: relation.Name.Value,
+		})
+	}
+	return requests
+}
+
+func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.Diagnostic, plan *pgexplain.NativePlan, groups []pgoptimizer.RelationCandidates) []*analysis.Issue {
+	sequential := make(map[string]struct{})
+	var visit func(*pgexplain.PlanNode)
+	visit = func(node *pgexplain.PlanNode) {
+		if node == nil {
+			return
+		}
+		if node.NodeType == "Seq Scan" || node.NodeType == "Parallel Seq Scan" {
+			sequential[node.Schema+"\x00"+node.Relation] = struct{}{}
+		}
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	if plan != nil {
+		visit(plan.Root)
+	}
+	for _, group := range groups {
+		if group.Relation == nil {
+			continue
+		}
+		if _, scanned := sequential[group.Relation.Schema+"\x00"+group.Relation.Name]; !scanned {
+			continue
+		}
+		var target *analysis.Issue
+		for _, issue := range issues {
+			if issue.Rule == "PG.SEQUENTIAL_SCAN" && issue.Schema == group.Relation.Schema && issue.Table == group.Relation.Name {
+				target = issue
+				break
+			}
+		}
+		if target == nil {
+			target = &analysis.Issue{
+				Rule: "PG.INDEX_RECOMMENDATION", Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
+				Type: "INDEX_RECOMMENDATION", Severity: analysis.SeverityInfo, Clause: "WHERE",
+				Schema: group.Relation.Schema, Table: group.Relation.Name,
+				Description: "A structured PostgreSQL index candidate matches the query shape and current sequential access.",
+			}
+			issues = append(issues, target)
+		}
+		for _, candidate := range group.Candidates {
+			if candidate.Suggestion != nil {
+				target.Suggestions = append(target.Suggestions, candidate.Suggestion)
+			}
+			if !candidate.Safe {
+				*warnings = append(*warnings, candidate.Diagnostic)
+			}
+		}
+	}
+	return issues
+}
+
+func connectedStageError(stage analysis.AnalysisStage, message string, cause error) error {
+	code := analysis.ErrExplain
+	capability := analysis.CapabilityID("")
+	var permissionErr *pgdb.StatisticsPermissionError
+	if errors.As(cause, &permissionErr) {
+		code = analysis.ErrInsufficientPrivileges
+		capability = analysis.CapabilityStatistics
+		message = permissionErr.Error()
+		return &analysis.AnalysisError{
+			Code: code, Engine: analysis.EnginePostgreSQL, Stage: stage, Capability: capability, Message: message, Cause: cause,
+		}
+	}
+	if stage == analysis.StageBind || stage == analysis.StageMetadata {
+		code = analysis.ErrPlanningContextMismatch
+	}
+	return &analysis.AnalysisError{
+		Code: code, Engine: analysis.EnginePostgreSQL, Stage: stage, Capability: capability, Message: message, Cause: cause,
+	}
+}
+
+// InvalidateTableInfoCache removes every cached level for a named relation.
+func (agent *AnalysisAgent) InvalidateTableInfoCache(schemaName, tableName string) {
+	if agent == nil || agent.metadataCache == nil {
+		return
+	}
+	agent.metadataCache.InvalidateName(schemaName, tableName)
+}
+
+// InvalidateTableCacheAll removes every cached level for a named relation.
+func (agent *AnalysisAgent) InvalidateTableCacheAll(schemaName, tableName string) {
+	agent.InvalidateTableInfoCache(schemaName, tableName)
+}
+
+// Close releases PostgreSQL-owned resources and is safe to call repeatedly.
+func (agent *AnalysisAgent) Close() {
+	if agent == nil {
+		return
+	}
+	agent.closeOnce.Do(func() {
+		if agent.store != nil {
+			_ = agent.store.Close()
+		}
+	})
+}
+
+func (agent *AnalysisAgent) unimplemented(ctx context.Context, stage analysis.AnalysisStage, message string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	profileID := agent.VersionProfile().ID
+	if profileID != "" {
+		message = fmt.Sprintf("%s for %s", message, profileID)
+	}
+	return &analysis.AnalysisError{
+		Code:    analysis.ErrUnsupportedSQLShape,
+		Engine:  analysis.EnginePostgreSQL,
+		Stage:   stage,
+		Message: message,
+	}
+}
+
+func mapParserError(err error) error {
+	code := analysis.ErrParseError
+	var parameterized *parser.ParameterizedSQLError
+	var unsupported *parser.UnsupportedStatementError
+	switch {
+	case errors.As(err, &parameterized):
+		code = analysis.ErrUnsupportedParameterizedSQL
+	case errors.As(err, &unsupported):
+		code = analysis.ErrUnsupportedSQLShape
+	}
+	return &analysis.AnalysisError{
+		Code:    code,
+		Engine:  analysis.EnginePostgreSQL,
+		Stage:   analysis.StageParse,
+		Message: err.Error(),
+		Cause:   err,
+	}
+}
+
+func parserErrorOrNil(err error) error {
+	var syntax *parser.SyntaxError
+	var multiple *parser.MultipleStatementsError
+	var parameterized *parser.ParameterizedSQLError
+	var unsupported *parser.UnsupportedStatementError
+	if errors.As(err, &syntax) || errors.As(err, &multiple) || errors.As(err, &parameterized) || errors.As(err, &unsupported) {
+		return mapParserError(err)
+	}
+	return nil
+}

@@ -225,3 +225,53 @@ other = "Agent AST 自定义提示"
 		t.Fatalf("AnalyzeStatic() message = %q, want custom translation", msg)
 	}
 }
+
+func TestAgentAnalyzeStaticLanguageSelectionIsOffline(t *testing.T) {
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatalf("build locale catalog: %v", err)
+	}
+
+	tests := []struct {
+		name            string
+		defaultLanguage string
+		requestLanguage string
+		wantText        string
+	}{
+		{name: "default English", defaultLanguage: "en", wantText: "SELECT *"},
+		{name: "default Chinese", defaultLanguage: "zh", wantText: "避免"},
+		{name: "request overrides English", defaultLanguage: "en", requestLanguage: "zh", wantText: "避免"},
+		{name: "request overrides Chinese", defaultLanguage: "zh", requestLanguage: "en", wantText: "SELECT *"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			agent := &Agent{
+				opts:      &agentOptions{language: test.defaultLanguage},
+				optimizer: optimizer.NewOptimizer(),
+				catalog:   catalog,
+			}
+			var options []RequestOption
+			if test.requestLanguage != "" {
+				options = append(options, WithRequestLanguage(test.requestLanguage))
+			}
+			result, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM users", options...)
+			if err != nil {
+				t.Fatalf("AnalyzeStatic: %v", err)
+			}
+			message := ""
+			for _, issue := range result.Issues {
+				if issue != nil && issue.Type == optimizer.IssueSelectStar {
+					message = issue.Message
+					break
+				}
+			}
+			if !strings.Contains(message, test.wantText) {
+				t.Fatalf("SELECT_STAR message=%q, want text %q", message, test.wantText)
+			}
+			if result.NativeExplain != nil || result.WhatIf != nil {
+				t.Fatalf("static analysis unexpectedly returned connected evidence: %#v", result)
+			}
+		})
+	}
+}

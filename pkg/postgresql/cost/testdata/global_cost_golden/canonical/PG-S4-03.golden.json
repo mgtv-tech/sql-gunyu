@@ -1,0 +1,43 @@
+{
+  "id": "PG-S4-03",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-S4-03",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "0a73004f159f98088d9866ef08171c297ccfd1b7ec6e7bab0b60d3acd026371b",
+    "cost_relation": "less",
+    "candidate_indexes": [
+      "idx_pg_s4_03_tenant_cover"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "HIGH",
+      "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+    },
+    "after": {
+      "path": "0",
+      "operator": "BTREE_INDEX_ONLY_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0.4175,
+      "total_cost": 206.1675,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "used_index": "idx_pg_s4_03_tenant_cover",
+      "confidence": "MEDIUM",
+      "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+    }
+  }
+}

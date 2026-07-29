@@ -1,0 +1,7 @@
+[
+  {"id": "PG-IDX-S3-01", "golden_file": "PG-IDX-S3-01.golden.json"},
+  {"id": "PG-IDX-E1-04", "golden_file": "PG-IDX-E1-04.golden.json"},
+  {"id": "PG-IDX-E1-05", "golden_file": "PG-IDX-E1-05.golden.json"},
+  {"id": "PG-IDX-P1-02", "golden_file": "PG-IDX-P1-02.golden.json"},
+  {"id": "PG-IDX-A1-01", "golden_file": "PG-IDX-A1-01.golden.json"}
+]

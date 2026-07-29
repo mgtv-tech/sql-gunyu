@@ -1,0 +1,13 @@
+{
+  "repository": "/Users/ken/git/postgres",
+  "tag": "REL_17_10",
+  "commit": "25c49f3a4a742ba283f5cc43cc7f1d361552e917",
+  "references": [
+    {"file": "src/backend/optimizer/path/costsize.c", "functions": ["cost_seqscan", "cost_index", "cost_bitmap_heap_scan", "cost_sort", "cost_agg", "initial_cost_nestloop", "final_cost_nestloop", "initial_cost_mergejoin", "final_cost_mergejoin", "initial_cost_hashjoin", "final_cost_hashjoin"]},
+    {"file": "src/backend/optimizer/path/clausesel.c", "functions": ["clauselist_selectivity"]},
+    {"file": "src/backend/utils/adt/selfuncs.c", "functions": ["eqsel", "scalarineqsel", "genericcostestimate", "btcostestimate"]},
+    {"file": "src/backend/optimizer/util/plancat.c", "functions": ["get_relation_info"]},
+    {"file": "src/backend/statistics/", "functions": ["statext_clauselist_selectivity"]}
+  ],
+  "pg16_evidence": "../../../explain/testdata/postgresql16_hash_join.json"
+}

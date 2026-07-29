@@ -4,13 +4,13 @@
 
 `sql-gunyu` is a framework for SQL auditing and optimization recommendations.
 
-The repository currently provides a **MySQL adapter** with support for:
+The repository provides independent **MySQL** and **PostgreSQL 16/17** adapters with support for:
 
 - execution-plan analysis based on `EXPLAIN`;
 - static SQL rule auditing based on the AST;
 - structured issues, severity levels, and optimization suggestions, including executable SQL actions.
 
-Additional database engines, such as PostgreSQL and TiDB, can be added through the same adapter model.
+The PostgreSQL implementation uses the common `pkg/analysis` contract. The existing MySQL API remains independent and is not wrapped by that contract in this release.
 
 ## Features
 
@@ -22,9 +22,10 @@ Additional database engines, such as PostgreSQL and TiDB, can be added through t
 
 ## Supported Versions
 
-- Database engine: MySQL, currently the only implemented adapter.
+- Database engines: MySQL 5.6+ and PostgreSQL 16 and 17.
 - Go `1.22+`.
 - MySQL `5.6+`. `Analyze` relies on `EXPLAIN FORMAT=JSON`; MySQL 5.7 or 8.0+ is recommended.
+- PostgreSQL parsing uses `pg_query_go/v6.1.0` and therefore requires CGO and a supported C toolchain at build time.
 
 ## Installation
 
@@ -97,6 +98,52 @@ func main() {
 > The response models consumed by Swagger UI and code generators are defined in the
 > [OpenAPI 3.0 contract](docs/openapi.yaml). This project is a Go library and does not expose
 > HTTP routes, so the OpenAPI document intentionally has an empty `paths` object.
+
+## Quick Start with PostgreSQL
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+)
+
+func main() {
+	ctx := context.Background()
+	agent, err := postgresql.NewAnalysisAgent(
+		ctx,
+		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
+		postgresql.WithLanguage("en"),
+		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // explicit opt-in
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agent.Close()
+
+	result, err := agent.Analyze(ctx,
+		`SELECT payload FROM public.items WHERE tenant_id = 7`,
+		analysis.WithLanguage("zh"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = result
+}
+```
+
+Use an empty DSN only for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
+
+PostgreSQL analysis uses server-maintained `pg_stats`/extended statistics and never samples user rows. Missing, disabled, stale, or partition-parent statistics produce `PARTIAL` diagnostics with DBA guidance; the library never runs `ANALYZE` or `CREATE STATISTICS`. A connected role without table `SELECT` receives `INSUFFICIENT_PRIVILEGES` instead of a misleading missing-statistics warning.
+
+Set `SQL_GUNYU_POSTGRES_TEST_DSN` only for an explicitly disposable local/test database when running opt-in integration tests. The library never executes caller DML/DDL or recommendation SQL. Test harnesses alone create and remove disposable schemas and real calibration indexes.
+
+PostgreSQL whole-query costs must be compared only when `provider`, complete `model_identity`, `scope`, and `unit` match. `SQL_GUNYU_POSTGRESQL_INTERNAL` and `POSTGRESQL_NATIVE_HYPOPG` are separate cost spaces; neither is actual execution time. See [PostgreSQL release notes](docs/postgresql_release.md) and the [cost-model reference](docs/postgresql_cost_model.md).
 
 ### 1. Create an Agent
 
@@ -245,7 +292,8 @@ cfg.DisabledRules = map[string]bool{
 agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 ```
 
-- See [docs/sql_rules.md](docs/sql_rules.md) for the rule catalog.
+- See [docs/mysql_sql_rules.md](docs/mysql_sql_rules.md) for the MySQL rule catalog and
+  [docs/postgresql_sql_rules.md](docs/postgresql_sql_rules.md) for PostgreSQL rule status.
 - `DisabledRules` accepts stable rule names.
 
 ## Localization
@@ -301,18 +349,21 @@ Global loading is not recommended for multi-Agent or multi-tenant applications.
 Use the Makefile as the shared local and CI entry point:
 
 ```bash
+make ci-fast
 make ci
 make test-golden
 make test-fixtures
 make test-race
 ```
 
-`make ci` is offline-only. MySQL-backed regressions are opt-in and require
+`make ci-fast` is the fast commit-time check. `make ci` adds race testing for
+the full offline PR check. MySQL-backed regressions are opt-in and require
 disposable schemas:
 
 ```bash
 make mysql-init
-make test-mysql
+make test-mysql         # minimal connected smoke
+make test-mysql-matrix  # complete live audit and cost matrix
 make test-shadow
 ```
 

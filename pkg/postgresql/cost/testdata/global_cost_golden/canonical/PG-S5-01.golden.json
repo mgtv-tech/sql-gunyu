@@ -1,0 +1,105 @@
+{
+  "id": "PG-S5-01",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-S5-01",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "b1a902fe5639d9fdbb6496820d9e8312bec6f7dabfbefcb0d9e054c3dece81d8",
+    "cost_relation": "less",
+    "candidate_indexes": [
+      "idx_pg_s5_01_tenant_created"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "LIMIT",
+      "status": "EVALUABLE",
+      "startup_cost": 2252.660964,
+      "total_cost": 2252.710964,
+      "output_rows": 20,
+      "plan_rows": 20,
+      "row_width": 32,
+      "confidence": "HIGH",
+      "reason": "cost_limit proportional offset and output run-cost simplification",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SORT",
+          "status": "EVALUABLE",
+          "startup_cost": 2253.321928,
+          "total_cost": 2253.571928,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "ordering": [
+            "created_at DESC NULLS FIRST"
+          ],
+          "confidence": "HIGH",
+          "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups",
+          "children": [
+            {
+              "path": "0.0",
+              "operator": "SEQ_SCAN",
+              "status": "EVALUABLE",
+              "startup_cost": 0,
+              "total_cost": 2250,
+              "output_rows": 100,
+              "plan_rows": 100,
+              "row_width": 32,
+              "relation_oid": 100,
+              "confidence": "HIGH",
+              "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+            }
+          ]
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "LIMIT",
+      "status": "EVALUABLE",
+      "startup_cost": 208.828464,
+      "total_cost": 208.878464,
+      "output_rows": 20,
+      "plan_rows": 20,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "cost_limit proportional offset and output run-cost simplification",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SORT",
+          "status": "EVALUABLE",
+          "startup_cost": 209.489428,
+          "total_cost": 209.739428,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "ordering": [
+            "created_at DESC NULLS FIRST"
+          ],
+          "confidence": "MEDIUM",
+          "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups",
+          "children": [
+            {
+              "path": "0.0",
+              "operator": "BTREE_INDEX_ONLY_SCAN",
+              "status": "EVALUABLE",
+              "startup_cost": 0.4175,
+              "total_cost": 206.1675,
+              "output_rows": 100,
+              "plan_rows": 100,
+              "row_width": 32,
+              "relation_oid": 100,
+              "used_index": "idx_pg_s5_01_tenant_created",
+              "confidence": "MEDIUM",
+              "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,485 @@
+[PGSelectStarDescription]
+other = "仅需要部分列时应避免选择所有列。"
+
+[PGStatisticsMissing]
+other = "{{.Relation}} 缺少规划器统计信息；本次分析已使用保守降级估算。请让 DBA 对该关系执行 ANALYZE。"
+
+[PGStatisticsTargetDisabled]
+other = "{{.Column}} 已禁用规划器统计信息收集。如果该列参与过滤、分组或排序，请让 DBA 恢复非零 statistics target。"
+
+[PGStatisticsStale]
+other = "{{.Relation}} 自上次 ANALYZE 后估计已有 {{.Modifications}} 行发生变化，达到配置阈值 {{.Threshold}}。本次估算已降级；请让 DBA 执行 ANALYZE 或调整 auto-analyze。"
+
+[PGPartitionStatisticsStale]
+other = "{{.Relation}} 的父级统计信息可能未包含较新的子表或分区变化。请让 DBA 对父关系执行 ANALYZE。"
+
+[PGExtendedStatisticsMissing]
+other = "{{.Relation}} 上没有已填充的持久扩展统计对象覆盖谓词列 {{.Columns}}，因此无法确定跨列相关性。只有在确认反复出现基数估算偏差后，DBA 才应考虑 CREATE STATISTICS；已有但未填充的对象需要执行 ANALYZE，且该对象通常应长期保留。"
+
+[PGSelectStarSummary]
+other = "请显式列出所需列。"
+
+[PGSelectStarReason]
+other = "更窄的投影可以明确查询的数据契约。"
+
+[PGDMLWithoutWhereDescription]
+other = "不带 WHERE 的 UPDATE 或 DELETE 会影响所有可见目标行，并可能持有大范围行锁。"
+
+[PGDMLWithoutWhereSummary]
+other = "请添加能够限定预期目标行的谓词。"
+
+[PGDMLWithoutWhereReason]
+other = "SQL 文本无法证明安全的目标行范围。"
+
+[PGNullComparisonDescription]
+other = "使用 {{.Operator}} 将值与 NULL 比较的结果是未知，而不是真或假。"
+
+[PGNullComparisonSummary]
+other = "请确认预期谓词是否为 IS NULL 或 IS NOT NULL。"
+
+[PGNullComparisonReason]
+other = "PostgreSQL 对 NULL 使用三值逻辑；修改谓词前必须确认预期结果集。"
+
+[PGLimitWithoutOrderDescription]
+other = "不带 ORDER BY 的 LIMIT、OFFSET 或 FETCH 无法确定选择哪些行及其顺序。"
+
+[PGLimitWithoutOrderSummary]
+other = "需要稳定选行时，请添加确定性的 ORDER BY。"
+
+[PGLimitWithoutOrderReason]
+other = "执行计划或并发数据变化时，PostgreSQL 可能返回不同的数据子集。"
+
+[PGLimitExceedsDescription]
+other = "LIMIT/FETCH 行数 {{.Count}} 超过默认审计阈值 {{.Maximum}}。"
+
+[PGLimitExceedsSummary]
+other = "请确认能否减小结果行数上限。"
+
+[PGLimitExceedsReason]
+other = "较大的结果上限可能增加执行器、内存和网络开销；实际影响取决于原生计划和行宽。"
+
+[PGLargeOffsetDescription]
+other = "OFFSET {{.Offset}} 超过审计阈值 {{.Threshold}}，PostgreSQL 可能需要丢弃大量前置行。"
+
+[PGLargeOffsetSummary]
+other = "请考虑使用具有确定性唯一排序的游标分页。"
+
+[PGLargeOffsetReason]
+other = "游标分页可以避免反复扫描并丢弃前置行，但分页键和 NULL 顺序必须保持原有语义。"
+
+[PGRowLockingDescription]
+other = "查询使用 {{.Strength}} 行锁；它可能等待、立即失败或跳过已锁行，因此会影响并发语义。"
+
+[PGRowLockingSummary]
+other = "请检查锁范围、事务时长、访问路径和竞争行为。"
+
+[PGRowLockingReason]
+other = "删除或修改锁子句可能改变正确性，因此审计器不会生成自动改写。"
+
+[PGInsertWithoutColumnsDescription]
+other = "INSERT 提供了行值，但没有显式目标列列表。"
+
+[PGInsertWithoutColumnsSummary]
+other = "请显式列出预期的目标列。"
+
+[PGInsertWithoutColumnsReason]
+other = "位置式 INSERT 依赖表的当前列顺序；生成安全改写前需要元数据。"
+
+[PGINListTooLargeDescription]
+other = "IN 列表包含 {{.Count}} 项，超过默认审计阈值 {{.Maximum}}。"
+
+[PGINListTooLargeSummary]
+other = "请确认能否减少值集合，或将其作为关系数据提供。"
+
+[PGINListTooLargeReason]
+other = "较大的字面量列表会增加解析和规划开销；最佳替代方案取决于复用方式、类型、权限和事务范围。"
+
+[PGINSubqueryWithoutWhereDescription]
+other = "量化子查询读取了关系，但其查询块没有 WHERE 谓词。"
+
+[PGINSubqueryWithoutWhereSummary]
+other = "请确认子查询确实需要考虑完整的关系输入。"
+
+[PGINSubqueryWithoutWhereReason]
+other = "SQL 文本只能证明缺少过滤条件；实际扫描成本和安全谓词需要执行计划及业务上下文。"
+
+[PGLeadingWildcardLikeDescription]
+other = "{{.Operator}} 模式以通配符开头，因此不能假定可使用普通前缀 B-tree 访问路径。"
+
+[PGLeadingWildcardLikeSummary]
+other = "请检查搜索需求及适合 PostgreSQL 的索引策略。"
+
+[PGLeadingWildcardLikeReason]
+other = "删除通配符会改变结果；三元组或其他操作符类建议需要扩展、类型、排序规则和工作负载证据。"
+
+[PGLikeWithoutWildcardDescription]
+other = "{{.Operator}} 模式不包含百分号或下划线通配符。"
+
+[PGLikeWithoutWildcardSummary]
+other = "请确认等值谓词是否能表达预期比较。"
+
+[PGLikeWithoutWildcardReason]
+other = "LIKE、ILIKE、等值、排序规则和大小写折叠语义可能不同，因此不会生成自动改写。"
+
+[PGConstantPredicateDescription]
+other = "根据 SQL 字面量可以证明该谓词比较恒为 {{.Truth}}。"
+
+[PGConstantPredicateSummary]
+other = "修改前请确认常量谓词是有意使用的。"
+
+[PGConstantPredicateReason]
+other = "删除恒真谓词可能只是样式调整，而修改恒假谓词或 DML 过滤条件可能改变受影响行。"
+
+[PGStringLiteralPaddingDescription]
+other = "谓词字符串字面量包含前导或尾随空白。"
+
+[PGStringLiteralPaddingSummary]
+other = "请确认边界空白是预期值的一部分。"
+
+[PGStringLiteralPaddingReason]
+other = "审计器只报告源码事实，不会暴露该字面量或自动删除空白。"
+
+[PGSQLTooLongDescription]
+other = "SQL 文本为 {{.Length}} 字节，超过默认审计阈值 {{.Maximum}}。"
+
+[PGSQLTooLongSummary]
+other = "请检查生成 SQL 中的重复内容，以及能否安全简化语句。"
+
+[PGSQLTooLongReason]
+other = "较长 SQL 会增加解析、规划、日志和维护开销；拆分语句可能改变事务语义，因此不会自动执行。"
+
+[PGGroupByTooManyDescription]
+other = "GROUP BY 包含 {{.Count}} 项，达到或超过审计阈值 {{.Threshold}}。"
+
+[PGGroupByTooManySummary]
+other = "请确认结果契约确实需要每一个分组键。"
+
+[PGGroupByTooManyReason]
+other = "更多分组键可能增加比较、哈希和内存开销；实际影响取决于基数、类型、work_mem 和原生计划。"
+
+[PGOrderByTooManyDescription]
+other = "ORDER BY 包含 {{.Count}} 项，达到或超过审计阈值 {{.Threshold}}。"
+
+[PGOrderByTooManySummary]
+other = "请确认每一个排序键都必需，包括用于确定性排序的最终键。"
+
+[PGOrderByTooManyReason]
+other = "删除排序键可能改变行顺序；实际排序和索引成本需要元数据及原生计划。"
+
+[PGGroupByExpressionDescription]
+other = "GROUP BY 对某个分组项计算了函数或表达式。"
+
+[PGGroupByExpressionSummary]
+other = "请检查表达式成本，以及是否适合使用经过证明的表达式索引或存储值。"
+
+[PGGroupByExpressionReason]
+other = "表达式索引建议需要精确表达式一致性、易变性、操作符类、排序规则、元数据和工作负载证据。"
+
+[PGOrderByExpressionDescription]
+other = "ORDER BY 对某个排序项计算了函数或表达式。"
+
+[PGOrderByExpressionSummary]
+other = "请检查表达式成本，以及是否适合使用经过证明的表达式索引。"
+
+[PGOrderByExpressionReason]
+other = "SQL 文本只能证明存在计算；索引可用性和排序成本需要精确的 PostgreSQL 表达式及计划证据。"
+
+[PGOrderByRandomDescription]
+other = "ORDER BY random() 会为候选行生成易变随机值并进行排序。"
+
+[PGOrderByRandomSummary]
+other = "请确认工作负载需要精确均匀采样，还是可以使用其他采样设计。"
+
+[PGOrderByRandomReason]
+other = "TABLESAMPLE、预计算随机键和应用层采样具有不同的分布与可重复性，因此无法安全地自动改写。"
+
+[PGGroupByConstantDescription]
+other = "GROUP BY 使用常量或位置序号；投影变化时这种写法容易失效。"
+
+[PGGroupByConstantSummary]
+other = "确认结果语义后，请显式使用预期分组表达式。"
+
+[PGGroupByConstantReason]
+other = "生成保持语义的改写前，必须先根据投影解析位置引用。"
+
+[PGSubqueryCountDescription]
+other = "语句包含 {{.Count}} 个 CTE、派生表或 SubLink 查询块，超过阈值 {{.Maximum}}。"
+
+[PGSubqueryCountSummary]
+other = "请检查重复查询块，以及能否简化语句结构。"
+
+[PGSubqueryCountReason]
+other = "查询块数量只表示复杂度；内联、连接或物化可能改变重复行、NULL 行为、求值次数和锁语义。"
+
+[PGSubqueryDepthDescription]
+other = "子查询嵌套深度 {{.Depth}} 超过默认审计阈值 {{.Maximum}}。"
+
+[PGSubqueryDepthSummary]
+other = "请确认能否让深层嵌套查询块更容易理解。"
+
+[PGSubqueryDepthReason]
+other = "涉及相关性、聚合、LIMIT、集合操作和 CTE 物化边界时，扁平化查询块并不一定安全。"
+
+[PGScalarSubqueryDescription]
+other = "谓词包含标量子查询；其求值策略取决于相关性和 PostgreSQL 执行计划。"
+
+[PGScalarSubquerySummary]
+other = "请检查相关性、标量基数和原生计划中的执行频率。"
+
+[PGScalarSubqueryReason]
+other = "JOIN 改写可能改变报错、重复行、NULL 和行数，因此仅凭 AST 无法安全生成。"
+
+[PGNotInSubqueryDescription]
+other = "带子查询的 NOT IN 对 NULL 敏感：子查询中一个 NULL 就可能使原本未匹配行的谓词结果变为未知。"
+
+[PGNotInSubquerySummary]
+other = "请验证子查询输出的可空性和预期三值逻辑。"
+
+[PGNotInSubqueryReason]
+other = "NOT EXISTS 不能无条件替换；必须结合元数据和查询语义证明相关性及 NULL 处理。"
+
+[PGTooManyRelationsDescription]
+other = "一个查询块引用 {{.Count}} 个关系，超过默认审计阈值 {{.Maximum}}。"
+
+[PGTooManyRelationsSummary]
+other = "请检查连接谓词、查询块归属，以及每个关系是否都必需。"
+
+[PGTooManyRelationsReason]
+other = "更多关系引用会扩大潜在连接搜索和语义检查范围；实际规划影响取决于 join_collapse_limit 和原生计划。"
+
+[PGRepeatedRelationDescription]
+other = "关系 {{.Table}} 在同一查询块中被引用多次。"
+
+[PGRepeatedRelationSummary]
+other = "请确认自连接或重复引用是有意的，并且别名正确。"
+
+[PGRepeatedRelationReason]
+other = "重复引用可能是语义所必需的，因此审计器不会自动删除或合并。"
+
+[PGMultiRelationDMLDescription]
+other = "{{.Kind}} 在修改目标关系的同时，通过 FROM 或 USING 读取其他关系。"
+
+[PGMultiRelationDMLSummary]
+other = "请检查来源唯一性、目标行范围、访问路径和并发锁行为。"
+
+[PGMultiRelationDMLReason]
+other = "修改多关系 DML 可能改变提供值的来源行，以及被锁定或修改的目标行。"
+
+[PGNotInListNullDescription]
+other = "NOT IN 列表包含 NULL，因此对于任何未匹配的非 NULL 值，该谓词都不可能为真。"
+
+[PGNotInListNullSummary]
+other = "请确认预期 NULL 语义，并有意修正值集合。"
+
+[PGNotInListNullReason]
+other = "删除 NULL 会改变左侧为 NULL 时的结果，也可能掩盖输入生成缺陷，因此不会生成自动改写。"
+
+[PGInsertValueCountDescription]
+other = "某个 INSERT 行为 {{.Columns}} 个显式目标列提供了 {{.Values}} 个值。"
+
+[PGInsertValueCountSummary]
+other = "请使每个 VALUES 行都与显式目标列列表匹配。"
+
+[PGInsertValueCountReason]
+other = "仅凭 SQL 结构无法安全推断预期缺少或多余的值。"
+
+[PGInsertTooManyRowsDescription]
+other = "INSERT 包含 {{.Rows}} 个 VALUES 行，超过默认审计阈值 {{.Maximum}}。"
+
+[PGInsertTooManyRowsSummary]
+other = "请结合语句大小、WAL、内存、延迟和原子性要求检查批量大小。"
+
+[PGInsertTooManyRowsReason]
+other = "拆分批次会改变原子性、触发器执行分组和失败处理，因此审计器不会自动改写。"
+
+[PGOnConflictUpdateDescription]
+other = "INSERT 使用 ON CONFLICT DO UPDATE，可能锁定并更新已有冲突行。"
+
+[PGOnConflictUpdateSummary]
+other = "请检查冲突键分布、更新谓词、写放大和并发行为。"
+
+[PGOnConflictUpdateReason]
+other = "DO NOTHING、独立 UPDATE 和 MERGE 具有不同的结果及并发语义，无法安全地自动替换。"
+
+[PGMergeStatementDescription]
+other = "MERGE 可以选择不同的 INSERT、UPDATE、DELETE 或 DO NOTHING 动作，同时锁定或修改目标行。"
+
+[PGMergeStatementSummary]
+other = "请检查来源唯一性、动作顺序与谓词、目标行范围和并发变化。"
+
+[PGMergeStatementReason]
+other = "拆分或重新排列 MERGE 动作可能改变基数错误、受影响行、返回行和锁行为。"
+
+[PGSetOperationDedupDescription]
+other = "不带 ALL 的 {{.Operation}} 会对输入应用去重语义。"
+
+[PGSetOperationDedupSummary]
+other = "请确认结果契约确实需要去重。"
+
+[PGSetOperationDedupReason]
+other = "添加 ALL 会改变结果重复次数；审计器只报告潜在阻塞开销，绝不会自动执行该改写。"
+
+[PGPredicateExpressionDescription]
+other = "谓词对包含列的操作数应用了函数或表达式，因此不能假定可使用普通的直接列访问路径。"
+
+[PGPredicateExpressionSummary]
+other = "请检查表达式成本和原生访问路径。"
+
+[PGPredicateExpressionReason]
+other = "表达式索引建议需要精确表达式一致性、易变性、操作符类、排序规则、元数据和工作负载证据。"
+
+[PGORDifferentRelationsDescription]
+other = "一个 OR 表达式引用了多个带限定符的关系：{{.Relations}}。"
+
+[PGORDifferentRelationsSummary]
+other = "请检查各分支选择率以及原生连接和访问计划。"
+
+[PGORDifferentRelationsReason]
+other = "把 OR 改写为 UNION 可能改变重复行、NULL 行为、外连接保留、排序和锁语义，因此不会生成自动改写。"
+
+[PGDuplicateRelationAliasDescription]
+other = "关系别名 {{.Alias}} 在同一查询块中声明了多次。"
+
+[PGDuplicateRelationAliasSummary]
+other = "请为该查询块中的每个关系引用分配唯一别名。"
+
+[PGDuplicateRelationAliasReason]
+other = "重复别名会使限定引用产生歧义或变为无效；无法自动推断预期引用映射。"
+
+[PGRedundantRelationAliasDescription]
+other = "关系别名 {{.Alias}} 与关系名称完全相同。"
+
+[PGRedundantRelationAliasSummary]
+other = "如果生成 SQL 约定不要求该别名，可考虑省略。"
+
+[PGRedundantRelationAliasReason]
+other = "该别名没有增加独立的命名空间名称；移除它是可维护性建议，而不是性能结论。"
+
+[PGOffsetPaginationDescription]
+other = "查询使用 OFFSET {{.Offset}} 分页，返回当前页前必须先丢弃前面的行。"
+
+[PGOffsetPaginationSummary]
+other = "请确认确定性键集分页是否适合此访问模式。"
+
+[PGOffsetPaginationReason]
+other = "安全的键集改写需要稳定唯一的排序，并保持方向和 NULL 顺序；OFFSET 还具有不同的随机跳页语义。"
+
+[PGCrossJoinDescription]
+other = "查询显式地在关系输入之间形成了笛卡尔积。"
+
+[PGCrossJoinSummary]
+other = "请确认确实需要连接行的每一种组合。"
+
+[PGCrossJoinReason]
+other = "添加连接谓词会改变结果集；实际乘积规模和成本需要元数据及原生计划。"
+
+[PGUnqualifiedJoinColumnDescription]
+other = "JOIN ON 引用了没有关系限定符的列 {{.Column}}。"
+
+[PGUnqualifiedJoinColumnSummary]
+other = "确认列归属后，请使用预期关系别名限定该列。"
+
+[PGUnqualifiedJoinColumnReason]
+other = "模式或连接输入变化后，未限定引用可能产生歧义；审计器无法安全推断其预期归属。"
+
+[PGGroupByDifferentRelationsDescription]
+other = "GROUP BY 包含来自多个关系的限定列：{{.Relations}}。"
+
+[PGGroupByDifferentRelationsSummary]
+other = "请检查连接基数和原生聚合计划。"
+
+[PGGroupByDifferentRelationsReason]
+other = "SQL 文本只能证明跨关系分组；哈希、排序和预聚合方案取决于唯一性、行数和原生计划。"
+
+[PGOrderByConstantDescription]
+other = "ORDER BY 包含无法区分行顺序的字面常量。"
+
+[PGOrderByConstantSummary]
+other = "请确认该项是否应引用列，或是否可以移除。"
+
+[PGOrderByConstantReason]
+other = "审计器排除了整数位置序号，也不会猜测预期排序表达式。"
+
+[PGMixedOrderDirectionsDescription]
+other = "同一查询块的 ORDER BY 混用了升序和降序方向。"
+
+[PGMixedOrderDirectionsSummary]
+other = "请根据结果契约确认每个键的方向和 NULL 顺序。"
+
+[PGMixedOrderDirectionsReason]
+other = "PostgreSQL B-tree 索引可以为每列定义方向；索引可用性需要精确元数据和计划证据，因此这里只提供检查信号。"
+
+[PGSubqueryLimitDescription]
+other = "嵌套查询块使用了 LIMIT、OFFSET 或 FETCH，因此限制了外层查询可见的行。"
+
+[PGSubqueryLimitSummary]
+other = "请确认子查询边界处的行选择和排序契约。"
+
+[PGSubqueryLimitReason]
+other = "删除、移动或扁平化限制可能改变基数、重复行、排序和 DML 目标行，因此无法安全地自动改写。"
+
+[PGDMLSubqueryDescription]
+other = "{{.Kind}} 在选择待修改行时包含嵌套查询块。"
+
+[PGDMLSubquerySummary]
+other = "请在原生计划中检查相关性、执行频率、目标行范围和锁行为。"
+
+[PGDMLSubqueryReason]
+other = "改写 DML 子查询可能改变 NULL 逻辑、重复行、受影响行、求值快照和锁。"
+
+[PGInsertSelectDescription]
+other = "INSERT 从 SELECT 查询块获取待写入行。"
+
+[PGInsertSelectSummary]
+other = "请检查来源基数、目标约束、写入量、WAL 和事务持续时间。"
+
+[PGInsertSelectReason]
+other = "SQL 结构无法证明行数或竞争情况；拆批或分离读写还会改变快照和原子性语义。"
+
+[PGSelectDistinctDescription]
+other = "SELECT DISTINCT 对投影行执行去重。"
+
+[PGSelectDistinctSummary]
+other = "请确认结果契约确实需要去重。"
+
+[PGSelectDistinctReason]
+other = "移除 DISTINCT 会改变结果重复次数；实际哈希或排序工作取决于基数、行宽、内存和原生计划。"
+
+[PGDistinctOnWithoutOrderDescription]
+other = "DISTINCT ON 没有 ORDER BY，因此 PostgreSQL 不定义每个同组集合中保留哪一行。"
+
+[PGDistinctOnWithoutOrderSummary]
+other = "请添加前导表达式匹配 DISTINCT ON、后续键选择预期行的 ORDER BY。"
+
+[PGDistinctOnWithoutOrderReason]
+other = "审计器无法推断所需行或平局决胜键，因此只报告不确定性而不生成 SQL。"
+
+[PGSameColumnComparisonDescription]
+other = "谓词使用 {{.Operator}} 将同一个列引用与自身比较。"
+
+[PGSameColumnComparisonSummary]
+other = "请确认两个操作数都引用了预期列。"
+
+[PGSameColumnComparisonReason]
+other = "自比较可能是误写且仍对 NULL 敏感；在不明确意图时替换或移除会改变结果和 DML 范围。"
+
+[PGSequentialScanDescription]
+other = "PostgreSQL 计划预计在 {{.Table}} 上顺序扫描 {{.Rows}} 行。"
+
+[PGExplicitSortDescription]
+other = "PostgreSQL 计划预计显式排序约 {{.Rows}} 行。"
+
+[PGHighNestedLoopDescription]
+other = "PostgreSQL 计划预计执行高行数嵌套循环；请检查连接选择率和内表访问路径。"
+
+[PGLargeAggregationDescription]
+other = "PostgreSQL 计划估计某个聚合节点将处理约 {{.Rows}} 行输入。"
+
+[PGLargeMaterializationDescription]
+other = "PostgreSQL 计划估计将物化约 {{.Rows}} 行以供复用或重新扫描。"
+
+[PGHighCostSubplanDescription]
+other = "PostgreSQL 计划为该 SubPlan 或 InitPlan 分配的估算总成本为 {{.Cost}}。"
+
+[PGLargeCTEScanDescription]
+other = "PostgreSQL 计划估计将从 CTE 结果中扫描约 {{.Rows}} 行。"

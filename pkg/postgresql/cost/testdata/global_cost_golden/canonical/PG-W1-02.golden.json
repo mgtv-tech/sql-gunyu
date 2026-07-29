@@ -1,0 +1,98 @@
+{
+  "id": "PG-W1-02",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "NONE",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-W1-02",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "afd17e83f3df4c33f6fa2409a23a4990674d7735c39188fb0ad0d6278fa01640",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "WINDOWAGG",
+      "status": "EVALUABLE",
+      "startup_cost": 2253.321928,
+      "total_cost": 2255.071928,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "cost_windowagg tuple and window-function CPU simplification",
+      "children": [
+        {
+          "path": "0",
+          "operator": "SORT",
+          "status": "EVALUABLE",
+          "startup_cost": 2253.321928,
+          "total_cost": 2253.571928,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "confidence": "HIGH",
+          "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups",
+          "children": [
+            {
+              "path": "0.0",
+              "operator": "SEQ_SCAN",
+              "status": "EVALUABLE",
+              "startup_cost": 0,
+              "total_cost": 2250,
+              "output_rows": 100,
+              "plan_rows": 100,
+              "row_width": 32,
+              "relation_oid": 100,
+              "confidence": "HIGH",
+              "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+            }
+          ]
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "WINDOWAGG",
+      "status": "EVALUABLE",
+      "startup_cost": 2253.321928,
+      "total_cost": 2255.071928,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "cost_windowagg tuple and window-function CPU simplification",
+      "children": [
+        {
+          "path": "0",
+          "operator": "SORT",
+          "status": "EVALUABLE",
+          "startup_cost": 2253.321928,
+          "total_cost": 2253.571928,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "confidence": "HIGH",
+          "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups",
+          "children": [
+            {
+              "path": "0.0",
+              "operator": "SEQ_SCAN",
+              "status": "EVALUABLE",
+              "startup_cost": 0,
+              "total_cost": 2250,
+              "output_rows": 100,
+              "plan_rows": 100,
+              "row_width": 32,
+              "relation_oid": 100,
+              "confidence": "HIGH",
+              "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

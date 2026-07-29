@@ -1,0 +1,19 @@
+[
+  {
+    "design": {
+      "name": "idx_pg_orders_tenant_id_created_at",
+      "schema": "sales",
+      "table": "pg_orders",
+      "method": "gin",
+      "keys": [
+        {"Name": "tenant_id", "Direction": "ASC", "Nulls": "NULLS LAST"},
+        {"Name": "created_at", "Direction": "ASC", "Nulls": "NULLS LAST"}
+      ],
+      "include": ["id", "amount"]
+    },
+    "safe": false,
+    "reason": "non-B-tree access methods are recognized but unavailable for automatic recommendation",
+    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "diagnostic_code": "UNSAFE_RECOMMENDATION"
+  }
+]

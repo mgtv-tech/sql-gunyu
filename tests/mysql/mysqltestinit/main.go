@@ -33,6 +33,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "missing dsn: set %s or pass -dsn\n", mysqltestenv.IntegrationDSNEnv)
 		os.Exit(1)
 	}
+	if _, err := mysqltestenv.ValidateMutationTarget(dsn, mysqltestenv.AllowRemoteDDL()); err != nil {
+		fmt.Fprintf(os.Stderr, "unsafe mysql mutation target: %v\n", err)
+		os.Exit(1)
+	}
 
 	sqlBytes, err := os.ReadFile(filePath)
 	if err != nil {

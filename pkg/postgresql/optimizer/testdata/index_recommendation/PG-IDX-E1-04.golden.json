@@ -1,0 +1,19 @@
+[
+  {
+    "design": {
+      "name": "idx_pg_orders_tenant_id_created_at",
+      "schema": "sales",
+      "table": "pg_orders",
+      "method": "btree",
+      "keys": [
+        {"Name": "tenant_id", "Direction": "ASC", "Nulls": "NULLS LAST"},
+        {"Name": "created_at", "Direction": "ASC", "Nulls": "NULLS LAST"}
+      ],
+      "include": ["id", "amount"]
+    },
+    "safe": true,
+    "reason": "Equality keys precede range/order keys; projected non-key columns use INCLUDE. Validate read benefit against index storage and write-maintenance cost.",
+    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "action": "CREATE INDEX \"idx_pg_orders_tenant_id_created_at\" ON \"sales\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"created_at\" ASC NULLS LAST) INCLUDE (\"id\", \"amount\")"
+  }
+]

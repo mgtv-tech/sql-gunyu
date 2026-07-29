@@ -1,0 +1,8 @@
+{
+  "status": "COMPLETE",
+  "scope": "WHOLE_QUERY",
+  "provider": "POSTGRESQL_NATIVE_HYPOPG",
+  "unit": "POSTGRESQL_NATIVE_COST",
+  "baseline_present": true,
+  "candidate_count": 1
+}

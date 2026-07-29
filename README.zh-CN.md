@@ -4,13 +4,13 @@
 
 `sql-gunyu` 是一个面向 SQL 审计与优化建议的分析框架。
 
-当前仓库**已实现 MySQL 适配器**，支持：
+当前仓库已实现相互隔离的 **MySQL** 与 **PostgreSQL 16/17** 适配器，支持：
 
 - 基于 `EXPLAIN` 的执行计划分析
 - 基于 AST 的 SQL 规则审计
 - 输出问题列表、严重等级、优化建议（含可执行 SQL）
 
-后续可按同一模式扩展其他数据库引擎（如 PostgreSQL / TiDB 等）。
+PostgreSQL 适配器实现公共 `pkg/analysis` contract；本次发布不包装或改造已有 MySQL API。
 
 ## 能力概览
 
@@ -22,9 +22,10 @@
 
 ## 当前支持
 
-- 数据库引擎：MySQL（当前唯一已实现引擎）
+- 数据库引擎：MySQL 5.6+、PostgreSQL 16 和 17
 - Go `1.22+`
 - MySQL `5.6+`（`Analyze` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）
+- PostgreSQL parser 固定使用 `pg_query_go/v6.1.0`，构建时需要 CGO 和可用的 C 工具链
 
 ## 安装
 
@@ -97,6 +98,52 @@ func main() {
 > 完整的 Go 方法、配置、JSON 字段及兼容性说明见 [公共接口文档](docs/api.md)；
 > 可供 Swagger UI 和代码生成器读取的响应模型见 [OpenAPI 3.0 数据契约](docs/openapi.yaml)。
 > 本项目是 Go 库，不直接提供 HTTP 路由，因此 OpenAPI 的 `paths` 为空。
+
+## 快速开始（PostgreSQL）
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+)
+
+func main() {
+	ctx := context.Background()
+	agent, err := postgresql.NewAnalysisAgent(
+		ctx,
+		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
+		postgresql.WithLanguage("zh"),
+		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // 显式启用
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agent.Close()
+
+	result, err := agent.Analyze(ctx,
+		`SELECT payload FROM public.items WHERE tenant_id = 7`,
+		analysis.WithLanguage("zh"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = result
+}
+```
+
+空 DSN 仅用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
+
+PostgreSQL 分析直接使用服务端维护的 `pg_stats`/扩展统计，绝不对用户表执行采样。统计缺失、禁用、过期或分区父表统计可能滞后时，结果以 `PARTIAL` diagnostics 返回 DBA 建议；库不会执行 `ANALYZE` 或 `CREATE STATISTICS`。connected role 缺少表级 `SELECT` 时返回 `INSUFFICIENT_PRIVILEGES`，不会误报为统计缺失。
+
+只有在专用、可丢弃的本地/测试数据库中，才应设置 `SQL_GUNYU_POSTGRES_TEST_DSN` 并运行 opt-in 集成测试。库的普通分析路径从不执行调用方 DML/DDL 或建议 SQL；只有测试 harness 会创建并清理 disposable schema 与真实校准索引。
+
+PostgreSQL whole-query cost 只有在 `provider`、完整 `model_identity`、`scope` 与 `unit` 全部一致时才能比较。`SQL_GUNYU_POSTGRESQL_INTERNAL` 与 `POSTGRESQL_NATIVE_HYPOPG` 是不同成本空间，且都不是实际执行时间。详见 [PostgreSQL 发布说明](docs/postgresql_release.md) 与 [成本模型参考](docs/postgresql_cost_model.md)。
 
 ### 1. 创建 Agent
 
@@ -228,7 +275,8 @@ agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 
 说明：
 
-- 规则总表见 [docs/sql_rules.md](docs/sql_rules.md)
+- MySQL 规则总表见 [docs/mysql_sql_rules.md](docs/mysql_sql_rules.md)，PostgreSQL 规则状态见
+  [docs/postgresql_sql_rules.md](docs/postgresql_sql_rules.md)
 - `DisabledRules` 支持按规则名禁用
 
 ## 多语言说明
@@ -286,18 +334,20 @@ _ = locale.LoadTranslateFile("locales/mysql/zh.toml")
 统一使用 Makefile 作为本地和 CI 入口：
 
 ```bash
+make ci-fast
 make ci
 make test-golden
 make test-fixtures
 make test-race
 ```
 
-`make ci` 只运行离线回归。真实 MySQL 回归需要显式配置可丢弃的测试
-schema：
+`make ci-fast` 是提交前的快速检查；`make ci` 在此基础上增加 race，作为 PR
+前的完整离线检查。真实 MySQL 回归需要显式配置可丢弃的测试 schema：
 
 ```bash
 make mysql-init
-make test-mysql
+make test-mysql         # 最小连接 smoke
+make test-mysql-matrix  # 完整真实库审计和成本矩阵
 make test-shadow
 ```
 

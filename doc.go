@@ -29,10 +29,12 @@
 //	}
 //
 // Supported dialects:
-// - MySQL
+//   - MySQL
+//   - PostgreSQL 16 and 17
 //
 // Supported languages:
-// - Chinese (zh)
+//   - English (en)
+//   - Chinese (zh)
 //
 // Note: This package embeds locale files for built-in dialects and languages.
 // Custom translation files can be loaded using the WithFiles option.

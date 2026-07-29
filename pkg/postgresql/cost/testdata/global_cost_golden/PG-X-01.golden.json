@@ -1,0 +1,20 @@
+{
+  "case_id": "PG-X-01",
+  "profile": "postgresql/17/v1",
+  "model_revision": "pg-cost-v4",
+  "plan_digest": "b2f8742e726f43e958ea350595e136701d8d63e427cca43194c34f2f4ef9b31e",
+  "cost_relation": "not_comparable",
+  "candidate_indexes": ["idx_items_tenant_id"],
+  "before": {
+    "path": "0", "operator": "FOREIGN_SCAN", "status": "NOT_EVALUABLE_OPERATOR",
+    "startup_cost": 0, "total_cost": 0, "output_rows": 0,
+    "plan_rows": 10, "row_width": 32, "relation_oid": 42,
+    "confidence": "LOW", "reason": "PostgreSQL plan operator is not modeled: Foreign Scan"
+  },
+  "after": {
+    "path": "0", "operator": "FOREIGN_SCAN", "status": "NOT_EVALUABLE_OPERATOR",
+    "startup_cost": 0, "total_cost": 0, "output_rows": 0,
+    "plan_rows": 10, "row_width": 32, "relation_oid": 42,
+    "confidence": "LOW", "reason": "PostgreSQL plan operator is not modeled: Foreign Scan"
+  }
+}

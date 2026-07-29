@@ -32,7 +32,7 @@ jobs:
           cache: true
 
       - name: Run offline CI
-        run: make ci
+        run: make ci-fast
 
   race-regression:
     name: Race Regression

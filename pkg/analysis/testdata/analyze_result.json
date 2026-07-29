@@ -1,0 +1,75 @@
+{
+  "sql": "SELECT \"Name\" FROM public.accounts",
+  "engine": "POSTGRESQL",
+  "engine_version": "17.2",
+  "profile": {
+    "id": "postgresql/17/v1",
+    "major": 17,
+    "reference": true,
+    "cost_model_revision": "pg-cost-v1"
+  },
+  "capabilities": [
+    {
+      "id": "JSON_EXPLAIN",
+      "status": "SUPPORTED"
+    },
+    {
+      "id": "PARAMETERIZED_SQL",
+      "status": "UNAVAILABLE",
+      "reason": "parameter references are not supported"
+    }
+  ],
+  "status": "PARTIAL",
+  "issues": [
+    {
+      "rule": "PG.SELECT_STAR",
+      "source": "AST",
+      "category": "READABILITY",
+      "type": "SELECT_STAR",
+      "severity": "WARNING",
+      "clause": "SELECT",
+      "table": "accounts",
+      "location": {
+        "start_offset": 7,
+        "end_offset": 8,
+        "line": 1,
+        "column": 8
+      },
+      "description": "Avoid selecting every column when only a subset is needed.",
+      "suggestions": [
+        {
+          "type": "REWRITE",
+          "summary": "List the required columns explicitly.",
+          "reason": "A narrower projection makes the query contract explicit."
+        }
+      ]
+    }
+  ],
+  "native_explain": {
+    "engine": "POSTGRESQL",
+    "engine_version": "17.2",
+    "total_cost": 18.4,
+    "root_node_type": "Seq Scan",
+    "estimated_rows": 42,
+    "relations": [
+      {
+        "schema": "public",
+        "relation": "accounts",
+        "alias": "a",
+        "native_method": "Seq Scan",
+        "estimated_rows": 42
+      }
+    ]
+  },
+  "tables_analyzed": [
+    "public.accounts"
+  ],
+  "warnings": [
+    {
+      "code": "COST_ESTIMATE_ONLY",
+      "stage": "COST",
+      "feature": "internal_cost",
+      "message": "Internal cost is an estimate, not execution time."
+    }
+  ]
+}

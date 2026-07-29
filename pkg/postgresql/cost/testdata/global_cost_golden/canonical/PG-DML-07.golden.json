@@ -1,0 +1,70 @@
+{
+  "id": "PG-DML-07",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "NONE",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-DML-07",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "b59e473a856e63e1edc9d156eb4da63eaf1d6802569d76daa97a458606d50007",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 0.01,
+      "output_rows": 1,
+      "plan_rows": 1,
+      "row_width": 24,
+      "relation_oid": 100,
+      "confidence": "LOW",
+      "reason": "INSERT ON CONFLICT lookup and target write costs are only partially modeled",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "RESULT",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 0.01,
+          "output_rows": 1,
+          "plan_rows": 1,
+          "row_width": 24,
+          "confidence": "HIGH",
+          "reason": "cost_result constant-tuple CPU"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 0.01,
+      "output_rows": 1,
+      "plan_rows": 1,
+      "row_width": 24,
+      "relation_oid": 100,
+      "confidence": "LOW",
+      "reason": "INSERT ON CONFLICT lookup and target write costs are only partially modeled",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "RESULT",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 0.01,
+          "output_rows": 1,
+          "plan_rows": 1,
+          "row_width": 24,
+          "confidence": "HIGH",
+          "reason": "cost_result constant-tuple CPU"
+        }
+      ]
+    }
+  }
+}

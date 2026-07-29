@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -203,10 +202,10 @@ func main() {
 	if cfg.DBName == "" {
 		exitf("DSN in %s must include database name", resolvedDSNEnv)
 	}
-	if (cleanupOnly || !noDDL || prepareSource != "") && !isDisposableSchema(cfg.DBName) && !strings.EqualFold(strings.TrimSpace(allowSchema), cfg.DBName) {
+	if (cleanupOnly || !noDDL || prepareSource != "") && !mysqltestenv.IsDisposableSchema(cfg.DBName) && !strings.EqualFold(strings.TrimSpace(allowSchema), cfg.DBName) {
 		exitf("refusing DDL in schema %s; use a disposable test schema or pass -allow-schema=%s explicitly", cfg.DBName, cfg.DBName)
 	}
-	if (cleanupOnly || !noDDL) && !isLocalMySQLConfig(cfg) && !allowRemoteDDL {
+	if (cleanupOnly || !noDDL) && !mysqltestenv.IsLocalConfig(cfg) && !allowRemoteDDL {
 		exitf("refusing remote DDL for %s; pass -allow-remote-ddl only for a disposable test schema", cfg.Addr)
 	}
 	if output == "" {
@@ -1394,39 +1393,6 @@ func mysqlCostLabel(costValue float64, unavailable bool) string {
 		return "N/A"
 	}
 	return fmt.Sprintf("%.2f", costValue)
-}
-
-func isLocalMySQLConfig(cfg *gomysql.Config) bool {
-	if cfg == nil {
-		return false
-	}
-	if strings.HasPrefix(strings.ToLower(cfg.Net), "unix") {
-		return true
-	}
-	host := strings.TrimSpace(cfg.Addr)
-	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
-		host = parsedHost
-	}
-	host = strings.Trim(host, "[]")
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func isDisposableSchema(schema string) bool {
-	schema = strings.ToLower(strings.TrimSpace(schema))
-	tokens := strings.FieldsFunc(schema, func(r rune) bool {
-		return r == '_' || r == '-' || r == '.'
-	})
-	for _, token := range tokens {
-		switch token {
-		case "test", "testing", "shadow", "scratch", "sandbox", "benchmark", "bench", "temp", "tmp":
-			return true
-		}
-	}
-	return false
 }
 
 func ratioError(model, actual float64) float64 {

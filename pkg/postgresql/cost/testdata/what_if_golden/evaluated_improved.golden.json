@@ -1,0 +1,13 @@
+{
+  "status": "COMPLETE", "scope": "WHOLE_QUERY", "provider": "SQL_GUNYU_POSTGRESQL_INTERNAL", "unit": "INTERNAL_COST_UNIT",
+  "baseline": {"cost": 225, "output_rows": 10, "confidence": "HIGH"},
+  "candidates": [{
+    "id": "idx_items_tenant_id", "status": "COMPLETE",
+    "design": "CREATE INDEX \"idx_items_tenant_id\" ON \"public\".\"items\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"payload\")",
+    "estimate": {"cost": 44.46, "output_rows": 10, "confidence": "MEDIUM"},
+    "cost_ratio": 0.1976, "cost_reduction_percent": 80.24,
+    "suggestions": ["PG.INDEX.idx_items_tenant_id"]
+  }],
+  "cost_ratio": 0.1976, "cost_reduction_percent": 80.24, "confidence": "MEDIUM",
+  "selected_suggestions": ["PG.INDEX.idx_items_tenant_id"], "warning_codes": ["COST_ESTIMATE_ONLY"]
+}

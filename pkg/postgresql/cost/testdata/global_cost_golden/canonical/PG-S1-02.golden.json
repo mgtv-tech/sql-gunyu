@@ -1,0 +1,42 @@
+{
+  "id": "PG-S1-02",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-S1-02",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "8f99ed29d5bbb5c099f17186ab5c5d4478ab1213b276e8a35753b762d4811168",
+    "cost_relation": "equal",
+    "candidate_indexes": [
+      "idx_pg_s1_02_active"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 90000,
+      "plan_rows": 90000,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "HIGH",
+      "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+    },
+    "after": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 90000,
+      "plan_rows": 90000,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "HIGH",
+      "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+    }
+  }
+}

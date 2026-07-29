@@ -8,6 +8,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	gomysql "github.com/go-sql-driver/mysql"
 
+	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 )
 
@@ -23,7 +24,7 @@ func TestIsLocalMySQLConfig(t *testing.T) {
 		{&gomysql.Config{Net: "tcp", Addr: "10.0.0.8:3306"}, false},
 	}
 	for _, test := range tests {
-		if got := isLocalMySQLConfig(test.config); got != test.want {
+		if got := mysqltestenv.IsLocalConfig(test.config); got != test.want {
 			t.Fatalf("config=%+v local=%t, want %t", test.config, got, test.want)
 		}
 	}
@@ -31,12 +32,12 @@ func TestIsLocalMySQLConfig(t *testing.T) {
 
 func TestDisposableSchemaRecognitionIsConservative(t *testing.T) {
 	for _, schema := range []string{"test_gunyu_cost", "globalcost_bench", "shadow_mysql", "tmp_cost"} {
-		if !isDisposableSchema(schema) {
+		if !mysqltestenv.IsDisposableSchema(schema) {
 			t.Fatalf("schema %s should be recognized as disposable", schema)
 		}
 	}
 	for _, schema := range []string{"production", "orders", "customer_data", "contest", "latest"} {
-		if isDisposableSchema(schema) {
+		if mysqltestenv.IsDisposableSchema(schema) {
 			t.Fatalf("schema %s should require explicit authorization", schema)
 		}
 	}
