@@ -23,7 +23,8 @@ type Dialect string
 const (
 	// DialectMySQL is the MySQL dialect.
 	DialectMySQL Dialect = "mysql"
-	// DialectPostgreSQL Dialect = "postgresql"
+	// DialectPostgreSQL is the PostgreSQL dialect.
+	DialectPostgreSQL Dialect = "postgresql"
 	// DialectMongoDB    Dialect = "mongodb"
 )
 
@@ -31,7 +32,8 @@ const (
 var builtinLocales embed.FS
 
 var builtinDialectDirs = map[Dialect]string{
-	DialectMySQL: "locales/mysql",
+	DialectMySQL:      "locales/mysql",
+	DialectPostgreSQL: "locales/postgresql",
 }
 
 const builtinCommonDir = "locales/common"

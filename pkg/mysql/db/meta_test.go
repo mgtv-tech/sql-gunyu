@@ -138,26 +138,26 @@ func TestGetTableColumnMeta(t *testing.T) {
 		"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
 		"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
 		"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
-		"IS_GENERATED", "GENERATION_EXPRESSION",
+		"GENERATION_EXPRESSION",
 	}).
 		AddRow("def", "test_db", "users", "id",
 			1, nil, false, "bigint",
 			nil, nil, 20, 0, nil,
 			nil, nil, "bigint(20) unsigned",
 			"PRI", "auto_increment", "select,insert,update", "",
-			"NEVER", nil).
+			nil).
 		AddRow("def", "test_db", "users", "name",
 			2, nil, false, "varchar",
 			255, 765, nil, nil, nil,
 			"utf8mb4", "utf8mb4_general_ci", "varchar(255)",
 			"", "", "select,insert,update", "user name",
-			"NEVER", nil).
+			nil).
 		AddRow("def", "test_db", "users", "age",
 			3, "0", true, "int",
 			nil, nil, 11, 0, nil,
 			nil, nil, "int(11)",
 			"MUL", "", "select,insert,update", "",
-			"NEVER", nil)
+			nil)
 
 	mock.ExpectQuery("SELECT.*FROM information_schema.columns").
 		WithArgs("test_db", "users").
@@ -208,7 +208,7 @@ func TestGetTableMeta(t *testing.T) {
 		100, 1000000, 0, 500000,
 		0, 10001, createTime, nil,
 		nil, "utf8mb4_general_ci", nil, "",
-		"user table", 0, nil)
+		"user table", 0)
 
 	mock.ExpectQuery("SELECT.*FROM information_schema.tables").
 		WithArgs("test_db", "users").
@@ -222,17 +222,26 @@ func TestGetTableMeta(t *testing.T) {
 		"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
 		"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
 		"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
-		"IS_GENERATED", "GENERATION_EXPRESSION",
+		"GENERATION_EXPRESSION",
 	}).AddRow("def", "test_db", "users", "id",
 		1, nil, false, "bigint",
 		nil, nil, 20, 0, nil,
 		nil, nil, "bigint(20)",
 		"PRI", "auto_increment", "select,insert,update", "",
-		"NEVER", nil)
+		nil)
 
 	mock.ExpectQuery("SELECT.*FROM information_schema.columns").
 		WithArgs("test_db", "users").
 		WillReturnRows(colRows)
+
+	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
+		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}))
+
+	indexRows := sqlmock.NewRows([]string{"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY"}).
+		AddRow("PRIMARY", "id", true, true, 1, 10000)
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("test_db", "users").
+		WillReturnRows(indexRows)
 
 	// Call the function
 	meta, err := GetTableMeta(context.Background(), db, "test_db", "users")

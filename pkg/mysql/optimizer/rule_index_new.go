@@ -1041,10 +1041,11 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 	}
 	tableNameL := ""
 	issueType := IssueMissingIndexBlocked
+	severity := SeverityError
 	if pt != nil {
 		tableNameL = pt.GetRealNameL()
 		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() {
-			issueType = IssueFullTableScan
+			severity = SeverityCritical
 		}
 	}
 	missingCols := collectUncoveredColumns(uncoveredCNFs, tableNameL)
@@ -1057,7 +1058,7 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 		Source:   SourceExplain,
 		Category: IssueCategoryIndex,
 		Type:     issueType,
-		Severity: SeverityError,
+		Severity: severity,
 		Clause:   "WHERE",
 		Table:    tableNameO,
 		Columns:  missingCols,

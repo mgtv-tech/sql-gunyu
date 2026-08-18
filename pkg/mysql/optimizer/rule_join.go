@@ -651,37 +651,31 @@ func joinColumnsUnCoveredByIndex(tableInfo *db.TableInfo, cols []string) []strin
 		return cols
 	}
 
-	joinSet := make(map[string]struct{}, len(cols))
+	normalizedCols := make([]string, 0, len(cols))
 	for _, col := range cols {
-		joinSet[strings.ToLower(col)] = struct{}{}
-	}
-
-	isPrefixCover := func(idxes []*db.TableIndexInfo, col string) bool {
-		for _, idx := range idxes {
-			for _, idxCol := range idx.GetColumnsL() {
-				if idxCol == col {
-					return true
-				}
-				if _, ok := joinSet[idxCol]; !ok {
-					break
-				}
-			}
-		}
-		return false
-	}
-
-	uncoverCols := make([]string, 0, len(cols))
-	for _, col := range cols {
-		col = strings.ToLower(col)
-		idxes := tableInfo.GetIndexesByFirstCol(col)
-		if len(idxes) > 0 {
+		col = strings.ToLower(strings.TrimSpace(col))
+		if col == "" {
 			continue
 		}
-		idxes = tableInfo.GetIndexesByCol(col)
-		if isPrefixCover(idxes, col) {
+		normalizedCols = append(normalizedCols, col)
+	}
+	if len(normalizedCols) == 0 {
+		return nil
+	}
+
+	if len(normalizedCols) == 1 {
+		col := normalizedCols[0]
+		if len(tableInfo.GetIndexesByFirstCol(col)) > 0 || len(tableInfo.GetIndexesByCol(col)) > 0 {
+			return nil
+		}
+		return normalizedCols
+	}
+
+	for _, col := range normalizedCols {
+		if len(tableInfo.GetIndexesByFirstCol(col)) > 0 || len(tableInfo.GetIndexesByCol(col)) > 0 {
 			continue
 		}
-		uncoverCols = append(uncoverCols, col)
+		return normalizedCols
 	}
-	return uncoverCols
+	return nil
 }

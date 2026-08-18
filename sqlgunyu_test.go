@@ -46,3 +46,23 @@ func TestNewCatalogSupportsCommonOnlyInitialization(t *testing.T) {
 		t.Fatalf("expected mysql-specific message to fall back to default, got %q", got)
 	}
 }
+
+func TestNewCatalogLoadsPostgreSQLDialectLocales(t *testing.T) {
+	catalog, err := NewCatalog(
+		WithDialects(DialectPostgreSQL),
+		WithLanguages("zh"),
+	)
+	if err != nil {
+		t.Fatalf("NewCatalog() error = %v", err)
+	}
+
+	commonMsg := &goi18n.Message{ID: "SQLNoSchema", Other: "No schema specified"}
+	if got := catalog.Localize("zh", commonMsg, nil); got != "没有指定schema" {
+		t.Fatalf("unexpected common translation: %q", got)
+	}
+
+	pgMsg := &goi18n.Message{ID: "PostgreSQLSupportNotImplemented", Other: "PostgreSQL support is not implemented."}
+	if got := catalog.Localize("zh", pgMsg, nil); got != "PostgreSQL 支持尚未实现。" {
+		t.Fatalf("unexpected postgresql translation: %q", got)
+	}
+}

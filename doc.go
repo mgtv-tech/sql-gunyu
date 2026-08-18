@@ -30,6 +30,7 @@
 //
 // Supported dialects:
 // - MySQL
+// - PostgreSQL (adapter skeleton)
 //
 // Supported languages:
 // - Chinese (zh)

@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"testing"
 
+	gomysql "github.com/go-sql-driver/mysql"
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/mysql"
+	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -20,17 +22,39 @@ import (
 )
 
 const (
-	testDSN    = "root:root@tcp(127.0.0.1:3306)/test2?charset=utf8mb4&parseTime=True&loc=Local"
-	testSchema = "test2"
+	costTestDSNEnv = "SQL_GUNYU_COST_TEST_DSN"
 )
 
 // connectTestDB 连接测试数据库
 func connectTestDB(t *testing.T) *gorm.DB {
-	gormDB, err := gorm.Open(mysql.Open(testDSN), &gorm.Config{
+	dsn := costTestDSN(t)
+	gormDB, err := gorm.Open(gormmysql.Open(dsn), &gorm.Config{
 		Logger: logger.Discard,
 	})
 	require.NoError(t, err, "连接数据库失败")
 	return gormDB
+}
+
+func costTestDSN(t *testing.T) string {
+	t.Helper()
+
+	dsn := strings.TrimSpace(os.Getenv(costTestDSNEnv))
+	if dsn == "" {
+		t.Skipf("set %s to run cost integration tests", costTestDSNEnv)
+	}
+	if _, err := gomysql.ParseDSN(dsn); err != nil {
+		t.Fatalf("invalid mysql dsn in %s: %v", costTestDSNEnv, err)
+	}
+	return dsn
+}
+
+func costTestSchema(t *testing.T) string {
+	t.Helper()
+
+	cfg, err := gomysql.ParseDSN(costTestDSN(t))
+	require.NoError(t, err, "invalid mysql dsn in %s", costTestDSNEnv)
+	require.NotEmpty(t, cfg.DBName, "dsn in %s must include database name", costTestDSNEnv)
+	return cfg.DBName
 }
 
 // createSimpleTableInfo 创建简单的 TableInfo（不依赖 DBContext）
@@ -269,6 +293,7 @@ func getExplainJSON(t *testing.T, gormDB *gorm.DB, query string) explain.Explain
 // 这个测试通过 Random Dive 采样收集统计信息，应该能更准确地估算范围查询
 func TestEstimateCost_WithRealStats(t *testing.T) {
 	gormDB := connectTestDB(t)
+	schema := costTestSchema(t)
 	sqlDB, _ := gormDB.DB()
 	defer sqlDB.Close()
 
@@ -277,7 +302,7 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 
 	// 收集真实统计信息（包括直方图）
 	t.Log("正在收集真实统计信息（Random Dive 采样 + 直方图）...")
-	tableInfo := collectRealTableInfo(t, gormDB, testSchema, "cost_test_users")
+	tableInfo := collectRealTableInfo(t, gormDB, schema, "cost_test_users")
 
 	// 打印统计信息摘要
 	t.Logf("表统计: rows=%d, pages=%d", tableInfo.GetTableRows(), tableInfo.GetTotalPages())
@@ -595,7 +620,7 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 			// 确保索引不存在
 			gormDB.Exec(fmt.Sprintf("DROP INDEX %s ON cost_test_users", tc.indexName))
 
-			tableInfo := collectRealTableInfo(t, gormDB, testSchema, "cost_test_users")
+			tableInfo := collectRealTableInfo(t, gormDB, schema, "cost_test_users")
 
 			// Step1: 无索引基准
 			baselineCost, baselineRows, baselineAccess := getExplainCost(t, gormDB, tc.query)

@@ -1171,10 +1171,7 @@ func mustGetRealDBDSN(t *testing.T, defaultDSN string) string {
 	}
 	dsn := strings.TrimSpace(os.Getenv(realDBDSNEnv))
 	if dsn == "" {
-		dsn = defaultDSN
-	}
-
-	if dsn == "" {
+		_ = defaultDSN
 		t.Skipf("set %s to run real db integration tests", realDBDSNEnv)
 	}
 

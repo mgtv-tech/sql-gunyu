@@ -1,0 +1,224 @@
+[PostgreSQLSupportNotImplemented]
+other = "PostgreSQL 支持尚未实现。"
+
+[SQLFactsSelectStarMessage]
+other = "SELECT * 可能读取超过实际需要的列。"
+
+[SQLFactsLimitNoOrderByMessage]
+other = "LIMIT 未指定 ORDER BY，返回结果顺序可能不确定。"
+
+[SQLFactsLengthMessage]
+other = "SQL 文本长度 {{.Length}} 超过最大限制 {{.MaxLength}}。"
+
+[SQLFactsWhereInTooManyMessage]
+other = "WHERE IN 列表包含 {{.ValueCount}} 个值，超过最大限制 {{.MaxValueCount}}。"
+
+[SQLFactsWhereInNoWhereMessage]
+other = "IN 子查询未指定 WHERE 条件，可能扫描整个子查询表。"
+
+[SQLFactsLimitExceedMessage]
+other = "LIMIT 值 {{.Limit}} 超过最大限制 {{.MaxLimit}}。"
+
+[SQLFactsLimitNoUseOffsetMessage]
+other = "不建议使用 LIMIT OFFSET 分页，建议改用 keyset 或游标分页。"
+
+[SQLFactsLimitOffsetExceedMessage]
+other = "OFFSET 值 {{.Offset}} 超过阈值 {{.Threshold}}。"
+
+[SQLFactsForbiddenFuncMessage]
+other = "函数 {{.Function}} 被 SQL 写法策略禁止使用。"
+
+[SQLFactsValueStringSpaceMessage]
+other = "字符串字面量存在前导或尾随空格：'{{.Value}}'。"
+
+[SQLFactsInsertRequireColumnsMessage]
+other = "INSERT 语句未指定目标列。"
+
+[SQLFactsInsertRequireColumnsDetail]
+other = "INSERT 建议始终显式指定目标列，避免表结构或列顺序变化后写入值被静默映射到错误列。"
+
+[SQLFactsLockUpdateMessage]
+other = "SELECT 使用了行锁子句。"
+
+[SQLFactsLockUpdateDetail]
+other = "FOR UPDATE、FOR NO KEY UPDATE、FOR SHARE、FOR KEY SHARE 可能等待并发事务，并增加死锁风险。"
+
+[SQLFactsUpdateDeleteNoWhereMessage]
+other = "UPDATE 或 DELETE 未指定 WHERE，可能影响所有行。"
+
+[SQLFactsJoinNoConditionMessage]
+other = "JOIN 未指定 ON、USING 或 NATURAL 条件，可能产生大量中间结果。"
+
+[SQLFactsGroupByTooManyItemMessage]
+other = "GROUP BY 包含 {{.Count}} 个项目，可能增加聚合成本。"
+
+[SQLFactsGroupByTooManyItemDetail]
+other = "GROUP BY 项数达到阈值 {{.Threshold}}；可考虑减少分组维度或提前预聚合。"
+
+[SQLFactsGroupByOpOnItemMessage]
+other = "GROUP BY 使用了函数、类型转换或运算表达式。"
+
+[SQLFactsGroupByOpOnItemDetail]
+other = "普通 B-tree 索引不能直接支持任意表达式分组；可考虑按基础列分组，或创建匹配的表达式索引。"
+
+[SQLFactsGroupByDiffTableMessage]
+other = "GROUP BY 项引用了多个表。"
+
+[SQLFactsGroupByDiffTableDetail]
+other = "跨表分组可能在聚合前放大 JOIN 中间结果；可行时建议提前聚合。"
+
+[SQLFactsGroupByConstOrOrdinalMessage]
+other = "GROUP BY 使用了常量或 ordinal 位置。"
+
+[SQLFactsGroupByConstOrOrdinalDetail]
+other = "GROUP BY 建议使用显式列引用，避免可读性差和位置语义脆弱。"
+
+[SQLFactsGroupByNoOrderByMessage]
+other = "GROUP BY 不保证输出顺序。"
+
+[SQLFactsGroupByNoOrderByDetail]
+other = "结果顺序有要求时请显式添加 ORDER BY；PostgreSQL 可独立选择 HashAggregate 或 Sort/GroupAggregate 计划。"
+
+[SQLFactsOrderByTooManyItemMessage]
+other = "ORDER BY 包含 {{.Count}} 个项目，可能增加排序成本。"
+
+[SQLFactsOrderByTooManyItemDetail]
+other = "ORDER BY 项数达到阈值 {{.Threshold}}；可考虑减少排序键或添加匹配索引。"
+
+[SQLFactsOrderByOpOnItemMessage]
+other = "ORDER BY 使用了函数、类型转换或运算表达式。"
+
+[SQLFactsOrderByOpOnItemDetail]
+other = "普通 B-tree 索引不能直接满足任意表达式排序；可考虑匹配的表达式索引、物化列或生成列策略。"
+
+[SQLFactsOrderByConstItemMessage]
+other = "ORDER BY 使用了常量表达式。"
+
+[SQLFactsOrderByConstItemDetail]
+other = "按常量排序不会改变行顺序，通常没有必要。"
+
+[SQLFactsOrderByNotColumnMessage]
+other = "ORDER BY 项不是直接列引用。"
+
+[SQLFactsOrderByNotColumnDetail]
+other = "非列 ORDER BY 项可能降低可读性，并可能需要表达式索引才能避免排序。"
+
+[PGSeqScanLargeTableMessage]
+other = "PostgreSQL 计划对大表执行顺序扫描。"
+
+[PGSeqScanLargeTableDetail]
+other = "Seq Scan 会在未使用索引的情况下读取表页。对于大表上的高选择性条件，B-tree 索引可以减少堆表读取。"
+
+[PGSortLargeRowsMessage]
+other = "PostgreSQL 计划对大量行执行排序。"
+
+[PGSortLargeRowsDetail]
+other = "大型 Sort 节点可能消耗内存并溢写临时文件。匹配的 B-tree 索引可以让 PostgreSQL 按顺序读取行。"
+
+[PGExternalSortSpillMessage]
+other = "PostgreSQL Sort 溢写到了临时磁盘空间。"
+
+[PGExternalSortSpillDetail]
+other = "外部排序或临时块证据表示排序超过了可用内存。可减少输入行数、增加匹配 ORDER BY 或 GROUP BY 的索引，或结合并发量验证 work_mem。"
+
+[PGHashSpillMessage]
+other = "PostgreSQL hash 操作发生溢写或使用了多个 batch。"
+
+[PGHashSpillDetail]
+other = "Hash、Hash Join 或 HashAggregate 节点出现多 batch 或临时块，通常说明内存压力较高。可减少 build side 行数、增加高选择性索引，或在评估并发后调整 work_mem。"
+
+[PGHashAggregateLargeMessage]
+other = "PostgreSQL 计划执行大规模 HashAggregate。"
+
+[PGHashAggregateLargeDetail]
+other = "大规模哈希聚合可能消耗较多内存；如果有溢写证据则风险更高。建议提前过滤、降低 GROUP BY 基数、使用覆盖索引，或考虑预聚合/物化汇总。"
+
+[PGMaterializeLargeRowsMessage]
+other = "PostgreSQL 计划执行较大或重复扫描的 Materialize 节点。"
+
+[PGMaterializeLargeRowsDetail]
+other = "Materialize 可能是合理缓存，但高行数、重复 loops 或临时块会增加内存和 I/O 成本。可下推过滤、避免不必要的优化屏障，或为可复用中间结果建立索引。"
+
+[PGWindowSortLargeMessage]
+other = "PostgreSQL 计划执行输入窗口函数的大排序。"
+
+[PGWindowSortLargeDetail]
+other = "WindowAgg 通常需要输入按 PARTITION BY 和 ORDER BY 键排序。匹配的组合索引或减少输入行数可以避免大规模窗口排序。"
+
+[PGPartitionPruningMissedMessage]
+other = "PostgreSQL 在 Append 计划下扫描了较多分区。"
+
+[PGPartitionPruningMissedDetail]
+other = "Append 或 Merge Append 扫描大量分区，可能表示分区裁剪没有充分缩小范围。建议补充分区键谓词、避免对分区键使用函数或类型转换，并检查分区约束和统计信息。"
+
+[PGNestedLoopInnerLargeScanMessage]
+other = "PostgreSQL Nested Loop 会重复扫描较大的内侧输入。"
+
+[PGNestedLoopInnerLargeScanDetail]
+other = "Nested Loop 内侧出现大规模 Seq Scan 或 Bitmap Heap Scan 会放大 JOIN 成本；高 loops 的索引扫描也可能昂贵。建议为内侧 JOIN 键添加索引、减少外侧行数，或改写 JOIN 条件。"
+
+[PGHashJoinBuildSideLargeMessage]
+other = "PostgreSQL Hash Join 的 build side 较大。"
+
+[PGHashJoinBuildSideLargeDetail]
+other = "Hash build side 行数或宽度过大时可能消耗 work_mem 并溢写临时文件。建议将过滤下推到 build side、调整 JOIN 顺序，或结合计划添加高选择性索引。"
+
+[PGJoinRowEstimationSkewMessage]
+other = "PostgreSQL JOIN 的估算行数与实际行数偏差较大。"
+
+[PGJoinRowEstimationSkewDetail]
+other = "实际行数与计划行数差异过大，可能导致 PostgreSQL 选择错误的 JOIN 算法或顺序。建议执行 ANALYZE、提高统计目标、为相关列创建 extended statistics，或检查谓词选择性。"
+
+[PGJoinMissingIndexMessage]
+other = "PostgreSQL JOIN 条件使用了没有 B-tree 索引的列。"
+
+[PGJoinMissingIndexDetail]
+other = "JOIN 列缺少索引时，Nested Loop、Hash Join 或 Merge Join 计划可能需要扫描更多行。"
+
+[PGFilterAfterIndexScanMessage]
+other = "PostgreSQL 使用索引扫描后仍然对大量行应用 Filter。"
+
+[PGFilterAfterIndexScanDetail]
+other = "索引扫描上方的 Filter 表示 PostgreSQL 在取回索引匹配行后仍需继续过滤。扩展索引可以减少被过滤的行数。"
+
+[PGBitmapHeapScanHeavyMessage]
+other = "PostgreSQL 计划执行大量行的 Bitmap Heap Scan。"
+
+[PGBitmapHeapScanHeavyDetail]
+other = "较重的 Bitmap Heap Scan 可能访问大量堆表页。更高选择性或顺序更合适的 B-tree 索引可以减少堆表回查。"
+
+[PGIndexPoorSelectivityMessage]
+other = "PostgreSQL 使用了选择性较差的索引访问路径。"
+
+[PGIndexPoorSelectivityDetail]
+other = "索引扫描仍返回表中较大比例的数据，或在取回后过滤掉大量行时，成本可能接近全表扫描。可考虑更高选择性的谓词、更合适的组合索引，或更新统计信息。"
+
+[PGIndexImplicitConversionMessage]
+other = "Filter 在索引列 {{.Column}} 上执行了类型转换，且没有进入 Index Cond。"
+
+[PGIndexImplicitConversionDetail]
+other = "列侧类型转换可能导致 PostgreSQL 无法直接使用普通 B-tree 索引。建议让参数类型与列类型一致、显式转换值侧，或在验证后创建匹配的表达式索引。"
+
+[PGInsertAutoIncrementMessage]
+other = "INSERT 或 UPDATE 显式写入了生成列 {{.Column}}。"
+
+[PGInsertAutoIncrementDetail]
+other = "PostgreSQL identity 和 serial 列通常应由数据库生成。需要显式列清单时，请省略该列或使用 DEFAULT。"
+
+[PGOrderByColumnLengthMessage]
+other = "ORDER BY 列 {{.Column}} 较宽，可能增加排序内存。"
+
+[PGOrderByColumnLengthDetail]
+other = "较宽的排序键可能消耗内存或溢写临时文件。可考虑改用更窄排序键、添加合适索引，或在排序前减少行数；阈值为 {{.Threshold}} 字节。"
+
+[PGCreateIndexSuggestionMessage]
+other = "为计划中的谓词或排序列创建 PostgreSQL B-tree 索引。"
+
+[PGCreateIndexSuggestionBasis]
+other = "PostgreSQL 计划器元数据显示，这些计划使用的列没有匹配的 B-tree 索引。"
+
+[PGCreateIndexSuggestionReason]
+other = "B-tree 索引可以支持 PostgreSQL 中的等值条件、JOIN 键和 ORDER BY 键。"
+
+[PGCreateIndexSuggestionRisk]
+other = "如果生产环境需要保持写入可用性，请使用 CREATE INDEX CONCURRENTLY；应用前请验证选择性。"

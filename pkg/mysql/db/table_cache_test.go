@@ -19,6 +19,14 @@ func buildTestTableInfoWithSamples(recordCount int) *TableInfo {
 	}
 	return &TableInfo{
 		Meta: &TableMeta{Schema: "test", Name: "users"},
+		Columns: []*TableColumnInfo{
+			{
+				Meta: &TableColumnMeta{
+					Name:  "id",
+					NameL: "id",
+				},
+			},
+		},
 		Stats: &TableStats{
 			Database:     "test",
 			Table:        "users",
@@ -376,7 +384,7 @@ func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
 	}
 	dbCtx.schemaCache.Set("test", &schemaCachedInfo{tables: schemaTables})
 
-	got, err := dbCtx.GetTableInfo("test", "users")
+	got, err := dbCtx.GetTableInfoWithSamples("test", "users")
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	require.NotNil(t, got.Stats)
@@ -390,7 +398,7 @@ func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
 
 	time.Sleep(30 * time.Millisecond)
 
-	again, err := dbCtx.GetTableInfo("test", "users")
+	again, err := dbCtx.GetTableInfoWithSamples("test", "users")
 	require.NoError(t, err)
 	require.NotNil(t, again)
 	require.NotNil(t, again.Stats)
