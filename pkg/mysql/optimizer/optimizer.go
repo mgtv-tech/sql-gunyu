@@ -115,8 +115,9 @@ func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string
 	populateIssueLocations(sql, issues)
 	issues = deduplicateIssues(issues)
 	result := &OptimizeResult{
-		SQL:    sql,
-		Issues: issues,
+		SQL:      sql,
+		Language: lang,
+		Issues:   issues,
 	}
 	result.Sort()
 	return result, nil
@@ -177,6 +178,7 @@ func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, e
 	// 6. 组装结果
 	result := &OptimizeResult{
 		SQL:            sql,
+		Language:       ctx.Language,
 		Issues:         issues,
 		NativeExplain:  buildNativeExplainBaseline(ctx),
 		TablesAnalyzed: extractTableNames(ctx),

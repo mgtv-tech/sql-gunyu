@@ -4,7 +4,62 @@ import (
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/DATA-DOG/go-sqlmock"
 )
+
+func TestParseExplainRowsHandlesNullableID(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      any
+		wantID  int
+		wantErr bool
+	}{
+		{name: "null id", id: nil, wantID: 0},
+		{name: "numeric id", id: int64(2), wantID: 2},
+		{name: "invalid id", id: "not-a-number", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sqlDB, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("create sqlmock: %v", err)
+			}
+			t.Cleanup(func() { _ = sqlDB.Close() })
+
+			mock.ExpectQuery("EXPLAIN test").WillReturnRows(sqlmock.NewRows([]string{
+				"id", "select_type", "table", "partitions", "type", "possible_keys",
+				"key", "key_len", "ref", "rows", "filtered", "Extra",
+			}).AddRow(
+				tt.id, "PRIMARY", "orders", nil, "ALL", nil,
+				nil, nil, nil, 2048, 100, "Using where",
+			))
+
+			resRows, err := sqlDB.Query("EXPLAIN test")
+			if err != nil {
+				t.Fatalf("query mock rows: %v", err)
+			}
+			defer resRows.Close()
+
+			rows, err := parseExplainRows(&db.DBContext{Language: "en"}, resRows, nil)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("parseExplainRows() error = nil, want scan error")
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("parseExplainRows() error = %v", err)
+				}
+				if len(rows) != 1 || rows[0].ID != tt.wantID {
+					t.Fatalf("parseExplainRows() rows = %+v, want one row with ID %d", rows, tt.wantID)
+				}
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("sqlmock expectations: %v", err)
+			}
+		})
+	}
+}
 
 func TestAnalyzeExplainRowsLowFiltered(t *testing.T) {
 	ctx := &db.DBContext{Language: "en"}

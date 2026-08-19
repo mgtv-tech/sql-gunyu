@@ -200,6 +200,8 @@ type Issue struct {
 	LocationKey  string         `json:"location_key,omitempty"` // 稳定定位键
 	Message      string         `json:"message"`                // 问题描述
 	Detail       string         `json:"detail"`                 // 详细说明
+	MessageRef   *MessageRef    `json:"message_ref,omitempty"`  // 语言无关的问题描述引用
+	DetailRef    *MessageRef    `json:"detail_ref,omitempty"`   // 语言无关的详细说明引用
 
 	// EXPLAIN 上下文（仅 SourceExplain 时有值）
 	AccessType   string  `json:"access_type,omitempty"`   // EXPLAIN type 字段
@@ -294,9 +296,52 @@ const (
 
 // SugAction 单个优化操作
 type SugAction struct {
-	Type    SuggestionType `json:"type"`    // 操作类型
-	SQL     string         `json:"sql"`     // 要执行的 SQL
-	Message string         `json:"message"` // 操作说明
+	Type       SuggestionType `json:"type"`                  // 操作类型
+	SQL        string         `json:"sql"`                   // 要执行的 SQL
+	Message    string         `json:"message"`               // 操作说明
+	MessageRef *MessageRef    `json:"message_ref,omitempty"` // 语言无关的操作说明引用
+}
+
+// MessageRef identifies one sql-gunyu-owned message template and its
+// language-neutral template arguments. Default is persisted so artifacts can
+// still render a useful fallback after catalog or version changes.
+type MessageRef struct {
+	ID      string                 `json:"id"`
+	Args    map[string]interface{} `json:"args,omitempty"`
+	Default string                 `json:"default,omitempty"`
+}
+
+// IndexKeyPart describes one ordered physical index key part.
+type IndexKeyPart struct {
+	Column       string `json:"column,omitempty"`
+	Expression   string `json:"expression,omitempty"`
+	PrefixLength int    `json:"prefix_length,omitempty"`
+	Descending   bool   `json:"descending,omitempty"`
+}
+
+// IndexSpec is the language-neutral physical identity of a recommended index.
+type IndexSpec struct {
+	Schema          string         `json:"schema,omitempty"`
+	Table           string         `json:"table"`
+	Name            string         `json:"name,omitempty"`
+	Unique          bool           `json:"unique"`
+	Method          string         `json:"method,omitempty"`
+	KeyParts        []IndexKeyPart `json:"key_parts"`
+	CoveringColumns []string       `json:"covering_columns,omitempty"`
+}
+
+// IndexColumnEvidence contains language-neutral statistics used to explain an
+// index recommendation.
+type IndexColumnEvidence struct {
+	Column      string  `json:"column"`
+	Cardinality int64   `json:"cardinality"`
+	Selectivity float64 `json:"selectivity"`
+}
+
+// IndexEvidence contains the facts used to render a recommendation basis.
+type IndexEvidence struct {
+	TableRows int64                 `json:"table_rows,omitempty"`
+	Columns   []IndexColumnEvidence `json:"columns,omitempty"`
 }
 
 // HintChangeOperation identifies a supported structured query-hint mutation.
@@ -487,15 +532,21 @@ type OptimizationTrace struct {
 
 // Suggestion 优化建议
 type Suggestion struct {
-	ID       string       `json:"id"`
-	IssueID  string       `json:"issue_id"`
-	Table    string       `json:"table"`
-	Message  string       `json:"message"`
-	Basis    string       `json:"basis"`
-	Actions  []*SugAction `json:"actions"` // Action是AND关系
-	Reason   string       `json:"reason"`
-	Risk     string       `json:"risk"`
-	Priority int          `json:"priority"`
+	ID         string         `json:"id"`
+	IssueID    string         `json:"issue_id"`
+	Table      string         `json:"table"`
+	Message    string         `json:"message"`
+	Basis      string         `json:"basis"`
+	Actions    []*SugAction   `json:"actions"` // Action是AND关系
+	Reason     string         `json:"reason"`
+	Risk       string         `json:"risk"`
+	Priority   int            `json:"priority"`
+	MessageRef *MessageRef    `json:"message_ref,omitempty"`
+	BasisRef   *MessageRef    `json:"basis_ref,omitempty"`
+	ReasonRefs []*MessageRef  `json:"reason_refs,omitempty"`
+	RiskRef    *MessageRef    `json:"risk_ref,omitempty"`
+	Index      *IndexSpec     `json:"index,omitempty"`
+	Evidence   *IndexEvidence `json:"evidence,omitempty"`
 
 	// 内部使用，不序列化
 	IndexColumns []string               `json:"-"` // 建议索引的列（用于整查询 what-if 物理设计候选）
@@ -542,6 +593,8 @@ type RuleResult struct {
 type OptimizeResult struct {
 	// SQL is the original statement supplied by the caller.
 	SQL string `json:"sql"`
+	// Language identifies the language used by the materialized display strings.
+	Language string `json:"language,omitempty"`
 	// Issues contains stable semantic diagnostics and their candidate actions.
 	Issues []*Issue `json:"issues"`
 	// NativeExplain separates native MySQL plan facts from internal model costs.

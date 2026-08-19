@@ -1079,20 +1079,20 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 // buildMissingIndexIssue 构建缺失索引 Issue
 func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, catalog *sqli18n.Catalog, issueType IssueType, severity Severity) *Issue {
+	messageArgs := map[string]interface{}{"Table": tableNameO}
+	detailArgs := map[string]interface{}{"Count": len(coversCNFs)}
 	return &Issue{
-		ID:       nextIssueID("OPT"),
-		Source:   SourceExplain,
-		Category: IssueCategoryIndex,
-		Type:     issueType,
-		Severity: severity,
-		Clause:   "WHERE",
-		Table:    tableNameO,
-		Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexMessage, map[string]interface{}{
-			"Table": tableNameO,
-		}),
-		Detail: sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexDetail, map[string]interface{}{
-			"Count": len(coversCNFs),
-		}),
+		ID:         nextIssueID("OPT"),
+		Source:     SourceExplain,
+		Category:   IssueCategoryIndex,
+		Type:       issueType,
+		Severity:   severity,
+		Clause:     "WHERE",
+		Table:      tableNameO,
+		Message:    sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexMessage, messageArgs),
+		Detail:     sqli18n.LocalizeWithCatalog(catalog, lang, OptMissingIndexDetail, detailArgs),
+		MessageRef: NewMessageRef(OptMissingIndexMessage, messageArgs),
+		DetailRef:  NewMessageRef(OptMissingIndexDetail, detailArgs),
 	}
 }
 

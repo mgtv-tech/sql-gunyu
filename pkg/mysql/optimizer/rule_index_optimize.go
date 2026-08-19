@@ -792,16 +792,18 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			}
 			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 			if sug != nil {
+				messageArgs := map[string]interface{}{"Indexes": indexNames}
 				removeAction := &SugAction{
-					Type:    SugRemoveForce,
-					Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
+					Type:       SugRemoveForce,
+					Message:    ctx.Localize(OptSugRemoveForceActionMessage, nil),
+					MessageRef: NewMessageRef(OptSugRemoveForceActionMessage, nil),
 				}
 				sug.Actions = append([]*SugAction{removeAction}, sug.Actions...)
 				sug.HintChanges = []SuggestionHintChange{hintRemovalChange(hint)}
-				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, map[string]interface{}{
-					"Indexes": indexNames,
-				})
+				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, messageArgs)
+				sug.MessageRef = NewMessageRef(OptHintRemoveForceNewIndexMessage, messageArgs)
 				issue.Message = sug.Message
+				issue.MessageRef = sug.MessageRef
 				issue.Detail = sug.Reason
 				issue.Suggestions = append(issue.Suggestions, sug)
 				return []*Issue{issue}
@@ -888,10 +890,11 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 		if sug != nil {
-			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
-				"Indexes": indexNames,
-			})
+			messageArgs := map[string]interface{}{"Indexes": indexNames}
+			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, messageArgs)
+			sug.MessageRef = NewMessageRef(OptHintKeepIgnoreNewIndexMessage, messageArgs)
 			issue.Message = sug.Message
+			issue.MessageRef = sug.MessageRef
 			issue.Detail = sug.Reason
 			issue.Suggestions = append(issue.Suggestions, sug)
 			return []*Issue{issue}
@@ -1017,32 +1020,41 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 
 	// 构建理由
 	var reason string
+	var reasonRefs []*MessageRef
 	switch candidate.candidateType {
 	case "ESR":
 		reason = ctx.Localize(OptESRSelectedReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptESRSelectedReason, nil))
 	case "ERS":
 		reason = ctx.Localize(OptERSSelectedReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptERSSelectedReason, nil))
 	default:
 		reason = ctx.Localize(OptSugSimpleIndexReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptSugSimpleIndexReason, nil))
 	}
 
 	// 覆盖索引列说明
 	coveringCols := sanitizeIndexColumns(candidate.coveringCols)
 	if len(coveringCols) > 0 {
-		reason += "; " + ctx.Localize(OptSugCoveringColsReason, map[string]interface{}{
+		coveringArgs := map[string]interface{}{
 			"Columns": strings.Join(coveringCols, ", "),
-		})
+		}
+		reason += "; " + ctx.Localize(OptSugCoveringColsReason, coveringArgs)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptSugCoveringColsReason, coveringArgs))
 	}
 
 	// 风险检查
 	risk := ""
+	var riskRef *MessageRef
 	if tableInfo == nil {
 		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
 	}
 	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.Config.MaxIndexesPerTable {
-		risk = ctx.Localize(OptSugTooManyIndexesRisk, map[string]interface{}{
+		riskArgs := map[string]interface{}{
 			"Count": tableInfo.GetIndexCount(),
-		})
+		}
+		risk = ctx.Localize(OptSugTooManyIndexesRisk, riskArgs)
+		riskRef = NewMessageRef(OptSugTooManyIndexesRisk, riskArgs)
 	}
 
 	issueID := ""
@@ -1054,24 +1066,31 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if tableInfo != nil {
 		basis = buildIndexBasis(ctx.AnalyzeContext, tableInfo, indexCols)
 	}
+	messageRef := NewMessageRef(OptSugCreateIndexMessage, nil)
+	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": tableNameO}
 
 	sug := &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issueID,
-		Table:   tableNameO,
-		Message: ctx.Localize(OptSugCreateIndexMessage, nil),
-		Basis:   basis,
+		ID:         nextSuggestionID(),
+		IssueID:    issueID,
+		Table:      tableNameO,
+		Message:    ctx.Localize(OptSugCreateIndexMessage, nil),
+		MessageRef: messageRef,
+		Basis:      basis,
+		BasisRef:   indexEvidenceMessageRef(buildIndexEvidence(tableInfo, indexCols)),
 		Actions: []*SugAction{{
-			Type: SugCreateIndex,
-			SQL:  actionSQL,
-			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]interface{}{
-				"IndexName": indexName, "Table": tableNameO,
-			}),
+			Type:       SugCreateIndex,
+			SQL:        actionSQL,
+			Message:    ctx.Localize(OptSugCreateIndexActionMessage, actionArgs),
+			MessageRef: NewMessageRef(OptSugCreateIndexActionMessage, actionArgs),
 		}},
 		Reason:       reason,
+		ReasonRefs:   reasonRefs,
 		Risk:         risk,
+		RiskRef:      riskRef,
 		Priority:     8,
 		IndexColumns: indexCols,
+		Index:        newIndexSpec(ctx.AnalyzeContext, tableNameO, indexName, indexCols, coveringCols),
+		Evidence:     buildIndexEvidence(tableInfo, indexCols),
 	}
 
 	return sug

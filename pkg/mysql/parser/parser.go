@@ -1,3 +1,8 @@
+// Package parser converts TiDB parser nodes into sql-gunyu's MySQL AST.
+//
+// Deprecated: this package remains exported for compatibility with existing
+// low-level cost and explain APIs. Application code should use pkg/mysql Agent
+// methods instead of depending on parser or AST types directly.
 package parser
 
 import (
