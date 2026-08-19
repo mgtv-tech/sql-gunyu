@@ -80,6 +80,18 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			Status: StatusEvaluatedBaselineBest,
 		},
 		{
+			Name: "evaluated_low_improvement",
+			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
+				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10})
+				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+				ctx.Config.MinImprovementPercent = 500
+				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
+			},
+			Status:                 StatusEvaluatedLowImprovement,
+			UsedSuggestedIndexes:   []string{"orders.idx_orders_user_id"},
+			RequireCandidateBetter: true,
+		},
+		{
 			Name: "not_evaluable_no_candidate",
 			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
 				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10000})
@@ -205,7 +217,7 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 	}
 
 	switch test.Status {
-	case StatusEvaluatedImproved, StatusEvaluatedNoChange, StatusEvaluatedBaselineBest:
+	case StatusEvaluatedImproved, StatusEvaluatedNoChange, StatusEvaluatedLowImprovement, StatusEvaluatedBaselineBest:
 		if evaluation.Baseline.OutputRows != evaluation.Candidate.OutputRows {
 			t.Fatalf("output rows changed: before=%d after=%d", evaluation.Baseline.OutputRows, evaluation.Candidate.OutputRows)
 		}

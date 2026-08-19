@@ -329,6 +329,9 @@ const (
 	// StatusEvaluatedNoChange means candidate mutations were retained but the
 	// resulting internal total cost is effectively equal to the baseline.
 	StatusEvaluatedNoChange WhatIfStatus = "EVALUATED_NO_CHANGE"
+	// StatusEvaluatedLowImprovement means a cheaper candidate was evaluated, but
+	// its estimated benefit did not reach the configured recommendation threshold.
+	StatusEvaluatedLowImprovement WhatIfStatus = "EVALUATED_LOW_IMPROVEMENT"
 	// StatusEvaluatedBaselineBest means evaluation succeeded but no candidate
 	// beat the baseline, so Candidate contains the retained baseline plan.
 	StatusEvaluatedBaselineBest WhatIfStatus = "EVALUATED_BASELINE_BEST"

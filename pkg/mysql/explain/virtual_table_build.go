@@ -1616,13 +1616,11 @@ func (b *VirtualTableBuilder) extractOrderFields(orderBy *parser.OrderByClause, 
 	}
 
 	for _, item := range orderBy.Items {
-		col := parser.ExtractColumn(item.Expr)
-		if col != nil {
-			fieldType := VFieldOrder
-			if item.Desc {
-				fieldType = VFieldOrderDesc
-			}
-			vf := NewVirtualField(col, fieldType)
+		fieldType := VFieldOrder
+		if item.Desc {
+			fieldType = VFieldOrderDesc
+		}
+		if vf := virtualFieldFromOrderGroupExpr(item.Expr, fieldType, vt); vf != nil {
 			vt.OrderFields.Add(vf)
 		}
 	}
@@ -1635,10 +1633,26 @@ func (b *VirtualTableBuilder) extractGroupFields(groupBy *parser.GroupByClause, 
 	}
 
 	for _, item := range groupBy.Items {
-		col := parser.ExtractColumn(item.Expr)
-		vf := NewVirtualField(col, VFieldGroup)
-		vt.GroupFields.Add(vf)
+		if vf := virtualFieldFromOrderGroupExpr(item.Expr, VFieldGroup, vt); vf != nil {
+			vt.GroupFields.Add(vf)
+		}
 	}
+}
+
+// virtualFieldFromOrderGroupExpr resolves SELECT aliases without turning an
+// expression alias into a physical column. Computed aliases retain only their
+// base-column dependencies for coverage analysis.
+func virtualFieldFromOrderGroupExpr(expr parser.ExprNode, fieldType VirtualFieldType, vt *VirtualTable) *VirtualField {
+	col := parser.ExtractColumn(expr)
+	if col == nil {
+		return NewVirtualFieldFromExpr(expr, fieldType)
+	}
+	if vt != nil && col.Table.L == "" && vt.SelectFields != nil {
+		if selected := vt.SelectFields.FindByAlias(col.Name.L); selected != nil {
+			return selected.CloneWithType(fieldType)
+		}
+	}
+	return NewVirtualField(col, fieldType)
 }
 
 // distributeJoinFieldsToChildren 将 VTableJoin 的 JoinFields 分发到直接子表的 JoinFields

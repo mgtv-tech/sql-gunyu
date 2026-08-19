@@ -27,6 +27,16 @@
       "startup_cost": 0.29375,
       "total_cost": 2.9375
     },
+    "candidate_indexes": [
+      {
+        "columns": [
+          "user_id"
+        ],
+        "name": "idx_orders_user_id",
+        "suggestion_id": "SUG_USER",
+        "table": "orders"
+      }
+    ],
     "change": {
       "cost_ratio": 0.000287,
       "cost_reduction_percent": 99.971341,

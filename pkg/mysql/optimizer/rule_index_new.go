@@ -23,6 +23,11 @@ type candidateIndex struct {
 	sourceCNFIdxs []int   // 覆盖的 CNF 索引
 }
 
+const (
+	maxRangeLeadingAlternatives   = 3
+	maxSingleConjunctAlternatives = 6
+)
+
 // candidateIndexesForConjunct 根据单个 conjunct 生成候选索引，可能存在多个候选索引，后面再做剪枝
 func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, conjunct *explain.Conjunct, existingIndexes []*db.VirtualIndex) ([]*candidateIndex, []*Issue) {
@@ -53,73 +58,112 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 		return nil, warnings
 	}
 
-	// 2. 生成 ESR / ERS 候选列名序列
+	// 2. 为多个范围条件分别生成有界首列候选。SQL 书写顺序不能
+	// 决定持久索引设计，最终选择交给 whole-query what-if。
 	tableRows := tableInfo.GetTableRows()
-	esrCols, esrCoveringCols := generateESRCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
-	var ersCols, ersCoveringCols []string
-	if (len(cc.sortCols) > 0 || len(cc.groupCols) > 0) && len(cc.rangeCols) > 0 {
-		ersCols, ersCoveringCols = generateERSCandidate(pt, cc, ctx.Config, supportsDescIdx, tableRows)
-	}
-	esrCols = append(esrCols, esrCoveringCols...)
-	ersCols = append(ersCols, ersCoveringCols...)
-
-	// 3. 构建 CandidateIndexColumn 并快速估算
 	costCtx := buildCostContext(ctx)
 	var candidates []*candidateIndex
-
-	// 实际谁更优，还是要取决于成本的估算，这是最直接最准确的。
-	// 在全局上讲：
-	// • 如果是OLTP系统（高并发、低延迟，CPU 资源比 I/O 更珍贵）：则选择 ESR。
-	// • 如果是OLAP系统（大批量、复杂过滤）：可以考虑 ERS，通过强化过滤能力来减少数据流转量。
-	if len(esrCols) > 0 {
-		esrIndex := buildCandidateIndexColumns(esrCols, cc)
-		if esrIndex != nil && len(esrIndex.Columns) > 0 {
-			sel := cost.FastEstimateSelectivityForCandidate(costCtx, esrIndex, tableInfo)
-			esrCost := cost.FastEstimateForCandidate(costCtx, esrIndex, conjunct, tableInfo, pt, sel)
-
-			candidates = append(candidates, &candidateIndex{
-				columnNames:   esrCols,
-				coveringCols:  esrCoveringCols,
-				joinCols:      joinColsToString(esrCols),
-				candidateType: "ESR",
-				fastCost:      esrCost,
-				selectivity:   sel,
-			})
+	for _, variant := range rangeLeadingVariants(cc, tableInfo) {
+		esrCols, esrCoveringCols := generateESRCandidate(pt, variant, ctx.Config, supportsDescIdx, tableRows)
+		var ersCols, ersCoveringCols []string
+		if (len(variant.sortCols) > 0 || len(variant.groupCols) > 0) && len(variant.rangeCols) > 0 {
+			ersCols, ersCoveringCols = generateERSCandidate(pt, variant, ctx.Config, supportsDescIdx, tableRows)
 		}
-	}
+		esrCols = append(esrCols, esrCoveringCols...)
+		ersCols = append(ersCols, ersCoveringCols...)
 
-	if len(ersCols) > 0 && !columnsEqual(esrCols, ersCols) {
-		ersIndex := buildCandidateIndexColumns(ersCols, cc)
-		if ersIndex != nil && len(ersIndex.Columns) > 0 {
-			sel := cost.FastEstimateSelectivityForCandidate(costCtx, ersIndex, tableInfo)
-			ersCost := cost.FastEstimateForCandidate(costCtx, ersIndex, conjunct, tableInfo, pt, sel)
-			candidates = append(candidates, &candidateIndex{
-				columnNames:   ersCols,
-				coveringCols:  ersCoveringCols,
-				joinCols:      joinColsToString(ersCols),
-				candidateType: "ERS",
-				fastCost:      ersCost,
-				selectivity:   sel,
-			})
+		// 实际谁更优，还是要取决于成本的估算，这是最直接最准确的。
+		// 在全局上讲：
+		// • 如果是OLTP系统（高并发、低延迟，CPU 资源比 I/O 更珍贵）：则选择 ESR。
+		// • 如果是OLAP系统（大批量、复杂过滤）：可以考虑 ERS，通过强化过滤能力来减少数据流转量。
+
+		variantCandidates := make([]*candidateIndex, 0, 2)
+		if candidate := estimateCandidateIndex(costCtx, "ESR", esrCols, esrCoveringCols, variant, conjunct, tableInfo, pt); candidate != nil {
+			variantCandidates = append(variantCandidates, candidate)
 		}
-	}
-
-	// 4. 初步剪枝：如果成本差距 >= 2*MinImprovementPercent，只保留更优的
-	if len(candidates) == 2 {
-		if significantCostGap(candidates[0].fastCost, candidates[1].fastCost, ctx.Config) {
-			if candidates[0].fastCost <= candidates[1].fastCost {
-				candidates = candidates[:1]
-			} else {
-				candidates = candidates[1:]
+		if !columnsEqual(esrCols, ersCols) {
+			if candidate := estimateCandidateIndex(costCtx, "ERS", ersCols, ersCoveringCols, variant, conjunct, tableInfo, pt); candidate != nil {
+				variantCandidates = append(variantCandidates, candidate)
 			}
 		}
-		// 否则两个都保留
+		if len(variantCandidates) == 2 && significantCostGap(variantCandidates[0].fastCost, variantCandidates[1].fastCost, ctx.Config) {
+			if variantCandidates[0].fastCost <= variantCandidates[1].fastCost {
+				variantCandidates = variantCandidates[:1]
+			} else {
+				variantCandidates = variantCandidates[1:]
+			}
+		}
+		candidates = append(candidates, variantCandidates...)
 	}
 
 	// 5. 过滤与现有索引重复的候选
 	candidates = filterDuplicateWithExisting(candidates, existingIndexes)
 
 	return candidates, warnings
+}
+
+func estimateCandidateIndex(costCtx *cost.CostContext, candidateType string, columns, covering []string,
+	cc *classifiedColumns, conjunct *explain.Conjunct, tableInfo *db.TableInfo, pt *explain.VirtualTable) *candidateIndex {
+	if len(columns) == 0 {
+		return nil
+	}
+	index := buildCandidateIndexColumns(columns, cc)
+	if index == nil || len(index.Columns) == 0 {
+		return nil
+	}
+	selectivity := cost.FastEstimateSelectivityForCandidate(costCtx, index, tableInfo)
+	return &candidateIndex{
+		columnNames:   columns,
+		coveringCols:  covering,
+		joinCols:      joinColsToString(columns),
+		candidateType: candidateType,
+		fastCost:      cost.FastEstimateForCandidate(costCtx, index, conjunct, tableInfo, pt, selectivity),
+		selectivity:   selectivity,
+	}
+}
+
+func rangeLeadingVariants(cc *classifiedColumns, tableInfo *db.TableInfo) []*classifiedColumns {
+	if cc == nil || len(cc.rangeCols) <= 1 {
+		return []*classifiedColumns{cc}
+	}
+
+	ranges := append([]indexColumn(nil), cc.rangeCols...)
+	sort.SliceStable(ranges, func(i, j int) bool {
+		left := columnDistinctCount(tableInfo, ranges[i].name)
+		right := columnDistinctCount(tableInfo, ranges[j].name)
+		if left != right {
+			return left > right
+		}
+		return strings.ToLower(ranges[i].name) < strings.ToLower(ranges[j].name)
+	})
+	if len(ranges) > maxRangeLeadingAlternatives {
+		ranges = ranges[:maxRangeLeadingAlternatives]
+	}
+
+	variants := make([]*classifiedColumns, 0, len(ranges))
+	for _, leader := range ranges {
+		variant := *cc
+		variant.rangeCols = make([]indexColumn, 0, len(cc.rangeCols))
+		variant.rangeCols = append(variant.rangeCols, leader)
+		for _, column := range cc.rangeCols {
+			if !strings.EqualFold(column.name, leader.name) {
+				variant.rangeCols = append(variant.rangeCols, column)
+			}
+		}
+		variants = append(variants, &variant)
+	}
+	return variants
+}
+
+func columnDistinctCount(tableInfo *db.TableInfo, column string) int64 {
+	if tableInfo == nil {
+		return 0
+	}
+	stats := tableInfo.GetColumnStats(strings.ToLower(column))
+	if stats == nil {
+		return 0
+	}
+	return stats.GetDistinctCount()
 }
 
 // candidateIndexesForConjuncts 根据没有索引的conjunct生成候选索引
@@ -170,6 +214,24 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// Phase 5: 前缀剪枝 — 如果 index(a,b,c) cost <= index(a,b) 则剪掉 (a,b)
 	allCandidates = pruneByPrefix(allCandidates)
+	if len(conjuncts) == 1 {
+		alternatives := allCandidates[:0]
+		for _, candidate := range allCandidates {
+			if len(candidate.sourceCNFIdxs) > 0 {
+				alternatives = append(alternatives, candidate)
+			}
+		}
+		sort.SliceStable(alternatives, func(i, j int) bool {
+			if alternatives[i].fastCost != alternatives[j].fastCost {
+				return alternatives[i].fastCost < alternatives[j].fastCost
+			}
+			return alternatives[i].joinCols < alternatives[j].joinCols
+		})
+		if len(alternatives) > maxSingleConjunctAlternatives {
+			alternatives = alternatives[:maxSingleConjunctAlternatives]
+		}
+		return alternatives, warnings
+	}
 
 	// Phase 6: 贪心集合覆盖——选择最少的索引覆盖所有 CNF，且无冗余
 	maxIndexes := 3
@@ -967,8 +1029,28 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))}
 	}
 
-	// Phase 2: 为每个候选生成建议。CREATE INDEX 不再计算或展示单表
-	// LocalCost；完整 SQL 收益和候选组合统一交给 WhatIf。
+	// Phase 2: 为每个候选生成建议。单个 conjunct 的候选互为替代方案，
+	// 必须放在同一个 Issue 中，避免全局搜索同时创建多个相似索引。
+	if len(uncoveredCNFs) == 1 {
+		issueType := IssueFullTableScan
+		severity := SeverityError
+		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
+			issueType = IssueOptIndexScan
+			severity = SeverityWarning
+		}
+		issue := buildMissingIndexIssue(tableNameO, []int{0}, lang, ctx.Catalog, issueType, severity)
+		for _, candidate := range passed {
+			if suggestion := buildIndexSuggestion(ctx, tableNameO, candidate, issue, tableInfo); suggestion != nil {
+				issue.Suggestions = append(issue.Suggestions, suggestion)
+			}
+		}
+		if len(issue.Suggestions) > 0 {
+			return []*Issue{issue}
+		}
+		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
+			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))}
+	}
+
 	var issues []*Issue
 
 	for _, c := range passed {

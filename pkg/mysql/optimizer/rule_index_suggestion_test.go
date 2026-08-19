@@ -112,6 +112,167 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	}
 }
 
+func TestBuildIndexSuggestion_RejectsUnknownPhysicalColumn(t *testing.T) {
+	ctx := &AdvisorContext{
+		AnalyzeContext: &AnalyzeContext{
+			Language: "en",
+			Config:   DefaultOptimizeConfig(),
+		},
+	}
+	tableInfo := mockIndexCandidateTableInfo("order_items", 100000, map[string]int64{
+		"sku":   10000,
+		"qty":   5,
+		"price": 30000,
+	})
+	candidate := &candidateIndex{
+		columnNames: []string{"qty", "item_total", "sku", "price"},
+	}
+
+	if sug := buildIndexSuggestion(ctx, "order_items", candidate, nil, tableInfo); sug != nil {
+		t.Fatalf("expected unknown aggregate alias to reject suggestion, got %#v", sug)
+	}
+}
+
+func TestCandidateIndexesForConjunct_EnumeratesRangeLeadingAlternatives(t *testing.T) {
+	for _, sqlOrder := range [][]string{{"qty", "price"}, {"price", "qty"}} {
+		t.Run(strings.Join(sqlOrder, "_then_"), func(t *testing.T) {
+			tableInfo := mockIndexCandidateTableInfo("order_items", 2992006, map[string]int64{
+				"sku":   93565,
+				"qty":   5,
+				"price": 35415,
+			})
+			pt := explain.NewVirtualTable(parser.NewCIStr("order_items"), explain.VTablePhysical, nil)
+			pt.RealName = parser.NewCIStr("order_items")
+			pt.AllColumns.Add("sku")
+			pt.AllColumns.Add("qty")
+			pt.AllColumns.Add("price")
+			pt.AvailableColumns.Add(explain.NewVirtualField(&parser.ColumnName{Name: parser.NewCIStr("sku")}, explain.VFieldSelect))
+			pt.AvailableColumns.Add(explain.NewVirtualField(&parser.ColumnName{Name: parser.NewCIStr("qty")}, explain.VFieldSelect))
+			pt.AvailableColumns.Add(explain.NewVirtualField(&parser.ColumnName{Name: parser.NewCIStr("price")}, explain.VFieldSelect))
+
+			conjunct := explain.NewConjunct()
+			for _, column := range sqlOrder {
+				conjunct.AppendCondition(&explain.OpCondition{
+					ColumnL: column,
+					Code:    explain.OpConditionCodeRange,
+				})
+			}
+
+			ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+				Language: "en",
+				Config:   DefaultOptimizeConfig(),
+			}}
+			candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, []*explain.Conjunct{conjunct}, nil)
+			if len(warnings) != 0 {
+				t.Fatalf("unexpected warnings: %#v", warnings)
+			}
+
+			leaders := make(map[string]bool)
+			for _, candidate := range candidates {
+				if len(candidate.columnNames) > 0 {
+					leaders[strings.ToLower(candidate.columnNames[0])] = true
+				}
+			}
+			if !leaders["qty"] || !leaders["price"] {
+				t.Fatalf("range-leading candidates = %v, want both qty and price; candidates=%#v", leaders, candidates)
+			}
+		})
+	}
+}
+
+type indexSuggestionColumnProvider map[string][]string
+
+func (p indexSuggestionColumnProvider) GetTableColumns(_, table string) []string {
+	return p[table]
+}
+
+func (p indexSuggestionColumnProvider) GetPrimaryKeyColumns(_, _ string) []string {
+	return nil
+}
+
+func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
+	const sql = "SELECT sku, SUM(qty * price) AS item_total FROM order_items WHERE qty >= 2 AND price >= 10 GROUP BY sku ORDER BY item_total DESC LIMIT 50"
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse SQL: %v", err)
+	}
+	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	pt, err := explain.NewVirtualTableBuilder().WithColumnProvider(indexSuggestionColumnProvider{
+		"order_items": {"id", "order_id", "sku", "qty", "price", "created_at"},
+	}).BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build virtual table: %v", err)
+	}
+	pt.TableAccess = &explain.ExplainTableAccess{AccessType: "ALL", RowsExaminedPerScan: 2992006}
+
+	tableInfo := mockIndexCandidateTableInfo("order_items", 2992006, map[string]int64{
+		"sku":   93565,
+		"qty":   5,
+		"price": 35415,
+	})
+	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+		SQL:        sql,
+		Stmt:       stmt,
+		VTable:     pt,
+		TableInfos: map[string]*db.TableInfo{"order_items": tableInfo},
+		Language:   "en",
+		Config:     DefaultOptimizeConfig(),
+	}}
+	issues := handleMissingIndexByNew(ctx, pt, tableInfo, pt.WhereDNF.Conjuncts, nil)
+	if len(issues) != 1 {
+		t.Fatalf("issues = %d, want one issue containing alternatives", len(issues))
+	}
+	if len(issues[0].Suggestions) < 2 {
+		t.Fatalf("suggestions = %d, want range-leading alternatives", len(issues[0].Suggestions))
+	}
+
+	want := map[string]bool{
+		"price,qty,sku": false,
+		"qty,price,sku": false,
+	}
+	for _, suggestion := range issues[0].Suggestions {
+		columns := strings.ToLower(strings.Join(suggestion.IndexColumns, ","))
+		if strings.Contains(columns, "item_total") || strings.Contains(suggestion.Actions[0].SQL, "item_total") {
+			t.Fatalf("aggregate alias leaked into executable suggestion: %#v", suggestion)
+		}
+		if _, ok := want[columns]; ok {
+			want[columns] = true
+		}
+	}
+	for columns, found := range want {
+		if !found {
+			t.Fatalf("missing candidate %s; suggestions=%#v", columns, issues[0].Suggestions)
+		}
+	}
+}
+
+func TestGetColumnSelectivity_ReturnsClampedDistinctRatio(t *testing.T) {
+	tableInfo := mockIndexCandidateTableInfo("items", 100, map[string]int64{
+		"normal": 25,
+		"capped": 200,
+	})
+	if got := getColumnSelectivity(tableInfo, "normal"); got != 0.25 {
+		t.Fatalf("normal distinct ratio = %v, want 0.25", got)
+	}
+	if got := getColumnSelectivity(tableInfo, "capped"); got != 1 {
+		t.Fatalf("capped distinct ratio = %v, want 1", got)
+	}
+	if got := getColumnSelectivity(tableInfo, "missing"); got != 0 {
+		t.Fatalf("missing-column distinct ratio = %v, want 0", got)
+	}
+}
+
+func mockIndexCandidateTableInfo(table string, rows int64, columns map[string]int64) *db.TableInfo {
+	meta := &db.TableMeta{Name: table, Rows: rows}
+	stats := &db.TableStats{Table: table, TotalRows: rows}
+	for name, distinct := range columns {
+		meta.Columns = append(meta.Columns, &db.TableColumnMeta{Name: name, NameL: strings.ToLower(name), DataType: "bigint"})
+		stats.Columns = append(stats.Columns, &db.ColumnStats{Name: name, DataType: "bigint", DistinctCount: distinct})
+	}
+	stats.InitColumnsMap()
+	return &db.TableInfo{Meta: meta, Stats: stats}
+}
+
 func TestJoinRuleCheckJoinIndex_DedupIssueColumns(t *testing.T) {
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)

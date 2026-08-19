@@ -113,8 +113,20 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	}
 
 	trace := buildOptimizationTrace(ctx, backend, beforeModel, afterModel, search)
-	afterConstraints := constraintsWithCandidates(baselineConstraints, search.Selected)
-	evaluation := buildWhatIfEvaluation(ctx, beforeModel, afterModel, search.Selected, trace,
+	minImprovement := 0.0
+	if ctx.Config != nil {
+		minImprovement = ctx.Config.MinImprovementPercent
+	}
+	evaluatedCandidates := search.Selected
+	recommendedCandidates := evaluatedCandidates
+	lowImprovement := false
+	if len(search.Selected) > 0 && improvementPercent(beforeModel.TotalCost, afterModel.TotalCost) < minImprovement {
+		recommendedCandidates = nil
+		lowImprovement = true
+	}
+	afterConstraints := constraintsWithCandidates(baselineConstraints, evaluatedCandidates)
+	evaluation := buildWhatIfEvaluation(ctx, beforeModel, afterModel, evaluatedCandidates, recommendedCandidates,
+		minImprovement, lowImprovement, trace,
 		baselineConstraints, afterConstraints)
 	evaluation.Warnings = uniqueGlobalStrings(append(append(evaluation.Warnings, candidateWarnings...), search.Warnings...))
 	evaluation.Unsupported = uniqueGlobalStrings(append(evaluation.Unsupported, search.Unsupported...))
@@ -607,7 +619,8 @@ func finalizeGlobalSearchTrace(result globalSearchResult) globalSearchResult {
 // buildWhatIfEvaluation assembles one public comparison without rewriting or
 // calibrating the internal baseline and candidate costs.
 func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.QueryPlanEstimate,
-	selected []*globalIndexCandidate, trace *OptimizationTrace,
+	evaluated, selected []*globalIndexCandidate, recommendationThreshold float64, lowImprovement bool,
+	trace *OptimizationTrace,
 	beforeConstraints, afterConstraints *cost.PlanConstraints) *WhatIfEvaluation {
 
 	confidence := math.Min(beforeModel.Confidence, afterModel.Confidence)
@@ -634,15 +647,26 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	rawCandidate := modelPlanEstimateFromPlan(afterModel)
 
 	selectedIDs := make([]string, 0, len(selected))
-	usedNames := make([]string, 0, len(selected))
-	var constraintChanges []ConstraintChangeTrace
 	for _, candidate := range selected {
+		if candidate != nil {
+			selectedIDs = append(selectedIDs, candidate.SuggestionID)
+		}
+	}
+	usedNames := make([]string, 0, len(evaluated))
+	candidateIndexes := make([]WhatIfCandidateIndex, 0, len(evaluated))
+	var constraintChanges []ConstraintChangeTrace
+	for _, candidate := range evaluated {
 		if candidate == nil {
 			continue
 		}
-		selectedIDs = append(selectedIDs, candidate.SuggestionID)
 		if candidate.Index != nil {
 			usedNames = append(usedNames, candidate.Table+"."+candidate.Index.Name)
+			candidateIndexes = append(candidateIndexes, WhatIfCandidateIndex{
+				SuggestionID: candidate.SuggestionID,
+				Table:        candidate.Table,
+				Name:         candidate.Index.Name,
+				Columns:      append([]string(nil), candidate.Index.ColumnsO...),
+			})
 		}
 		for _, change := range candidate.HintChanges {
 			constraintChanges = append(constraintChanges, ConstraintChangeTrace{
@@ -654,6 +678,12 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	}
 	sort.Strings(selectedIDs)
 	sort.Strings(usedNames)
+	sort.SliceStable(candidateIndexes, func(i, j int) bool {
+		if candidateIndexes[i].Table != candidateIndexes[j].Table {
+			return candidateIndexes[i].Table < candidateIndexes[j].Table
+		}
+		return candidateIndexes[i].Name < candidateIndexes[j].Name
+	})
 	// Keep output deterministic; downstream golden tests and callers should not
 	// observe map or slice traversal order from candidate collection.
 	sort.SliceStable(constraintChanges, func(i, j int) bool {
@@ -663,7 +693,9 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 		return constraintChanges[i].Operation < constraintChanges[j].Operation
 	})
 	status := StatusEvaluatedBaselineBest
-	if rawCandidate.TotalCost+1e-9 < rawBaseline.TotalCost {
+	if lowImprovement {
+		status = StatusEvaluatedLowImprovement
+	} else if rawCandidate.TotalCost+1e-9 < rawBaseline.TotalCost {
 		status = StatusEvaluatedImproved
 	} else if len(selected) > 0 {
 		status = StatusEvaluatedNoChange
@@ -675,23 +707,29 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	if afterConstraints != nil {
 		afterConstraintFingerprint = afterConstraints.Fingerprint()
 	}
+	recommendationThresholdOutput := 0.0
+	if lowImprovement {
+		recommendationThresholdOutput = recommendationThreshold
+	}
 	return &WhatIfEvaluation{
-		Status:               status,
-		Scope:                ScopeWholeQuery,
-		Confidence:           confidence,
-		Model:                CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
-		Baseline:             rawBaseline,
-		Candidate:            rawCandidate,
-		Change:               predictedChange(rawBaseline, rawCandidate),
-		Alignment:            alignment,
-		PlanChanged:          beforeModel.PlanDigest != afterModel.PlanDigest,
-		SelectedSuggestions:  append([]string(nil), selectedIDs...),
-		UsedSuggestedIndexes: append([]string(nil), usedNames...),
-		ConstraintChanges:    append([]ConstraintChangeTrace(nil), constraintChanges...),
-		BaselineConstraints:  beforeConstraintFingerprint,
-		CandidateConstraints: afterConstraintFingerprint,
-		Warnings:             uniqueGlobalStrings(warnings),
-		Trace:                trace,
+		Status:                         status,
+		Scope:                          ScopeWholeQuery,
+		Confidence:                     confidence,
+		Model:                          CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
+		Baseline:                       rawBaseline,
+		Candidate:                      rawCandidate,
+		Change:                         predictedChange(rawBaseline, rawCandidate),
+		Alignment:                      alignment,
+		PlanChanged:                    beforeModel.PlanDigest != afterModel.PlanDigest,
+		SelectedSuggestions:            append([]string(nil), selectedIDs...),
+		UsedSuggestedIndexes:           append([]string(nil), usedNames...),
+		CandidateIndexes:               append([]WhatIfCandidateIndex(nil), candidateIndexes...),
+		RecommendationThresholdPercent: recommendationThresholdOutput,
+		ConstraintChanges:              append([]ConstraintChangeTrace(nil), constraintChanges...),
+		BaselineConstraints:            beforeConstraintFingerprint,
+		CandidateConstraints:           afterConstraintFingerprint,
+		Warnings:                       uniqueGlobalStrings(warnings),
+		Trace:                          trace,
 	}
 }
 

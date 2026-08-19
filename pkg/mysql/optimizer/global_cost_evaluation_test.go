@@ -2,6 +2,8 @@ package optimizer
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -47,6 +49,62 @@ func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
 	}
 	if !comparison.PlanChanged {
 		t.Fatal("expected access plan to change")
+	}
+}
+
+func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	ctx.Config.MinImprovementPercent = 500
+	issue := &Issue{
+		ID: "IDX001",
+		Suggestions: []*Suggestion{{
+			ID:           "SUG001",
+			IssueID:      "IDX001",
+			Table:        "orders",
+			IndexColumns: []string{"user_id"},
+			Actions:      []*SugAction{{Type: SugCreateIndex}},
+		}},
+	}
+
+	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	if comparison == nil {
+		t.Fatal("expected a global comparison")
+	}
+	if comparison.Status != StatusEvaluatedLowImprovement {
+		t.Fatalf("status = %s, want %s; before=%f after=%f speedup=%f", comparison.Status,
+			StatusEvaluatedLowImprovement, comparison.Baseline.TotalCost, comparison.Candidate.TotalCost,
+			comparison.Change.PredictedSpeedupRatio)
+	}
+	if comparison.Candidate.TotalCost >= comparison.Baseline.TotalCost {
+		t.Fatalf("candidate cost = %f, want below baseline %f", comparison.Candidate.TotalCost, comparison.Baseline.TotalCost)
+	}
+	if !comparison.PlanChanged {
+		t.Fatal("below-threshold candidate plan was replaced by the baseline")
+	}
+	if len(comparison.SelectedSuggestions) != 0 {
+		t.Fatalf("below-threshold candidate remained actionable: selected=%v", comparison.SelectedSuggestions)
+	}
+	if len(comparison.UsedSuggestedIndexes) != 1 {
+		t.Fatalf("candidate index evidence = %v, want one used index", comparison.UsedSuggestedIndexes)
+	}
+	if len(comparison.CandidateIndexes) != 1 || comparison.CandidateIndexes[0].SuggestionID != "SUG001" ||
+		comparison.CandidateIndexes[0].Table != "orders" ||
+		!slices.Equal(comparison.CandidateIndexes[0].Columns, []string{"user_id"}) {
+		t.Fatalf("candidate indexes = %#v, want orders(user_id)", comparison.CandidateIndexes)
+	}
+	if comparison.RecommendationThresholdPercent != ctx.Config.MinImprovementPercent {
+		t.Fatalf("recommendation threshold = %f, want %f",
+			comparison.RecommendationThresholdPercent, ctx.Config.MinImprovementPercent)
+	}
+	for _, warning := range comparison.Warnings {
+		if strings.Contains(warning, "best candidate improvement is below") {
+			t.Fatalf("low-improvement conclusion leaked as an unlocalized warning: %q", warning)
+		}
+	}
+	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, comparison)
+	if len(issue.Suggestions) != 0 {
+		t.Fatalf("below-threshold executable suggestion was retained: %#v", issue.Suggestions)
 	}
 }
 

@@ -144,6 +144,16 @@ type BaselineAlignment struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
+// WhatIfCandidateIndex identifies a hypothetical index used by the evaluated
+// candidate plan. It remains visible when the candidate is below the
+// recommendation threshold so callers can explain what was compared.
+type WhatIfCandidateIndex struct {
+	SuggestionID string   `json:"suggestion_id,omitempty"`
+	Table        string   `json:"table"`
+	Name         string   `json:"name"`
+	Columns      []string `json:"columns"`
+}
+
 // WhatIfEvaluation is the canonical whole-query prediction for a hypothetical
 // physical design. Callers must inspect Status before reading plan estimates.
 // Baseline and Candidate always remain in the internal model space and must not
@@ -183,8 +193,15 @@ type WhatIfEvaluation struct {
 	// hint mutations were retained by whole-query search.
 	SelectedSuggestions []string `json:"selected_suggestions,omitempty"`
 	// UsedSuggestedIndexes lists table-qualified hypothetical indexes actually
-	// used by Candidate. Suggested but unused indexes are excluded.
+	// used by Candidate. It is evidence about the evaluated plan and does not by
+	// itself mean that the index reached the recommendation threshold.
 	UsedSuggestedIndexes []string `json:"used_suggested_indexes,omitempty"`
+	// CandidateIndexes describes the hypothetical indexes behind Candidate,
+	// including candidates that were evaluated but not recommended.
+	CandidateIndexes []WhatIfCandidateIndex `json:"candidate_indexes,omitempty"`
+	// RecommendationThresholdPercent is the minimum modeled efficiency improvement
+	// required before candidate suggestions become actionable recommendations.
+	RecommendationThresholdPercent float64 `json:"recommendation_threshold_percent,omitempty"`
 	// ConstraintChanges records selected structured SQL hint removals. It is the
 	// machine-readable counterpart of human-facing rewrite suggestions.
 	ConstraintChanges []ConstraintChangeTrace `json:"constraint_changes,omitempty"`

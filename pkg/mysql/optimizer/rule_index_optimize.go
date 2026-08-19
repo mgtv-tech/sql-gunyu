@@ -84,7 +84,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 
 		// 列选择性校验
 		selectivity := getColumnSelectivity(tableInfo, colNameL)
-		if config != nil && config.MinColumnSelectivity > 0 &&
+		if usesColumnDistinctnessThreshold(op.Code) && config != nil && config.MinColumnSelectivity > 0 &&
 			selectivity < config.MinColumnSelectivity {
 			warnings = append(warnings, &Issue{
 				ID:       nextIssueID("OPT"),
@@ -136,8 +136,11 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	})
 
 	// 范围列按选择性降序排序
-	sort.Slice(cc.rangeCols, func(i, j int) bool {
-		return cc.rangeCols[i].selectivity > cc.rangeCols[j].selectivity
+	sort.SliceStable(cc.rangeCols, func(i, j int) bool {
+		if cc.rangeCols[i].selectivity != cc.rangeCols[j].selectivity {
+			return cc.rangeCols[i].selectivity > cc.rangeCols[j].selectivity
+		}
+		return strings.ToLower(cc.rangeCols[i].name) < strings.ToLower(cc.rangeCols[j].name)
 	})
 
 	// 收集 ORDER BY 列
@@ -182,6 +185,10 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	collectSelectCols(cc, pt, tableInfo, tableNameL, seen)
 
 	return cc, warnings
+}
+
+func usesColumnDistinctnessThreshold(code explain.OpConditionCode) bool {
+	return code == explain.OpConditionCodeEq || code == explain.OpConditionCodeIn
 }
 
 // collectSelectCols 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
@@ -412,10 +419,14 @@ func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 	return cols, getCoveringColumns(cols, table, maxCols)
 }
 
-// generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围列(最多1个)] + [排序列]
+// generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围访问首列] + [其余范围过滤列] + [排序列]
 func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
 	var cols []string
 	seen := make(map[string]bool)
+	maxCols := 10
+	if config != nil && config.MaxIndexColumns > 0 {
+		maxCols = config.MaxIndexColumns
+	}
 
 	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
 	for _, c := range cc.eqCols {
@@ -435,12 +446,24 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		}
 	}
 
-	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
+	// 选择一个范围访问首列；其余范围列随后作为过滤/覆盖列追加。
 	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
 		if !isPKColumn(table, best.name) {
 			cols = append(cols, best.name)
 			seen[strings.ToLower(best.name)] = true
 		}
+	}
+	// Once a range column leads the index, trailing GROUP BY/ORDER BY columns
+	// cannot provide a global order across the scanned range. Keep the other
+	// range predicates ahead of grouping columns so MySQL can still evaluate
+	// them from the covering index (and use ICP where supported).
+	for _, candidate := range cc.rangeCols {
+		nameL := strings.ToLower(candidate.name)
+		if len(cols) >= maxCols || seen[nameL] || isPKColumn(table, candidate.name) {
+			continue
+		}
+		cols = append(cols, candidate.name)
+		seen[nameL] = true
 	}
 
 	// 排序/分组列
@@ -449,6 +472,9 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		sortCols = cc.groupCols
 	}
 	for i, c := range sortCols {
+		if len(cols) >= maxCols {
+			break
+		}
 		nameL := strings.ToLower(c.name)
 		if seen[nameL] {
 			continue
@@ -981,6 +1007,9 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if len(indexCols) == 0 {
 		return nil
 	}
+	if !indexColumnsExist(tableInfo, indexCols) {
+		return nil
+	}
 
 	indexName := generateIndexName(tableNameO, indexCols)
 	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
@@ -1046,6 +1075,18 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	}
 
 	return sug
+}
+
+func indexColumnsExist(tableInfo *db.TableInfo, columns []string) bool {
+	if tableInfo == nil || tableInfo.Meta == nil || len(tableInfo.Meta.Columns) == 0 {
+		return true
+	}
+	for _, column := range columns {
+		if tableInfo.GetColumn(strings.ToLower(column)) == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // columnsEqual 比较两个列名切片是否相同
@@ -1118,8 +1159,9 @@ func selectBestRangeColumn(rangeCols []indexColumn, seen map[string]bool, tableR
 	return best, found
 }
 
-// getColumnSelectivity 获取列的区分度
-// @TODO 改正成选择性 1/NDV
+// getColumnSelectivity returns the distinct-value ratio used to rank persistent
+// index designs. Predicate selectivity is estimated separately by the cost
+// model because NDV/tableRows cannot describe a specific range threshold.
 func getColumnSelectivity(tableInfo *db.TableInfo, colNameL string) float64 {
 	if tableInfo == nil {
 		return 0
@@ -1131,5 +1173,5 @@ func getColumnSelectivity(tableInfo *db.TableInfo, colNameL string) float64 {
 	}
 
 	sel := float64(stats.GetDistinctCount()) / float64(tableInfo.GetTableRows())
-	return math.Max(1, sel)
+	return math.Min(1, math.Max(0, sel))
 }
