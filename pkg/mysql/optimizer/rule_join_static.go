@@ -85,7 +85,9 @@ func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 		Clause:      "JOIN",
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptJoinMaxTableMessage, params),
+		MessageRef:  NewMessageRef(OptJoinMaxTableMessage, params),
 		Detail:      ctx.Localize(OptJoinMaxTableDetail, nil),
+		DetailRef:   NewMessageRef(OptJoinMaxTableDetail, nil),
 	}}
 }
 
@@ -151,7 +153,11 @@ func (r *JoinStaticRule) checkCrossSchema(ctx *AnalyzeContext, sel *parser.Selec
 		Message: ctx.Localize(OptJoinCrossSchemaMessage, map[string]any{
 			"Schemas": strings.Join(schemas, ", "),
 		}),
-		Detail: ctx.Localize(OptJoinCrossSchemaDetail, nil),
+		MessageRef: NewMessageRef(OptJoinCrossSchemaMessage, map[string]any{
+			"Schemas": strings.Join(schemas, ", "),
+		}),
+		Detail:    ctx.Localize(OptJoinCrossSchemaDetail, nil),
+		DetailRef: NewMessageRef(OptJoinCrossSchemaDetail, nil),
 	}}
 }
 
@@ -260,7 +266,9 @@ func (r *JoinStaticRule) checkNoCondition(ctx *AnalyzeContext, sel *parser.Selec
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptJoinNoConditionMessage, nil),
+		MessageRef:  NewMessageRef(OptJoinNoConditionMessage, nil),
 		Detail:      ctx.Localize(OptJoinNoConditionDetail, nil),
+		DetailRef:   NewMessageRef(OptJoinNoConditionDetail, nil),
 	}}
 }
 
@@ -286,7 +294,9 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptJoinWhereColNoAliasMessage, nil),
+				MessageRef:  NewMessageRef(OptJoinWhereColNoAliasMessage, nil),
 				Detail:      ctx.Localize(OptJoinWhereColNoAliasDetail, nil),
+				DetailRef:   NewMessageRef(OptJoinWhereColNoAliasDetail, nil),
 			}}
 		}
 	}
@@ -319,7 +329,9 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptJoinFieldNoAliasMessage, nil),
+				MessageRef:  NewMessageRef(OptJoinFieldNoAliasMessage, nil),
 				Detail:      ctx.Localize(OptJoinFieldNoAliasDetail, nil),
+				DetailRef:   NewMessageRef(OptJoinFieldNoAliasDetail, nil),
 			}}
 		}
 	}
@@ -345,7 +357,9 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptJoinFieldWildcardMessage, nil),
+				MessageRef:  NewMessageRef(OptJoinFieldWildcardMessage, nil),
 				Detail:      ctx.Localize(OptJoinFieldWildcardDetail, nil),
+				DetailRef:   NewMessageRef(OptJoinFieldWildcardDetail, nil),
 			}}
 		}
 	}
@@ -373,7 +387,9 @@ func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStm
 			Table:       tableName,
 			ExplainLine: -1,
 			Message:     ctx.Localize(OptJoinOnOpColMessage, nil),
+			MessageRef:  NewMessageRef(OptJoinOnOpColMessage, nil),
 			Detail:      ctx.Localize(OptJoinOnOpColDetail, nil),
+			DetailRef:   NewMessageRef(OptJoinOnOpColDetail, nil),
 		}}
 	}
 	return nil
@@ -517,7 +533,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						"Table":  target.tableNameO,
 						"Column": columnO,
 					}),
-					Detail: ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
+					MessageRef: NewMessageRef(OptJoinOnNotIndexASTMessage, map[string]any{
+						"Table":  target.tableNameO,
+						"Column": columnO,
+					}),
+					Detail:    ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
+					DetailRef: NewMessageRef(OptJoinOnNotIndexASTDetail, nil),
 				})
 			}
 		}
@@ -558,7 +579,12 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 							"Table":  target.tableNameO,
 							"Column": usingColO,
 						}),
-						Detail: ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
+						MessageRef: NewMessageRef(OptJoinOnNotIndexASTMessage, map[string]any{
+							"Table":  target.tableNameO,
+							"Column": usingColO,
+						}),
+						Detail:    ctx.Localize(OptJoinOnNotIndexASTDetail, nil),
+						DetailRef: NewMessageRef(OptJoinOnNotIndexASTDetail, nil),
 					})
 				}
 			}
@@ -584,7 +610,13 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						"LeftType":  leftCol.columnType,
 						"RightType": rightCol.columnType,
 					}),
-					Detail: ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
+					MessageRef: NewMessageRef(OptJoinOnColTypeMismatchMessage, map[string]any{
+						"Columns":   columnsText,
+						"LeftType":  leftCol.columnType,
+						"RightType": rightCol.columnType,
+					}),
+					Detail:    ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
+					DetailRef: NewMessageRef(OptJoinOnColTypeMismatchDetail, nil),
 				})
 			}
 
@@ -604,7 +636,13 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						"LeftCharset":  leftCol.characterSetName,
 						"RightCharset": rightCol.characterSetName,
 					}),
-					Detail: ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
+					MessageRef: NewMessageRef(OptJoinOnColCharsetMismatchMessage, map[string]any{
+						"Columns":      columnsText,
+						"LeftCharset":  leftCol.characterSetName,
+						"RightCharset": rightCol.characterSetName,
+					}),
+					Detail:    ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
+					DetailRef: NewMessageRef(OptJoinOnColCharsetMismatchDetail, nil),
 				})
 			}
 		}
@@ -647,7 +685,13 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 							"LeftType":  leftCol.dataType,
 							"RightType": rightCol.dataType,
 						}),
-						Detail: ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
+						MessageRef: NewMessageRef(OptJoinOnColTypeMismatchMessage, map[string]any{
+							"Columns":   columnsText,
+							"LeftType":  leftCol.dataType,
+							"RightType": rightCol.dataType,
+						}),
+						Detail:    ctx.Localize(OptJoinOnColTypeMismatchDetail, nil),
+						DetailRef: NewMessageRef(OptJoinOnColTypeMismatchDetail, nil),
 					})
 				}
 
@@ -667,7 +711,13 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 							"LeftCharset":  leftCol.characterSetName,
 							"RightCharset": rightCol.characterSetName,
 						}),
-						Detail: ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
+						MessageRef: NewMessageRef(OptJoinOnColCharsetMismatchMessage, map[string]any{
+							"Columns":      columnsText,
+							"LeftCharset":  leftCol.characterSetName,
+							"RightCharset": rightCol.characterSetName,
+						}),
+						Detail:    ctx.Localize(OptJoinOnColCharsetMismatchDetail, nil),
+						DetailRef: NewMessageRef(OptJoinOnColCharsetMismatchDetail, nil),
 					})
 				}
 			}

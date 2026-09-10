@@ -7,6 +7,14 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
+func localized(ctx *AnalyzeContext, msg *goi18n.Message, args map[string]any) (string, *MessageRef) {
+	text := ""
+	if ctx != nil {
+		text = ctx.Localize(msg, args)
+	}
+	return text, NewMessageRef(msg, args)
+}
+
 // NewMessageRef creates a persistable reference to a sql-gunyu message.
 func NewMessageRef(message *goi18n.Message, args map[string]interface{}) *MessageRef {
 	if message == nil || strings.TrimSpace(message.ID) == "" {

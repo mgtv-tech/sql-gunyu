@@ -117,18 +117,24 @@ func suggestSubqueryToJoin(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
 		tableName, colName, tableName, colName,
 	)
 
+	message, messageRef := localized(ctx, OptSugSubqueryToJoinMessage, nil)
+	actionMessage, actionMessageRef := localized(ctx, OptSugSubqueryToJoinActionMessage, nil)
+	reason, reasonRef := localized(ctx, OptSugSubqueryToJoinReason, nil)
 	return []*Suggestion{{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugSubqueryToJoinMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    message,
+		MessageRef: messageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     actionSQL,
-			Message: ctx.Localize(OptSugSubqueryToJoinActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        actionSQL,
+			Message:    actionMessage,
+			MessageRef: actionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugSubqueryToJoinReason, nil),
-		Priority: 5,
+		Reason:     reason,
+		ReasonRefs: []*MessageRef{reasonRef},
+		Priority:   5,
 	}}
 }
 
@@ -150,35 +156,49 @@ func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion 
 	//   ) AS tmp ON t.id = tmp.id
 	//   子查询 SELECT id FROM t ORDER BY id LIMIT 100000, 10 只需要扫描索引，不需要回表读取完整行数据，所以快得多。
 	deferredDemo := "SELECT t.* FROM <table> t INNER JOIN (SELECT <pk> FROM <table> ORDER BY <pk> LIMIT <offset>, <count>) AS tmp ON t.<pk> = tmp.<pk>"
+	deferredMessage, deferredMessageRef := localized(ctx, OptSugDeferredJoinMessage, nil)
+	deferredActionMessage, deferredActionMessageRef := localized(ctx, OptSugDeferredJoinActionMessage, nil)
+	deferredReason, deferredReasonRef := localized(ctx, OptSugDeferredJoinReason, nil)
 	suggestions = append(suggestions, &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugDeferredJoinMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    deferredMessage,
+		MessageRef: deferredMessageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     deferredDemo,
-			Message: ctx.Localize(OptSugDeferredJoinActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        deferredDemo,
+			Message:    deferredActionMessage,
+			MessageRef: deferredActionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugDeferredJoinReason, nil),
-		Priority: 8,
+		Reason:     deferredReason,
+		ReasonRefs: []*MessageRef{deferredReasonRef},
+		Priority:   8,
 	})
 
 	// 游标分页建议
 	cursorDemo := "SELECT * FROM <table> WHERE <pk> > <last_pk_value> ORDER BY <pk> LIMIT <count>"
+	cursorMessage, cursorMessageRef := localized(ctx, OptSugCursorPageMessage, nil)
+	cursorActionMessage, cursorActionMessageRef := localized(ctx, OptSugCursorPageActionMessage, nil)
+	cursorReason, cursorReasonRef := localized(ctx, OptSugCursorPageReason, nil)
+	cursorRisk, cursorRiskRef := localized(ctx, OptSugCursorPageRisk, nil)
 	suggestions = append(suggestions, &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugCursorPageMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    cursorMessage,
+		MessageRef: cursorMessageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     cursorDemo,
-			Message: ctx.Localize(OptSugCursorPageActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        cursorDemo,
+			Message:    cursorActionMessage,
+			MessageRef: cursorActionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugCursorPageReason, nil),
-		Risk:     ctx.Localize(OptSugCursorPageRisk, nil),
-		Priority: 7,
+		Reason:     cursorReason,
+		ReasonRefs: []*MessageRef{cursorReasonRef},
+		Risk:       cursorRisk,
+		RiskRef:    cursorRiskRef,
+		Priority:   7,
 	})
 
 	return suggestions

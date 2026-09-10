@@ -1117,24 +1117,28 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 	if strings.TrimSpace(colsText) == "" {
 		colsText = "-"
 	}
+	messageArgs := map[string]any{"Table": tableNameO}
+	detailArgs := map[string]any{
+		"Count":   len(uncoveredCNFs),
+		"Columns": colsText,
+		"Reasons": reasonText,
+	}
+	message, messageRef := localized(ctx.AnalyzeContext, OptMissingIndexBlockedMessage, messageArgs)
+	detail, detailRef := localized(ctx.AnalyzeContext, OptMissingIndexBlockedDetail, detailArgs)
 	return &Issue{
-		ID:       nextIssueID("OPT"),
-		Source:   SourceExplain,
-		Category: IssueCategoryIndex,
-		Type:     issueType,
-		Severity: severity,
-		Clause:   "WHERE",
-		Table:    tableNameO,
-		Columns:  missingCols,
-		ExprSQL:  colsText,
-		Message: ctx.Localize(OptMissingIndexBlockedMessage, map[string]any{
-			"Table": tableNameO,
-		}),
-		Detail: ctx.Localize(OptMissingIndexBlockedDetail, map[string]any{
-			"Count":   len(uncoveredCNFs),
-			"Columns": colsText,
-			"Reasons": reasonText,
-		}),
+		ID:         nextIssueID("OPT"),
+		Source:     SourceExplain,
+		Category:   IssueCategoryIndex,
+		Type:       issueType,
+		Severity:   severity,
+		Clause:     "WHERE",
+		Table:      tableNameO,
+		Columns:    missingCols,
+		ExprSQL:    colsText,
+		Message:    message,
+		MessageRef: messageRef,
+		Detail:     detail,
+		DetailRef:  detailRef,
 	}
 }
 
