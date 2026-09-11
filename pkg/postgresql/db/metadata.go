@@ -42,6 +42,17 @@ type Relation struct {
 	Partitions            []Partition
 	PartitionInventory    []Partition `json:",omitempty"`
 	StatisticsMaintenance StatisticsMaintenance
+	// ReplicaIdentity is pg_class.relreplident: d, n, f, or i.
+	ReplicaIdentity string `json:",omitempty"`
+	// Publications lists publications that include this relation.
+	Publications []Publication `json:",omitempty"`
+}
+
+// Publication is a pg_publication snapshot that includes a relation.
+type Publication struct {
+	Name   string
+	Update bool
+	Delete bool
 }
 
 // Column is a PostgreSQL attribute snapshot.
@@ -388,6 +399,9 @@ func (collector *Collector) Collect(ctx context.Context, relationOIDs []uint32, 
 	if err := collector.collectPartitions(ctx, argument, relations); err != nil {
 		return nil, err
 	}
+	if err := collector.collectPublications(ctx, argument, relations); err != nil {
+		return nil, err
+	}
 	result := make([]*Relation, 0, len(order))
 	for _, oid := range order {
 		result = append(result, relations[oid])
@@ -668,6 +682,43 @@ func (collector *Collector) collectPartitions(ctx context.Context, argument stri
 			if partition.RelationOID == rootOID {
 				relation.Partitions = append(relation.Partitions, partition)
 			}
+		}
+	}
+	return rows.Err()
+}
+
+const publicationsSQL = `SELECT c.oid, c.relreplident::text,
+       COALESCE((SELECT json_agg(json_build_object('Name', p.pubname, 'Update', p.pubupdate, 'Delete', p.pubdelete) ORDER BY p.pubname)::text
+                   FROM pg_catalog.pg_publication AS p
+                  WHERE p.puballtables
+                     OR EXISTS (
+                            SELECT 1
+                            FROM pg_catalog.pg_publication_rel AS pr
+                            WHERE pr.prpubid = p.oid AND pr.prrelid = c.oid
+                        )), '[]')
+FROM pg_catalog.pg_class AS c
+WHERE c.oid = ANY($1::oid[])
+ORDER BY c.oid`
+
+func (collector *Collector) collectPublications(ctx context.Context, argument string, relations map[uint32]*Relation) error {
+	rows, err := collector.database.QueryContext(ctx, publicationsSQL, argument)
+	if err != nil {
+		return fmt.Errorf("query PostgreSQL publications: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid uint32
+		var identity, encoded string
+		if err := rows.Scan(&oid, &identity, &encoded); err != nil {
+			return fmt.Errorf("scan PostgreSQL publications: %w", err)
+		}
+		relation := relations[oid]
+		if relation == nil {
+			continue
+		}
+		relation.ReplicaIdentity = identity
+		if err := json.Unmarshal([]byte(encoded), &relation.Publications); err != nil {
+			return fmt.Errorf("decode PostgreSQL publications: %w", err)
 		}
 	}
 	return rows.Err()

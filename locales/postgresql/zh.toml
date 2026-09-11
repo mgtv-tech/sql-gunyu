@@ -890,3 +890,383 @@ other = "DDL 包含 critical 规则证据模型之外的 ALTER TABLE 子命令 {
 
 [PGDDLMetadataFailure]
 other = "PostgreSQL AST 已证明并报告破坏性意图，但 connected catalog 增强失败；结果未保留任何 catalog 结论。"
+
+[PGDistinctOnOrderMismatchDescription]
+other = "DISTINCT ON 表达式与 ORDER BY 左端不匹配，PostgreSQL 会拒绝该语句或保留非预期同行。"
+
+[PGDistinctOnOrderMismatchSummary]
+other = "让 ORDER BY 的前导表达式与 DISTINCT ON 完全一致，然后再追加 tie-breaker。"
+
+[PGDistinctOnOrderMismatchReason]
+other = "分析器不会推断替换用的 ORDER BY 列表，因为 SQL 文本无法证明应保留哪一行。"
+
+[PGInvalidIndexDescription]
+other = "表 {{.Table}} 上的索引 {{.Index}} 无效或未就绪，常见于失败的 CREATE INDEX CONCURRENTLY。恢复取决于 indisvalid/indisready 以及约束归属；分析器不会删除或重建该索引。"
+
+[PGInvalidIndexSummary]
+other = "检查 pg_index 中的该索引，并在被审计语句之外重建或删除。"
+
+[PGInvalidIndexReason]
+other = "无效索引是 catalog 证据，不是改写。自动 DROP INDEX 会改变可用性以及约束 backing。"
+
+[PGCopyServerFileDescription]
+other = "COPY 读写的是数据库服务器文件系统路径，而不是 STDIN/STDOUT。分析器不会打开该路径，也不会执行 COPY。"
+
+[PGCopyProgramDescription]
+other = "COPY PROGRAM 会让 PostgreSQL 在数据库服务器上执行命令。分析器只报告这一安全边界，不会回显或执行该命令。"
+
+[PGVacuumFullLockDescription]
+other = "VACUUM FULL 会重写 {{.Table}} 并取得 ACCESS EXCLUSIVE 锁。分析器不会把它替换成普通 VACUUM，也不会估算耗时。{{.Catalog}}"
+
+[PGSetLoggedUnloggedRewriteDescription]
+other = "ALTER TABLE {{.Logged}} 会重写 {{.Table}} 并改变 WAL/崩溃恢复语义。必须复核备库和 publication 限制；分析器不会改写或执行该语句。{{.Catalog}}"
+
+[PGTruncateCascadeDescription]
+other = "对 {{.Table}} 使用 TRUNCATE CASCADE 会把删除范围扩大到可见依赖表。外部依赖仍需复核。分析器不会生成 CASCADE。{{.Catalog}}"
+
+[PGDropCascadeDescription]
+other = "DROP CASCADE 目标 {{.Table}} 会删除依赖对象，而不仅是被点名的对象。{{.Catalog}} 分析器不会生成 CASCADE。"
+
+[PGPartitionedIndexConcurrentlyDescription]
+other = "在分区父表 {{.Table}} 上直接 CREATE INDEX CONCURRENTLY 不是当前审计版本支持的组合。应逐分区构建再挂接；分析器不会执行该流程。"
+
+[PGRefreshMatViewConcurrentlyInvalidDescription]
+other = "对 {{.Table}} 使用 REFRESH MATERIALIZED VIEW CONCURRENTLY 需要合格的 UNIQUE 索引。{{.Catalog}} 分析器不会添加该索引，也不会执行 REFRESH。"
+
+[PGRefreshMatViewUniqueUnknown]
+other = "catalog 证据不可用，因此使用 CONCURRENTLY 前必须核实所需 UNIQUE 索引。"
+
+[PGRefreshMatViewUniqueMissing]
+other = "已连接 catalog 未显示可满足 CONCURRENTLY 的 UNIQUE 或 PRIMARY KEY 约束。"
+
+[PGExpressionIndexVolatilityDescription]
+other = "{{.Table}} 上的索引表达式或谓词使用了非 IMMUTABLE 函数 {{.Functions}}。PostgreSQL 会拒绝非 IMMUTABLE 的索引定义。分析器不会执行 CREATE INDEX。"
+
+[PGIndexTupleTooWideDescription]
+other = "在 {{.Table}} 上 CREATE INDEX 的键列或 INCLUDE 列的 catalog 类型可能超过 B-tree 索引元组限制。INCLUDE 列也计入元组大小。分析器不会输出 DDL。"
+
+[PGPartitionKeyMissingFromUniqueDescription]
+other = "分区表 {{.Table}} 上的唯一或主键约束未包含全部分区键列。PostgreSQL 会拒绝省略分区键的唯一约束。分析器不会改写该约束。"
+
+[PGCreateExtensionTrustBoundaryDescription]
+other = "CREATE EXTENSION {{.Extension}}{{.Schema}} 跨越信任边界：扩展脚本以数据库权限运行，必须复核 search_path 暴露。分析器不会执行扩展脚本。"
+
+[PGExtensionSchema]
+other = "（模式 {{.Schema}}）"
+
+[PGSecurityDefinerUnsafeSearchPathDescription]
+other = "SECURITY DEFINER 函数 {{.Function}} 未设置 search_path。安全路径必须排除不可信可写 schema，并把 pg_temp 放到末尾。分析器不会改写该函数。"
+
+[PGUnloggedDurabilityDescription]
+other = "UNLOGGED 关系 {{.Table}} 在崩溃后会被截断，也不会复制到备库。测试或缓存表可按策略例外。分析器不会改变持久性。{{.Catalog}}"
+
+[PGLoggedLabel]
+other = "SET LOGGED"
+
+[PGUnloggedLabel]
+other = "SET UNLOGGED"
+
+[PGVacuumTargetUnknown]
+other = "选定关系或整个数据库"
+
+[PGConcurrentIndexInTransactionDescription]
+other = "{{.Operation}} CONCURRENTLY 不能放在显式事务块中。PostgreSQL 会拒绝该组合。分析器不会执行该语句。"
+
+[PGTransactionLeftOpenDescription]
+other = "该迁移批次开启了显式事务，但没有 COMMIT 或 ROLLBACK。SAVEPOINT 不是事务结束。函数体内的事务控制不会被当成顶层事务。"
+
+[PGEnumValueUsedBeforeCommitDescription]
+other = "枚举类型 {{.Type}} 新增了值 {{.Value}}，同一事务中的后续语句又使用了该标签。PostgreSQL 在 COMMIT 前不能使用新加入的枚举值。分析器不会执行这些语句。"
+
+[PGRLSEnabledWithoutPolicyDescription]
+other = "已对 {{.Table}} 启用行级安全，但本批次中没有适用 policy{{.Catalog}}。PostgreSQL 将 default-deny。分析器不会创建 policy。"
+
+[PGRLSCatalogNoPolicy]
+other = "；已连接 catalog 也没有 pg_policy 行"
+
+[PGRLSCatalogUnknown]
+other = "；catalog 策略证据不可用"
+
+[PGReplicaIdentityMissingDescription]
+other = "表 {{.Table}} 属于会复制 UPDATE 或 DELETE 的逻辑发布 {{.Publication}}，但 replica identity {{.Identity}} 无法定位行。分析器不会修改 replica identity。"
+
+[PGWindowOrderRequiredDescription]
+other = "窗口函数 {{.Function}} 没有窗口 ORDER BY，结果可能随计划变化。"
+
+[PGWindowOrderRequiredSummary]
+other = "请添加符合预期排名或偏移语义的显式窗口 ORDER BY。"
+
+[PGWindowOrderRequiredReason]
+other = "分析器无法推断业务排序键，因此不生成改写。"
+
+[PGWindowFrameSurpriseDescription]
+other = "窗口函数 {{.Function}} 使用默认 frame，其终点是当前 peer group 而不是整个分区。"
+
+[PGWindowFrameSurpriseSummary]
+other = "请在确认 peer 与 NULL 语义后指定显式 frame。"
+
+[PGWindowFrameSurpriseReason]
+other = "更改 frame 会改变 last_value 和 nth_value 返回的行，因此不自动生成 frame。"
+
+[PGWindowPartitionTooLargeDescription]
+other = "WindowAgg 输入估算为 {{.Rows}} 行，因此每个窗口分区可能很大。"
+
+[PGWindowPartitionTooLargeSummary]
+other = "请复核 PARTITION BY 基数，以及窗口是否必须消费这么多输入。"
+
+[PGWindowPartitionTooLargeReason]
+other = "缺少 PARTITION BY 本身不是错误。该估算是 WindowAgg 输入基数，不是运行时落盘或耗时。"
+
+[PGLateralHighFrequencyDescription]
+other = "LATERAL 子查询或函数被规划为 Nested Loop，其外侧输入估算为 {{.Rows}} 行。"
+
+[PGLateralHighFrequencySummary]
+other = "请复核 LATERAL 工作是参数化、去相关，还是对外层每行执行。"
+
+[PGLateralHighFrequencyReason]
+other = "估算 Nested Loop 不能证明规划器无法去相关。不生成改写。"
+
+[PGDataModifyingCTEDescription]
+other = "WITH 子句 {{.Name}} 包含 {{.Operation}}，并与主语句在同一快照中执行一次。"
+
+[PGDataModifyingCTESummary]
+other = "请复核 RETURNING、目标重叠，以及该写入是否应留在同一语句中。"
+
+[PGDataModifyingCTEReason]
+other = "数据修改 CTE 即使未被当作来源也会执行。拆分可能改变快照、锁和失败语义，因此不生成改写。"
+
+[PGReusedMaterializedCTEDescription]
+other = "MATERIALIZED CTE {{.Name}} 被引用多次，且 CTE Scan 仍应用 Filter。"
+
+[PGReusedMaterializedCTESummary]
+other = "请复核过滤是否应放入 CTE 内部，以及物化是否仍然有用。"
+
+[PGReusedMaterializedCTEReason]
+other = "NOT MATERIALIZED 可能重复昂贵或易变计算。分析器不会自动移除 MATERIALIZED。"
+
+[PGNotMaterializedRecomputationDescription]
+other = "NOT MATERIALIZED CTE {{.Name}} 被引用多次，并且计划重复了 CTE Scan 工作。"
+
+[PGNotMaterializedRecomputationSummary]
+other = "请复核物化该 CTE 是否能避免重复工作，同时又不会阻止所需谓词下推。"
+
+[PGNotMaterializedRecomputationReason]
+other = "本诊断要求出现重复的 CTE Scan 节点。MATERIALIZED 也可能阻止下推，因此不生成改写。"
+
+[PGVolatileFunctionFilterDescription]
+other = "过滤子句 {{.Clause}} 调用了 VOLATILE 函数 {{.Function}}，PostgreSQL 不会缓存或折叠它。"
+
+[PGVolatileFunctionFilterSummary]
+other = "请复核该谓词或连接条件是否必须使用 VOLATILE 函数。"
+
+[PGVolatileFunctionFilterReason]
+other = "STABLE 函数不会报告。未知或可被 search_path 遮蔽的函数在缺少 catalog 证明时忽略，且不生成改写。"
+
+[PGCTIDReferenceDescription]
+other = "该语句把 ctid 当作持久行标识使用。"
+
+[PGCTIDReferenceSummary]
+other = "除非这是可接受 ctid 变化的受控批处理，否则请使用主键或其他持久唯一键。"
+
+[PGCTIDReferenceReason]
+other = "UPDATE、VACUUM FULL 等操作可能改变 ctid。分析器不会把 ctid 谓词改写成主键。"
+
+[PGInsertSelectRowsExceedsDescription]
+other = "INSERT SELECT 估算写入 {{.Rows}} 行，超过阈值 {{.Maximum}}。"
+
+[PGInsertSelectRowsExceedsSummary]
+other = "运行该 INSERT 前请复核 WAL 量、触发器、约束和事务大小。"
+
+[PGInsertSelectRowsExceedsReason]
+other = "该数字是原生 EXPLAIN 估算，不是已执行行数。分析器不会执行 INSERT。"
+
+[PGUpdateKeyColumnDescription]
+other = "UPDATE 赋值列 {{.Column}}，它是索引 {{.Index}} 的键。"
+
+[PGUpdateKeyColumnSummary]
+other = "请复核 HOT 资格、外键动作和 replica identity 影响。"
+
+[PGUpdateKeyColumnReason]
+other = "更新索引键可能阻止 HOT 更新并放大写入与锁工作。这不是死锁证明，也不生成改写。"
+
+[PGRowsRemovedByFilterDescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 在 {{.Loops}} 次循环中通过 Filter 丢弃了约 {{.Removed}} 行。"
+[PGRowsRemovedByFilterSummary]
+other = "请复核残留过滤以及是否存在更有选择性的访问路径。"
+[PGRowsRemovedByFilterReason]
+other = "小表过滤会被忽略。这不能证明必须创建索引。"
+[PGJoinFilterDiscardsManyDescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 在 {{.Loops}} 次循环中通过 Join Filter 丢弃了约 {{.Removed}} 对候选行。"
+[PGJoinFilterDiscardsManySummary]
+other = "请复核连接键和 Join Filter 谓词。"
+[PGJoinFilterDiscardsManyReason]
+other = "外连接的 Rows Removed 字段不会被当作内连接丢弃。不生成连接改写。"
+[PGCTEScanHighLoopsDescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 执行了 {{.Loops}} 次循环，每次约 {{.Rows}} 行。"
+[PGCTEScanHighLoopsSummary]
+other = "请复核物化是有益缓存还是重复读取。"
+[PGCTEScanHighLoopsReason]
+other = "物化可能有益。该诊断只说明重复读取，并不表示必须内联 CTE。"
+[PGPartitionFanoutDescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 有 {{.Children}} 个子计划。"
+[PGPartitionFanoutSummary]
+other = "请复核分区裁剪、分区数量和规划成本。"
+[PGPartitionFanoutReason]
+other = "Append 子计划多并不自动意味着应该合并分区。"
+[PGGatherSingleNodeBottleneckDescription]
+other = "Gather 之后计划节点 {{.Path}} 的 {{.Node}} 在单进程中处理约 {{.Rows}} 行。"
+[PGGatherSingleNodeBottleneckSummary]
+other = "请复核排序或聚合是否可以保持并行安全。"
+[PGGatherSingleNodeBottleneckReason]
+other = "分析器不会修改 planner GUC。"
+[PGHighTempIODescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 报告了 {{.Blocks}} 个临时读写块。"
+[PGHighTempIOSummary]
+other = "请复核该节点的 sort/hash/materialize 内存压力。"
+[PGHighTempIOReason]
+other = "缓冲区计数是访问次数，不是唯一页数或耗时。"
+[PGHighSharedBufferReadsDescription]
+other = "计划节点 {{.Path}} 的 {{.Node}} 相对 {{.Rows}} 行输出访问了 {{.Blocks}} 个 shared/local 缓冲。"
+[PGHighSharedBufferReadsSummary]
+other = "请复核重复缓冲访问，尤其是 Nested Loop。"
+[PGHighSharedBufferReadsReason]
+other = "Nested Loop 会重复计数缓冲。这只是 I/O 代理，不是磁盘时间。"
+[PGTriggerExecutionOverheadDescription]
+other = "触发器 {{.Node}} 在 EXPLAIN ANALYZE 中累计约 {{.TimeMS}} 毫秒、{{.Calls}} 次调用。"
+[PGTriggerExecutionOverheadSummary]
+other = "请复核该语句的触发器工作。"
+[PGTriggerExecutionOverheadReason]
+other = "分析器只消费计划中的 Trigger 统计，不会执行触发器函数。"
+[PGDuplicateIndexDescription]
+other = "表 {{.Table}} 上的索引 {{.Left}} 与 {{.Right}} 具有相同的键、INCLUDE、谓词、opclass 和唯一性。"
+[PGDuplicateIndexSummary]
+other = "请复核这两个索引是否都为约束或工作负载所必需。"
+[PGDuplicateIndexReason]
+other = "不会只比较索引名。分析器不会删除索引。"
+[PGIndexCountExceedsDescription]
+other = "关系 {{.Table}} 有 {{.Count}} 个索引，超过阈值 {{.Maximum}}。"
+[PGIndexCountExceedsSummary]
+other = "请复核额外索引的写放大和存储成本。"
+[PGIndexCountExceedsReason]
+other = "约束索引和低写表需要单独复核。不会删除索引。"
+[PGIndexKeyCountExceedsDescription]
+other = "表 {{.Table}} 上的索引 {{.Index}} 有 {{.Keys}} 个键列和 {{.Includes}} 个 INCLUDE 列。"
+[PGIndexKeyCountExceedsSummary]
+other = "请复核索引元组宽度，以及 INCLUDE 列是否应留在键中。"
+[PGIndexKeyCountExceedsReason]
+other = "仍须遵守 PostgreSQL 硬限制。不会改写索引。"
+[PGNullableUniqueSemanticsDescription]
+other = "表 {{.Table}} 上的唯一索引 {{.Index}} 允许 {{.Column}} 出现多个 NULL。"
+[PGNullableUniqueSemanticsSummary]
+other = "请复核业务唯一性是否需要 NOT NULL 或 NULLS NOT DISTINCT。"
+[PGNullableUniqueSemanticsReason]
+other = "PostgreSQL 15+ 可使用 NULLS NOT DISTINCT。分析器不会添加 NOT NULL。"
+[PGReplicaIdentityFullCostDescription]
+other = "关系 {{.Table}} 使用 REPLICA IDENTITY FULL，估算约 {{.Rows}} 行。"
+[PGReplicaIdentityFullCostSummary]
+other = "请复核 WAL 与查找成本，或是否有可用的唯一 replica identity。"
+[PGReplicaIdentityFullCostReason]
+other = "没有合适唯一键时 FULL 可能是正确选择。不会修改 replica identity。"
+[PGPartitionCountExceedsDescription]
+other = "分区关系 {{.Table}} 有 {{.Count}} 个已盘点叶分区，超过 {{.Maximum}}。"
+[PGPartitionCountExceedsSummary]
+other = "请复核规划时间、裁剪和分区管理成本。"
+[PGPartitionCountExceedsReason]
+other = "该计数来自 catalog inventory，不是脱离版本的硬限制。"
+[PGDefaultPartitionGrowthDescription]
+other = "默认分区 {{.Partition}} 属于父表 {{.Table}}，父表估算约 {{.Rows}} 行。"
+[PGDefaultPartitionGrowthSummary]
+other = "请复核落入默认分区的意外值以及后续 ATTACH 成本。"
+[PGDefaultPartitionGrowthReason]
+other = "默认分区本身不是错误。"
+[PGIdentityRangeTooSmallDescription]
+other = "表 {{.Table}} 的 identity/序列列 {{.Column}} 使用 {{.Type}}，关系估算约 {{.Rows}} 行。"
+[PGIdentityRangeTooSmallSummary]
+other = "请按增长复核该类型的剩余容量。"
+[PGIdentityRangeTooSmallReason]
+other = "在缺少 sequence last_value 时用关系行数作为容量代理。类型本身不是错误。"
+[PGQuotedMixedCaseIdentifierDescription]
+other = "带引号标识符 {{.Name}} 将永久大小写敏感。"
+[PGQuotedMixedCaseIdentifierSummary]
+other = "请复核是否使用未引用的小写名称更清晰。"
+[PGQuotedMixedCaseIdentifierReason]
+other = "PostgreSQL 会把未引用标识符折叠为小写。不会重命名公开对象。"
+[PGIdentifierTooLongDescription]
+other = "标识符 {{.Name}} 为 {{.Bytes}} 字节，超过 PostgreSQL {{.Maximum}} 字节限制。"
+[PGIdentifierTooLongSummary]
+other = "请缩短名称以避免截断冲突。"
+[PGIdentifierTooLongReason]
+other = "除非服务器报告其他 max_identifier_length，默认限制为 63 字节。"
+[PGTimeWithTimeZoneDescription]
+other = "该语句使用 time with time zone（timetz）。"
+[PGTimeWithTimeZoneSummary]
+other = "请复核业务时钟是否更适合 date 加 time，或 timestamptz。"
+[PGTimeWithTimeZoneReason]
+other = "PostgreSQL 文档认为 timetz 用途有限。不会改写类型。"
+[PGMoneyTypeDescription]
+other = "该语句使用依赖 locale 的 money 类型。"
+[PGMoneyTypeSummary]
+other = "请复核 lc_monetary、精度，以及是否应使用 numeric。"
+[PGMoneyTypeReason]
+other = "不会自动把 money 转成 numeric。"
+
+[PGDDLOnLargeRelationDescription]
+other = "对 {{.Table}} 的 DDL 作用于估算 {{.Rows}} 行的关系。"
+[PGRenameColumnDescription]
+other = "重命名 {{.Table}} 的列 {{.Column}} 可能破坏应用 SQL 和外部依赖。"
+[PGRenameTableDescription]
+other = "重命名 {{.Table}} 可能破坏应用 SQL 和外部依赖。"
+[PGTableWithoutPrimaryKeyDescription]
+other = "表 {{.Table}} 创建时没有主键。"
+[PGPrimaryKeyTooWideDescription]
+other = "表 {{.Table}} 的主键有 {{.Columns}} 列。"
+[PGCreateIndexNotConcurrentlyDescription]
+other = "大表 {{.Table}} 上的 CREATE INDEX 未使用 CONCURRENTLY。"
+[PGUniqueConstraintBlockingBuildDescription]
+other = "大表 {{.Table}} 上的唯一索引构建会阻塞。"
+[PGIndexKeyCountExceedsDDLDescription]
+other = "表 {{.Table}} 上的索引有 {{.Keys}} 个键列和 {{.Includes}} 个 INCLUDE 列。"
+[PGDropIndexNotConcurrentlyDescription]
+other = "繁忙表 {{.Table}} 上的 DROP INDEX 未使用 CONCURRENTLY。"
+[PGReindexNotConcurrentlyDescription]
+other = "对 {{.Table}} 的 REINDEX 未使用 CONCURRENTLY。"
+[PGRefreshMatviewBlockingDescription]
+other = "REFRESH MATERIALIZED VIEW {{.Table}} 未使用 CONCURRENTLY。"
+[PGClusterBlockingDescription]
+other = "对 {{.Table}} 执行 CLUSTER 会重写表并取得强锁。"
+[PGDomainConstraintBlockingDescription]
+other = "添加 domain 约束可能验证所有使用该 domain 的列。"
+[PGAddVolatileDefaultRewriteDescription]
+other = "向 {{.Table}} 添加带 VOLATILE default 的列 {{.Column}} 会重写现有行。"
+[PGAddGeneratedStoredRewriteDescription]
+other = "向 {{.Table}} 添加 stored generated 列 {{.Column}} 可能重写表。"
+[PGSetNotNullBlockingDescription]
+other = "对大表 {{.Table}}.{{.Column}} 执行 SET NOT NULL 会扫描表。"
+[PGConstraintMissingNotValidDescription]
+other = "在大表 {{.Table}} 上添加 CHECK 或 FOREIGN KEY 未使用 NOT VALID。"
+[PGDetachPartitionNotConcurrentlyDescription]
+other = "{{.Table}} 的 DETACH PARTITION 未使用 CONCURRENTLY。"
+[PGAttachPartitionWithoutBoundCheckDescription]
+other = "{{.Table}} 的 ATTACH PARTITION 前应有可证明的边界 CHECK。"
+[PGSetTablespaceRewriteDescription]
+other = "{{.Table}} 的 SET TABLESPACE 会重写文件并可能加锁。"
+[PGRLSOwnerBypassDescription]
+other = "{{.Table}} 启用了行安全但未 FORCE，owner 仍可绕过 RLS。"
+[PGForeignKeyActionRiskDescription]
+other = "{{.Table}} 上的外键使用 {{.Action}}，可能传播写入和锁。"
+[PGForeignKeyWithoutChildIndexDescription]
+other = "{{.Table}} 上的外键未证明引用列有匹配索引。"
+[PGGrantToPublicDescription]
+other = "向 PUBLIC 授予 {{.Privilege}}。"
+[PGPublicExecuteSecurityDefinerDescription]
+other = "SECURITY DEFINER 函数 {{.Function}} 创建时默认向 PUBLIC 开放 EXECUTE。"
+[PGTimeWithTimeZoneDDLDescription]
+other = "该 DDL 使用 time with time zone（timetz）。"
+[PGMoneyTypeDDLDescription]
+other = "该 DDL 使用依赖 locale 的 money 类型。"
+[PGTransactionNestingDescription]
+other = "迁移脚本在已有事务未结束时再次开启事务。"
+[PGMigrationTimeoutMissingDescription]
+other = "迁移批次未设置 lock_timeout 或 statement_timeout。"
+[PGValidateConstraintRequiredDescription]
+other = "约束 {{.Constraint}} 以 NOT VALID 添加后没有后续 VALIDATE CONSTRAINT。"

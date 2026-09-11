@@ -44,6 +44,14 @@ type RuntimeStats struct {
 	PlanRows                  NativeValue[float64]
 	Strategy                  NativeValue[string]
 	InnerUnique               NativeValue[bool]
+	RowsRemovedByJoinFilter   NativeValue[float64]
+	HeapFetches               NativeValue[uint64]
+	WorkersPlanned            NativeValue[uint64]
+	WorkersLaunched           NativeValue[uint64]
+	SharedHitBlocks           NativeValue[uint64]
+	SharedReadBlocks          NativeValue[uint64]
+	LocalHitBlocks            NativeValue[uint64]
+	LocalReadBlocks           NativeValue[uint64]
 }
 
 // Executed reports whether valid, positive Actual Loops prove node execution.
@@ -79,6 +87,14 @@ func (node *PlanNode) Runtime() RuntimeStats {
 		PlanRows:                  nativeValue[float64](attrs, "Plan Rows"),
 		Strategy:                  nativeValue[string](attrs, "Strategy"),
 		InnerUnique:               nativeValue[bool](attrs, "Inner Unique"),
+		RowsRemovedByJoinFilter:   nativeValue[float64](attrs, "Rows Removed by Join Filter"),
+		HeapFetches:               nativeValue[uint64](attrs, "Heap Fetches"),
+		WorkersPlanned:            nativeValue[uint64](attrs, "Workers Planned"),
+		WorkersLaunched:           nativeValue[uint64](attrs, "Workers Launched"),
+		SharedHitBlocks:           nativeValue[uint64](attrs, "Shared Hit Blocks"),
+		SharedReadBlocks:          nativeValue[uint64](attrs, "Shared Read Blocks"),
+		LocalHitBlocks:            nativeValue[uint64](attrs, "Local Hit Blocks"),
+		LocalReadBlocks:           nativeValue[uint64](attrs, "Local Read Blocks"),
 	}
 }
 

@@ -14,6 +14,14 @@ func TestCriticalDDLRulesStayOutOfQueryRegistryAndCoverDedicatedEntry(t *testing
 	want := []string{
 		"PG.TRUNCATE_STATEMENT", "PG.DROP_COLUMN", "PG.DROP_TABLE",
 		"PG.DROP_DATABASE", "PG.ALTER_COLUMN_TYPE", "PG.DROP_CONSTRAINT",
+		"PG.COPY_SERVER_FILE", "PG.COPY_PROGRAM", "PG.VACUUM_FULL_LOCK",
+		"PG.SET_LOGGED_UNLOGGED_REWRITE", "PG.TRUNCATE_CASCADE", "PG.DROP_CASCADE",
+		"PG.PARTITIONED_INDEX_CONCURRENTLY", "PG.REFRESH_MATVIEW_CONCURRENTLY_INVALID",
+		"PG.EXPRESSION_INDEX_VOLATILITY", "PG.INDEX_TUPLE_TOO_WIDE",
+		"PG.PARTITION_KEY_MISSING_FROM_UNIQUE", "PG.CREATE_EXTENSION_TRUST_BOUNDARY",
+		"PG.SECURITY_DEFINER_UNSAFE_SEARCH_PATH", "PG.UNLOGGED_DURABILITY",
+		"PG.CONCURRENT_INDEX_IN_TRANSACTION", "PG.TRANSACTION_LEFT_OPEN",
+		"PG.ENUM_VALUE_USED_BEFORE_COMMIT", "PG.RLS_ENABLED_WITHOUT_POLICY",
 	}
 	seen := map[string]bool{}
 	for _, rule := range NewDefaultRegistry().rules {
@@ -183,7 +191,7 @@ func TestCriticalDDLTruncateOnlyAndCascadeFragments(t *testing.T) {
 	english := findIssueByRule(AnalyzeCriticalDDL(only, nil, "en", catalog), "PG.TRUNCATE_STATEMENT")
 	chinese := findIssueByRule(AnalyzeCriticalDDL(only, nil, "zh-CN", catalog), "PG.TRUNCATE_STATEMENT")
 	if english == nil || chinese == nil || english.Description == chinese.Description {
-		t.Fatalf("ONLY truncate English=%q Chinese=%q", english, chinese)
+		t.Fatalf("ONLY truncate English=%q Chinese=%q", english.Description, chinese.Description)
 	}
 	if !strings.Contains(english.Description, "ONLY") || !strings.Contains(chinese.Description, "ONLY") {
 		t.Fatalf("inheritance/ONLY scope missing: English=%q Chinese=%q", english.Description, chinese.Description)
@@ -204,7 +212,7 @@ func TestCriticalDDLTruncateOnlyAndCascadeFragments(t *testing.T) {
 	enCascade := findIssueByRule(AnalyzeCriticalDDL(cascaded, nil, "en", catalog), "PG.TRUNCATE_STATEMENT")
 	zhCascade := findIssueByRule(AnalyzeCriticalDDL(cascaded, nil, "zh-CN", catalog), "PG.TRUNCATE_STATEMENT")
 	if enCascade == nil || zhCascade == nil || enCascade.Description == zhCascade.Description {
-		t.Fatalf("CASCADE truncate English=%q Chinese=%q", enCascade, zhCascade)
+		t.Fatalf("CASCADE truncate English=%q Chinese=%q", enCascade.Description, zhCascade.Description)
 	}
 	if !strings.Contains(enCascade.Description, "explicitly uses CASCADE") {
 		t.Fatalf("English cascade fragment missing: %q", enCascade.Description)

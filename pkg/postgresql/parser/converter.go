@@ -59,6 +59,7 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 		collectQueryExpressionReview(statement, message, queryBlockID)
 		collectQueryJoinReview(statement, message, queryBlockID)
 		collectQueryGroupingReview(statement, message, queryBlockID)
+		collectQueryDMLReview(statement, message, queryBlockID)
 		switch node := message.Interface().(type) {
 		case *pgquery.RangeVar:
 			relation := convertRangeVar(sql, node)
@@ -114,6 +115,8 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			statement.SelectClauses = append(statement.SelectClauses, SelectClause{
 				QueryBlockID: queryBlockID, Distinct: len(node.GetDistinctClause()) > 0,
 				DistinctOn: hasDistinctOn(node.GetDistinctClause()), HasOrderBy: len(node.GetSortClause()) > 0,
+				DistinctOnFingerprints: distinctOnFingerprints(sql, node.GetDistinctClause()),
+				OrderByFingerprints:    orderByFingerprints(sql, node.GetSortClause()),
 			})
 			if operation := convertSetOperation(node, queryBlockID); operation.Operation != "" {
 				statement.SetOperations = append(statement.SetOperations, operation)

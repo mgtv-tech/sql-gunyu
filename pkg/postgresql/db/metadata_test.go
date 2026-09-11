@@ -62,6 +62,9 @@ func TestCollectorDecodesOfflineCatalogRows(t *testing.T) {
 			AddRow(42, 42, "public", "orders", 41, "r", "created_at", "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')").
 			AddRow(42, 43, "public", "orders_2026_01", 42, "", "", "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')"),
 	)
+	mock.ExpectQuery(regexp.QuoteMeta(publicationsSQL)).WithArgs(oids).WillReturnRows(
+		sqlmock.NewRows([]string{"oid", "relreplident", "publications"}).AddRow(42, "d", `[]`),
+	)
 
 	collector := NewCollector(database)
 	got, err := collector.Collect(context.Background(), []uint32{42}, MetadataStats)

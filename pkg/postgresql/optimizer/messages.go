@@ -444,6 +444,24 @@ var (
 	distinctOnWithoutOrderReasonMessage = &goi18n.Message{
 		ID: "PGDistinctOnWithoutOrderReason", Other: "The auditor cannot infer the desired row or tie breakers, so it reports the nondeterminism without rendering SQL.",
 	}
+	distinctOnOrderMismatchDescriptionMessage = &goi18n.Message{
+		ID: "PGDistinctOnOrderMismatchDescription", Other: "DISTINCT ON expressions do not match the leftmost ORDER BY expressions, so PostgreSQL will reject the statement or keep an unintended peer row.",
+	}
+	distinctOnOrderMismatchSummaryMessage = &goi18n.Message{
+		ID: "PGDistinctOnOrderMismatchSummary", Other: "Make the leading ORDER BY expressions identical to DISTINCT ON, then add tie-breakers.",
+	}
+	distinctOnOrderMismatchReasonMessage = &goi18n.Message{
+		ID: "PGDistinctOnOrderMismatchReason", Other: "The auditor does not infer a replacement ORDER BY list because the intended retained row is not in the SQL text.",
+	}
+	invalidIndexDescriptionMessage = &goi18n.Message{
+		ID: "PGInvalidIndexDescription", Other: "Index {{.Index}} on {{.Table}} is invalid or not ready, often after a failed CREATE INDEX CONCURRENTLY. Recovery depends on indisvalid/indisready and constraint ownership; the analyzer does not drop or rebuild it.",
+	}
+	invalidIndexSummaryMessage = &goi18n.Message{
+		ID: "PGInvalidIndexSummary", Other: "Inspect pg_index for this index and rebuild or drop it outside the audited statement.",
+	}
+	invalidIndexReasonMessage = &goi18n.Message{
+		ID: "PGInvalidIndexReason", Other: "An invalid index is catalog evidence, not a rewrite. Automatic DROP INDEX would change availability and constraint backing.",
+	}
 	sameColumnComparisonDescriptionMessage = &goi18n.Message{
 		ID: "PGSameColumnComparisonDescription", Other: "A predicate compares the same column reference to itself with {{.Operator}}.",
 	}

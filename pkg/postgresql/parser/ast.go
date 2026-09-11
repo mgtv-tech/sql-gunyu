@@ -302,10 +302,12 @@ type JoinClause struct {
 
 // SelectClause retains query-block-level DISTINCT and ordering facts.
 type SelectClause struct {
-	QueryBlockID int
-	Distinct     bool
-	DistinctOn   bool
-	HasOrderBy   bool
+	QueryBlockID           int
+	Distinct               bool
+	DistinctOn             bool
+	HasOrderBy             bool
+	DistinctOnFingerprints []string
+	OrderByFingerprints    []string
 }
 
 // LimitClause retains one PostgreSQL LIMIT/OFFSET or FETCH clause without
@@ -382,6 +384,8 @@ type Statement struct {
 	QueryJoinFacts []QueryJoinFact
 	// QueryGroupingFacts retains scoped GROUP BY and HAVING review evidence.
 	QueryGroupingFacts []QueryGroupingFact
+	// QueryDMLFacts retains window, LATERAL, ctid, and volatile-filter evidence.
+	QueryDMLFacts []QueryDMLFact
 	// FunctionCalls contains source-located function calls across all query blocks.
 	FunctionCalls []FunctionCall
 	// InsertTargetColumns preserves only explicitly supplied root INSERT names.

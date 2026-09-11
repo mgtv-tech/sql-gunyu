@@ -44,7 +44,7 @@ func TestAnalyzeDDLOfflineLanguageConfigAndNoActions(t *testing.T) {
 	}
 	zhIssue := findAnalyzeDDLIssue(chinese.Issues, "PG.DROP_TABLE")
 	if zhIssue == nil || zhIssue.Description == "" || zhIssue.Description == issue.Description {
-		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description, zhIssue)
+		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description, zhIssue.Description)
 	}
 
 	database, err := agent.AnalyzeDDL(ctx, `DROP DATABASE appdb`, analysis.WithLanguage("en"))
@@ -141,7 +141,7 @@ func TestAnalyzeDDLMixedAlterIsPartial(t *testing.T) {
 	}
 	t.Cleanup(agent.Close)
 	agent.connected = panicConnectedServices{}
-	result, err := agent.AnalyzeDDL(context.Background(), `ALTER TABLE accounts DROP COLUMN email, ADD COLUMN extra text`)
+	result, err := agent.AnalyzeDDL(context.Background(), `ALTER TABLE accounts DROP COLUMN email, ALTER COLUMN email SET STORAGE PLAIN`)
 	if err != nil {
 		t.Fatal(err)
 	}

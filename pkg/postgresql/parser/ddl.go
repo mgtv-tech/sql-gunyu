@@ -16,10 +16,56 @@ const (
 	DDLTruncate DDLKind = "TRUNCATE"
 	// DDLDropTable identifies DROP TABLE.
 	DDLDropTable DDLKind = "DROP_TABLE"
+	// DDLDrop identifies DROP of a non-table object, used for CASCADE review.
+	DDLDrop DDLKind = "DROP"
 	// DDLDropDatabase identifies DROP DATABASE.
 	DDLDropDatabase DDLKind = "DROP_DATABASE"
 	// DDLAlterTable identifies ALTER TABLE with a supported critical command.
 	DDLAlterTable DDLKind = "ALTER_TABLE"
+	// DDLCopy identifies COPY.
+	DDLCopy DDLKind = "COPY"
+	// DDLVacuum identifies VACUUM FULL.
+	DDLVacuum DDLKind = "VACUUM"
+	// DDLCreateIndex identifies CREATE INDEX.
+	DDLCreateIndex DDLKind = "CREATE_INDEX"
+	// DDLRefreshMatView identifies REFRESH MATERIALIZED VIEW.
+	DDLRefreshMatView DDLKind = "REFRESH_MATVIEW"
+	// DDLCreateTable identifies CREATE UNLOGGED TABLE.
+	DDLCreateTable DDLKind = "CREATE_TABLE"
+	// DDLCreateFunction identifies CREATE FUNCTION or PROCEDURE.
+	DDLCreateFunction DDLKind = "CREATE_FUNCTION"
+	// DDLCreateExtension identifies CREATE EXTENSION.
+	DDLCreateExtension DDLKind = "CREATE_EXTENSION"
+	// DDLBegin identifies BEGIN/START TRANSACTION.
+	DDLBegin DDLKind = "BEGIN"
+	// DDLCommit identifies COMMIT.
+	DDLCommit DDLKind = "COMMIT"
+	// DDLRollback identifies ROLLBACK.
+	DDLRollback DDLKind = "ROLLBACK"
+	// DDLSavepoint identifies SAVEPOINT or RELEASE/ROLLBACK TO SAVEPOINT.
+	DDLSavepoint DDLKind = "SAVEPOINT"
+	// DDLAlterEnum identifies ALTER TYPE ... ADD VALUE.
+	DDLAlterEnum DDLKind = "ALTER_ENUM"
+	// DDLCreatePolicy identifies CREATE POLICY.
+	DDLCreatePolicy DDLKind = "CREATE_POLICY"
+	// DDLReindex identifies REINDEX.
+	DDLReindex DDLKind = "REINDEX"
+	// DDLDropIndex identifies DROP INDEX.
+	DDLDropIndex DDLKind = "DROP_INDEX"
+	// DDLOther retains a batch statement that is not a modeled governance root.
+	DDLOther DDLKind = "OTHER"
+	// DDLRename identifies ALTER ... RENAME.
+	DDLRename DDLKind = "RENAME"
+	// DDLCluster identifies CLUSTER.
+	DDLCluster DDLKind = "CLUSTER"
+	// DDLGrant identifies GRANT.
+	DDLGrant DDLKind = "GRANT"
+	// DDLVariableSet identifies SET.
+	DDLVariableSet DDLKind = "VARIABLE_SET"
+	// DDLCreateDomain identifies CREATE DOMAIN.
+	DDLCreateDomain DDLKind = "CREATE_DOMAIN"
+	// DDLAlterDomain identifies ALTER DOMAIN.
+	DDLAlterDomain DDLKind = "ALTER_DOMAIN"
 )
 
 // DDLCommandKind identifies a supported destructive ALTER TABLE subcommand.
@@ -32,6 +78,32 @@ const (
 	DDLAlterColumnType DDLCommandKind = "ALTER_COLUMN_TYPE"
 	// DDLDropConstraint identifies DROP CONSTRAINT and DROP NOT NULL.
 	DDLDropConstraint DDLCommandKind = "DROP_CONSTRAINT"
+	// DDLSetLogged identifies ALTER TABLE SET LOGGED.
+	DDLSetLogged DDLCommandKind = "SET_LOGGED"
+	// DDLSetUnlogged identifies ALTER TABLE SET UNLOGGED.
+	DDLSetUnlogged DDLCommandKind = "SET_UNLOGGED"
+	// DDLAddUniqueConstraint identifies ADD PRIMARY KEY or UNIQUE.
+	DDLAddUniqueConstraint DDLCommandKind = "ADD_UNIQUE_CONSTRAINT"
+	// DDLEnableRowSecurity identifies ALTER TABLE ENABLE ROW LEVEL SECURITY.
+	DDLEnableRowSecurity DDLCommandKind = "ENABLE_ROW_SECURITY"
+	// DDLAddColumn identifies ALTER TABLE ADD COLUMN.
+	DDLAddColumn DDLCommandKind = "ADD_COLUMN"
+	// DDLSetNotNull identifies ALTER TABLE SET NOT NULL.
+	DDLSetNotNull DDLCommandKind = "SET_NOT_NULL"
+	// DDLAddCheck identifies ADD CHECK.
+	DDLAddCheck DDLCommandKind = "ADD_CHECK"
+	// DDLAddForeignKey identifies ADD FOREIGN KEY.
+	DDLAddForeignKey DDLCommandKind = "ADD_FOREIGN_KEY"
+	// DDLAttachPartition identifies ATTACH PARTITION.
+	DDLAttachPartition DDLCommandKind = "ATTACH_PARTITION"
+	// DDLDetachPartition identifies DETACH PARTITION.
+	DDLDetachPartition DDLCommandKind = "DETACH_PARTITION"
+	// DDLValidateConstraint identifies VALIDATE CONSTRAINT.
+	DDLValidateConstraint DDLCommandKind = "VALIDATE_CONSTRAINT"
+	// DDLSetTableSpace identifies SET TABLESPACE.
+	DDLSetTableSpace DDLCommandKind = "SET_TABLESPACE"
+	// DDLForceRowSecurity identifies FORCE ROW LEVEL SECURITY.
+	DDLForceRowSecurity DDLCommandKind = "FORCE_ROW_SECURITY"
 )
 
 // DDLCommand is source-derived evidence for one destructive ALTER TABLE
@@ -48,22 +120,56 @@ type DDLCommand struct {
 	HasUsing        bool
 	Cascade         bool
 	MissingOK       bool
+	SkipValidation  bool
+	VolatileDefault bool
+	GeneratedStored bool
+	Concurrent      bool
+	FKDeleteAction  string
+	FKUpdateAction  string
 	Location        Location
 }
 
 // DDLStatement is a PostgreSQL-owned semantic summary of one destructive DDL
 // statement. It never contains an executable rewrite.
 type DDLStatement struct {
-	SQL              string
-	Kind             DDLKind
-	Location         Location
-	Relations        []RelationRef
-	Objects          []Identifier
-	ObjectLocations  []Location
-	Commands         []DDLCommand
-	UnsupportedNodes []string
-	Cascade          bool
-	MissingOK        bool
+	SQL                   string
+	Kind                  DDLKind
+	Location              Location
+	Relations             []RelationRef
+	Objects               []Identifier
+	ObjectLocations       []Location
+	Commands              []DDLCommand
+	UnsupportedNodes      []string
+	Cascade               bool
+	MissingOK             bool
+	Concurrent            bool
+	Unique                bool
+	Primary               bool
+	Unlogged              bool
+	VacuumFull            bool
+	CopyProgram           bool
+	CopyStdIO             bool
+	SecurityDefiner       bool
+	SearchPathSet         bool
+	IndexAccessMethod     string
+	IndexColumns          []Identifier
+	IndexIncludeColumns   []Identifier
+	IndexHasExpression    bool
+	VolatileFunctionNames []string
+	ExtensionSchema       Identifier
+	FunctionName          Identifier
+	EnumType              Identifier
+	EnumValue             string
+	PolicyName            Identifier
+	StringLiterals        []string
+	HasPrimaryKey         bool
+	PrimaryKeyColumns     int
+	LockTimeoutSet        bool
+	StatementTimeoutSet   bool
+	GrantPublic           bool
+	GrantPrivilege        string
+	Cluster               bool
+	DomainConstraint      bool
 }
 
 // ParseDDL accepts exactly one destructive PostgreSQL DDL statement and
@@ -77,7 +183,10 @@ func ParseDDL(sql string) (*DDLStatement, error) {
 	if len(tree.GetStmts()) != 1 {
 		return nil, &MultipleStatementsError{Count: len(tree.GetStmts())}
 	}
-	raw := tree.GetStmts()[0]
+	return parseOneDDL(sql, tree.GetStmts()[0])
+}
+
+func parseOneDDL(sql string, raw *pgquery.RawStmt) (*DDLStatement, error) {
 	if raw == nil || raw.GetStmt() == nil {
 		return nil, &UnsupportedStatementError{NodeType: "EMPTY"}
 	}
@@ -103,6 +212,32 @@ func ParseDDL(sql string) (*DDLStatement, error) {
 		if len(result.Commands) == 0 {
 			return nil, &UnsupportedStatementError{NodeType: "AlterTableStmt without a supported critical subcommand"}
 		}
+	case root.GetCopyStmt() != nil:
+		convertCopyDDL(result, root.GetCopyStmt())
+	case root.GetVacuumStmt() != nil:
+		if !convertVacuumDDL(result, root.GetVacuumStmt()) {
+			return nil, &UnsupportedStatementError{NodeType: "VacuumStmt without FULL"}
+		}
+	case root.GetIndexStmt() != nil:
+		convertCreateIndexDDL(result, root.GetIndexStmt())
+	case root.GetRefreshMatViewStmt() != nil:
+		convertRefreshMatViewDDL(result, root.GetRefreshMatViewStmt())
+	case root.GetCreateStmt() != nil:
+		convertCreateTableDDL(result, root.GetCreateStmt())
+	case root.GetCreateFunctionStmt() != nil:
+		convertCreateFunctionDDL(result, root.GetCreateFunctionStmt())
+	case root.GetCreateExtensionStmt() != nil:
+		convertCreateExtensionDDL(result, root.GetCreateExtensionStmt())
+	case root.GetRenameStmt() != nil:
+		convertRenameDDL(result, root.GetRenameStmt())
+	case root.GetClusterStmt() != nil:
+		convertClusterDDL(result, root.GetClusterStmt())
+	case root.GetGrantStmt() != nil:
+		convertGrantDDL(result, root.GetGrantStmt())
+	case root.GetVariableSetStmt() != nil:
+		convertVariableSetDDL(result, root.GetVariableSetStmt())
+	case root.GetCreateDomainStmt() != nil:
+		convertCreateDomainDDL(result, root.GetCreateDomainStmt())
 	default:
 		return nil, &UnsupportedStatementError{NodeType: rootNodeType(root)}
 	}
@@ -130,27 +265,44 @@ func convertDropDDL(result *DDLStatement, node *pgquery.DropStmt) bool {
 	switch node.GetRemoveType() {
 	case pgquery.ObjectType_OBJECT_TABLE:
 		result.Kind = DDLDropTable
-		cursor := result.Location.StartOffset
-		for _, object := range node.GetObjects() {
-			parts := objectNameParts(object)
-			if len(parts) == 0 {
-				continue
-			}
-			identifiers, location, next := locateDDLName(result.SQL, parts, cursor)
-			cursor = next
-			relation := RelationRef{Location: location}
-			if len(parts) > 2 {
-				relation.Catalog = identifiers[len(identifiers)-3]
-			}
-			if len(parts) > 1 {
-				relation.Schema = identifiers[len(identifiers)-2]
-			}
-			relation.Name = identifiers[len(identifiers)-1]
-			result.Relations = append(result.Relations, relation)
+		appendDropRelations(result, node)
+		return true
+	case pgquery.ObjectType_OBJECT_INDEX:
+		result.Kind = DDLDropIndex
+		result.Concurrent = node.GetConcurrent()
+		appendDropRelations(result, node)
+		return true
+	case pgquery.ObjectType_OBJECT_VIEW, pgquery.ObjectType_OBJECT_MATVIEW,
+		pgquery.ObjectType_OBJECT_SCHEMA, pgquery.ObjectType_OBJECT_SEQUENCE, pgquery.ObjectType_OBJECT_TYPE:
+		if !result.Cascade {
+			return false
 		}
+		result.Kind = DDLDrop
+		appendDropRelations(result, node)
 		return true
 	default:
 		return false
+	}
+}
+
+func appendDropRelations(result *DDLStatement, node *pgquery.DropStmt) {
+	cursor := result.Location.StartOffset
+	for _, object := range node.GetObjects() {
+		parts := objectNameParts(object)
+		if len(parts) == 0 {
+			continue
+		}
+		identifiers, location, next := locateDDLName(result.SQL, parts, cursor)
+		cursor = next
+		relation := RelationRef{Location: location}
+		if len(parts) > 2 {
+			relation.Catalog = identifiers[len(identifiers)-3]
+		}
+		if len(parts) > 1 {
+			relation.Schema = identifiers[len(identifiers)-2]
+		}
+		relation.Name = identifiers[len(identifiers)-1]
+		result.Relations = append(result.Relations, relation)
 	}
 }
 
@@ -209,6 +361,36 @@ func convertAlterTableDDL(result *DDLStatement, node *pgquery.AlterTableStmt) {
 		case pgquery.AlterTableType_AT_DropConstraint:
 			converted.Kind = DDLDropConstraint
 			converted.Constraint, converted.Location = locateDDLIdentifierInRange(result.SQL, command.GetName(), commandScope)
+		case pgquery.AlterTableType_AT_SetLogged:
+			converted.Kind = DDLSetLogged
+		case pgquery.AlterTableType_AT_SetUnLogged:
+			converted.Kind = DDLSetUnlogged
+			result.Unlogged = true
+		case pgquery.AlterTableType_AT_AddConstraint:
+			if !convertAddConstraint(result, &converted, command.GetDef()) {
+				result.UnsupportedNodes = append(result.UnsupportedNodes, command.GetSubtype().String())
+				continue
+			}
+		case pgquery.AlterTableType_AT_EnableRowSecurity:
+			converted.Kind = DDLEnableRowSecurity
+		case pgquery.AlterTableType_AT_ForceRowSecurity:
+			converted.Kind = DDLForceRowSecurity
+		case pgquery.AlterTableType_AT_AddColumn:
+			converted.Kind = DDLAddColumn
+			applyAddColumnDetails(result, &converted, command.GetDef())
+		case pgquery.AlterTableType_AT_SetNotNull:
+			converted.Kind = DDLSetNotNull
+			converted.Column, converted.Location = locateDDLIdentifierInRange(result.SQL, command.GetName(), commandScope)
+		case pgquery.AlterTableType_AT_ValidateConstraint:
+			converted.Kind = DDLValidateConstraint
+			converted.Constraint, converted.Location = locateDDLIdentifierInRange(result.SQL, command.GetName(), commandScope)
+		case pgquery.AlterTableType_AT_AttachPartition:
+			converted.Kind = DDLAttachPartition
+		case pgquery.AlterTableType_AT_DetachPartition, pgquery.AlterTableType_AT_DetachPartitionFinalize:
+			converted.Kind = DDLDetachPartition
+			converted.Concurrent = command.GetSubtype() == pgquery.AlterTableType_AT_DetachPartitionFinalize || strings.Contains(strings.ToUpper(result.SQL), "CONCURRENTLY")
+		case pgquery.AlterTableType_AT_SetTableSpace:
+			converted.Kind = DDLSetTableSpace
 		default:
 			result.UnsupportedNodes = append(result.UnsupportedNodes, command.GetSubtype().String())
 			continue

@@ -134,6 +134,9 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 		insertSelectRule{},
 		selectDistinctRule{},
 		distinctOnWithoutOrderRule{},
+		distinctOnOrderMismatchRule{},
+		invalidIndexRule{},
+		replicaIdentityMissingRule{},
 		sameColumnComparisonRule{},
 		subqueryCountExceedsRule{maximumCount: 10},
 		subqueryDepthExceedsRule{maximumDepth: 3},
@@ -170,6 +173,10 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 	rules = append(rules, QueryJoinRules()...)
 	rules = append(rules, QueryGroupingRules()...)
 	rules = append(rules, QueryAccessRules()...)
+	rules = append(rules, QueryDMLRules()...)
+	rules = append(rules, extraRuntimeWarningRules()...)
+	rules = append(rules, catalogWarningRules()...)
+	rules = append(rules, identifierWarningRules()...)
 	return NewRegistry(rules...)
 }
 

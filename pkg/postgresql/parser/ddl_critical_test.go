@@ -61,15 +61,10 @@ func TestParseDDLDropNotNullIsDropConstraint(t *testing.T) {
 func TestParseDDLRejectsAlterViewAndNoncriticalRoots(t *testing.T) {
 	for _, sql := range []string{
 		`ALTER VIEW reports ALTER COLUMN total SET DEFAULT 0`,
-		`ALTER VIEW reports RENAME TO report_rows`,
-		`ALTER TABLE accounts ADD COLUMN email text`,
-		`ALTER TABLE accounts RENAME COLUMN email TO addr`,
-		`ALTER TABLE accounts ALTER COLUMN email SET NOT NULL`,
-		`DROP INDEX accounts_email_idx`,
-		`CREATE TABLE accounts(id int)`,
 		`SELECT 1`,
 		`DELETE FROM accounts`,
 		`VACUUM accounts`,
+		`VACUUM (ANALYZE) accounts`,
 	} {
 		t.Run(sql, func(t *testing.T) {
 			_, err := ParseDDL(sql)
@@ -113,10 +108,13 @@ func TestParseDDLAlterKeepsCriticalCommandsAndSkipsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if statement.Kind != DDLAlterTable || len(statement.Commands) != 3 {
+	if statement.Kind != DDLAlterTable || len(statement.Commands) != 4 {
 		t.Fatalf("commands=%#v", statement.Commands)
 	}
-	dropColumn, alterType, dropConstraint := statement.Commands[0], statement.Commands[1], statement.Commands[2]
+	dropColumn, alterType, dropConstraint := statement.Commands[0], statement.Commands[2], statement.Commands[3]
+	if statement.Commands[1].Kind != DDLAddColumn || statement.Commands[1].Column.Value != "extra" {
+		t.Fatalf("add column=%#v", statement.Commands[1])
+	}
 	if dropColumn.Kind != DDLDropColumn || dropColumn.Column.Value != "email" || !dropColumn.MissingOK {
 		t.Fatalf("drop column=%#v", dropColumn)
 	}

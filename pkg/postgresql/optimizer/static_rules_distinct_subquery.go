@@ -148,6 +148,53 @@ func (distinctOnWithoutOrderRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 	return issues
 }
 
+type distinctOnOrderMismatchRule struct{}
+
+func (distinctOnOrderMismatchRule) Name() string { return "PG.DISTINCT_ON_ORDER_MISMATCH" }
+func (distinctOnOrderMismatchRule) SubRules() []string {
+	return []string{"PG.DISTINCT_ON_ORDER_MISMATCH.ALIGN_ORDER"}
+}
+func (distinctOnOrderMismatchRule) Requirements() Requirement { return RequiresAST }
+func (distinctOnOrderMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
+	if ctx == nil || ctx.Statement == nil {
+		return nil
+	}
+	issues := make([]*analysis.Issue, 0)
+	for _, clause := range ctx.Statement.SelectClauses {
+		if !clause.DistinctOn || !clause.HasOrderBy || len(clause.DistinctOnFingerprints) == 0 {
+			continue
+		}
+		if distinctOnOrderMatches(clause.DistinctOnFingerprints, clause.OrderByFingerprints) {
+			continue
+		}
+		schema, table := relationForQueryBlock(ctx.Statement, clause.QueryBlockID)
+		issues = append(issues, &analysis.Issue{
+			Rule: "PG.DISTINCT_ON_ORDER_MISMATCH", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
+			Type: "DISTINCT_ON_ORDER_MISMATCH", Severity: analysis.SeverityCritical, Clause: "DISTINCT_ON",
+			Schema: schema, Table: table, Location: analysisLocation(ctx.Statement.Location),
+			Description: localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchDescriptionMessage, nil),
+			Suggestions: []*analysis.Suggestion{{
+				ID: "PG.DISTINCT_ON_ORDER_MISMATCH.ALIGN_ORDER", Type: analysis.SuggestionRewrite,
+				Summary: localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchSummaryMessage, nil),
+				Reason:  localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchReasonMessage, nil),
+			}},
+		})
+	}
+	return issues
+}
+
+func distinctOnOrderMatches(on, order []string) bool {
+	if len(order) < len(on) {
+		return false
+	}
+	for i, fingerprint := range on {
+		if fingerprint == "" || order[i] != fingerprint {
+			return false
+		}
+	}
+	return true
+}
+
 type sameColumnComparisonRule struct{}
 
 func (sameColumnComparisonRule) Name() string { return "PG.SAME_COLUMN_COMPARISON" }

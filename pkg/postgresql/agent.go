@@ -593,6 +593,88 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 	return result, nil
 }
 
+// AnalyzeDDLBatch reviews an ordered migration script. Analyze, AnalyzeStatic,
+// and AnalyzeDDL remain one-statement. The script is never executed or EXPLAINed.
+func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	batch, err := parser.ParseDDLBatch(sqlText)
+	if err != nil {
+		return nil, mapParserError(err)
+	}
+	language := agent.resolveLanguage(options...)
+	var messageCatalog *sqli18n.Catalog
+	if agent != nil {
+		messageCatalog = agent.catalog
+	}
+	var ddlCatalog *pgdb.DDLCatalog
+	var metadataDiagnostic *analysis.Diagnostic
+	requests := make([]pgdb.DDLRelationRequest, 0)
+	ordinal := 0
+	for _, statement := range batch.Statements {
+		if statement == nil || statement.Kind == parser.DDLDropDatabase {
+			continue
+		}
+		for _, relation := range statement.Relations {
+			requests = append(requests, pgdb.DDLRelationRequest{Ordinal: ordinal, Schema: relation.Schema.Value, Name: relation.Name.Value})
+			ordinal++
+		}
+	}
+	if agent != nil && len(requests) > 0 {
+		collector := agent.collectDDLCatalog
+		if collector == nil && agent.store != nil {
+			collector = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+				return pgdb.CollectDDLCatalog(ctx, agent.store.SQLDB(), requests, targetTypes)
+			}
+		}
+		if collector != nil {
+			ddlCatalog, err = collector(ctx, requests, nil)
+			if err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return nil, err
+				}
+			}
+			if err != nil || ddlCatalog == nil {
+				ddlCatalog = nil
+				metadataDiagnostic = &analysis.Diagnostic{
+					Code: analysis.DiagnosticMetadataUnavailable, Stage: analysis.StageMetadata, Feature: "ddl_catalog",
+					Message: pgoptimizer.CriticalDDLMetadataFailureDescription(messageCatalog, language),
+				}
+			}
+		}
+	}
+	result := &analysis.AnalyzeResult{
+		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete,
+		Issues: pgoptimizer.AnalyzeCriticalDDLBatch(batch, ddlCatalog, language, messageCatalog),
+	}
+	if metadataDiagnostic != nil {
+		result.Warnings = append(result.Warnings, *metadataDiagnostic)
+		result.Status = analysis.AnalysisStatusPartial
+	}
+	for _, statement := range batch.Statements {
+		for _, nodeType := range statement.UnsupportedNodes {
+			result.Unsupported = append(result.Unsupported, analysis.Diagnostic{
+				Code: analysis.DiagnosticUnknownASTNode, Stage: analysis.StageParse, Feature: nodeType,
+				Message: pgoptimizer.CriticalDDLUnsupportedDescription(messageCatalog, language, nodeType),
+			})
+		}
+	}
+	if len(result.Unsupported) > 0 {
+		result.Status = analysis.AnalysisStatusPartial
+	}
+	if agent != nil {
+		result.EngineVersion = agent.server.Raw
+		result.Profile = agent.VersionProfile()
+		result.Capabilities = agent.Capabilities()
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
 func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) string {
 	request := analysis.ResolveRequestOptions(options...)
 	if request.Language != "" {

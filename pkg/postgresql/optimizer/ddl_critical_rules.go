@@ -22,13 +22,22 @@ func AnalyzeCriticalDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog
 	switch statement.Kind {
 	case parser.DDLTruncate:
 		issues = append(issues, analyzeTruncateDDL(statement, catalog, language, messages)...)
+		issues = append(issues, analyzeTruncateCascade(statement, catalog, language, messages)...)
 	case parser.DDLDropTable:
 		issues = append(issues, analyzeDropTableDDL(statement, catalog, language, messages)...)
+		issues = append(issues, analyzeDropCascadeDDL(statement, catalog, language, messages)...)
 	case parser.DDLDropDatabase:
 		issues = append(issues, analyzeDropDatabaseDDL(statement, language, messages)...)
 	case parser.DDLAlterTable:
 		issues = append(issues, analyzeAlterTableDDL(statement, catalog, language, messages)...)
+		issues = append(issues, analyzeLoggedUnloggedCommands(statement, catalog, language, messages)...)
+		if hasEnableRowSecurity(statement) {
+			issues = append(issues, analyzeRLSEnabledWithoutPolicy(statement, catalog, language, messages)...)
+		}
+	default:
+		issues = append(issues, analyzeGovernanceDDL(statement, catalog, language, messages)...)
 	}
+	issues = append(issues, analyzeWarningDDL(statement, catalog, language, messages)...)
 	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
 	for _, issue := range issues {
 		issue.Suggestions = []*analysis.Suggestion{{

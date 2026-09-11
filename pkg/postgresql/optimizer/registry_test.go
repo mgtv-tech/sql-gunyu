@@ -61,8 +61,8 @@ func TestRegistryDeduplicatesAndSortsIndependentOfRegistrationOrder(t *testing.T
 
 func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 	registry := NewDefaultRegistry()
-	if registry == nil || len(registry.rules) != 107 {
-		t.Fatalf("default registry has %d rules, want 107", len(registry.rules))
+	if registry == nil || len(registry.rules) != 141 {
+		t.Fatalf("default registry has %d rules, want 141", len(registry.rules))
 	}
 	counts := map[Requirement]int{}
 	seen := make(map[string]struct{}, len(registry.rules))
@@ -76,7 +76,7 @@ func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 		seen[rule.Name()] = struct{}{}
 		counts[rule.Requirements()]++
 	}
-	if counts[RequiresAST] != 79 || counts[RequiresExplain] != 16 || counts[RequiresBoth] != 12 {
+	if counts[RequiresAST] != 100 || counts[RequiresExplain] != 24 || counts[RequiresBoth] != 17 {
 		t.Fatalf("requirement counts=%#v", counts)
 	}
 }
@@ -107,6 +107,11 @@ func TestAdditionalPlanRulesPositiveNegativeBoundaryAndTranslations(t *testing.T
 			name: "large CTE scan", rule: "PG.LARGE_CTE_SCAN",
 			positive: `{"Node Type":"CTE Scan","CTE Name":"recent","Alias":"recent","Plan Rows":1000,"Total Cost":200}`,
 			boundary: `{"Node Type":"CTE Scan","CTE Name":"recent","Alias":"recent","Plan Rows":999,"Total Cost":200}`,
+		},
+		{
+			name: "high nested loop", rule: "PG.HIGH_NESTED_LOOP",
+			positive: `{"Node Type":"Nested Loop","Plan Rows":10000,"Total Cost":800}`,
+			boundary: `{"Node Type":"Nested Loop","Plan Rows":9999,"Total Cost":800}`,
 		},
 	}
 	catalog, err := locale.NewCatalog()

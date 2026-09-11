@@ -47,6 +47,12 @@ func TestCollectDDLCatalogDecodesConstraintsColumnsAndDependencies(t *testing.T)
 		sqlmock.NewRows([]string{"conrelid", "oid", "conname", "contype", "columns", "backing_index", "dependent_objects", "dependencies"}).
 			AddRow(10, 99, "accounts_pkey", "p", `["id"]`, "accounts_pkey", 3, `["view reports"]`),
 	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlPartitionKeysSQL)).WithArgs(oids).WillReturnRows(
+		sqlmock.NewRows([]string{"partrelid", "keys"}),
+	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlRowSecurityPoliciesSQL)).WithArgs(oids).WillReturnRows(
+		sqlmock.NewRows([]string{"polrelid", "count"}),
+	)
 	mock.ExpectQuery(regexp.QuoteMeta(ddlRelationDependenciesSQL)).WithArgs(oids).WillReturnRows(
 		sqlmock.NewRows([]string{"oid", "dependencies", "descriptions"}).AddRow(10, 2, `["view reports"]`),
 	)
@@ -142,6 +148,12 @@ func TestCollectDDLCatalogResolvesQuotedTargetTypeAndBinaryCast(t *testing.T) {
 		sqlmock.NewRows([]string{"conrelid", "oid", "conname", "contype", "columns", "backing_index", "dependent_objects", "dependencies"}).
 			AddRow(10, 99, "accounts_pkey", "p", `["id"]`, "accounts_pkey", 1, `["index accounts_pkey"]`),
 	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlPartitionKeysSQL)).WithArgs("{10}").WillReturnRows(
+		sqlmock.NewRows([]string{"partrelid", "keys"}),
+	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlRowSecurityPoliciesSQL)).WithArgs("{10}").WillReturnRows(
+		sqlmock.NewRows([]string{"polrelid", "count"}),
+	)
 	mock.ExpectQuery(regexp.QuoteMeta(ddlRelationDependenciesSQL)).WithArgs("{10}").WillReturnRows(
 		sqlmock.NewRows([]string{"oid", "dependencies", "descriptions"}).AddRow(10, 0, `[]`),
 	)
@@ -214,6 +226,12 @@ func TestCollectDDLCatalogFansOutSameOIDToMultipleOrdinals(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(ddlConstraintsSQL)).WithArgs("{10}").WillReturnRows(
 		sqlmock.NewRows([]string{"conrelid", "oid", "conname", "contype", "columns", "backing_index", "dependent_objects", "dependencies"}).
 			AddRow(10, 99, "accounts_pkey", "p", `["id"]`, "accounts_pkey", 3, `["view reports"]`),
+	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlPartitionKeysSQL)).WithArgs("{10}").WillReturnRows(
+		sqlmock.NewRows([]string{"partrelid", "keys"}),
+	)
+	mock.ExpectQuery(regexp.QuoteMeta(ddlRowSecurityPoliciesSQL)).WithArgs("{10}").WillReturnRows(
+		sqlmock.NewRows([]string{"polrelid", "count"}),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(ddlRelationDependenciesSQL)).WithArgs("{10}").WillReturnRows(
 		sqlmock.NewRows([]string{"oid", "dependencies", "descriptions"}).AddRow(10, 2, `["view reports"]`),

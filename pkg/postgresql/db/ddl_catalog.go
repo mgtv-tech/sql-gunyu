@@ -65,6 +65,13 @@ type DDLRelation struct {
 	Dependencies     []string
 	Columns          []DDLColumn
 	Constraints      []DDLConstraint
+	Partitions       []Partition
+	// PartitionKeyColumns is set only when every partition key is a plain column.
+	PartitionKeyColumns []string
+	// PartitionKeyHasExpression is true when any partition key is an expression.
+	PartitionKeyHasExpression bool
+	// RowSecurityPolicies is the number of pg_policy rows visible for the relation.
+	RowSecurityPolicies int
 }
 
 // DDLCatalog contains nullable relation lookups. Missing request ordinals mean
@@ -108,7 +115,7 @@ const ddlRelationsSQL = `WITH requested AS (
 )
 SELECT ordinal, oid, nspname, relname, relkind::text, relpersistence::text, reltuples
 FROM candidates
-WHERE priority = 1 AND relkind IN ('r', 'p', 'f')
+WHERE priority = 1 AND relkind IN ('r', 'p', 'f', 'm')
 ORDER BY ordinal`
 
 const ddlColumnsSQL = `SELECT a.attrelid, a.attnum, a.attname, a.atttypid,
@@ -182,6 +189,15 @@ LEFT JOIN LATERAL (
 ) AS dep ON true
 ORDER BY requested.oid`
 
+const ddlPartitionKeysSQL = `SELECT p.partrelid,
+       COALESCE((SELECT json_agg(CASE WHEN k.attnum = 0 THEN '' ELSE COALESCE(a.attname, '') END ORDER BY k.ordinality)::text
+                   FROM unnest(p.partattrs) WITH ORDINALITY AS k(attnum, ordinality)
+                   LEFT JOIN pg_catalog.pg_attribute AS a
+                     ON a.attrelid = p.partrelid AND a.attnum = k.attnum), '[]')
+FROM pg_catalog.pg_partitioned_table AS p
+WHERE p.partrelid = ANY($1::oid[])
+ORDER BY p.partrelid`
+
 const ddlTargetTypesSQL = `WITH requested AS (
     SELECT type_name
     FROM pg_catalog.json_to_recordset($1::json) AS r(type_name text)
@@ -254,6 +270,12 @@ func CollectDDLCatalog(ctx context.Context, database *sql.DB, requests []DDLRela
 		return nil, err
 	}
 	if err := collectDDLConstraints(ctx, database, argument, byOID); err != nil {
+		return nil, err
+	}
+	if err := collectDDLPartitionKeys(ctx, database, argument, byOID); err != nil {
+		return nil, err
+	}
+	if err := collectDDLRowSecurityPolicies(ctx, database, argument, byOID); err != nil {
 		return nil, err
 	}
 	if err := collectDDLRelationDependencies(ctx, database, argument, byOID); err != nil {
@@ -400,6 +422,72 @@ func collectDDLConstraints(ctx context.Context, database *sql.DB, argument strin
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate PostgreSQL DDL constraints: %w", err)
+	}
+	return nil
+}
+
+func collectDDLPartitionKeys(ctx context.Context, database *sql.DB, argument string, relations map[uint32][]*DDLRelation) error {
+	rows, err := database.QueryContext(ctx, ddlPartitionKeysSQL, argument)
+	if err != nil {
+		return fmt.Errorf("query PostgreSQL DDL partition keys: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid uint32
+		var encoded string
+		if err := rows.Scan(&oid, &encoded); err != nil {
+			return fmt.Errorf("scan PostgreSQL DDL partition keys: %w", err)
+		}
+		var names []string
+		if err := json.Unmarshal([]byte(encoded), &names); err != nil {
+			return fmt.Errorf("decode PostgreSQL DDL partition keys: %w", err)
+		}
+		hasExpression := false
+		columns := make([]string, 0, len(names))
+		for _, name := range names {
+			if name == "" {
+				hasExpression = true
+				continue
+			}
+			columns = append(columns, name)
+		}
+		for _, relation := range relations[oid] {
+			relation.PartitionKeyHasExpression = hasExpression
+			if !hasExpression {
+				relation.PartitionKeyColumns = append([]string(nil), columns...)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate PostgreSQL DDL partition keys: %w", err)
+	}
+	return nil
+}
+
+const ddlRowSecurityPoliciesSQL = `SELECT polrelid, count(*)::integer
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1::oid[])
+GROUP BY polrelid
+ORDER BY polrelid`
+
+func collectDDLRowSecurityPolicies(ctx context.Context, database *sql.DB, argument string, relations map[uint32][]*DDLRelation) error {
+	rows, err := database.QueryContext(ctx, ddlRowSecurityPoliciesSQL, argument)
+	if err != nil {
+		return fmt.Errorf("query PostgreSQL row security policies: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid uint32
+		var count int
+		if err := rows.Scan(&oid, &count); err != nil {
+			return fmt.Errorf("scan PostgreSQL row security policies: %w", err)
+		}
+		for _, relation := range relations[oid] {
+			relation.RowSecurityPolicies = count
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate PostgreSQL row security policies: %w", err)
 	}
 	return nil
 }

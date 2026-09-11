@@ -23,7 +23,7 @@ func TestSpecialIndexRegistration(t *testing.T) {
 		"PG.TRGM_LIKE_CANDIDATE":        RequiresBoth,
 	}
 	registry := NewDefaultRegistry()
-	if len(registry.rules) != 91 {
+	if len(registry.rules) != 141 {
 		t.Fatalf("registered rules=%d", len(registry.rules))
 	}
 	for _, rule := range registry.rules {
