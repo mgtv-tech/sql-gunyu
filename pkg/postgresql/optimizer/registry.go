@@ -6,6 +6,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
@@ -30,13 +31,20 @@ type Rule interface {
 	Analyze(*AnalyzeContext) []*analysis.Issue
 }
 
-// AnalyzeContext contains only PostgreSQL-owned evidence and the shared output
-// catalog. Metadata is added by dynamic recommendation stages as needed.
+// AnalyzeContext contains PostgreSQL-owned syntax, binding, catalog, plan, and
+// localization evidence. Rules declare the minimum evidence they consume.
 type AnalyzeContext struct {
 	Statement *parser.Statement
+	Bound     *parser.BoundStatement
+	Relations []*pgdb.Relation
 	Plan      *explain.NativePlan
 	Language  string
 	Catalog   *sqli18n.Catalog
+	// SpecialIndexes is uncached, request-local catalog proof for special DDL.
+	SpecialIndexes *pgdb.SpecialIndexCapabilities
+	// BuiltinOperatorsVisible proves pg_catalog is first in the captured effective
+	// search path. It does not prove arbitrary overloaded function resolution.
+	BuiltinOperatorsVisible bool
 }
 
 // Registry stores PostgreSQL rules in stable name order.
@@ -51,11 +59,57 @@ func NewRegistry(rules ...Rule) *Registry {
 	return &Registry{rules: copyOfRules}
 }
 
+// RegistryConfig configures optional PostgreSQL default rules.
+type RegistryConfig struct {
+	ForbiddenFunctions []string
+}
+
 // NewDefaultRegistry returns the initial PostgreSQL static/dynamic rules.
 func NewDefaultRegistry() *Registry {
-	return NewRegistry(
+	return NewDefaultRegistryWithConfig(RegistryConfig{})
+}
+
+// NewDefaultRegistryWithConfig returns the PostgreSQL rules with optional
+// policy-driven checks enabled.
+func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
+	rules := []Rule{
+		forbiddenFunctionRule{names: configuredFunctionSet(config.ForbiddenFunctions)},
+		groupByWithoutOrderRule{},
+		unqualifiedWhereColumnRule{},
+		unqualifiedProjectionColumnRule{},
+		negativePredicateRule{},
+		recursiveCTEWithoutGuardRule{},
+		scalarSubqueryProjectionRule{},
+		implicitCrossJoinRule{},
+		subqueryToJoinCandidateRule{},
+		cteMaterializedSingleRefRule{},
+		identityColumnExplicitValueRule{},
+		orderByWideValueRule{minimumRows: 1000, minimumWidth: 256},
+		joinColumnTypeMismatchRule{},
+		predicateTypeMismatchRule{},
+		whereColumnWithoutIndexRule{},
+		compositeIndexLeadingColumnRule{},
+		selectWithoutFilterRule{minimumRows: 1000},
+		joinColumnWithoutIndexRule{minimumRows: 1000, minimumWork: 10000},
+		jsonbGINCandidateRule{minimumRows: 1000},
+		specialIndexRule{kind: parser.ConditionIndexExpression},
+		specialIndexRule{kind: parser.ConditionPartialNull},
+		specialIndexRule{kind: parser.ConditionTrgmPattern},
+		collationMismatchRule{},
+		partitionPruningIneffectiveRule{minimumPartitions: 8, minimumFraction: 0.8},
+		poorIndexScanSelectivityRule{minimumTableRows: 10000, minimumOutputRows: 1000, minimumFraction: 0.3},
+		largeWindowSortRule{minimumInputRows: 10000},
+		hashJoinBuildSideLargeRule{minimumRows: 100000, minimumBytes: 64 << 20},
+		NewInefficientIndexFilterRule(),
+		NewLossyBitmapRecheckRule(),
+		NewSortDiskSpillRule(),
+		NewHashBatchSpillRule(),
+		NewCardinalityMisestimateRule(),
+		NewNestedLoopRepeatedScanRule(),
+		NewSubplanHighLoopsRule(),
 		selectStarRule{},
 		dmlWithoutWhereRule{},
+		dmlAffectedRowsExceedsRule{maximumRows: defaultDMLAffectedRowsMaximum},
 		nullComparisonRule{},
 		inListTooLargeRule{maximumItems: 100},
 		inSubqueryWithoutWhereRule{},
@@ -111,7 +165,12 @@ func NewDefaultRegistry() *Registry {
 		largeMaterializationRule{minimumRows: 10000},
 		highCostSubplanRule{minimumCost: 1000},
 		largeCTEScanRule{minimumRows: 1000},
-	)
+	}
+	rules = append(rules, QueryExpressionRules()...)
+	rules = append(rules, QueryJoinRules()...)
+	rules = append(rules, QueryGroupingRules()...)
+	rules = append(rules, QueryAccessRules()...)
+	return NewRegistry(rules...)
 }
 
 // Analyze runs rules whose required evidence is available, then deduplicates

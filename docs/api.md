@@ -43,13 +43,54 @@ type Agent interface {
 }
 ```
 
-An empty DSN supports `AnalyzeStatic` only. Connected construction reads `server_version_num` and selects `postgresql/16/v1` or `postgresql/17/v1`; other majors fail with `UnsupportedServerVersion`. A PostgreSQL `$n` parameter reference fails before any database request with `UnsupportedParameterizedSQL`.
+An empty DSN supports `AnalyzeStatic`, `AnalyzeRuntimePlan`, and syntax-only `AnalyzeDDL`. Connected construction reads `server_version_num` and selects `postgresql/16/v1` or `postgresql/17/v1`; other majors fail with `UnsupportedServerVersion`. A PostgreSQL `$n` parameter reference fails before any database request with `UnsupportedParameterizedSQL`.
 
-PostgreSQL request language overrides use `analysis.WithLanguage`. Agent options include `postgresql.WithLanguage`, `WithLocaleCatalog`, `WithSamples`, and `WithHypoPG`. HypoPG is disabled by default. `WithSamples` is currently a reserved/degraded capability flag: ordinary analysis always uses PostgreSQL-maintained catalog statistics and never reads user rows with `TABLESAMPLE`. The library detects an existing HypoPG extension but never installs it.
+PostgreSQL request language overrides use `analysis.WithLanguage`. Agent options include `postgresql.WithLanguage`, `WithLocaleCatalog`, `WithSamples`, `WithHypoPG`, and `WithForbiddenFunctions`. `WithForbiddenFunctions` accepts PostgreSQL-normalized function names (including schema-qualified or quoted identifiers); the default list is empty and invalid names make Agent construction fail. HypoPG is disabled by default. `WithSamples` is currently a reserved/degraded capability flag: ordinary analysis always uses PostgreSQL-maintained catalog statistics and never reads user rows with `TABLESAMPLE`. The library detects an existing HypoPG extension but never installs it.
+
+### PostgreSQL critical DDL review
+
+```go
+func (agent *AnalysisAgent) AnalyzeDDL(
+    ctx context.Context,
+    sql string,
+    options ...analysis.RequestOption,
+) (*analysis.AnalyzeResult, error)
+```
+
+This PostgreSQL-specific extension reviews exactly one DDL statement. It supports TRUNCATE, DROP TABLE, DROP DATABASE, and ALTER TABLE actions that drop columns or constraints, remove NOT NULL, or alter column types. It reports the six corresponding critical rules; query/DML analysis keeps its existing parser and EXPLAIN contract. Unsupported DDL and multiple statements return parser errors. An ALTER TABLE containing both supported critical actions and unhandled actions returns the supported findings with `PARTIAL` status and `UNKNOWN_AST_NODE` diagnostics.
+
+Without a connection, findings describe syntax-proven intent and identify missing catalog evidence. A connected agent adds request-local, read-only catalog evidence for object identities, constraint kinds, dependencies, and type conversion. If catalog enrichment fails, syntax-proven critical findings remain available with `PARTIAL` status and a `METADATA_UNAVAILABLE` warning (`stage: METADATA`, `feature: ddl_catalog`); cancellation and deadline errors still propagate. This is an additive diagnostic code for unavailable metadata, not a withheld-action warning.
+
+`DROP DATABASE` only reports intent without looking up database objects. `IF EXISTS` does not suppress destructive-intent findings. Three-part database/schema/relation names are rejected by this DDL entry point to avoid resolving a different database's name against the current catalog. Dependencies are deduplicated by catalog object address; the report includes the total and up to five direct dependency descriptions. PK/UNIQUE/EXCLUSION dependencies include their backing index, while FK `conindid` is not treated as the FK's own index. DROP NOT NULL uses `attnotnull` evidence instead of whole-column dependencies. Transitive dependencies, external application references, and rewrite safety remain unproven.
+
+The analyzer never executes or EXPLAINs the submitted DDL and never produces executable repair actions. English is the default; agent-level and request-level language selection also apply here.
+
+`PG.DML_AFFECTED_ROWS_EXCEEDS` runs through the normal query registry with AST, bound catalog, and native EXPLAIN evidence. Its default threshold is strictly more than 1000 estimated input rows. The rule checks query-block-scoped UPDATE/DELETE targets, including data-modifying CTEs, and requires a uniquely matching native `ModifyTable`. The estimate comes from its direct input, not its RETURNING output or the sum of descendant scans. Unsupported target identity, ambiguous modification nodes, multiple modification inputs, and multi-source UPDATE FROM/DELETE USING degrade without a finding. Estimates do not measure affected rows, elapsed time, trigger effects, or lock duration. No DML is executed.
 
 ### PostgreSQL result and costs
 
+`PG.NOT_IN_SUBQUERY_NULL_SEMANTICS` retains its existing AST-source diagnostic and nil suggestion action. Connected `Analyze` can suppress it using complete direct-column subquery provenance, exact bound catalog identities, and `attnotnull` for every output (including row-valued NOT IN). Correlated filters are supported; outer-scope output columns, set operations, outer joins, derived/CTE sources, grouping, expressions, and arbitrary CHECK/domain constraint inference remain unproven. Offline `AnalyzeStatic` does not borrow catalog state. Suppression does not prove left-hand non-nullability or authorize a `NOT EXISTS` rewrite.
+
+`PG.WHERE_COLUMN_WITHOUT_INDEX` and `PG.COMPOSITE_INDEX_LEADING_COLUMN` are informational, `COMBINED`-source, diagnostic-only rules over exact bound catalog identities and direct WHERE predicates (positive comparisons, IN, BETWEEN, IS NULL). They do not require a Seq Scan or row-count threshold. INCLUDE columns are not search keys; live alternative search keys, uncertain expression/partial coverage and native index/bitmap access paths conservatively suppress findings. The leading-key rule also considers direct JOIN predicates for the same relation binding, keeping self-join aliases separate. Their current catalog scope excludes multiple query blocks, CTEs and set operations. No extra catalog queries or sampling are introduced. `PG.PREDICATE_EXPRESSION` keeps its existing Rule, Type, severity and suggestion ID; ordinary B-tree evidence enriches its description and changes Source to `COMBINED` without adding a duplicate Issue. Static analysis retains its original AST behavior. None of these diagnostics proves that an index is unusable or permits automatic rewrites/index DDL.
+
+`PG.EXPRESSION_INDEX_CANDIDATE`, `PG.PARTIAL_INDEX_CANDIDATE`, and `PG.TRGM_LIKE_CANDIDATE` are separate informational `COMBINED` rules that can return reviewable index SQL actions. Their bounded scope is direct builtin `lower(text)` comparisons/ordering, WHERE AND-implied scalar `IS [NOT] NULL` with same-binding fixed-width equality keys, and leading-wildcard LIKE/ILIKE with useful trigrams. They require exact single-query-block ordinary-table identity, a matching sequential scan, and catalog/statistics proof. Expression/trigram facts trigger at most one additional read-only catalog query per analysis for function visibility/immutability, deterministic collations and accessible extension-owned opclasses; this proof is request-local, not cached. Missing proof leaves an explanation-only suggestion, while query failures retain metadata-stage errors. Partial candidates reuse existing statistics without additional sampling. DDL identifiers and fingerprints are structural and predicate-value-independent; actions are never executed. Generic expressions, business-value partial predicates and special-index cost/what-if remain unsupported; legacy raw expression/partial candidate fields remain non-actionable and provider capabilities are unchanged. See the rule document for all gates and exclusions.
+
+`PG.LARGE_AGGREGATION` now reports Hashed/Mixed strategy, input rows, output groups, width and estimated output payload as `info` (input >= 10000 or output payload >= 64 MiB). Payload is not hash-state memory or measured latency. Proven runtime spill is owned by `PG.HASH_BATCH_SPILL` without a duplicate estimate warning; other aggregate strategies retain the existing input threshold and warning severity.
+
 `analysis.AnalyzeResult` contains `engine`, `profile`, effective `capabilities`, semantic `issues`, `native_explain`, optional whole-query `what_if`, and structured `warnings`/`unsupported` diagnostics. `analysis.ExplainResult` returns only the stable native summary. PostgreSQL also exposes `NativeExplain` as its engine-specific full-plan extension; full native nodes are not part of the common contract.
+
+PostgreSQL additionally exposes:
+
+```go
+func (agent *AnalysisAgent) AnalyzeRuntimePlan(
+    ctx context.Context,
+    raw []byte,
+    serverVersion string,
+    options ...analysis.RequestOption,
+) (*analysis.AnalyzeResult, error)
+```
+
+This engine-specific method only decodes a caller-provided JSON EXPLAIN plan and runs applicable plan diagnostics. It never opens a connection or executes the represented SQL, including when the plan came from DML. Runtime-only rules require fields from a plan the caller already captured with `ANALYZE`; absent, partial, malformed optional fields degrade per rule. The ordinary `Analyze`, `Explain`, and `NativeExplain` paths continue to request EXPLAIN without `ANALYZE`.
 
 Every PostgreSQL `what_if` declares:
 
@@ -70,6 +111,8 @@ The ordinary library path parses SQL, reads `pg_catalog`, `pg_stats`, and suppor
 Use a role with `CONNECT`, `USAGE` on analyzed schemas, `SELECT` on analyzed tables, read access to required catalog/statistics views, and enough additional privilege for PostgreSQL to plan the statement. If `pg_stats` is hidden because table `SELECT` privilege is absent, connected analysis returns `INSUFFICIENT_PRIVILEGES` rather than misclassifying the table as unanalyzed. HypoPG additionally requires an already-installed extension and `EXECUTE` on its verified extension-owned functions. `HypoPGPreferred` discards all native intermediate results and recomputes the internal baseline/candidates on failure. `HypoPGRequired` returns `PROVIDER_UNAVAILABLE`.
 
 Missing statistics, a zero statistics target, a reached auto-analyze threshold, and partition-parent statistics that may lag child changes produce localized `PARTIAL` diagnostics with DBA guidance. The library does not run `ANALYZE`. When multiple value predicates target the same relation and no matching `pg_stats_ext` object exists, it reports that cross-column correlation is unknown; it does not execute `CREATE STATISTICS`. PostgreSQL extended-statistics objects are built-in persistent objects, are populated and refreshed by `ANALYZE`, and normally should not be dropped after one analysis.
+
+The 15 query/join/aggregation review rules use the existing analysis entry points. `AnalyzeStatic` can emit `PG.MIXED_JOIN_SYNTAX` and `PG.DUPLICATE_OUTPUT_ALIAS`; the other 13 require bound catalog evidence, with `PG.FILTER_COLUMN_WITHOUT_USABLE_INDEX` and `PG.PARTITION_KEY_NOT_FILTERED` also requiring a native plan. No rule in this group emits an executable SQL action. Operator-sensitive proofs reuse the captured effective search path; missing or shadowable builtin resolution degrades conservatively. COUNT/SUM semantic checks require explicitly qualified `pg_catalog.count`/`pg_catalog.sum` and direct, bound inputs. Index uniqueness proof uses exact collation identity and catalog-proven default builtin opclasses, collected in the existing metadata query. See [individual scopes and validation](postgresql_sql_rules.md).
 
 See [PostgreSQL release notes](postgresql_release.md), [cost model mapping](postgresql_cost_model.md), and [rule status](postgresql_sql_rules.md).
 

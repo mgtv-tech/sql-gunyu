@@ -13,5 +13,10 @@ func AnalyzeStatic(statement *parser.Statement, language string) []*analysis.Iss
 
 // AnalyzeStaticWithCatalog runs only rules whose evidence is SQL text/AST.
 func AnalyzeStaticWithCatalog(statement *parser.Statement, language string, catalog *sqli18n.Catalog) []*analysis.Issue {
-	return NewDefaultRegistry().Analyze(&AnalyzeContext{Statement: statement, Language: language, Catalog: catalog})
+	return AnalyzeStaticWithCatalogAndConfig(statement, language, catalog, RegistryConfig{})
+}
+
+// AnalyzeStaticWithCatalogAndConfig runs AST rules with optional policy-driven checks.
+func AnalyzeStaticWithCatalogAndConfig(statement *parser.Statement, language string, catalog *sqli18n.Catalog, config RegistryConfig) []*analysis.Issue {
+	return NewDefaultRegistryWithConfig(config).Analyze(&AnalyzeContext{Statement: statement, Language: language, Catalog: catalog})
 }

@@ -21,7 +21,7 @@ func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issue := &analysis.Issue{
 			Rule: "PG.PREDICATE_EXPRESSION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "PREDICATE_EXPRESSION", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
@@ -31,7 +31,9 @@ func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 				Summary: localize(ctx.Catalog, ctx.Language, predicateExpressionSummaryMessage, nil),
 				Reason:  localize(ctx.Catalog, ctx.Language, predicateExpressionReasonMessage, nil),
 			}},
-		})
+		}
+		enrichPredicateIndexIssue(ctx, condition, issue)
+		issues = append(issues, issue)
 	}
 	return issues
 }

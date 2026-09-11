@@ -64,10 +64,14 @@ type Identifier struct {
 // RelationRef is an unbound PostgreSQL relation reference. OIDs are populated
 // later by the connected binder.
 type RelationRef struct {
-	Catalog      Identifier
-	Schema       Identifier
-	Name         Identifier
-	Alias        Identifier
+	Catalog Identifier
+	Schema  Identifier
+	Name    Identifier
+	Alias   Identifier
+	// HasColumnAliases means a positional alias list changes exposed column names.
+	HasColumnAliases bool `json:",omitempty"`
+	// WriteTarget distinguishes a DML target from a readable CTE/table source.
+	WriteTarget  bool
 	QueryBlockID int
 	Location     Location
 }
@@ -127,8 +131,20 @@ type QueryBlock struct {
 
 // CTEDefinition records the query block in which a CTE name is visible.
 type CTEDefinition struct {
+	// Kind identifies the CTE body statement, independently of the root statement.
+	Kind         StatementKind
 	Name         Identifier
 	QueryBlockID int
+	// WithOrdinal is the zero-based definition order within the owning WITH.
+	WithOrdinal int
+	// WithRecursive makes all definitions in this WITH visible to each body.
+	// It does not assert that this particular CTE is self-recursive.
+	WithRecursive bool
+	// DefinitionQueryBlockID identifies the SELECT/DML body; -1 means unavailable.
+	DefinitionQueryBlockID int
+	// Materialization is DEFAULT, MATERIALIZED, or NOT MATERIALIZED.
+	Materialization string
+	Location        Location
 }
 
 // PredicateKind is the access-path-relevant shape of a predicate.
@@ -155,8 +171,9 @@ type Predicate struct {
 	Location         Location
 }
 
-// ConditionKind identifies clause-scoped facts used by static auditing. These
-// facts are collected only from predicate-bearing clauses, never projections.
+// ConditionKind identifies clause-scoped facts used by static auditing.
+// Predicate facts exclude projections; string padding also covers source literals
+// in projections, VALUES, assignments, and other clauses.
 type ConditionKind string
 
 const (
@@ -167,7 +184,7 @@ const (
 	ConditionSubqueryWithoutWhere ConditionKind = "SUBQUERY_WITHOUT_WHERE"
 	// ConditionLikePattern identifies a LIKE or ILIKE pattern literal.
 	ConditionLikePattern ConditionKind = "LIKE_PATTERN"
-	// ConditionStringPadding identifies a comparison string literal with
+	// ConditionStringPadding identifies a source-located string literal with
 	// leading or trailing Unicode whitespace.
 	ConditionStringPadding ConditionKind = "STRING_PADDING"
 	// ConditionConstantComparison identifies a provably constant boolean or
@@ -190,25 +207,48 @@ const (
 	// ConditionSameColumnComparison identifies a comparison whose direct left
 	// and right ColumnRef spell the same normalized reference.
 	ConditionSameColumnComparison ConditionKind = "SAME_COLUMN_COMPARISON"
+	// ConditionTypedValueComparison identifies a direct column compared with a
+	// literal of known primitive type or an explicitly cast value.
+	ConditionTypedValueComparison ConditionKind = "TYPED_VALUE_COMPARISON"
+	// ConditionIndexPredicate retains a direct column in a positive comparison,
+	// IN, BETWEEN or IS NULL filter reached only through AND/OR. It proves
+	// clause ownership, not selectivity or operator-class applicability.
+	ConditionIndexPredicate ConditionKind = "INDEX_PREDICATE"
+	// ConditionIndexExpression retains a direct single-column function key.
+	ConditionIndexExpression ConditionKind = "INDEX_EXPRESSION"
+	// ConditionPartialNull is a scalar NULL test implied by the clause.
+	ConditionPartialNull ConditionKind = "PARTIAL_NULL"
+	// ConditionTrgmPattern is a positive direct LIKE/ILIKE literal predicate.
+	ConditionTrgmPattern ConditionKind = "TRGM_PATTERN"
+	// ConditionConjunctKey is a direct comparison implied by the clause.
+	ConditionConjunctKey ConditionKind = "CONJUNCT_KEY"
 )
 
-// Condition is one source-located predicate fact. Pattern stores an exact
+// Condition is one source-located clause fact. Pattern stores an exact
 // decoded string literal for pattern/padding checks; it is never logged by the
 // library or used for persistent index design.
 type Condition struct {
-	Kind          ConditionKind
-	QueryBlockID  int
-	Clause        string
-	Column        ColumnReference
-	Relations     []string
-	Operator      string
-	ValueCount    int
-	Pattern       string
-	Negated       bool
-	ContainsNull  bool
-	ConstantKnown bool
-	ConstantValue bool
-	Location      Location
+	Kind           ConditionKind
+	QueryBlockID   int
+	Clause         string
+	Column         ColumnReference
+	Relations      []string
+	Operator       string
+	ValueCount     int
+	Pattern        string
+	ValueType      string
+	ValueExplicit  bool
+	FunctionSchema string
+	FunctionName   string
+	// ExpressionPeer retains the other direct function argument for an
+	// expression/expression comparison; an empty column means literal operand.
+	ExpressionPeer     ColumnReference
+	PeerFunctionSchema string
+	Negated            bool
+	ContainsNull       bool
+	ConstantKnown      bool
+	ConstantValue      bool
+	Location           Location
 }
 
 // OrderTerm retains PostgreSQL direction and explicit/default NULL ordering.
@@ -310,10 +350,51 @@ type SetOperationTerm struct {
 	All          bool
 }
 
+// ColumnAssignment retains a root UPDATE or ON CONFLICT target column and
+// whether PostgreSQL's DEFAULT keyword supplies its value.
+type ColumnAssignment struct {
+	Column   Identifier
+	Default  bool
+	Clause   string
+	Location Location
+}
+
+// DMLScope retains query-block-local UPDATE/DELETE source shape. An additional
+// source means UPDATE FROM or DELETE USING, whose plan input can contain more
+// join candidates than distinct target tuples.
+type DMLScope struct {
+	Kind                StatementKind
+	QueryBlockID        int
+	HasAdditionalSource bool
+}
+
 // Statement is the PostgreSQL-owned semantic skeleton. It deliberately does
 // not expose pg_query protobuf nodes or any MySQL AST type.
 type Statement struct {
-	SQL               string
+	// notInOutputs retains conversion-only projection evidence, outside the JSON contract.
+	notInOutputs map[subLinkKey][]ColumnReference
+	SQL          string
+	// StaticAuditFacts contains source-only advisory evidence, independent of index design.
+	StaticAuditFacts []StaticAuditFact
+	// QueryExpressionFacts retains scoped expression and query-style evidence.
+	QueryExpressionFacts []QueryExpressionFact
+	// QueryJoinFacts retains join, projection and uniqueness review evidence.
+	QueryJoinFacts []QueryJoinFact
+	// QueryGroupingFacts retains scoped GROUP BY and HAVING review evidence.
+	QueryGroupingFacts []QueryGroupingFact
+	// FunctionCalls contains source-located function calls across all query blocks.
+	FunctionCalls []FunctionCall
+	// InsertTargetColumns preserves only explicitly supplied root INSERT names.
+	InsertTargetColumns []Identifier
+	// InsertValueDefaults records DEFAULT by VALUES row and ordinal. Without an
+	// explicit target list these positions have no inferred catalog-column mapping.
+	InsertValueDefaults [][]bool
+	// InsertOverride is USER, SYSTEM, or empty when no OVERRIDING clause exists.
+	InsertOverride string
+	// UpdateAssignments retains root UPDATE and ON CONFLICT target assignments.
+	UpdateAssignments []ColumnAssignment
+	// DMLScopes retains query-block-local UPDATE/DELETE source evidence.
+	DMLScopes         []DMLScope `json:"-"`
 	Kind              StatementKind
 	Location          Location
 	Features          []Feature

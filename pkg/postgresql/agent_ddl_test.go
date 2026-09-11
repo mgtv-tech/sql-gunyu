@@ -1,0 +1,271 @@
+package postgresql
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+)
+
+func TestAnalyzeDDLOfflineLanguageConfigAndNoActions(t *testing.T) {
+	ctx := context.Background()
+	agent, err := NewAnalysisAgent(ctx, "", WithLanguage("zh-CN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.connected = panicConnectedServices{}
+
+	english, err := agent.AnalyzeDDL(ctx, `DROP TABLE accounts`, analysis.WithLanguage("en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if english.Status != analysis.AnalysisStatusComplete || english.Engine != analysis.EnginePostgreSQL || english.NativeExplain != nil || english.WhatIf != nil {
+		t.Fatalf("result=%#v", english)
+	}
+	issue := findAnalyzeDDLIssue(english.Issues, "PG.DROP_TABLE")
+	if issue == nil || issue.Source != analysis.IssueSourceAST || issue.Severity != analysis.SeverityCritical || issue.Type != "DROP_TABLE" || issue.Table != "accounts" || issue.Location == nil || issue.Description == "" {
+		t.Fatalf("issue=%#v", issue)
+	}
+	for _, suggestion := range issue.Suggestions {
+		if suggestion != nil && suggestion.Action != nil {
+			t.Fatalf("suggestions=%#v", issue.Suggestions)
+		}
+	}
+
+	chinese, err := agent.AnalyzeDDL(ctx, `DROP TABLE accounts`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zhIssue := findAnalyzeDDLIssue(chinese.Issues, "PG.DROP_TABLE")
+	if zhIssue == nil || zhIssue.Description == "" || zhIssue.Description == issue.Description {
+		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description, zhIssue)
+	}
+
+	database, err := agent.AnalyzeDDL(ctx, `DROP DATABASE appdb`, analysis.WithLanguage("en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropDB := findAnalyzeDDLIssue(database.Issues, "PG.DROP_DATABASE")
+	if dropDB == nil || dropDB.Source != analysis.IssueSourceAST || dropDB.Table != "appdb" || dropDB.Schema != "" {
+		t.Fatalf("DROP DATABASE issue=%#v", dropDB)
+	}
+}
+
+func TestAnalyzeDDLRejectsQuerySQLAndMultipleStatements(t *testing.T) {
+	ctx := context.Background()
+	agent, err := NewAnalysisAgent(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	_, err = agent.AnalyzeDDL(ctx, `SELECT 1`)
+	var unsupported *parser.UnsupportedStatementError
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("SELECT through AnalyzeDDL err=%v", err)
+	}
+	_, err = agent.AnalyzeDDL(ctx, `DROP TABLE a; DROP TABLE b`)
+	var multiple *parser.MultipleStatementsError
+	if !errors.As(err, &multiple) {
+		t.Fatalf("batch err=%v", err)
+	}
+}
+
+func TestAnalyzeDDLCoversRemainingCriticalRules(t *testing.T) {
+	ctx := context.Background()
+	agent, err := NewAnalysisAgent(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.connected = panicConnectedServices{}
+	for _, tc := range []struct {
+		sql, rule string
+	}{
+		{`TRUNCATE accounts`, "PG.TRUNCATE_STATEMENT"},
+		{`ALTER TABLE accounts DROP COLUMN email`, "PG.DROP_COLUMN"},
+		{`ALTER TABLE accounts ALTER COLUMN amount TYPE numeric`, "PG.ALTER_COLUMN_TYPE"},
+		{`ALTER TABLE accounts DROP CONSTRAINT accounts_pkey`, "PG.DROP_CONSTRAINT"},
+		{`ALTER TABLE accounts ALTER COLUMN email DROP NOT NULL`, "PG.DROP_CONSTRAINT"},
+	} {
+		t.Run(tc.rule+" "+tc.sql, func(t *testing.T) {
+			result, err := agent.AnalyzeDDL(ctx, tc.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			issue := findAnalyzeDDLIssue(result.Issues, tc.rule)
+			if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Location == nil || strings.TrimSpace(issue.Description) == "" {
+				t.Fatalf("issues=%#v", result.Issues)
+			}
+			for _, suggestion := range issue.Suggestions {
+				if suggestion != nil && suggestion.Action != nil {
+					t.Fatalf("action=%#v", suggestion)
+				}
+			}
+		})
+	}
+}
+
+func findAnalyzeDDLIssue(issues []*analysis.Issue, rule string) *analysis.Issue {
+	for _, issue := range issues {
+		if issue != nil && issue.Rule == rule {
+			return issue
+		}
+	}
+	return nil
+}
+
+func TestAnalyzeDDLContextCanceled(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = agent.AnalyzeDDL(ctx, `DROP TABLE accounts`)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestAnalyzeDDLMixedAlterIsPartial(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.connected = panicConnectedServices{}
+	result, err := agent.AnalyzeDDL(context.Background(), `ALTER TABLE accounts DROP COLUMN email, ADD COLUMN extra text`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s issues=%#v unsupported=%#v", result.Status, result.Issues, result.Unsupported)
+	}
+	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_COLUMN") == nil {
+		t.Fatalf("critical command missing: %#v", result.Issues)
+	}
+	if len(result.Unsupported) == 0 {
+		t.Fatalf("mixed unknown ALTER must record unsupported nodes: %#v", result)
+	}
+	if result.NativeExplain != nil {
+		t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result.NativeExplain)
+	}
+}
+
+func TestAnalyzeDDLDropDatabaseSkipsCatalogOnConnectedStore(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.store = &pgdb.Store{}
+	result, err := agent.AnalyzeDDL(context.Background(), `DROP DATABASE appdb`)
+	if err != nil {
+		t.Fatalf("DROP DATABASE must not collect catalog: %v", err)
+	}
+	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_DATABASE") == nil || result.NativeExplain != nil {
+		t.Fatalf("result=%#v", result)
+	}
+	dropped, err := agent.AnalyzeDDL(context.Background(), `DROP TABLE accounts`)
+	if err != nil {
+		t.Fatalf("nil-database collector failure must stay non-fatal: %v", err)
+	}
+	if dropped.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s", dropped.Status)
+	}
+	issue := findAnalyzeDDLIssue(dropped.Issues, "PG.DROP_TABLE")
+	if issue == nil || issue.Source != analysis.IssueSourceAST {
+		t.Fatalf("PARTIAL AST missing: %#v", dropped)
+	}
+	if len(dropped.Warnings) == 0 || dropped.Warnings[0].Code != analysis.DiagnosticMetadataUnavailable || dropped.Warnings[0].Stage != analysis.StageMetadata || dropped.Warnings[0].Feature != "ddl_catalog" {
+		t.Fatalf("metadata warning=%#v", dropped.Warnings)
+	}
+}
+
+func TestAnalyzeDDLCatalogFailureKeepsASTPartial(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.collectDDLCatalog = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+		return nil, errors.New("catalog unavailable")
+	}
+	result, err := agent.AnalyzeDDL(context.Background(), `DROP TABLE accounts`)
+	if err != nil {
+		t.Fatalf("catalog failure must not drop the AST result: %v", err)
+	}
+	if result.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s", result.Status)
+	}
+	issue := findAnalyzeDDLIssue(result.Issues, "PG.DROP_TABLE")
+	if issue == nil || issue.Source != analysis.IssueSourceAST {
+		t.Fatalf("AST issue missing: %#v", result.Issues)
+	}
+	if len(result.Warnings) == 0 || result.Warnings[0].Code != analysis.DiagnosticMetadataUnavailable || result.Warnings[0].Stage != analysis.StageMetadata || result.Warnings[0].Feature != "ddl_catalog" {
+		t.Fatalf("metadata warning=%#v", result.Warnings)
+	}
+	raw, err := json.Marshal(result.Warnings[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := string(raw)
+	for _, fragment := range []string{`"code":"METADATA_UNAVAILABLE"`, `"stage":"METADATA"`, `"feature":"ddl_catalog"`} {
+		if !strings.Contains(encoded, fragment) {
+			t.Fatalf("warning JSON missing %s: %s", fragment, encoded)
+		}
+	}
+}
+
+func TestAnalyzeDDLConnectedCollectorSuccess(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	var gotRequests []pgdb.DDLRelationRequest
+	agent.collectDDLCatalog = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+		gotRequests = append([]pgdb.DDLRelationRequest(nil), requests...)
+		return &pgdb.DDLCatalog{Relations: map[int]*pgdb.DDLRelation{
+			0: {RequestOrdinal: 0, OID: 10, Schema: "public", Name: "accounts", Kind: "r", Tuples: 1000, DependentObjects: 2, Dependencies: []string{"view reports"}},
+		}}, nil
+	}
+	result, err := agent.AnalyzeDDL(context.Background(), `DROP TABLE public.accounts`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotRequests) != 1 || gotRequests[0].Schema != "public" || gotRequests[0].Name != "accounts" {
+		t.Fatalf("collector requests=%#v", gotRequests)
+	}
+	issue := findAnalyzeDDLIssue(result.Issues, "PG.DROP_TABLE")
+	if issue == nil || issue.Source != analysis.IssueSourceCombined || result.NativeExplain != nil {
+		t.Fatalf("connected success=%#v", result)
+	}
+}
+
+func TestAnalyzeDDLDropDatabaseDoesNotCallCollector(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	called := false
+	agent.collectDDLCatalog = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+		called = true
+		return nil, errors.New("must not collect")
+	}
+	result, err := agent.AnalyzeDDL(context.Background(), `DROP DATABASE appdb`)
+	if err != nil || called {
+		t.Fatalf("DROP DATABASE collector called=%v err=%v", called, err)
+	}
+	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_DATABASE") == nil {
+		t.Fatalf("issues=%#v", result.Issues)
+	}
+}

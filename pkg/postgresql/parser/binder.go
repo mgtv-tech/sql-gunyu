@@ -34,8 +34,9 @@ func Bind(statement *Statement, catalog []RelationMetadata, searchPath []string)
 		return nil, fmt.Errorf("bind PostgreSQL statement: statement is nil")
 	}
 	result := &BoundStatement{Statement: statement, Relations: make([]RelationBinding, 0, len(statement.Relations))}
-	for _, reference := range statement.Relations {
-		if reference.Schema.Value == "" && visibleCTE(statement, reference.QueryBlockID, reference.Name.Value) {
+	cteReferences := ResolveCTEReferences(statement)
+	for index, reference := range statement.Relations {
+		if cteReferences[index] >= 0 {
 			result.Relations = append(result.Relations, RelationBinding{Reference: reference, IsCTE: true})
 			continue
 		}
@@ -55,34 +56,6 @@ func Bind(statement *Statement, catalog []RelationMetadata, searchPath []string)
 		return result.Relations[i].Reference.Location.StartOffset < result.Relations[j].Reference.Location.StartOffset
 	})
 	return result, nil
-}
-
-func visibleCTE(statement *Statement, queryBlockID int, name string) bool {
-	if statement == nil {
-		return false
-	}
-	if len(statement.CTEDefinitions) == 0 {
-		for _, cte := range statement.CTEs {
-			if cte.Value == name {
-				return true
-			}
-		}
-		return false
-	}
-	parents := queryBlockParents(statement.QueryBlocks)
-	for block := queryBlockID; block >= 0; {
-		for _, cte := range statement.CTEDefinitions {
-			if cte.QueryBlockID == block && cte.Name.Value == name {
-				return true
-			}
-		}
-		parent, ok := parents[block]
-		if !ok || parent < 0 {
-			break
-		}
-		block = parent
-	}
-	return false
 }
 
 func queryBlockParents(blocks []QueryBlock) map[int]int {

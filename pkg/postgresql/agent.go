@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	pgcost "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost"
 	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
@@ -31,17 +34,18 @@ type hypoPGWhatIfProvider interface {
 
 // AnalysisAgent is the PostgreSQL implementation of analysis.Agent.
 type AnalysisAgent struct {
-	options          agentOptions
-	server           analysis.ServerVersion
-	profile          profile.Profile
-	capabilities     []analysis.CapabilityStatus
-	connected        connectedServices
-	store            *pgdb.Store
-	planningIdentity pgdb.PlanningIdentity
-	metadataCache    *pgdb.MetadataCache
-	catalog          *locale.Catalog
-	hypoPGProvider   hypoPGWhatIfProvider
-	closeOnce        sync.Once
+	options           agentOptions
+	server            analysis.ServerVersion
+	profile           profile.Profile
+	capabilities      []analysis.CapabilityStatus
+	connected         connectedServices
+	store             *pgdb.Store
+	planningIdentity  pgdb.PlanningIdentity
+	metadataCache     *pgdb.MetadataCache
+	catalog           *locale.Catalog
+	hypoPGProvider    hypoPGWhatIfProvider
+	collectDDLCatalog func(context.Context, []pgdb.DDLRelationRequest, []string) (*pgdb.DDLCatalog, error)
+	closeOnce         sync.Once
 }
 
 var _ analysis.Agent = (*AnalysisAgent)(nil)
@@ -60,6 +64,11 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 			option(&resolved)
 		}
 	}
+	normalizedFunctions, err := normalizeForbiddenFunctions(resolved.forbiddenFunctions)
+	if err != nil {
+		return nil, err
+	}
+	resolved.forbiddenFunctions = normalizedFunctions
 	catalog := resolved.catalog
 	if catalog == nil {
 		var err error
@@ -99,6 +108,9 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 		return nil, err
 	}
 	agent.store = store
+	agent.collectDDLCatalog = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+		return pgdb.CollectDDLCatalog(ctx, store.SQLDB(), requests, targetTypes)
+	}
 	agent.catalog = catalog
 	agent.planningIdentity = planning.Identity(agent.profile.ID, "")
 	if resolved.hypoPGMode != HypoPGDisabled {
@@ -230,6 +242,70 @@ func (agent *AnalysisAgent) NativeExplain(ctx context.Context, sqlText string) (
 	return plan, nil
 }
 
+// AnalyzeRuntimePlan consumes a caller-provided PostgreSQL JSON EXPLAIN plan.
+// It never connects to PostgreSQL or executes the represented statement. Runtime
+// diagnostics are emitted only when ANALYZE fields are present in the input.
+func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, serverVersion string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if agent == nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: "caller-provided PostgreSQL plan analysis requires a non-nil AnalysisAgent",
+		}
+	}
+	if serverVersion == "" {
+		serverVersion = agent.server.Raw
+	}
+	plan, err := pgexplain.Decode(raw, serverVersion)
+	if err != nil {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
+			Message: "decode caller-provided PostgreSQL JSON EXPLAIN plan", Cause: err,
+		}
+	}
+	language := agent.resolveLanguage(options...)
+	result := &analysis.AnalyzeResult{
+		Engine: analysis.EnginePostgreSQL, EngineVersion: serverVersion,
+		Profile: runtimePlanProfile(agent, serverVersion), Capabilities: agent.Capabilities(),
+		Status: analysis.AnalysisStatusComplete,
+		Issues: pgoptimizer.NewDefaultRegistry().Analyze(&pgoptimizer.AnalyzeContext{
+			Plan: plan, Language: language, Catalog: agent.catalog,
+		}),
+		NativeExplain: pgexplain.Summarize(plan),
+	}
+	if result.NativeExplain != nil && len(result.NativeExplain.Limitations) > 0 {
+		result.Status = analysis.AnalysisStatusPartial
+		result.Unsupported = append(result.Unsupported, result.NativeExplain.Limitations...)
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
+func runtimePlanProfile(agent *AnalysisAgent, serverVersion string) analysis.VersionProfile {
+	if agent != nil && agent.profile.ID != "" && (serverVersion == "" || serverVersion == agent.server.Raw) {
+		return agent.VersionProfile()
+	}
+	version := strings.TrimSpace(serverVersion)
+	end := 0
+	for end < len(version) && version[end] >= '0' && version[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return analysis.VersionProfile{}
+	}
+	major, err := strconv.Atoi(version[:end])
+	if err != nil {
+		return analysis.VersionProfile{}
+	}
+	selected, err := profile.ForServerVersionNum(major * 10000)
+	if err != nil {
+		return analysis.VersionProfile{}
+	}
+	return selected.Public()
+}
+
 // Analyze performs the PostgreSQL connected parser, identity, metadata,
 // binding, native EXPLAIN, dynamic-rule, and index-recommendation pipeline.
 func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
@@ -285,6 +361,13 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	if err != nil {
 		return nil, err
 	}
+	var specialIndexes *pgdb.SpecialIndexCapabilities
+	if pgoptimizer.NeedsSpecialIndexCapabilities(statement) {
+		specialIndexes, err = pgdb.CollectSpecialIndexCapabilities(ctx, agent.store.SQLDB(), oids)
+		if err != nil {
+			return nil, connectedStageError(analysis.StageMetadata, "collect PostgreSQL special index evidence", err)
+		}
+	}
 	planningAfter, err := agent.store.PlanningContext(ctx)
 	if err != nil {
 		return nil, connectedStageError(analysis.StageMetadata, "recapture PostgreSQL planning context", err)
@@ -295,9 +378,10 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
 	}
 
-	registry := pgoptimizer.NewDefaultRegistry()
+	registry := pgoptimizer.NewDefaultRegistryWithConfig(pgoptimizer.RegistryConfig{ForbiddenFunctions: agent.options.forbiddenFunctions})
 	issues := registry.Analyze(&pgoptimizer.AnalyzeContext{
-		Statement: statement, Plan: plan, Language: language, Catalog: agent.catalog,
+		Statement: statement, Bound: bound, Relations: relations, Plan: plan, Language: language, Catalog: agent.catalog, SpecialIndexes: specialIndexes,
+		BuiltinOperatorsVisible: builtinOperatorsVisible(planningBefore),
 	})
 	warnings := statisticsDiagnostics(statement, bound, relations, agent.catalog, language)
 	candidateGroups := pgoptimizer.GenerateStatementIndexCandidates(statement, bound, relations)
@@ -416,7 +500,94 @@ func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, optio
 		Profile:       agent.VersionProfile(),
 		Capabilities:  agent.Capabilities(),
 		Status:        analysis.AnalysisStatusComplete,
-		Issues:        pgoptimizer.AnalyzeStaticWithCatalog(statement, language, agent.catalog),
+		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndConfig(statement, language, agent.catalog, pgoptimizer.RegistryConfig{ForbiddenFunctions: agent.options.forbiddenFunctions}),
+	}
+	result.Canonicalize()
+	return result, nil
+}
+
+// AnalyzeDDL parses and audits one supported destructive PostgreSQL DDL
+// statement. A connected agent augments the AST finding with read-only catalog
+// evidence; the statement is never executed or sent to EXPLAIN.
+func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	statement, err := parser.ParseDDL(sqlText)
+	if err != nil {
+		return nil, mapParserError(err)
+	}
+	language := agent.resolveLanguage(options...)
+	var messageCatalog *sqli18n.Catalog
+	if agent != nil {
+		messageCatalog = agent.catalog
+	}
+	var ddlCatalog *pgdb.DDLCatalog
+	var metadataDiagnostic *analysis.Diagnostic
+	if agent != nil && statement.Kind != parser.DDLDropDatabase {
+		collector := agent.collectDDLCatalog
+		if collector == nil && agent.store != nil {
+			collector = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
+				return pgdb.CollectDDLCatalog(ctx, agent.store.SQLDB(), requests, targetTypes)
+			}
+		}
+		if collector != nil {
+			requests := make([]pgdb.DDLRelationRequest, 0, len(statement.Relations))
+			for ordinal, relation := range statement.Relations {
+				requests = append(requests, pgdb.DDLRelationRequest{
+					Ordinal: ordinal, Schema: relation.Schema.Value, Name: relation.Name.Value,
+				})
+			}
+			targetTypes := make([]string, 0, len(statement.Commands))
+			for _, command := range statement.Commands {
+				if command.Kind == parser.DDLAlterColumnType && command.NewType != "" {
+					targetTypes = append(targetTypes, command.NewType)
+				}
+			}
+			ddlCatalog, err = collector(ctx, requests, targetTypes)
+			if err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return nil, err
+				}
+			}
+			if err != nil || ddlCatalog == nil {
+				ddlCatalog = nil
+				metadataDiagnostic = &analysis.Diagnostic{
+					Code: analysis.DiagnosticMetadataUnavailable, Stage: analysis.StageMetadata, Feature: "ddl_catalog",
+					Message: pgoptimizer.CriticalDDLMetadataFailureDescription(messageCatalog, language),
+				}
+			}
+		}
+	}
+	result := &analysis.AnalyzeResult{
+		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete,
+		Issues: pgoptimizer.AnalyzeCriticalDDL(statement, ddlCatalog, language, messageCatalog),
+	}
+	if metadataDiagnostic != nil {
+		result.Warnings = append(result.Warnings, *metadataDiagnostic)
+		result.Status = analysis.AnalysisStatusPartial
+	}
+	for _, nodeType := range statement.UnsupportedNodes {
+		result.Unsupported = append(result.Unsupported, analysis.Diagnostic{
+			Code: analysis.DiagnosticUnknownASTNode, Stage: analysis.StageParse, Feature: nodeType,
+			Message: pgoptimizer.CriticalDDLUnsupportedDescription(messageCatalog, language, nodeType),
+		})
+	}
+	if len(result.Unsupported) > 0 {
+		result.Status = analysis.AnalysisStatusPartial
+	}
+	if agent != nil {
+		result.EngineVersion = agent.server.Raw
+		result.Profile = agent.VersionProfile()
+		result.Capabilities = agent.Capabilities()
+	}
+	for ordinal := range statement.Relations {
+		if relation := ddlCatalog.Relation(ordinal); relation != nil {
+			result.TablesAnalyzed = append(result.TablesAnalyzed, relation.Schema+"."+relation.Name)
+		}
 	}
 	result.Canonicalize()
 	return result, nil
@@ -434,16 +605,14 @@ func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) s
 }
 
 func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
-	ctes := make(map[string]struct{}, len(statement.CTEs))
-	for _, cte := range statement.CTEs {
-		ctes[cte.Value] = struct{}{}
+	if statement == nil {
+		return nil
 	}
+	cteReferences := parser.ResolveCTEReferences(statement)
 	requests := make([]pgdb.RelationRequest, 0, len(statement.Relations))
-	for _, relation := range statement.Relations {
-		if relation.Schema.Value == "" {
-			if _, isCTE := ctes[relation.Name.Value]; isCTE {
-				continue
-			}
+	for index, relation := range statement.Relations {
+		if cteReferences[index] >= 0 {
+			continue
 		}
 		requests = append(requests, pgdb.RelationRequest{
 			Position: relation.Location.StartOffset, Schema: relation.Schema.Value, Name: relation.Name.Value,

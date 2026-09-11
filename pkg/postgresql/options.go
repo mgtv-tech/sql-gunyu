@@ -1,8 +1,13 @@
 package postgresql
 
 import (
+	"fmt"
+	"sort"
+	"strings"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
 )
 
@@ -22,12 +27,13 @@ const (
 type Option func(*agentOptions)
 
 type agentOptions struct {
-	hypoPGMode        HypoPGMode
-	samplesEnabled    bool
-	language          string
-	catalog           *sqli18n.Catalog
-	buildCapability   profile.CapabilitySet
-	runtimeCapability profile.CapabilitySet
+	hypoPGMode         HypoPGMode
+	samplesEnabled     bool
+	language           string
+	catalog            *sqli18n.Catalog
+	buildCapability    profile.CapabilitySet
+	runtimeCapability  profile.CapabilitySet
+	forbiddenFunctions []string
 }
 
 // WithLanguage sets the agent-level response language. A request-level
@@ -43,6 +49,44 @@ func WithLocaleCatalog(catalog *sqli18n.Catalog) Option {
 	return func(options *agentOptions) {
 		options.catalog = catalog
 	}
+}
+
+// WithForbiddenFunctions configures normalized PostgreSQL function names that
+// should be reported by the static audit. Names may be schema-qualified or use
+// quoted identifiers. Invalid names cause NewAnalysisAgent to return an error.
+func WithForbiddenFunctions(names ...string) Option {
+	return func(options *agentOptions) {
+		options.forbiddenFunctions = append([]string(nil), names...)
+	}
+}
+
+func normalizeForbiddenFunctions(names []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(names))
+	result := make([]string, 0, len(names))
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return nil, fmt.Errorf("forbidden PostgreSQL function name is empty")
+		}
+		sql := "SELECT " + name + "()"
+		statement, err := parser.Parse(sql)
+		if err != nil || len(statement.FunctionCalls) != 1 {
+			return nil, fmt.Errorf("invalid forbidden PostgreSQL function name %q", raw)
+		}
+		call := statement.FunctionCalls[0]
+		if call.Location.StartOffset < 0 || call.Location.EndOffset > len(sql) ||
+			strings.TrimSpace(sql[call.Location.StartOffset:call.Location.EndOffset]) != name {
+			return nil, fmt.Errorf("invalid forbidden PostgreSQL function name %q", raw)
+		}
+		canonical := call.CanonicalName()
+		if _, duplicate := seen[canonical]; duplicate {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		result = append(result, canonical)
+	}
+	sort.Strings(result)
+	return result, nil
 }
 
 func defaultAgentOptions() agentOptions {

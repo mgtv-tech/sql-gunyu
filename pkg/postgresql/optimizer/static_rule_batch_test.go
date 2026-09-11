@@ -144,7 +144,7 @@ func TestPredicateStaticRulesPositiveNegativeAndBoundaryCases(t *testing.T) {
 		{name: "column comparison negative", sql: "SELECT id FROM accounts WHERE id = 1", rule: "PG.CONSTANT_PREDICATE"},
 		{name: "padded string literal", sql: "SELECT id FROM accounts WHERE status = ' active '", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityInfo},
 		{name: "ordinary string literal", sql: "SELECT id FROM accounts WHERE status = 'active'", rule: "PG.STRING_LITERAL_PADDING"},
-		{name: "projection padded string negative", sql: "SELECT ' active ' FROM accounts WHERE id = 1", rule: "PG.STRING_LITERAL_PADDING"},
+		{name: "projection padded string", sql: "SELECT ' active ' FROM accounts WHERE id = 1", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityInfo},
 	}
 
 	for _, tt := range tests {

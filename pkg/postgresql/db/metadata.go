@@ -24,33 +24,41 @@ const (
 
 // Relation is an immutable-after-construction PostgreSQL relation snapshot.
 type Relation struct {
-	OID                   uint32
-	NamespaceOID          uint32
-	Schema                string
-	Name                  string
-	Kind                  string
-	Pages                 int64
-	Tuples                float64
-	AllVisiblePages       int64
+	OID             uint32
+	NamespaceOID    uint32
+	Schema          string
+	Name            string
+	Kind            string
+	Pages           int64
+	Tuples          float64
+	AllVisiblePages int64
+	// HasSubclasses is pg_class.relhassubclass; parent indexes do not constrain
+	// traditional inheritance descendants scanned without ONLY.
+	HasSubclasses         bool `json:",omitempty"`
 	Columns               []Column
 	Indexes               []Index
 	Statistics            []ColumnStatistics
 	ExtendedStatistics    []ExtendedStatistics
 	Partitions            []Partition
+	PartitionInventory    []Partition `json:",omitempty"`
 	StatisticsMaintenance StatisticsMaintenance
 }
 
 // Column is a PostgreSQL attribute snapshot.
 type Column struct {
-	AttributeNumber  int16
-	Name             string
-	TypeOID          uint32
-	TypeName         string
-	TypeModifier     int32
-	Nullable         bool
-	CollationOID     uint32
-	CollationName    string
-	StatisticsTarget int32
+	AttributeNumber   int16
+	Name              string
+	TypeOID           uint32
+	TypeName          string
+	TypeModifier      int32
+	Nullable          bool
+	CollationOID      uint32
+	CollationName     string
+	StatisticsTarget  int32
+	Identity          string `json:",omitempty"`
+	Generated         string `json:",omitempty"`
+	DefaultExpression string `json:",omitempty"`
+	SequenceBacked    bool   `json:",omitempty"`
 }
 
 // Index is a PostgreSQL access-method index snapshot.
@@ -73,8 +81,16 @@ type Index struct {
 	NullOrdering     []string
 	OperatorClasses  []string
 	Collations       []string
-	Expression       string
-	Predicate        string
+	// OperatorClassBuiltinDefault proves each search key uses the pg_catalog
+	// default opclass for its attribute type and this index's access method.
+	OperatorClassBuiltinDefault []bool `json:",omitempty"`
+	// CollationOIDs preserves exact key collation identities; names alone can
+	// collide across schemas. Noncollatable keys have OID zero.
+	CollationOIDs []uint32 `json:",omitempty"`
+	// UniqueImmediate excludes deferrable uniqueness from row-uniqueness proofs.
+	UniqueImmediate bool `json:",omitempty"`
+	Expression      string
+	Predicate       string
 }
 
 // ColumnStatistics is a pg_stats snapshot. JSON values retain PostgreSQL's
@@ -139,6 +155,9 @@ func (e *StatisticsPermissionError) Error() string {
 
 // Partition describes parentage, key, and bound text from pg_catalog.
 type Partition struct {
+	RelationOID   uint32 `json:",omitempty"`
+	Schema        string `json:",omitempty"`
+	Name          string `json:",omitempty"`
 	ParentOID     uint32
 	Strategy      string
 	KeyDefinition string
@@ -146,7 +165,7 @@ type Partition struct {
 }
 
 const relationsSQL = `SELECT c.oid, n.oid, n.nspname, c.relname, c.relkind,
-       c.relpages::bigint, c.reltuples::double precision, c.relallvisible::bigint
+       c.relpages::bigint, c.reltuples::double precision, c.relallvisible::bigint, c.relhassubclass
 FROM pg_catalog.pg_class AS c
 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 WHERE c.oid = ANY($1::oid[])
@@ -154,10 +173,20 @@ ORDER BY c.oid`
 
 const columnsSQL = `SELECT a.attrelid, a.attnum, a.attname, a.atttypid, t.typname,
        a.atttypmod, a.attnotnull, a.attcollation,
-       COALESCE(coll.collname, ''), COALESCE(a.attstattarget, -1)::integer
+       COALESCE(coll.collname, ''), COALESCE(a.attstattarget, -1)::integer,
+       a.attidentity::text, a.attgenerated::text,
+       COALESCE(pg_catalog.pg_get_expr(def.adbin, def.adrelid), ''),
+       pg_catalog.pg_get_serial_sequence(
+           pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname),
+           a.attname
+       ) IS NOT NULL
 FROM pg_catalog.pg_attribute AS a
 JOIN pg_catalog.pg_type AS t ON t.oid = a.atttypid
+JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 LEFT JOIN pg_catalog.pg_collation AS coll ON coll.oid = a.attcollation
+LEFT JOIN pg_catalog.pg_attrdef AS def
+  ON def.adrelid = a.attrelid AND def.adnum = a.attnum
 WHERE a.attrelid = ANY($1::oid[]) AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attrelid, a.attnum`
 
@@ -186,7 +215,18 @@ const indexesSQL = `SELECT i.indrelid, i.indexrelid, idx.relname, am.amname,
                  FROM unnest(i.indcollation) WITH ORDINALITY AS k(colloid, ordinality)
                  LEFT JOIN pg_catalog.pg_collation AS coll ON coll.oid = k.colloid), '[]'),
        COALESCE(pg_catalog.pg_get_expr(i.indexprs, i.indrelid), ''),
-       COALESCE(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '')
+       COALESCE(pg_catalog.pg_get_expr(i.indpred, i.indrelid), ''),
+       COALESCE((SELECT json_agg(COALESCE(
+                       opc.opcnamespace = 11 AND opc.opcdefault AND opc.opcmethod = idx.relam
+                       AND (opc.opcintype = a.atttypid OR (a.atttypid = 1043 AND opc.opcintype = 25)), false)
+                       ORDER BY k.ordinality)::text
+                 FROM unnest(i.indclass) WITH ORDINALITY AS k(opcoid, ordinality)
+                 LEFT JOIN pg_catalog.pg_opclass AS opc ON opc.oid = k.opcoid
+                 LEFT JOIN pg_catalog.pg_attribute AS a
+                   ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k.ordinality - 1]), '[]'),
+       COALESCE((SELECT json_agg(k.colloid::bigint ORDER BY k.ordinality)::text
+                 FROM unnest(i.indcollation) WITH ORDINALITY AS k(colloid, ordinality)), '[]'),
+       i.indimmediate
 FROM pg_catalog.pg_index AS i
 JOIN pg_catalog.pg_class AS idx ON idx.oid = i.indexrelid
 JOIN pg_catalog.pg_am AS am ON am.oid = idx.relam
@@ -277,15 +317,27 @@ LEFT JOIN pg_catalog.pg_stats_ext AS s
 WHERE e.stxrelid = ANY($1::oid[])
 ORDER BY e.stxrelid, e.stxname`
 
-const partitionsSQL = `SELECT c.oid, COALESCE(inh.inhparent, 0),
-       COALESCE(p.partstrat::text, ''),
+const partitionsSQL = `WITH RECURSIVE inventory(root_oid, relation_oid) AS (
+    SELECT requested_oid, requested_oid
+    FROM unnest($1::oid[]) AS requested(requested_oid)
+  UNION ALL
+    SELECT inventory.root_oid, inheritance.inhrelid
+    FROM inventory
+    JOIN pg_catalog.pg_class AS parent
+      ON parent.oid = inventory.relation_oid AND parent.relkind = 'p'
+    JOIN pg_catalog.pg_inherits AS inheritance
+      ON inheritance.inhparent = inventory.relation_oid
+)
+SELECT inventory.root_oid, c.oid, n.nspname, c.relname,
+       COALESCE(inh.inhparent, 0), COALESCE(p.partstrat::text, ''),
        COALESCE(pg_catalog.pg_get_partkeydef(c.oid), ''),
        COALESCE(pg_catalog.pg_get_expr(c.relpartbound, c.oid), '')
-FROM pg_catalog.pg_class AS c
+FROM inventory
+JOIN pg_catalog.pg_class AS c ON c.oid = inventory.relation_oid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 LEFT JOIN pg_catalog.pg_inherits AS inh ON inh.inhrelid = c.oid
 LEFT JOIN pg_catalog.pg_partitioned_table AS p ON p.partrelid = c.oid
-WHERE c.oid = ANY($1::oid[])
-ORDER BY c.oid, inh.inhparent`
+ORDER BY inventory.root_oid, c.oid, inh.inhparent`
 
 // Collector batches PostgreSQL catalog reads by relation OID.
 type Collector struct {
@@ -353,7 +405,7 @@ func (collector *Collector) collectRelations(ctx context.Context, argument strin
 	order := make([]uint32, 0)
 	for rows.Next() {
 		relation := &Relation{}
-		if err := rows.Scan(&relation.OID, &relation.NamespaceOID, &relation.Schema, &relation.Name, &relation.Kind, &relation.Pages, &relation.Tuples, &relation.AllVisiblePages); err != nil {
+		if err := rows.Scan(&relation.OID, &relation.NamespaceOID, &relation.Schema, &relation.Name, &relation.Kind, &relation.Pages, &relation.Tuples, &relation.AllVisiblePages, &relation.HasSubclasses); err != nil {
 			return nil, nil, fmt.Errorf("scan PostgreSQL relation: %w", err)
 		}
 		result[relation.OID] = relation
@@ -376,7 +428,7 @@ func (collector *Collector) collectColumns(ctx context.Context, argument string,
 		var column Column
 		var notNull bool
 		var statisticsTarget sql.NullInt32
-		if err := rows.Scan(&oid, &column.AttributeNumber, &column.Name, &column.TypeOID, &column.TypeName, &column.TypeModifier, &notNull, &column.CollationOID, &column.CollationName, &statisticsTarget); err != nil {
+		if err := rows.Scan(&oid, &column.AttributeNumber, &column.Name, &column.TypeOID, &column.TypeName, &column.TypeModifier, &notNull, &column.CollationOID, &column.CollationName, &statisticsTarget, &column.Identity, &column.Generated, &column.DefaultExpression, &column.SequenceBacked); err != nil {
 			return fmt.Errorf("scan PostgreSQL column: %w", err)
 		}
 		column.Nullable = !notNull
@@ -461,12 +513,13 @@ func (collector *Collector) collectIndexes(ctx context.Context, argument string,
 		var oid uint32
 		var index Index
 		var keyColumns, includeColumns, directions, nullOrdering, operatorClasses, collations string
+		var builtinDefaultClasses, collationOIDs string
 		if err := rows.Scan(
 			&oid, &index.OID, &index.Name, &index.AccessMethod, &index.Unique, &index.Primary,
 			&index.Valid, &index.Ready, &index.Live, &index.Clustered, &index.NullsNotDistinct,
 			&index.Pages, &index.Tuples,
 			&keyColumns, &includeColumns, &directions, &nullOrdering, &operatorClasses,
-			&collations, &index.Expression, &index.Predicate,
+			&collations, &index.Expression, &index.Predicate, &builtinDefaultClasses, &collationOIDs, &index.UniqueImmediate,
 		); err != nil {
 			return fmt.Errorf("scan PostgreSQL index: %w", err)
 		}
@@ -486,6 +539,12 @@ func (collector *Collector) collectIndexes(ctx context.Context, argument string,
 			if err := json.Unmarshal([]byte(item.raw), item.target); err != nil {
 				return fmt.Errorf("decode PostgreSQL index %s: %w", item.label, err)
 			}
+		}
+		if err := json.Unmarshal([]byte(builtinDefaultClasses), &index.OperatorClassBuiltinDefault); err != nil {
+			return fmt.Errorf("decode PostgreSQL index builtin opclass evidence: %w", err)
+		}
+		if err := json.Unmarshal([]byte(collationOIDs), &index.CollationOIDs); err != nil {
+			return fmt.Errorf("decode PostgreSQL index collation identities: %w", err)
 		}
 		if relation := relations[oid]; relation != nil {
 			relation.Indexes = append(relation.Indexes, index)
@@ -599,13 +658,16 @@ func (collector *Collector) collectPartitions(ctx context.Context, argument stri
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var oid uint32
+		var rootOID uint32
 		var partition Partition
-		if err := rows.Scan(&oid, &partition.ParentOID, &partition.Strategy, &partition.KeyDefinition, &partition.Bound); err != nil {
+		if err := rows.Scan(&rootOID, &partition.RelationOID, &partition.Schema, &partition.Name, &partition.ParentOID, &partition.Strategy, &partition.KeyDefinition, &partition.Bound); err != nil {
 			return fmt.Errorf("scan PostgreSQL partition: %w", err)
 		}
-		if relation := relations[oid]; relation != nil {
-			relation.Partitions = append(relation.Partitions, partition)
+		if relation := relations[rootOID]; relation != nil {
+			relation.PartitionInventory = append(relation.PartitionInventory, partition)
+			if partition.RelationOID == rootOID {
+				relation.Partitions = append(relation.Partitions, partition)
+			}
 		}
 	}
 	return rows.Err()
@@ -638,7 +700,24 @@ func oidArrayLiteral(oids []uint32) string {
 func SnapshotDigest(relations []*Relation) string {
 	clones := make([]*Relation, 0, len(relations))
 	for _, relation := range relations {
-		clones = append(clones, cloneRelation(relation))
+		clone := cloneRelation(relation)
+		if clone == nil {
+			continue
+		}
+		sort.Slice(clone.PartitionInventory, func(i, j int) bool {
+			left, right := clone.PartitionInventory[i], clone.PartitionInventory[j]
+			if left.RelationOID != right.RelationOID {
+				return left.RelationOID < right.RelationOID
+			}
+			if left.ParentOID != right.ParentOID {
+				return left.ParentOID < right.ParentOID
+			}
+			if left.Schema != right.Schema {
+				return left.Schema < right.Schema
+			}
+			return left.Name < right.Name
+		})
+		clones = append(clones, clone)
 	}
 	sort.Slice(clones, func(i, j int) bool { return clones[i].OID < clones[j].OID })
 	payload, _ := json.Marshal(clones)

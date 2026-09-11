@@ -41,12 +41,29 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 
 	features := make(map[Feature]struct{})
 	nodeTypes := make(map[string]struct{})
-	statement.QueryBlocks = walkNodeByQueryBlock(root, root.GetSelectStmt(), func(message protoreflect.Message, queryBlockID int) {
+	cteBodies := make(map[any]int)
+	cteOrdinals := make(map[*pgquery.CommonTableExpr]int)
+	recursiveCTEs := make(map[*pgquery.CommonTableExpr]bool)
+	writeTargets := make(map[*pgquery.RangeVar]bool)
+	selectBlocks := make(map[*pgquery.SelectStmt]int)
+	subLinks := make(map[subLinkKey]*pgquery.SubLink)
+	statement.QueryBlocks = walkNodeByQueryBlock(root, func(message protoreflect.Message, queryBlockID int) {
 		nodeTypes[string(message.Descriptor().FullName())] = struct{}{}
+		if index, exists := cteBodies[message.Interface()]; exists {
+			statement.CTEDefinitions[index].DefinitionQueryBlockID = queryBlockID
+		}
+		if target := nativeWriteTarget(message.Interface()); target != nil {
+			writeTargets[target] = true
+		}
+		collectStaticAudit(statement, message, queryBlockID)
+		collectQueryExpressionReview(statement, message, queryBlockID)
+		collectQueryJoinReview(statement, message, queryBlockID)
+		collectQueryGroupingReview(statement, message, queryBlockID)
 		switch node := message.Interface().(type) {
 		case *pgquery.RangeVar:
 			relation := convertRangeVar(sql, node)
 			relation.QueryBlockID = queryBlockID
+			relation.WriteTarget = writeTargets[node]
 			statement.Relations = append(statement.Relations, relation)
 		case *pgquery.RangeSubselect:
 			features[FeatureSubquery] = struct{}{}
@@ -59,16 +76,40 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			}
 		case *pgquery.SubLink:
 			features[FeatureSubquery] = struct{}{}
+			subLinks[subLinkKey{queryBlockID, int(node.GetLocation())}] = node
 		case *pgquery.JoinExpr:
 			statement.JoinClauses = append(statement.JoinClauses, convertJoinClause(sql, node, queryBlockID))
+		case *pgquery.WithClause:
+			for ordinal, item := range node.GetCtes() {
+				if cte := item.GetCommonTableExpr(); cte != nil {
+					cteOrdinals[cte] = ordinal
+					recursiveCTEs[cte] = node.GetRecursive()
+				}
+			}
 		case *pgquery.CommonTableExpr:
 			features[FeatureCTE] = struct{}{}
 			features[FeatureSubquery] = struct{}{}
-			identifier, _ := scanIdentifier(sql, int(node.GetLocation()))
+			identifier, identifierEnd := scanIdentifier(sql, int(node.GetLocation()))
 			applyIdentifierValue(&identifier, node.GetCtename())
 			statement.CTEs = append(statement.CTEs, identifier)
-			statement.CTEDefinitions = append(statement.CTEDefinitions, CTEDefinition{Name: identifier, QueryBlockID: queryBlockID})
+			definition := CTEDefinition{
+				Name: identifier, QueryBlockID: queryBlockID, DefinitionQueryBlockID: -1,
+				Materialization: "DEFAULT", WithOrdinal: cteOrdinals[node], WithRecursive: recursiveCTEs[node],
+				Location: sourceLocation(sql, int(node.GetLocation()), identifierEnd),
+			}
+			switch node.GetCtematerialized() {
+			case pgquery.CTEMaterialize_CTEMaterializeAlways:
+				definition.Materialization = "MATERIALIZED"
+			case pgquery.CTEMaterialize_CTEMaterializeNever:
+				definition.Materialization = "NOT MATERIALIZED"
+			}
+			if body := nativeStatement(node.GetCtequery()); body != nil {
+				cteBodies[body] = len(statement.CTEDefinitions)
+				definition.Kind = nativeStatementKind(body)
+			}
+			statement.CTEDefinitions = append(statement.CTEDefinitions, definition)
 		case *pgquery.SelectStmt:
+			selectBlocks[node] = queryBlockID
 			collectSelectFeatures(node, features)
 			statement.SelectClauses = append(statement.SelectClauses, SelectClause{
 				QueryBlockID: queryBlockID, Distinct: len(node.GetDistinctClause()) > 0,
@@ -79,6 +120,11 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			}
 			statement.Projection = append(statement.Projection, convertTargets(sql, node.GetTargetList(), "SELECT")...)
 			extractSelectIndexShape(sql, node, statement, queryBlockID)
+			for _, sort := range node.GetSortClause() {
+				if fact, ok := specialIndexExpression(sql, sort.GetSortBy().GetNode(), "ORDER_BY", queryBlockID); ok {
+					statement.Conditions = append(statement.Conditions, fact)
+				}
+			}
 			statement.Conditions = append(statement.Conditions, collectConditions(sql, node.GetWhereClause(), "WHERE", queryBlockID)...)
 			statement.Conditions = append(statement.Conditions, collectConditions(sql, node.GetHavingClause(), "HAVING", queryBlockID)...)
 			for _, from := range node.GetFromClause() {
@@ -98,6 +144,7 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			}
 		case *pgquery.InsertStmt:
 			if node == root.GetInsertStmt() {
+				collectInsertAudit(statement, node)
 				statement.InsertColumnsSpecified = len(node.GetCols()) > 0
 				statement.InsertSourcePresent = node.GetSelectStmt() != nil
 				statement.InsertTargetColumnCount = len(node.GetCols())
@@ -126,6 +173,12 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 				statement.Projection = append(statement.Projection, convertTargets(sql, node.GetReturningList(), "RETURNING")...)
 			}
 		case *pgquery.UpdateStmt:
+			statement.DMLScopes = append(statement.DMLScopes, DMLScope{
+				Kind: StatementUpdate, QueryBlockID: queryBlockID, HasAdditionalSource: len(node.GetFromClause()) > 0,
+			})
+			if node == root.GetUpdateStmt() {
+				collectAssignments(statement, node.GetTargetList(), "SET")
+			}
 			statement.Conditions = append(statement.Conditions, collectConditions(sql, node.GetWhereClause(), "WHERE", queryBlockID)...)
 			for _, from := range node.GetFromClause() {
 				statement.Conditions = append(statement.Conditions, collectJoinConditions(sql, from, queryBlockID)...)
@@ -141,6 +194,9 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 				statement.Projection = append(statement.Projection, convertTargets(sql, node.GetReturningList(), "RETURNING")...)
 			}
 		case *pgquery.DeleteStmt:
+			statement.DMLScopes = append(statement.DMLScopes, DMLScope{
+				Kind: StatementDelete, QueryBlockID: queryBlockID, HasAdditionalSource: len(node.GetUsingClause()) > 0,
+			})
 			statement.Conditions = append(statement.Conditions, collectConditions(sql, node.GetWhereClause(), "WHERE", queryBlockID)...)
 			for _, using := range node.GetUsingClause() {
 				statement.Conditions = append(statement.Conditions, collectJoinConditions(sql, using, queryBlockID)...)
@@ -167,6 +223,9 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 		}
 	})
 
+	collectNotInOutputs(statement, subLinks, selectBlocks)
+	finishStaticAudit(statement)
+	finishQueryExpressionReview(statement, root)
 	statement.Features = make([]Feature, 0, len(features))
 	for feature := range features {
 		statement.Features = append(statement.Features, feature)
@@ -533,7 +592,8 @@ func collectConditions(sql string, node *pgquery.Node, clause string, queryBlock
 	if node == nil {
 		return nil
 	}
-	result := make([]Condition, 0)
+	result := collectIndexPredicates(sql, node, clause, queryBlockID)
+	result = append(result, collectSpecialIndexConditions(sql, node, clause, queryBlockID)...)
 	walkConditionMessage(node.ProtoReflect(), false, func(message protoreflect.Message, negated bool) {
 		switch value := message.Interface().(type) {
 		case *pgquery.A_Expr:
@@ -547,6 +607,44 @@ func collectConditions(sql string, node *pgquery.Node, clause string, queryBlock
 		}
 	})
 	return result
+}
+
+func comparisonValueType(node *pgquery.Node) (string, bool) {
+	if node == nil {
+		return "", false
+	}
+	if cast := node.GetTypeCast(); cast != nil {
+		if cast.GetTypeName() == nil || len(cast.GetTypeName().GetNames()) == 0 {
+			return "", false
+		}
+		parts := make([]string, 0, len(cast.GetTypeName().GetNames()))
+		for _, name := range cast.GetTypeName().GetNames() {
+			if value := name.GetString_(); value != nil {
+				parts = append(parts, canonicalIdentifier(value.GetSval()))
+			}
+		}
+		if len(parts) == 0 {
+			return "", false
+		}
+		return strings.Join(parts, ".") + strings.Repeat("[]", len(cast.GetTypeName().GetArrayBounds())), true
+	}
+	constant := node.GetAConst()
+	if constant == nil || constant.GetIsnull() {
+		return "", false
+	}
+	if constant.GetIval() != nil {
+		return "integer", false
+	}
+	if constant.GetFval() != nil {
+		return "numeric", false
+	}
+	if constant.GetBoolval() != nil {
+		return "boolean", false
+	}
+	if constant.GetSval() != nil {
+		return "unknown", false
+	}
+	return "", false
 }
 
 func walkConditionMessage(message protoreflect.Message, negated bool, visit func(protoreflect.Message, bool)) {
@@ -611,7 +709,24 @@ func conditionsFromExpression(sql string, expression *pgquery.A_Expr, clause str
 	location := expressionConditionLocation(sql, expression, column)
 	inNegated := negated || (expression.GetKind() == pgquery.A_Expr_Kind_AEXPR_IN && (operator == "<>" || operator == "!="))
 	base := Condition{QueryBlockID: queryBlockID, Clause: clause, Column: column, Operator: operator, Negated: inNegated, Location: location}
-	result := make([]Condition, 0, 2)
+	result := make([]Condition, 0, 3)
+	if predicateComparisonOperator(expression, operator) && columnOK {
+		leftColumn := expression.GetLexpr().GetColumnRef() != nil
+		rightColumn := expression.GetRexpr().GetColumnRef() != nil
+		if leftColumn != rightColumn {
+			value := expression.GetRexpr()
+			if !leftColumn {
+				value = expression.GetLexpr()
+			}
+			if valueType, explicit := comparisonValueType(value); valueType != "" {
+				condition := base
+				condition.Kind = ConditionTypedValueComparison
+				condition.ValueType = valueType
+				condition.ValueExplicit = explicit
+				result = append(result, condition)
+			}
+		}
+	}
 	if predicateComparisonOperator(expression, operator) {
 		left, leftOK := convertColumnReference(sql, expression.GetLexpr().GetColumnRef())
 		right, rightOK := convertColumnReference(sql, expression.GetRexpr().GetColumnRef())
@@ -675,6 +790,8 @@ func conditionsFromExpression(sql string, expression *pgquery.A_Expr, clause str
 			condition := base
 			condition.Kind = ConditionStringPadding
 			condition.Pattern = literal
+			start := int(expression.GetRexpr().GetAConst().GetLocation())
+			condition.Location = sourceLocation(sql, start, boundedEnd(sql, start+1))
 			result = append(result, condition)
 		}
 	}
@@ -802,9 +919,9 @@ func conditionsFromSubLink(sql string, subLink *pgquery.SubLink, clause string, 
 			})
 		}
 	}
-	notIn := (negated && subLink.GetSubLinkType() == pgquery.SubLinkType_ANY_SUBLINK) ||
-		(subLink.GetSubLinkType() == pgquery.SubLinkType_ALL_SUBLINK && (operator == "<>" || operator == "!="))
-	if notIn && columnOK {
+	notIn := (negated && subLink.GetSubLinkType() == pgquery.SubLinkType_ANY_SUBLINK && (operator == "" || operator == "=")) ||
+		(!negated && subLink.GetSubLinkType() == pgquery.SubLinkType_ALL_SUBLINK && (operator == "<>" || operator == "!="))
+	if notIn {
 		result = append(result, Condition{
 			Kind: ConditionNotInSubquery, QueryBlockID: queryBlockID, Clause: clause,
 			Column: column, Operator: operator, Location: location,
@@ -1130,16 +1247,16 @@ func walkMessage(message protoreflect.Message, visit func(protoreflect.Message))
 }
 
 type queryBlockWalkState struct {
-	rootSelect *pgquery.SelectStmt
-	nextID     int
-	blocks     []QueryBlock
+	rootStatement any
+	nextID        int
+	blocks        []QueryBlock
 }
 
-func walkNodeByQueryBlock(node *pgquery.Node, rootSelect *pgquery.SelectStmt, visit func(protoreflect.Message, int)) []QueryBlock {
+func walkNodeByQueryBlock(node *pgquery.Node, visit func(protoreflect.Message, int)) []QueryBlock {
 	state := &queryBlockWalkState{
-		rootSelect: rootSelect,
-		nextID:     1,
-		blocks:     []QueryBlock{{ID: 0, ParentID: -1, Origin: QueryBlockRoot}},
+		rootStatement: nativeStatement(node),
+		nextID:        1,
+		blocks:        []QueryBlock{{ID: 0, ParentID: -1, Origin: QueryBlockRoot}},
 	}
 	if node != nil {
 		walkMessageByQueryBlock(node.ProtoReflect(), 0, QueryBlockRoot, state, visit)
@@ -1152,7 +1269,7 @@ func walkMessageByQueryBlock(message protoreflect.Message, currentBlock int, ori
 		return
 	}
 	blockID := currentBlock
-	if selectNode, ok := message.Interface().(*pgquery.SelectStmt); ok && selectNode != state.rootSelect {
+	if nativeStatementKind(message.Interface()) != "" && message.Interface() != state.rootStatement {
 		blockID = state.nextID
 		state.nextID++
 		if origin == "" || origin == QueryBlockRoot {
@@ -1276,6 +1393,7 @@ func convertRangeVar(sql string, relation *pgquery.RangeVar) RelationRef {
 	applyIdentifierValue(&result.Name, relation.GetRelname())
 	if alias := relation.GetAlias(); alias != nil {
 		result.Alias = scanAlias(sql, end, alias.GetAliasname())
+		result.HasColumnAliases = len(alias.GetColnames()) > 0
 	}
 	return result
 }

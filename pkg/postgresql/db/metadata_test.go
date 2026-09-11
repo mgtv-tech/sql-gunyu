@@ -21,22 +21,22 @@ func TestCollectorDecodesOfflineCatalogRows(t *testing.T) {
 	oids := "{42}"
 
 	mock.ExpectQuery(regexp.QuoteMeta(relationsSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"oid", "namespace_oid", "schema", "name", "kind", "pages", "tuples", "all_visible"}).
-			AddRow(42, 2200, "public", "orders", "r", 20, 1000, 15),
+		sqlmock.NewRows([]string{"oid", "namespace_oid", "schema", "name", "kind", "pages", "tuples", "all_visible", "has_subclasses"}).
+			AddRow(42, 2200, "public", "orders", "r", 20, 1000, 15, false),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(columnsSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"relation_oid", "attnum", "name", "type_oid", "type_name", "typmod", "not_null", "collation_oid", "collation_name", "statistics_target"}).
-			AddRow(42, 1, "id", 23, "int4", -1, true, 0, "", -1).
-			AddRow(42, 2, "status", 25, "text", -1, false, 100, "default", 250).
-			AddRow(42, 3, "inherited_status", 25, "text", -1, false, 100, "default", nil),
+		sqlmock.NewRows([]string{"relation_oid", "attnum", "name", "type_oid", "type_name", "typmod", "not_null", "collation_oid", "collation_name", "statistics_target", "identity", "generated", "default_expression", "sequence_backed"}).
+			AddRow(42, 1, "id", 23, "int4", -1, true, 0, "", -1, "d", "", "", true).
+			AddRow(42, 2, "status", 25, "text", -1, false, 100, "default", 250, "", "", "'new'::text", false).
+			AddRow(42, 3, "inherited_status", 25, "text", -1, false, 100, "default", nil, "", "", "", false),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(indexesSQL)).WithArgs(oids).WillReturnRows(
 		sqlmock.NewRows([]string{
 			"relation_oid", "index_oid", "name", "access_method", "is_unique", "is_primary",
 			"is_valid", "is_ready", "is_live", "is_clustered", "nulls_not_distinct", "pages", "tuples", "key_columns",
-			"include_columns", "directions", "null_ordering", "operator_classes", "collations", "expression", "predicate",
+			"include_columns", "directions", "null_ordering", "operator_classes", "collations", "expression", "predicate", "builtin_default", "collation_oids", "unique_immediate",
 		}).AddRow(42, 99, "orders_status_idx", "btree", false, false, true, true, true, false, false, 7, 1000,
-			`["status"]`, `["id"]`, `["ASC"]`, `["NULLS LAST"]`, `["text_ops"]`, `["default"]`, "", ""),
+			`["status"]`, `["id"]`, `["ASC"]`, `["NULLS LAST"]`, `["text_ops"]`, `["default"]`, "", "", `[true]`, `[100]`, true),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(statisticsPrivilegesSQL)).WithArgs(oids).WillReturnRows(
 		sqlmock.NewRows([]string{"relation_oid", "can_read_statistics"}).AddRow(42, true),
@@ -58,8 +58,9 @@ func TestCollectorDecodesOfflineCatalogRows(t *testing.T) {
 			AddRow(42, "orders_status_id_stats", `["status","id"]`, `["d","f","m"]`, "status, id", `{"1, 2": 900}`, `{"1 => 2": 0.95}`, `[["paid",1]]`, `[0.3]`, `[0.1]`),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(partitionsSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"relation_oid", "parent_oid", "strategy", "key_definition", "bound"}).
-			AddRow(42, 41, "r", "created_at", "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"),
+		sqlmock.NewRows([]string{"root_oid", "relation_oid", "schema", "name", "parent_oid", "strategy", "key_definition", "bound"}).
+			AddRow(42, 42, "public", "orders", 41, "r", "created_at", "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')").
+			AddRow(42, 43, "public", "orders_2026_01", 42, "", "", "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')"),
 	)
 
 	collector := NewCollector(database)
@@ -74,14 +75,18 @@ func TestCollectorDecodesOfflineCatalogRows(t *testing.T) {
 	if relation.OID != 42 || relation.Pages != 20 || relation.Tuples != 1000 || relation.AllVisiblePages != 15 {
 		t.Fatalf("relation=%#v", relation)
 	}
-	if len(relation.Columns) != 3 || relation.Columns[1].Nullable != true || relation.Columns[1].StatisticsTarget != 250 || relation.Columns[2].StatisticsTarget != -1 {
+	if len(relation.Columns) != 3 || relation.Columns[1].Nullable != true || relation.Columns[1].StatisticsTarget != 250 || relation.Columns[2].StatisticsTarget != -1 || relation.Columns[0].Identity != "d" || !relation.Columns[0].SequenceBacked || relation.Columns[1].DefaultExpression != "'new'::text" {
 		t.Fatalf("columns=%#v", relation.Columns)
+	}
+	if relation.Columns[0].Nullable || !relation.Columns[2].Nullable {
+		t.Fatal("attnotnull must decode independently of statistics and defaults")
 	}
 	if relation.StatisticsMaintenance.LastAnalyze != analyzedAt || relation.StatisticsMaintenance.ModificationsSinceAnalyze != 25 || relation.StatisticsMaintenance.AnalyzeThreshold != 250 {
 		t.Fatalf("statistics maintenance=%#v", relation.StatisticsMaintenance)
 	}
 	if len(relation.Indexes) != 1 || relation.Indexes[0].Pages != 7 || relation.Indexes[0].Tuples != 1000 ||
-		!reflect.DeepEqual(relation.Indexes[0].IncludeColumns, []string{"id"}) || relation.Indexes[0].Directions[0] != "ASC" {
+		!reflect.DeepEqual(relation.Indexes[0].IncludeColumns, []string{"id"}) || relation.Indexes[0].Directions[0] != "ASC" ||
+		!reflect.DeepEqual(relation.Indexes[0].OperatorClassBuiltinDefault, []bool{true}) || !reflect.DeepEqual(relation.Indexes[0].CollationOIDs, []uint32{100}) {
 		t.Fatalf("indexes=%#v", relation.Indexes)
 	}
 	if len(relation.Statistics) != 2 || relation.Statistics[1].NDistinct != 4 || relation.Statistics[1].NullFraction != 0.1 {
@@ -91,7 +96,7 @@ func TestCollectorDecodesOfflineCatalogRows(t *testing.T) {
 		!reflect.DeepEqual(relation.Statistics[0].HistogramBounds, []string{"1", "500", "1000"}) {
 		t.Fatalf("numeric statistics were not retained as text: %#v", relation.Statistics[0])
 	}
-	if len(relation.ExtendedStatistics) != 1 || len(relation.Partitions) != 1 {
+	if len(relation.ExtendedStatistics) != 1 || len(relation.Partitions) != 1 || len(relation.PartitionInventory) != 2 || relation.Partitions[0].RelationOID != 42 || relation.Partitions[0].Name != "orders" || relation.PartitionInventory[1].ParentOID != 42 {
 		t.Fatalf("extended/partitions missing: %#v", relation)
 	}
 	extended := relation.ExtendedStatistics[0]
@@ -114,14 +119,14 @@ func TestCollectorReturnsTypedErrorWhenStatisticsAreNotVisible(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	oids := "{42}"
 	mock.ExpectQuery(regexp.QuoteMeta(relationsSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"oid", "namespace_oid", "schema", "name", "kind", "pages", "tuples", "all_visible"}).
-			AddRow(42, 2200, "private", "orders", "r", 20, 1000, 15),
+		sqlmock.NewRows([]string{"oid", "namespace_oid", "schema", "name", "kind", "pages", "tuples", "all_visible", "has_subclasses"}).
+			AddRow(42, 2200, "private", "orders", "r", 20, 1000, 15, false),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(columnsSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"relation_oid", "attnum", "name", "type_oid", "type_name", "typmod", "not_null", "collation_oid", "collation_name", "statistics_target"}),
+		sqlmock.NewRows([]string{"relation_oid", "attnum", "name", "type_oid", "type_name", "typmod", "not_null", "collation_oid", "collation_name", "statistics_target", "identity", "generated", "default_expression", "sequence_backed"}),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(indexesSQL)).WithArgs(oids).WillReturnRows(
-		sqlmock.NewRows([]string{"relation_oid", "index_oid", "name", "access_method", "is_unique", "is_primary", "is_valid", "is_ready", "is_live", "is_clustered", "nulls_not_distinct", "pages", "tuples", "key_columns", "include_columns", "directions", "null_ordering", "operator_classes", "collations", "expression", "predicate"}),
+		sqlmock.NewRows([]string{"relation_oid", "index_oid", "name", "access_method", "is_unique", "is_primary", "is_valid", "is_ready", "is_live", "is_clustered", "nulls_not_distinct", "pages", "tuples", "key_columns", "include_columns", "directions", "null_ordering", "operator_classes", "collations", "expression", "predicate", "builtin_default", "collation_oids", "unique_immediate"}),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(statisticsPrivilegesSQL)).WithArgs(oids).WillReturnRows(
 		sqlmock.NewRows([]string{"relation_oid", "can_read_statistics"}).AddRow(42, false),

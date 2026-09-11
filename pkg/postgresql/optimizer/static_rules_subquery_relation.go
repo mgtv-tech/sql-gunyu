@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
 
@@ -154,6 +155,9 @@ func (notInSubqueryNullSemanticsRule) Analyze(ctx *AnalyzeContext) []*analysis.I
 	issues := make([]*analysis.Issue, 0)
 	for _, condition := range ctx.Statement.Conditions {
 		if condition.Kind != parser.ConditionNotInSubquery {
+			continue
+		}
+		if ctx.Bound != nil && ctx.Bound.Statement == ctx.Statement && pgdb.NotInSubqueryOutputNotNull(ctx.Bound, condition, ctx.Relations) {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)

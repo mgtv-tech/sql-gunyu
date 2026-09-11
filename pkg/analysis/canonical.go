@@ -77,7 +77,7 @@ func issueKey(issue *Issue) string {
 		start = issue.Location.StartOffset
 		end = issue.Location.EndOffset
 	}
-	return sortableInt(start) + "\x00" + sortableInt(end) + "\x00" + issue.Rule + "\x00" + issue.Type + "\x00" + issue.Schema + "\x00" + issue.Table + "\x00" + issue.Column
+	return sortableInt(start) + "\x00" + sortableInt(end) + "\x00" + issue.Rule + "\x00" + issue.Type + "\x00" + issue.Schema + "\x00" + issue.Table + "\x00" + issue.Column + "\x00" + issue.Clause
 }
 
 func suggestionKey(suggestion *Suggestion) string {

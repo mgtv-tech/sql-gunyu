@@ -139,6 +139,18 @@ func TestCanonicalizeProducesStableOrdering(t *testing.T) {
 	}
 }
 
+func TestCanonicalizeKeepsIssuesFromDistinctClauses(t *testing.T) {
+	result := &AnalyzeResult{Issues: []*Issue{
+		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0", Description: "root"},
+		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0/0", Description: "child"},
+		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0", Description: "duplicate root"},
+	}}
+	result.Canonicalize()
+	if len(result.Issues) != 2 || result.Issues[0].Clause != "PLAN:0" || result.Issues[1].Clause != "PLAN:0/0" {
+		t.Fatalf("issues=%#v", result.Issues)
+	}
+}
+
 func TestRequestOptionsResolveWithLastValueWinning(t *testing.T) {
 	got := ResolveRequestOptions(
 		WithLanguage("en"),

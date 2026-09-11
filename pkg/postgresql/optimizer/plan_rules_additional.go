@@ -17,6 +17,25 @@ func (rule largeAggregationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			return
 		}
 		inputRows := maximumChildRows(node)
+		stats := node.Runtime()
+		if node.NodeType == "Aggregate" && stats.Strategy.Valid && (stats.Strategy.Value == "Hashed" || stats.Strategy.Value == "Mixed") {
+			// The runtime spill rule owns proven spill warnings, including small
+			// aggregates. Inclusive temp blocks alone are not local spill proof.
+			if stats.Executed() && hashBatchSpill(node, stats, runtimePlanContext{}) {
+				return
+			}
+			payload := float64(0)
+			if node.PlanRows > 0 && node.PlanWidth > 0 {
+				payload = float64(node.PlanRows) * float64(node.PlanWidth)
+			}
+			if inputRows < rule.minimumInputRows && payload < 64<<20 {
+				return
+			}
+			issues = append(issues, &analysis.Issue{Rule: rule.Name(), Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "LARGE_AGGREGATION", Severity: analysis.SeverityInfo, Clause: "PLAN",
+				Description: localize(ctx.Catalog, ctx.Language, hashAggregateEstimateMessage, map[string]any{"Strategy": stats.Strategy.Value, "Path": node.Path, "Rows": inputRows, "Groups": node.PlanRows, "Width": node.PlanWidth, "Bytes": payload}),
+			})
+			return
+		}
 		if inputRows < rule.minimumInputRows {
 			return
 		}

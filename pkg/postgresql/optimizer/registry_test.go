@@ -61,8 +61,8 @@ func TestRegistryDeduplicatesAndSortsIndependentOfRegistrationOrder(t *testing.T
 
 func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 	registry := NewDefaultRegistry()
-	if registry == nil || len(registry.rules) != 57 {
-		t.Fatalf("default registry has %d rules, want 57", len(registry.rules))
+	if registry == nil || len(registry.rules) != 107 {
+		t.Fatalf("default registry has %d rules, want 107", len(registry.rules))
 	}
 	counts := map[Requirement]int{}
 	seen := make(map[string]struct{}, len(registry.rules))
@@ -76,7 +76,7 @@ func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 		seen[rule.Name()] = struct{}{}
 		counts[rule.Requirements()]++
 	}
-	if counts[RequiresAST] != 50 || counts[RequiresExplain] != 7 || counts[RequiresBoth] != 0 {
+	if counts[RequiresAST] != 79 || counts[RequiresExplain] != 16 || counts[RequiresBoth] != 12 {
 		t.Fatalf("requirement counts=%#v", counts)
 	}
 }

@@ -352,21 +352,25 @@ func TestCanonicalPhysicalReplayGoldenProjectionPreservesUnavailableAndMismatch(
 
 func TestCanonicalPhysicalReplayNormalizationUsesStableIdentities(t *testing.T) {
 	relations := []*pgdb.Relation{
-		{OID: 900, NamespaceOID: 2200, Schema: "fixture", Name: "z_items", Columns: []pgdb.Column{{Name: "id", TypeOID: 20, CollationOID: 100}}},
-		{OID: 400, NamespaceOID: 2200, Schema: "fixture", Name: "a_accounts", Partitions: []pgdb.Partition{{ParentOID: 900}}},
+		{OID: 900, NamespaceOID: 2200, Schema: "fixture", Name: "z_items", Columns: []pgdb.Column{{Name: "id", TypeOID: 20, CollationOID: 100}}, PartitionInventory: []pgdb.Partition{
+			{RelationOID: 900, Schema: "fixture", Name: "z_items"},
+			{RelationOID: 777, ParentOID: 900, Schema: "fixture", Name: "z_items_p1"},
+		}},
+		{OID: 400, NamespaceOID: 2200, Schema: "fixture", Name: "a_accounts", Partitions: []pgdb.Partition{{RelationOID: 400, ParentOID: 900}}},
 	}
 	capture, err := newCanonicalPhysicalReplayCapture("17.test", pginternal.DefaultSettings(), relations)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if capture.oidMap[400] != 10000 || capture.oidMap[900] != 10001 {
+	if capture.oidMap[400] != 10000 || capture.oidMap[900] != 10001 || capture.oidMap[777] != 10002 {
 		t.Fatalf("stable OID map=%v", capture.oidMap)
 	}
-	if capture.input.BaseRelations[0].NamespaceOID != 0 || capture.input.BaseRelations[1].Columns[0].TypeOID != 0 || capture.input.BaseRelations[1].Columns[0].CollationOID != 0 {
+	if capture.input.BaseRelations[0].NamespaceOID != 0 || capture.input.BaseRelations[1].Columns[0].TypeOID != 0 || capture.input.BaseRelations[1].Columns[0].CollationOID != 0 ||
+		capture.input.BaseRelations[0].Partitions[0].RelationOID != 10000 || capture.input.BaseRelations[1].PartitionInventory[1].RelationOID != 10002 || capture.input.BaseRelations[1].PartitionInventory[1].ParentOID != 10001 {
 		t.Fatalf("unstable catalog identities survived normalization: %#v", capture.input.BaseRelations)
 	}
-	plan, err := normalizeCanonicalReplayPlan(&pgexplain.PlanNode{NodeType: "Seq Scan", RelationOID: 900}, capture.oidMap)
-	if err != nil || plan.RelationOID != 10001 {
+	plan, err := normalizeCanonicalReplayPlan(&pgexplain.PlanNode{NodeType: "Seq Scan", RelationOID: 777}, capture.oidMap)
+	if err != nil || plan.RelationOID != 10002 {
 		t.Fatalf("normalized plan=%#v error=%v", plan, err)
 	}
 	if _, err := normalizeCanonicalReplayPlan(&pgexplain.PlanNode{NodeType: "Seq Scan", RelationOID: 123}, capture.oidMap); err == nil {
@@ -417,6 +421,41 @@ func newCanonicalPhysicalReplayCapture(version string, settings pginternal.Setti
 			return nil, fmt.Errorf("physical replay base relation[%d] has no OID", index)
 		}
 		oidMap[relation.OID] = uint32(10000 + index)
+	}
+	type inventoryIdentity struct {
+		oid          uint32
+		schema, name string
+	}
+	inventoryByOID := make(map[uint32]inventoryIdentity)
+	for _, relation := range ordered {
+		if relation == nil {
+			continue
+		}
+		for _, partition := range relation.PartitionInventory {
+			if partition.RelationOID == 0 {
+				continue
+			}
+			if _, base := oidMap[partition.RelationOID]; base {
+				continue
+			}
+			inventoryByOID[partition.RelationOID] = inventoryIdentity{oid: partition.RelationOID, schema: partition.Schema, name: partition.Name}
+		}
+	}
+	inventory := make([]inventoryIdentity, 0, len(inventoryByOID))
+	for _, identity := range inventoryByOID {
+		inventory = append(inventory, identity)
+	}
+	sort.Slice(inventory, func(i, j int) bool {
+		if inventory[i].schema != inventory[j].schema {
+			return inventory[i].schema < inventory[j].schema
+		}
+		if inventory[i].name != inventory[j].name {
+			return inventory[i].name < inventory[j].name
+		}
+		return inventory[i].oid < inventory[j].oid
+	})
+	for index, identity := range inventory {
+		oidMap[identity.oid] = uint32(10000 + len(ordered) + index)
 	}
 	normalized, err := normalizeCanonicalReplayRelations(relations, oidMap)
 	if err != nil {
@@ -538,22 +577,45 @@ func normalizeCanonicalReplayRelations(relations []*pgdb.Relation, oidMap map[ui
 			relation.Indexes[indexIndex].OID = 0
 		}
 		for partitionIndex := range relation.Partitions {
-			parent := relation.Partitions[partitionIndex].ParentOID
-			if parent == 0 {
-				continue
+			if err := normalizeCanonicalPartition(&relation.Partitions[partitionIndex], oidMap); err != nil {
+				return nil, err
 			}
-			stableParent, ok := oidMap[parent]
-			if !ok {
-				return nil, fmt.Errorf("partition parent OID %d is outside the base snapshot", parent)
-			}
-			relation.Partitions[partitionIndex].ParentOID = stableParent
 		}
+		for partitionIndex := range relation.PartitionInventory {
+			if err := normalizeCanonicalPartition(&relation.PartitionInventory[partitionIndex], oidMap); err != nil {
+				return nil, err
+			}
+		}
+		sort.Slice(relation.PartitionInventory, func(i, j int) bool {
+			return relation.PartitionInventory[i].RelationOID < relation.PartitionInventory[j].RelationOID
+		})
 		sort.Slice(relation.Indexes, func(i, j int) bool { return relation.Indexes[i].Name < relation.Indexes[j].Name })
 		sort.Slice(relation.Statistics, func(i, j int) bool { return relation.Statistics[i].Column < relation.Statistics[j].Column })
 		sort.Slice(relation.ExtendedStatistics, func(i, j int) bool { return relation.ExtendedStatistics[i].Name < relation.ExtendedStatistics[j].Name })
 	}
 	sort.Slice(cloned, func(i, j int) bool { return cloned[i].OID < cloned[j].OID })
 	return cloned, nil
+}
+
+func normalizeCanonicalPartition(partition *pgdb.Partition, oidMap map[uint32]uint32) error {
+	if partition == nil {
+		return nil
+	}
+	if partition.RelationOID != 0 {
+		stable, ok := oidMap[partition.RelationOID]
+		if !ok {
+			return fmt.Errorf("partition relation OID %d is outside the base snapshot and inventory", partition.RelationOID)
+		}
+		partition.RelationOID = stable
+	}
+	if partition.ParentOID != 0 {
+		stable, ok := oidMap[partition.ParentOID]
+		if !ok {
+			return fmt.Errorf("partition parent OID %d is outside the base snapshot and inventory", partition.ParentOID)
+		}
+		partition.ParentOID = stable
+	}
+	return nil
 }
 
 func cloneCanonicalReplayRelations(relations []*pgdb.Relation) ([]*pgdb.Relation, error) {

@@ -119,6 +119,7 @@ func main() {
 		ctx,
 		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
 		postgresql.WithLanguage("en"),
+		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // optional policy
 		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // explicit opt-in
 	)
 	if err != nil {
@@ -137,7 +138,17 @@ func main() {
 }
 ```
 
-Use an empty DSN only for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
+Use an empty DSN for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. `AnalyzeRuntimePlan` also works offline and only consumes caller-provided JSON EXPLAIN, including optional runtime fields; it never executes the represented SQL. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. `WithForbiddenFunctions` enables an exact, PostgreSQL-normalized static policy and defaults to an empty list. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
+
+PostgreSQL also provides `AnalyzeDDL(ctx, sql, ...)` for single-statement critical DDL review: TRUNCATE, DROP TABLE/DATABASE, and ALTER TABLE actions that drop a column or constraint, remove NOT NULL, or change a column type. An empty DSN uses syntax evidence; a connected agent adds read-only catalog evidence for relation identities, constraints, dependencies, and type conversion. This entry point never executes or EXPLAINs the supplied DDL, and its suggestions contain no executable actions. DROP DATABASE only reports statement intent and does not enumerate database objects. See [the rule scope and remaining limits](docs/postgresql_sql_rules.md).
+
+Connected `Analyze` suppresses the `NOT IN` subquery NULL warning only when all direct output columns have exact bound identities, catalog `attnotnull`, and a supported NULL-preserving query shape. Static analysis and unproven outputs retain the diagnostic; neither path generates a `NOT EXISTS` rewrite. See [the rule scope and remaining limits](docs/postgresql_sql_rules.md).
+
+Connected PostgreSQL analysis also diagnoses missing WHERE search keys and unconstrained leading columns of existing multi-column B-tree indexes, and enriches `PG.PREDICATE_EXPRESSION` when a direct-column B-tree key exists. These catalog-backed diagnostics are conservative, respect existing index/bitmap paths, and never generate executable rewrites or DDL. Offline static analysis retains only the original expression diagnostic.
+
+The PostgreSQL query/join/aggregation review group adds 15 diagnostics for mixed join syntax, duplicate output aliases, outer-join NULL filtering, pagination and DISTINCT uniqueness, grouped predicates, aggregate NULL behavior, temporal literals, selective filters, and partition keys. Only the two syntax checks run offline; the remaining checks require bound catalog evidence, and access-path checks also require a matching native plan. Suggestions are explanatory and carry no executable rewrites. See [implemented scope and evidence limits](docs/postgresql_sql_rules.md).
+
+Separate PostgreSQL special-index rules can return reviewable DDL candidates for direct `lower(text)`, AND-implied `IS [NOT] NULL` partial indexes, and extension-proven `pg_trgm` GIN/GiST LIKE/ILIKE indexes. They require bound catalog/statistics and matching scan evidence; missing proof yields explanation only. Candidates are never executed and are not evaluated by the ordinary B-tree what-if model. Hash aggregate diagnostics distinguish estimated output payload from proven runtime spill. See [rule scope and validation limits](docs/postgresql_sql_rules.md); these additions have targeted offline unit coverage, not native PG16/17 qualification.
 
 PostgreSQL analysis uses server-maintained `pg_stats`/extended statistics and never samples user rows. Missing, disabled, stale, or partition-parent statistics produce `PARTIAL` diagnostics with DBA guidance; the library never runs `ANALYZE` or `CREATE STATISTICS`. A connected role without table `SELECT` receives `INSUFFICIENT_PRIVILEGES` instead of a misleading missing-statistics warning.
 

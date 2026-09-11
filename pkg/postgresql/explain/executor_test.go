@@ -44,6 +44,29 @@ func TestExecuteUsesSafeExplainWithoutAnalyze(t *testing.T) {
 	}
 }
 
+func TestExecuteDMLUsesOnlyPlanningExplain(t *testing.T) {
+	for _, statement := range []string{"UPDATE events SET active = false WHERE id = 1", "DELETE FROM events WHERE id = 1", "INSERT INTO events(id) VALUES (1)"} {
+		t.Run(statement, func(t *testing.T) {
+			database, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = database.Close() })
+			mock.ExpectQuery("^" + regexp.QuoteMeta(ExplainPrefix+statement) + "$").WillReturnRows(sqlmock.NewRows([]string{"QUERY PLAN"}).AddRow(`[{"Plan":{"Node Type":"ModifyTable","Plan Rows":0}}]`))
+			plan, err := Execute(context.Background(), database, statement, "17.10")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Root.NodeType != "ModifyTable" || plan.Root.Runtime().Executed() {
+				t.Fatalf("plan=%+v", plan.Root)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestParamRefAndMultipleStatementsNeverReachExplainExecutor(t *testing.T) {
 	database, mock, err := sqlmock.New()
 	if err != nil {

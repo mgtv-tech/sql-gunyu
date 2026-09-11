@@ -44,21 +44,30 @@ func (cache *MetadataCache) Get(key MetadataCacheKey) (*Relation, bool) {
 	return cloneRelation(relation), true
 }
 
-// Invalidate removes every context/level entry for one relation OID.
+// Invalidate removes every context/level entry for a relation OID and any
+// ancestor snapshot whose partition inventory contains that relation.
 func (cache *MetadataCache) Invalidate(relationOID uint32) {
 	if cache == nil {
 		return
 	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	for key := range cache.values {
+	for key, relation := range cache.values {
 		if key.RelationOID == relationOID {
 			delete(cache.values, key)
+			continue
+		}
+		for _, partition := range relation.PartitionInventory {
+			if partition.RelationOID == relationOID {
+				delete(cache.values, key)
+				break
+			}
 		}
 	}
 }
 
-// InvalidateName removes entries whose immutable value matches a name.
+// InvalidateName removes entries for a name and ancestor snapshots whose
+// partition inventory contains that name.
 func (cache *MetadataCache) InvalidateName(schema, table string) {
 	if cache == nil {
 		return
@@ -68,6 +77,13 @@ func (cache *MetadataCache) InvalidateName(schema, table string) {
 	for key, relation := range cache.values {
 		if relation.Schema == schema && relation.Name == table {
 			delete(cache.values, key)
+			continue
+		}
+		for _, partition := range relation.PartitionInventory {
+			if partition.Schema == schema && partition.Name == table {
+				delete(cache.values, key)
+				break
+			}
 		}
 	}
 }
@@ -86,6 +102,8 @@ func cloneRelation(relation *Relation) *Relation {
 		clone.Indexes[i].NullOrdering = append([]string(nil), relation.Indexes[i].NullOrdering...)
 		clone.Indexes[i].OperatorClasses = append([]string(nil), relation.Indexes[i].OperatorClasses...)
 		clone.Indexes[i].Collations = append([]string(nil), relation.Indexes[i].Collations...)
+		clone.Indexes[i].OperatorClassBuiltinDefault = append([]bool(nil), relation.Indexes[i].OperatorClassBuiltinDefault...)
+		clone.Indexes[i].CollationOIDs = append([]uint32(nil), relation.Indexes[i].CollationOIDs...)
 	}
 	clone.Statistics = append([]ColumnStatistics(nil), relation.Statistics...)
 	for i := range clone.Statistics {
@@ -101,5 +119,6 @@ func cloneRelation(relation *Relation) *Relation {
 		clone.ExtendedStatistics[i].MostCommonBaseFrequencies = append([]float64(nil), relation.ExtendedStatistics[i].MostCommonBaseFrequencies...)
 	}
 	clone.Partitions = append([]Partition(nil), relation.Partitions...)
+	clone.PartitionInventory = append([]Partition(nil), relation.PartitionInventory...)
 	return &clone
 }

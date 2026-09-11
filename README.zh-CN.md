@@ -119,6 +119,7 @@ func main() {
 		ctx,
 		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
 		postgresql.WithLanguage("zh"),
+		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // 可选策略
 		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // 显式启用
 	)
 	if err != nil {
@@ -137,7 +138,17 @@ func main() {
 }
 ```
 
-空 DSN 仅用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
+空 DSN 可用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。`AnalyzeRuntimePlan` 也可离线使用，只消费调用方提供的 JSON EXPLAIN（包括可选运行时字段），不会执行计划所代表的 SQL。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。`WithForbiddenFunctions` 提供按 PostgreSQL identifier 规范化的精确静态策略，默认列表为空。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
+
+PostgreSQL 新增 `AnalyzeDDL(ctx, sql, ...)`，用于审查单条 critical DDL：TRUNCATE、DROP TABLE/DATABASE，以及 ALTER TABLE 中删除列、删除约束、移除 NOT NULL 和修改列类型的动作。空 DSN 使用语法证据；connected agent 补充关系身份、约束、依赖和类型转换的只读 catalog 证据。该入口不会执行输入 DDL，也不会对其运行 EXPLAIN，建议不含可执行 action。DROP DATABASE 只报告语句意图，不枚举数据库对象。详见[规则范围与限制](docs/postgresql_sql_rules.md)。
+
+connected `Analyze` 仅在子查询全部直接输出列具有精确绑定身份、catalog `attnotnull` 且查询形状不会引入 NULL 时，抑制 `NOT IN` 子查询告警。静态分析及无法证明的输出保留诊断，两条路径都不生成 `NOT EXISTS` 改写；适用范围与保守限制见[规则表](docs/postgresql_sql_rules.md)。
+
+PostgreSQL connected 分析还会诊断 WHERE 搜索键缺失、已有多列 B-tree 前导列缺少约束，并在列确有普通 B-tree 搜索键时增强 `PG.PREDICATE_EXPRESSION`。这些 catalog 诊断保守处理已有索引/bitmap 路径，不生成可执行改写或 DDL；离线静态路径只保留原有表达式提示。
+
+PostgreSQL 查询、连接与聚合组补齐 15 项诊断，覆盖混合连接语法、重复输出别名、外连接 NULL 过滤、分页与 DISTINCT 唯一性、分组谓词、聚合 NULL、日期字面量、高选择性过滤和分区键。仅两项语法检查可离线触发，其余要求精确绑定的 catalog，访问路径检查还要求匹配的原生计划。建议只作解释，不生成可执行改写。详见[实现范围与证据限制](docs/postgresql_sql_rules.md)。
+
+独立的 PostgreSQL 特殊索引规则可为直接 `lower(text)`、AND 蕴含的 `IS [NOT] NULL` partial index，以及扩展证明充分的 `pg_trgm` GIN/GiST LIKE/ILIKE 返回可审查的 DDL 候选。它们要求精确绑定的 catalog/统计和匹配扫描证据，缺证据只解释；候选不会被执行，也不进入普通 B-tree what-if 模型。Hash aggregate 诊断区分估算输出载荷与已证实运行时 spill。详见[规则范围与验证限制](docs/postgresql_sql_rules.md)；本组仅有定向离线单元测试证据，尚未完成原生 PG16/17 验收。
 
 PostgreSQL 分析直接使用服务端维护的 `pg_stats`/扩展统计，绝不对用户表执行采样。统计缺失、禁用、过期或分区父表统计可能滞后时，结果以 `PARTIAL` diagnostics 返回 DBA 建议；库不会执行 `ANALYZE` 或 `CREATE STATISTICS`。connected role 缺少表级 `SELECT` 时返回 `INSUFFICIENT_PRIVILEGES`，不会误报为统计缺失。
 

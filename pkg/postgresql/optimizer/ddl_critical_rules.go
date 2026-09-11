@@ -1,0 +1,332 @@
+package optimizer
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+)
+
+// AnalyzeCriticalDDL runs the six destructive DDL rules. Catalog may be nil;
+// AST-proven intent is still reported while catalog-dependent detail is marked
+// unknown. The function never renders an action.
+func AnalyzeCriticalDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	if statement == nil {
+		return nil
+	}
+	var issues []*analysis.Issue
+	switch statement.Kind {
+	case parser.DDLTruncate:
+		issues = append(issues, analyzeTruncateDDL(statement, catalog, language, messages)...)
+	case parser.DDLDropTable:
+		issues = append(issues, analyzeDropTableDDL(statement, catalog, language, messages)...)
+	case parser.DDLDropDatabase:
+		issues = append(issues, analyzeDropDatabaseDDL(statement, language, messages)...)
+	case parser.DDLAlterTable:
+		issues = append(issues, analyzeAlterTableDDL(statement, catalog, language, messages)...)
+	}
+	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
+	for _, issue := range issues {
+		issue.Suggestions = []*analysis.Suggestion{{
+			ID: issue.Rule + ".REVIEW", Type: analysis.SuggestionConfiguration,
+			Summary: localize(messages, language, criticalDDLReviewSummaryMessage, nil),
+			Reason:  localize(messages, language, criticalDDLReviewReasonMessage, nil),
+		}}
+	}
+	return issues
+}
+
+func analyzeTruncateDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	issues := make([]*analysis.Issue, 0, len(statement.Relations))
+	for ordinal, reference := range statement.Relations {
+		relation := catalog.Relation(ordinal)
+		table, schema := ddlRelationName(reference, relation)
+		catalogDetail := localize(messages, language, ddlCatalogUnavailableMessage, nil)
+		source := analysis.IssueSourceAST
+		if relation != nil {
+			source = analysis.IssueSourceCombined
+			catalogDetail = localize(messages, language, ddlTruncateCatalogMessage, map[string]any{"Rows": fmt.Sprintf("%.0f", relation.Tuples)})
+		}
+		issues = append(issues, ddlIssue("PG.TRUNCATE_STATEMENT", source, "TRUNCATE", schema, table, "", reference.Location,
+			localize(messages, language, truncateStatementDescriptionMessage, map[string]any{
+				"Table": ddlRelationDisplay(reference, relation), "Cascade": ddlCascade(statement.Cascade, messages, language), "Catalog": catalogDetail,
+			})))
+	}
+	return issues
+}
+
+func analyzeDropTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	issues := make([]*analysis.Issue, 0, len(statement.Relations))
+	for ordinal, reference := range statement.Relations {
+		relation := catalog.Relation(ordinal)
+		table, schema := ddlRelationName(reference, relation)
+		detail := dependencyDetail(messages, language, nil, -1)
+		source := analysis.IssueSourceAST
+		if relation != nil {
+			source = analysis.IssueSourceCombined
+			detail = dependencyDetail(messages, language, relation.Dependencies, relation.DependentObjects)
+		}
+		issues = append(issues, ddlIssue("PG.DROP_TABLE", source, "DROP TABLE", schema, table, "", reference.Location,
+			localize(messages, language, dropTableDescriptionMessage, map[string]any{
+				"Table": ddlRelationDisplay(reference, relation), "IfExists": ddlIfExists(statement.MissingOK, messages, language),
+				"Cascade": ddlCascade(statement.Cascade, messages, language), "Catalog": detail,
+			})))
+	}
+	return issues
+}
+
+func analyzeDropDatabaseDDL(statement *parser.DDLStatement, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	issues := make([]*analysis.Issue, 0, len(statement.Objects))
+	for index, object := range statement.Objects {
+		location := statement.Location
+		if index < len(statement.ObjectLocations) {
+			location = statement.ObjectLocations[index]
+		}
+		issues = append(issues, ddlIssue("PG.DROP_DATABASE", analysis.IssueSourceAST, "DROP DATABASE", "", object.Value, "", location,
+			localize(messages, language, dropDatabaseDescriptionMessage, map[string]any{
+				"Database": displayIdentifier(object), "IfExists": ddlIfExists(statement.MissingOK, messages, language),
+			})))
+	}
+	return issues
+}
+
+func analyzeAlterTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	if len(statement.Relations) != 1 {
+		return nil
+	}
+	reference := statement.Relations[0]
+	relation := catalog.Relation(0)
+	table, schema := ddlRelationName(reference, relation)
+	var issues []*analysis.Issue
+	for _, command := range statement.Commands {
+		switch command.Kind {
+		case parser.DDLDropColumn:
+			source := analysis.IssueSourceAST
+			detail := dependencyDetail(messages, language, nil, -1)
+			if relation != nil {
+				source = analysis.IssueSourceCombined
+				detail = localize(messages, language, ddlColumnUnavailableMessage, nil)
+			}
+			if column := ddlCatalogColumn(relation, command.Column.Value); column != nil {
+				detail = dependencyDetail(messages, language, column.Dependencies, column.DependentObjects)
+			}
+			issues = append(issues, ddlIssue("PG.DROP_COLUMN", source, "ALTER TABLE", schema, table, command.Column.Value, command.Location,
+				localize(messages, language, dropColumnDescriptionMessage, map[string]any{
+					"Table": ddlRelationDisplay(reference, relation), "Column": displayIdentifier(command.Column),
+					"Cascade": ddlCascade(command.Cascade, messages, language), "Catalog": detail,
+				})))
+		case parser.DDLAlterColumnType:
+			issues = append(issues, analyzeAlterColumnType(command, reference, relation, catalog, language, messages))
+		case parser.DDLDropConstraint:
+			issues = append(issues, analyzeDropConstraint(command, reference, relation, language, messages))
+		}
+	}
+	return issues
+}
+
+func analyzeAlterColumnType(command parser.DDLCommand, reference parser.RelationRef, relation *pgdb.DDLRelation, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) *analysis.Issue {
+	table, schema := ddlRelationName(reference, relation)
+	oldType := localize(messages, language, ddlOldTypeUnknownMessage, nil)
+	coercion := localize(messages, language, ddlCoercionUnknownMessage, nil)
+	source := analysis.IssueSourceAST
+	if relation != nil {
+		source = analysis.IssueSourceCombined
+		oldType = localize(messages, language, ddlOldTypeColumnUnavailableMessage, nil)
+	}
+	if column := ddlCatalogColumn(relation, command.Column.Value); column != nil {
+		oldType = column.TypeName
+		if column.TypeModifier >= 0 {
+			oldType = localize(messages, language, ddlOldTypmodMessage, map[string]any{"Type": oldType, "Typmod": column.TypeModifier})
+		}
+		if target, ok := catalog.TargetTypes[command.NewType]; ok {
+			switch {
+			case target.OID == column.TypeOID:
+				coercion = localize(messages, language, ddlCoercionSameTypeMessage, nil)
+			case catalog.BinaryCasts[[2]uint32{column.TypeOID, target.OID}]:
+				coercion = localize(messages, language, ddlCoercionBinaryMessage, nil)
+			default:
+				coercion = localize(messages, language, ddlCoercionNotProvenMessage, nil)
+			}
+		} else {
+			coercion = localize(messages, language, ddlTargetTypeUnknownMessage, nil)
+		}
+	}
+	typmod := ""
+	if command.HasTypeModifier {
+		typmod = localize(messages, language, ddlTypmodMessage, map[string]any{"Typmod": command.NewTypeModifier})
+	}
+	using := ""
+	if command.HasUsing {
+		using = localize(messages, language, ddlUsingMessage, nil)
+	}
+	return ddlIssue("PG.ALTER_COLUMN_TYPE", source, "ALTER TABLE", schema, table, command.Column.Value, command.Location,
+		localize(messages, language, alterColumnTypeDescriptionMessage, map[string]any{
+			"Table": ddlRelationDisplay(reference, relation), "Column": displayIdentifier(command.Column), "OldType": oldType,
+			"NewType": command.NewType, "Typmod": typmod, "Using": using, "Coercion": coercion,
+		}))
+}
+
+func analyzeDropConstraint(command parser.DDLCommand, reference parser.RelationRef, relation *pgdb.DDLRelation, language string, messages *sqli18n.Catalog) *analysis.Issue {
+	table, schema := ddlRelationName(reference, relation)
+	kind := localize(messages, language, ddlConstraintUnknownMessage, nil)
+	detail, column, backing := dependencyDetail(messages, language, nil, -1), "", ""
+	source := analysis.IssueSourceAST
+	if relation != nil {
+		source = analysis.IssueSourceCombined
+		detail = localize(messages, language, ddlConstraintUnavailableMessage, nil)
+	}
+	if command.ConstraintKind == "NOT NULL" {
+		kind = localize(messages, language, ddlConstraintNotNullMessage, map[string]any{"Column": displayIdentifier(command.Column)})
+		column = command.Column.Value
+		if catalogColumn := ddlCatalogColumn(relation, command.Column.Value); catalogColumn != nil {
+			if catalogColumn.NotNull {
+				detail = localize(messages, language, ddlNotNullConfirmedMessage, nil)
+			} else {
+				detail = localize(messages, language, ddlNotNullNotConfirmedMessage, nil)
+			}
+		} else if relation != nil {
+			detail = localize(messages, language, ddlColumnUnavailableMessage, nil)
+		}
+	} else if constraint := ddlCatalogConstraint(relation, command.Constraint.Value); constraint != nil {
+		kind = localize(messages, language, ddlConstraintNamedMessage, map[string]any{
+			"Kind": ddlConstraintKind(messages, language, constraint.Kind), "Name": displayIdentifier(command.Constraint),
+		})
+		detail = dependencyDetail(messages, language, constraint.Dependencies, constraint.DependentObjects)
+		if constraint.BackingIndex != "" && (constraint.Kind == "p" || constraint.Kind == "u" || constraint.Kind == "x") {
+			backing = localize(messages, language, ddlConstraintBackingIndexMessage, map[string]any{"Index": quotePGIdentifier(constraint.BackingIndex)})
+		}
+	} else if command.Constraint.Value != "" {
+		kind = localize(messages, language, ddlConstraintNamedMessage, map[string]any{"Kind": kind, "Name": displayIdentifier(command.Constraint)})
+	}
+	return ddlIssue("PG.DROP_CONSTRAINT", source, "ALTER TABLE", schema, table, column, command.Location,
+		localize(messages, language, dropConstraintDescriptionMessage, map[string]any{
+			"ConstraintKind": kind, "Table": ddlRelationDisplay(reference, relation), "Backing": backing,
+			"Cascade": ddlCascade(command.Cascade, messages, language), "Catalog": detail,
+		}))
+}
+
+// CriticalDDLUnsupportedDescription localizes the explicit degradation for an
+// ALTER TABLE subcommand outside the critical-rule model.
+func CriticalDDLUnsupportedDescription(messages *sqli18n.Catalog, language, node string) string {
+	return localize(messages, language, ddlUnsupportedNodeMessage, map[string]any{"Node": node})
+}
+
+// CriticalDDLMetadataFailureDescription localizes the non-fatal connected
+// catalog degradation used by AnalysisAgent.AnalyzeDDL.
+func CriticalDDLMetadataFailureDescription(messages *sqli18n.Catalog, language string) string {
+	return localize(messages, language, ddlMetadataFailureMessage, nil)
+}
+
+func ddlCatalogColumn(relation *pgdb.DDLRelation, name string) *pgdb.DDLColumn {
+	if relation == nil {
+		return nil
+	}
+	for index := range relation.Columns {
+		if relation.Columns[index].Name == name {
+			return &relation.Columns[index]
+		}
+	}
+	return nil
+}
+
+func ddlCatalogConstraint(relation *pgdb.DDLRelation, name string) *pgdb.DDLConstraint {
+	if relation == nil {
+		return nil
+	}
+	for index := range relation.Constraints {
+		if relation.Constraints[index].Name == name {
+			return &relation.Constraints[index]
+		}
+	}
+	return nil
+}
+
+func ddlConstraintKind(messages *sqli18n.Catalog, language, kind string) string {
+	switch kind {
+	case "p":
+		return localize(messages, language, ddlConstraintPrimaryMessage, nil)
+	case "u":
+		return localize(messages, language, ddlConstraintUniqueMessage, nil)
+	case "f":
+		return localize(messages, language, ddlConstraintForeignMessage, nil)
+	case "c":
+		return localize(messages, language, ddlConstraintCheckMessage, nil)
+	case "x":
+		return localize(messages, language, ddlConstraintExclusionMessage, nil)
+	default:
+		return localize(messages, language, ddlConstraintCatalogKindMessage, map[string]any{"Kind": kind})
+	}
+}
+
+func dependencyDetail(messages *sqli18n.Catalog, language string, dependencies []string, count int64) string {
+	if count < 0 {
+		return localize(messages, language, ddlCatalogUnavailableMessage, nil)
+	}
+	if count == 0 {
+		return localize(messages, language, ddlNoDependenciesMessage, nil)
+	}
+	objects := ""
+	if len(dependencies) > 0 {
+		objects = localize(messages, language, ddlDependencyObjectsMessage, map[string]any{"Objects": strings.Join(dependencies, "; ")})
+	}
+	omitted := ""
+	if int64(len(dependencies)) < count {
+		omitted = localize(messages, language, ddlDependenciesOmittedMessage, nil)
+	}
+	return localize(messages, language, ddlDependenciesMessage, map[string]any{"Count": count, "Objects": objects, "Omitted": omitted})
+}
+
+func ddlCascade(enabled bool, messages *sqli18n.Catalog, language string) string {
+	if !enabled {
+		return ""
+	}
+	return localize(messages, language, ddlCascadeMessage, nil)
+}
+
+func ddlIfExists(enabled bool, messages *sqli18n.Catalog, language string) string {
+	if !enabled {
+		return ""
+	}
+	return localize(messages, language, ddlIfExistsMessage, nil)
+}
+
+func ddlRelationName(reference parser.RelationRef, relation *pgdb.DDLRelation) (table, schema string) {
+	if relation != nil {
+		return relation.Name, relation.Schema
+	}
+	return reference.Name.Value, reference.Schema.Value
+}
+
+func ddlRelationDisplay(reference parser.RelationRef, relation *pgdb.DDLRelation) string {
+	table := displayIdentifier(reference.Name)
+	if table == "" && relation != nil {
+		table = quotePGIdentifier(relation.Name)
+	}
+	schema := displayIdentifier(reference.Schema)
+	if schema == "" && relation != nil {
+		schema = quotePGIdentifier(relation.Schema)
+	}
+	if schema == "" {
+		return table
+	}
+	return schema + "." + table
+}
+
+func displayIdentifier(identifier parser.Identifier) string {
+	if identifier.Original != "" {
+		return identifier.Original
+	}
+	return identifier.Value
+}
+
+func ddlIssue(rule string, source analysis.IssueSource, clause, schema, table, column string, location parser.Location, description string) *analysis.Issue {
+	return &analysis.Issue{
+		Rule: rule, Source: source, Category: "SAFETY", Type: strings.TrimPrefix(rule, "PG."),
+		Severity: analysis.SeverityCritical, Clause: clause, Schema: schema, Table: table, Column: column,
+		Location: analysisLocation(location), Description: description,
+	}
+}

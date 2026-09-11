@@ -133,6 +133,9 @@ const (
 	DiagnosticProviderFallback DiagnosticCode = "PROVIDER_FALLBACK"
 	// DiagnosticUnsafeRecommendation indicates that SQL action was withheld.
 	DiagnosticUnsafeRecommendation DiagnosticCode = "UNSAFE_RECOMMENDATION"
+	// DiagnosticMetadataUnavailable indicates that catalog metadata was unavailable
+	// for the requested analysis while nonfatal AST evidence was retained.
+	DiagnosticMetadataUnavailable DiagnosticCode = "METADATA_UNAVAILABLE"
 	// DiagnosticStatisticsMissing indicates that planner statistics required by
 	// the analysis have not been collected.
 	DiagnosticStatisticsMissing DiagnosticCode = "STATISTICS_MISSING"
