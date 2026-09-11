@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 // simpleIndexSuggestion 基于 issue 列信息生成简单索引建议
@@ -22,65 +20,86 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		tableInfo := ctx.GetTableInfo(strings.ToLower(tableName))
 		basis = buildIndexBasis(ctx, tableInfo, indexCols)
 	}
+	messageArgs := map[string]interface{}{"Columns": strings.Join(indexCols, ", ")}
+	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": tableName}
+	evidence := buildIndexEvidence(nil, indexCols)
+	if ctx != nil {
+		evidence = buildIndexEvidence(ctx.GetTableInfo(strings.ToLower(tableName)), indexCols)
+	}
 
 	return []*Suggestion{{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugSimpleIndexMessage, map[string]any{
-			"Columns": strings.Join(indexCols, ", "),
-		}),
-		Basis: basis,
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    ctx.Localize(OptSugSimpleIndexMessage, messageArgs),
+		MessageRef: NewMessageRef(OptSugSimpleIndexMessage, messageArgs),
+		Basis:      basis,
+		BasisRef:   indexEvidenceMessageRef(evidence),
 		Actions: []*SugAction{{
-			Type:    SugCreateIndex,
-			SQL:     actionSQL,
-			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]any{"IndexName": indexName, "Table": tableName}),
+			Type:       SugCreateIndex,
+			SQL:        actionSQL,
+			Message:    ctx.Localize(OptSugCreateIndexActionMessage, actionArgs),
+			MessageRef: NewMessageRef(OptSugCreateIndexActionMessage, actionArgs),
 		}},
 		Reason:       ctx.Localize(OptSugSimpleIndexReason, nil),
+		ReasonRefs:   []*MessageRef{NewMessageRef(OptSugSimpleIndexReason, nil)},
 		Priority:     calculatePriority(issue),
 		IndexColumns: indexCols,
+		Index:        newIndexSpec(ctx, tableName, indexName, indexCols, nil),
+		Evidence:     evidence,
 	}}
 }
 
 func buildIndexBasis(ctx *AnalyzeContext, tableInfo *db.TableInfo, cols []string) string {
-	if tableInfo == nil || len(cols) == 0 {
+	evidence := buildIndexEvidence(tableInfo, cols)
+	if evidence == nil {
 		return ""
+	}
+	if ctx == nil {
+		return renderIndexEvidence(nil, "en", evidence)
+	}
+	return renderIndexEvidence(ctx.Catalog, ctx.Language, evidence)
+}
+
+func buildIndexEvidence(tableInfo *db.TableInfo, cols []string) *IndexEvidence {
+	if tableInfo == nil || len(cols) == 0 {
+		return nil
 	}
 	rows := tableInfo.GetTableRows()
 	if rows <= 0 {
-		return ""
+		return nil
 	}
-	parts := []string{localizeIndexBasis(ctx, OptIndexBasisTableRows, map[string]any{"Rows": rows})}
-	var colParts []string
+	evidence := &IndexEvidence{TableRows: rows}
 	for _, col := range cols {
 		stats := tableInfo.GetColumnStats(strings.ToLower(col))
 		if stats == nil {
 			continue
 		}
 		cardinality := stats.GetDistinctCount()
-		selectivity := float64(0)
-		if rows > 0 {
-			selectivity = float64(cardinality) / float64(rows)
-		}
-		colParts = append(colParts, localizeIndexBasis(ctx, OptIndexBasisColumnStats, map[string]any{
-			"Column":      col,
-			"Cardinality": cardinality,
-			"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
-		}))
+		evidence.Columns = append(evidence.Columns, IndexColumnEvidence{
+			Column:      col,
+			Cardinality: cardinality,
+			Selectivity: float64(cardinality) / float64(rows),
+		})
 	}
-	if len(colParts) > 0 {
-		parts = append(parts, localizeIndexBasis(ctx, OptIndexBasisColumns, map[string]any{
-			"Columns": strings.Join(colParts, ", "),
-		}))
-	}
-	return strings.Join(parts, localizeIndexBasis(ctx, OptIndexBasisSeparator, nil))
+	return evidence
 }
 
-func localizeIndexBasis(ctx *AnalyzeContext, msg *goi18n.Message, args map[string]any) string {
-	if ctx == nil {
-		return sqli18n.Localize("en", msg, args)
+func newIndexSpec(ctx *AnalyzeContext, tableName, indexName string, columns, coveringColumns []string) *IndexSpec {
+	spec := &IndexSpec{
+		Table:           tableName,
+		Name:            indexName,
+		Method:          "BTREE",
+		KeyParts:        make([]IndexKeyPart, 0, len(columns)),
+		CoveringColumns: append([]string(nil), coveringColumns...),
 	}
-	return ctx.Localize(msg, args)
+	if ctx != nil {
+		spec.Schema = ctx.Schema
+	}
+	for _, column := range columns {
+		spec.KeyParts = append(spec.KeyParts, IndexKeyPart{Column: column})
+	}
+	return spec
 }
 
 // suggestSubqueryToJoin IN 子查询改写为 JOIN
@@ -98,18 +117,24 @@ func suggestSubqueryToJoin(ctx *AnalyzeContext, issue *Issue) []*Suggestion {
 		tableName, colName, tableName, colName,
 	)
 
+	message, messageRef := localized(ctx, OptSugSubqueryToJoinMessage, nil)
+	actionMessage, actionMessageRef := localized(ctx, OptSugSubqueryToJoinActionMessage, nil)
+	reason, reasonRef := localized(ctx, OptSugSubqueryToJoinReason, nil)
 	return []*Suggestion{{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugSubqueryToJoinMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    message,
+		MessageRef: messageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     actionSQL,
-			Message: ctx.Localize(OptSugSubqueryToJoinActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        actionSQL,
+			Message:    actionMessage,
+			MessageRef: actionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugSubqueryToJoinReason, nil),
-		Priority: 5,
+		Reason:     reason,
+		ReasonRefs: []*MessageRef{reasonRef},
+		Priority:   5,
 	}}
 }
 
@@ -131,35 +156,49 @@ func suggestLargeOffsetRewrite(ctx *AnalyzeContext, issue *Issue) []*Suggestion 
 	//   ) AS tmp ON t.id = tmp.id
 	//   子查询 SELECT id FROM t ORDER BY id LIMIT 100000, 10 只需要扫描索引，不需要回表读取完整行数据，所以快得多。
 	deferredDemo := "SELECT t.* FROM <table> t INNER JOIN (SELECT <pk> FROM <table> ORDER BY <pk> LIMIT <offset>, <count>) AS tmp ON t.<pk> = tmp.<pk>"
+	deferredMessage, deferredMessageRef := localized(ctx, OptSugDeferredJoinMessage, nil)
+	deferredActionMessage, deferredActionMessageRef := localized(ctx, OptSugDeferredJoinActionMessage, nil)
+	deferredReason, deferredReasonRef := localized(ctx, OptSugDeferredJoinReason, nil)
 	suggestions = append(suggestions, &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugDeferredJoinMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    deferredMessage,
+		MessageRef: deferredMessageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     deferredDemo,
-			Message: ctx.Localize(OptSugDeferredJoinActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        deferredDemo,
+			Message:    deferredActionMessage,
+			MessageRef: deferredActionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugDeferredJoinReason, nil),
-		Priority: 8,
+		Reason:     deferredReason,
+		ReasonRefs: []*MessageRef{deferredReasonRef},
+		Priority:   8,
 	})
 
 	// 游标分页建议
 	cursorDemo := "SELECT * FROM <table> WHERE <pk> > <last_pk_value> ORDER BY <pk> LIMIT <count>"
+	cursorMessage, cursorMessageRef := localized(ctx, OptSugCursorPageMessage, nil)
+	cursorActionMessage, cursorActionMessageRef := localized(ctx, OptSugCursorPageActionMessage, nil)
+	cursorReason, cursorReasonRef := localized(ctx, OptSugCursorPageReason, nil)
+	cursorRisk, cursorRiskRef := localized(ctx, OptSugCursorPageRisk, nil)
 	suggestions = append(suggestions, &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issue.ID,
-		Table:   tableName,
-		Message: ctx.Localize(OptSugCursorPageMessage, nil),
+		ID:         nextSuggestionID(),
+		IssueID:    issue.ID,
+		Table:      tableName,
+		Message:    cursorMessage,
+		MessageRef: cursorMessageRef,
 		Actions: []*SugAction{{
-			Type:    SugRewriteSQL,
-			SQL:     cursorDemo,
-			Message: ctx.Localize(OptSugCursorPageActionMessage, nil),
+			Type:       SugRewriteSQL,
+			SQL:        cursorDemo,
+			Message:    cursorActionMessage,
+			MessageRef: cursorActionMessageRef,
 		}},
-		Reason:   ctx.Localize(OptSugCursorPageReason, nil),
-		Risk:     ctx.Localize(OptSugCursorPageRisk, nil),
-		Priority: 7,
+		Reason:     cursorReason,
+		ReasonRefs: []*MessageRef{cursorReasonRef},
+		Risk:       cursorRisk,
+		RiskRef:    cursorRiskRef,
+		Priority:   7,
 	})
 
 	return suggestions

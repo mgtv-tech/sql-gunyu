@@ -339,9 +339,10 @@ func executeExplainPlain(dbCtx *db.DBContext, sql string, config *OptimizeConfig
 
 func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *OptimizeConfig) ([]ExplainRow, error) {
 	var selectType, table, partitions, accessType, possibleKeys, key, keyLen, ref, extra, rows, filtered []byte
+	id := new(sql.NullInt64)
 	explainFields := make([]any, 0)
 	fields := map[string]any{
-		"id":            new(int),
+		"id":            id,
 		"select_type":   &selectType,
 		"table":         &table,
 		"partitions":    &partitions,
@@ -354,8 +355,6 @@ func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *OptimizeConf
 		"filtered":      &filtered,
 		"Extra":         &extra,
 	}
-
-	idHolder := fields["id"].(*int)
 
 	cols, err := resRows.Columns()
 	if err != nil {
@@ -378,7 +377,7 @@ func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *OptimizeConf
 		}
 
 		expRow := ExplainRow{
-			ID:           *idHolder,
+			ID:           int(id.Int64),
 			SelectType:   ExplainString{RawValue: nullString(selectType)},
 			TableName:    nullString(table),
 			Partitions:   nullString(partitions),

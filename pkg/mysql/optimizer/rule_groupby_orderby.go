@@ -117,7 +117,13 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		Message: ctx.Localize(OptGroupByTooManyItemsMessage, map[string]any{
 			"Count": len(sel.GroupBy.Items),
 		}),
+		MessageRef: NewMessageRef(OptGroupByTooManyItemsMessage, map[string]any{
+			"Count": len(sel.GroupBy.Items),
+		}),
 		Detail: ctx.Localize(OptGroupByTooManyItemsDetail, map[string]any{
+			"Max": maxCols,
+		}),
+		DetailRef: NewMessageRef(OptGroupByTooManyItemsDetail, map[string]any{
 			"Max": maxCols,
 		}),
 	}}
@@ -143,7 +149,9 @@ func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *pars
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptGroupByOpOnItemMessage, nil),
+				MessageRef:  NewMessageRef(OptGroupByOpOnItemMessage, nil),
 				Detail:      ctx.Localize(OptGroupByOpOnItemDetail, nil),
+				DetailRef:   NewMessageRef(OptGroupByOpOnItemDetail, nil),
 			}
 			applyIssueFromExpr(issue, item.Expr, "GROUP_BY")
 			issues = append(issues, issue)
@@ -181,7 +189,9 @@ func (r *GroupByOrderByRule) checkGroupByDiffTable(ctx *AnalyzeContext, sel *par
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptGroupByDiffTableMessage, nil),
+		MessageRef:  NewMessageRef(OptGroupByDiffTableMessage, nil),
 		Detail:      ctx.Localize(OptGroupByDiffTableDetail, nil),
+		DetailRef:   NewMessageRef(OptGroupByDiffTableDetail, nil),
 	}}
 }
 
@@ -202,7 +212,9 @@ func (r *GroupByOrderByRule) checkGroupByConstOrOrdinal(ctx *AnalyzeContext, sel
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptGroupByConstOrOrdinalMessage, nil),
+				MessageRef:  NewMessageRef(OptGroupByConstOrOrdinalMessage, nil),
 				Detail:      ctx.Localize(OptGroupByConstOrOrdinalDetail, nil),
+				DetailRef:   NewMessageRef(OptGroupByConstOrOrdinalDetail, nil),
 			}}
 		}
 	}
@@ -225,7 +237,9 @@ func (r *GroupByOrderByRule) checkGroupByNoOrderBy(ctx *AnalyzeContext, sel *par
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptGroupByNoOrderByMessage, nil),
+		MessageRef:  NewMessageRef(OptGroupByNoOrderByMessage, nil),
 		Detail:      ctx.Localize(OptGroupByNoOrderByDetail, nil),
+		DetailRef:   NewMessageRef(OptGroupByNoOrderByDetail, nil),
 	}}
 }
 
@@ -269,7 +283,13 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		Message: ctx.Localize(OptOrderByTooManyItemsMessage, map[string]any{
 			"Count": len(sel.OrderBy.Items),
 		}),
+		MessageRef: NewMessageRef(OptOrderByTooManyItemsMessage, map[string]any{
+			"Count": len(sel.OrderBy.Items),
+		}),
 		Detail: ctx.Localize(OptOrderByTooManyItemsDetail, map[string]any{
+			"Max": maxCols,
+		}),
+		DetailRef: NewMessageRef(OptOrderByTooManyItemsDetail, map[string]any{
 			"Max": maxCols,
 		}),
 	}}
@@ -295,7 +315,9 @@ func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *pars
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptOrderByOpOnItemMessage, nil),
+				MessageRef:  NewMessageRef(OptOrderByOpOnItemMessage, nil),
 				Detail:      ctx.Localize(OptOrderByOpOnItemDetail, nil),
+				DetailRef:   NewMessageRef(OptOrderByOpOnItemDetail, nil),
 			}
 			applyIssueFromExpr(issue, item.Expr, "ORDER_BY")
 			issues = append(issues, issue)
@@ -329,7 +351,9 @@ func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *par
 			Table:       tableName,
 			ExplainLine: -1,
 			Message:     ctx.Localize(OptOrderByConstItemMessage, nil),
+			MessageRef:  NewMessageRef(OptOrderByConstItemMessage, nil),
 			Detail:      ctx.Localize(OptOrderByConstItemDetail, nil),
+			DetailRef:   NewMessageRef(OptOrderByConstItemDetail, nil),
 		})
 	}
 	return issues
@@ -364,7 +388,9 @@ func (r *GroupByOrderByRule) checkOrderByNotColumn(ctx *AnalyzeContext, sel *par
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptOrderByNotColumnMessage, nil),
+				MessageRef:  NewMessageRef(OptOrderByNotColumnMessage, nil),
 				Detail:      ctx.Localize(OptOrderByNotColumnDetail, nil),
+				DetailRef:   NewMessageRef(OptOrderByNotColumnDetail, nil),
 			})
 		}
 	}
@@ -404,7 +430,9 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptOrderByMixedAscDescMessage, nil),
+				MessageRef:  NewMessageRef(OptOrderByMixedAscDescMessage, nil),
 				Detail:      ctx.Localize(OptOrderByMixedAscDescDetail, nil),
+				DetailRef:   NewMessageRef(OptOrderByMixedAscDescDetail, nil),
 			}}
 		}
 	}
@@ -493,7 +521,14 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 					"Column": col.GetColumnNameO(),
 					"Length": colMeta.CharacterMaximumLength,
 				}),
+				MessageRef: NewMessageRef(OptOrderByColumnLengthMessage, map[string]any{
+					"Column": col.GetColumnNameO(),
+					"Length": colMeta.CharacterMaximumLength,
+				}),
 				Detail: ctx.Localize(OptOrderByColumnLengthDetail, map[string]any{
+					"Max": maxLen,
+				}),
+				DetailRef: NewMessageRef(OptOrderByColumnLengthDetail, map[string]any{
 					"Max": maxLen,
 				}),
 			})

@@ -52,12 +52,18 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					Message: ctx.Localize(OptSmallTableWarning, map[string]any{
 						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
 					}),
+					MessageRef: NewMessageRef(OptSmallTableWarning, map[string]any{
+						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
+					}),
 				}
 				issue.Suggestions = append(issue.Suggestions, &Suggestion{
 					ID:      nextSuggestionID(),
 					IssueID: issueID,
 					Table:   tableNameO,
 					Message: ctx.Localize(OptSmallTableWarning, map[string]any{
+						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
+					}),
+					MessageRef: NewMessageRef(OptSmallTableWarning, map[string]any{
 						"Table": tableNameO, "Rows": tableInfo.GetTableRows(),
 					}),
 					Priority: 1,

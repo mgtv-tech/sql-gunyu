@@ -154,7 +154,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 			tableName := extractTableNameFromNode(s.From.TableRefs.Left)
 			if tableName != "" {
 				severity := r.GetSeverity(IssueWhereNoWhere, SeverityWarning)
-				detail := ctx.Localize(OptWhereNoWhereDetail, nil)
+				detail, detailRef := localized(ctx, OptWhereNoWhereDetail, nil)
 
 				if ctx.TableInfos != nil {
 					tableNameL := strings.ToLower(tableName)
@@ -164,14 +164,15 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 						args := map[string]any{"Table": tableName, "Rows": rows}
 						if rows > 0 && rows < threshold {
 							severity = SeverityNotice
-							detail = ctx.Localize(OptWhereNoWhereSmallTableDetail, args)
+							detail, detailRef = localized(ctx, OptWhereNoWhereSmallTableDetail, args)
 						} else if rows >= threshold {
 							severity = SeverityError
-							detail = ctx.Localize(OptWhereNoWhereLargeTableDetail, args)
+							detail, detailRef = localized(ctx, OptWhereNoWhereLargeTableDetail, args)
 						}
 					}
 				}
 
+				message, messageRef := localized(ctx, OptWhereNoWhereMessage, nil)
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -181,8 +182,10 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 					Clause:      "WHERE",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     ctx.Localize(OptWhereNoWhereMessage, nil),
+					Message:     message,
+					MessageRef:  messageRef,
 					Detail:      detail,
+					DetailRef:   detailRef,
 				})
 			}
 		}
@@ -219,7 +222,9 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 					ExplainLine: -1,
 					ExprSQL:     "LIKE " + datum,
 					Message:     ctx.Localize(OptWhereLikeFuzzyMatchMessage, nil),
+					MessageRef:  NewMessageRef(OptWhereLikeFuzzyMatchMessage, nil),
 					Detail:      ctx.Localize(OptWhereLikeFuzzyMatchDetail, nil),
+					DetailRef:   NewMessageRef(OptWhereLikeFuzzyMatchDetail, nil),
 				}
 				applyIssueFromExpr(issue, like.Expr, "WHERE")
 				issues = append(issues, issue)
@@ -236,7 +241,9 @@ func (r *WhereAuditRule) checkWhereLike(ctx *AnalyzeContext, whereExprs []parser
 					ExplainLine: -1,
 					ExprSQL:     "LIKE " + datum,
 					Message:     ctx.Localize(OptWhereLikeNoWildcardMessage, nil),
+					MessageRef:  NewMessageRef(OptWhereLikeNoWildcardMessage, nil),
 					Detail:      ctx.Localize(OptWhereLikeNoWildcardDetail, nil),
+					DetailRef:   NewMessageRef(OptWhereLikeNoWildcardDetail, nil),
 				}
 				applyIssueFromExpr(issue, like.Expr, "WHERE")
 				issues = append(issues, issue)
@@ -274,7 +281,9 @@ func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []pars
 					ExplainLine: -1,
 					ExprSQL:     "NULL comparison",
 					Message:     ctx.Localize(OptWhereCompareNullMessage, nil),
+					MessageRef:  NewMessageRef(OptWhereCompareNullMessage, nil),
 					Detail:      ctx.Localize(OptWhereCompareNullDetail, nil),
+					DetailRef:   NewMessageRef(OptWhereCompareNullDetail, nil),
 				}
 				applyIssueFromExpr(issue, boe.L, "WHERE")
 				applyIssueFromExpr(issue, boe.R, "WHERE")
@@ -371,7 +380,9 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 			Table:       extractFirstTableName(sel),
 			ExplainLine: -1,
 			Message:     ctx.Localize(OptWhereOrDiffTableMessage, nil),
+			MessageRef:  NewMessageRef(OptWhereOrDiffTableMessage, nil),
 			Detail:      ctx.Localize(OptWhereOrDiffTableDetail, nil),
+			DetailRef:   NewMessageRef(OptWhereOrDiffTableDetail, nil),
 		}}
 	}
 	return nil
@@ -397,7 +408,9 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 							Clause:      "WHERE",
 							ExplainLine: -1,
 							Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+							MessageRef:  NewMessageRef(OptWhereOpOnColumnMessage, args),
 							Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
+							DetailRef:   NewMessageRef(OptWhereOpOnColumnDetail, args),
 						}
 						applyIssueFromExpr(issue, col, "WHERE")
 						issues = append(issues, issue)
@@ -428,7 +441,9 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 						Clause:      "WHERE",
 						ExplainLine: -1,
 						Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+						MessageRef:  NewMessageRef(OptWhereOpOnColumnMessage, args),
 						Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
+						DetailRef:   NewMessageRef(OptWhereOpOnColumnDetail, args),
 					}
 					applyIssueFromExpr(issue, colExpr, "WHERE")
 					issues = append(issues, issue)
@@ -448,7 +463,9 @@ func (r *WhereAuditRule) checkOpOnColumn(ctx *AnalyzeContext, whereExprs []parse
 						Clause:      "WHERE",
 						ExplainLine: -1,
 						Message:     ctx.Localize(OptWhereOpOnColumnMessage, args),
+						MessageRef:  NewMessageRef(OptWhereOpOnColumnMessage, args),
 						Detail:      ctx.Localize(OptWhereOpOnColumnDetail, args),
+						DetailRef:   NewMessageRef(OptWhereOpOnColumnDetail, args),
 					}
 					applyIssueFromExpr(issue, col, "WHERE")
 					issues = append(issues, issue)
@@ -512,7 +529,9 @@ func (r *WhereAuditRule) checkIndexInvalidNot(ctx *AnalyzeContext, whereExprs []
 			Table:       tableName,
 			ExplainLine: -1,
 			Message:     ctx.Localize(OptWhereIndexInvalidNotMessage, nil),
+			MessageRef:  NewMessageRef(OptWhereIndexInvalidNotMessage, nil),
 			Detail:      ctx.Localize(OptWhereIndexInvalidNotDetail, nil),
+			DetailRef:   NewMessageRef(OptWhereIndexInvalidNotDetail, nil),
 		})
 	}
 	return issues
@@ -542,7 +561,9 @@ func (r *WhereAuditRule) checkIndexInvalidOp(ctx *AnalyzeContext, whereExprs []p
 				Clause:      "WHERE",
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptWhereIndexInvalidOpMessage, args),
+				MessageRef:  NewMessageRef(OptWhereIndexInvalidOpMessage, args),
 				Detail:      ctx.Localize(OptWhereIndexInvalidOpDetail, args),
+				DetailRef:   NewMessageRef(OptWhereIndexInvalidOpDetail, args),
 			}
 			applyIssueFromExpr(issue, col, "WHERE")
 			issues = append(issues, issue)
@@ -641,7 +662,9 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Clause:      "WHERE",
 					ExplainLine: -1,
 					Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),
+					MessageRef:  NewMessageRef(OptWhereCheckIndexValTypeMessage, args),
 					Detail:      ctx.Localize(OptWhereCheckIndexValTypeDetail, args),
+					DetailRef:   NewMessageRef(OptWhereCheckIndexValTypeDetail, args),
 				}
 				applyIssueFromExpr(issue, colExpr, "WHERE")
 				issues = append(issues, issue)
@@ -670,7 +693,9 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Clause:      "WHERE",
 					ExplainLine: -1,
 					Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),
+					MessageRef:  NewMessageRef(OptWhereCheckIndexValTypeMessage, args),
 					Detail:      ctx.Localize(OptWhereCheckIndexValTypeDetail, args),
+					DetailRef:   NewMessageRef(OptWhereCheckIndexValTypeDetail, args),
 				}
 				applyIssueFromExpr(issue, colExpr, "WHERE")
 				applyIssueFromExpr(issue, colB, "WHERE")
@@ -875,7 +900,9 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					Severity:    r.GetSeverity(IssueWhereCheckHasIndex, SeverityWarning),
 					ExplainLine: -1,
 					Message:     ctx.Localize(OptWhereCheckHasIndexMessage, args),
+					MessageRef:  NewMessageRef(OptWhereCheckHasIndexMessage, args),
 					Detail:      ctx.Localize(OptWhereCheckHasIndexDetail, args),
+					DetailRef:   NewMessageRef(OptWhereCheckHasIndexDetail, args),
 				})
 			}
 		}
@@ -1041,7 +1068,9 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptWhereCombineIndexLeftNotEqMessage, nil),
+				MessageRef:  NewMessageRef(OptWhereCombineIndexLeftNotEqMessage, nil),
 				Detail:      ctx.Localize(OptWhereCombineIndexLeftNotEqDetail, nil),
+				DetailRef:   NewMessageRef(OptWhereCombineIndexLeftNotEqDetail, nil),
 			})
 		}
 		if len(matchPosNot0Indexes) > 0 && len(matchPos0Indexes) == 0 {
@@ -1055,7 +1084,9 @@ func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExp
 				Table:       tableName,
 				ExplainLine: -1,
 				Message:     ctx.Localize(OptWhereCombineIndexLeftMessage, nil),
+				MessageRef:  NewMessageRef(OptWhereCombineIndexLeftMessage, nil),
 				Detail:      ctx.Localize(OptWhereCombineIndexLeftDetail, nil),
+				DetailRef:   NewMessageRef(OptWhereCombineIndexLeftDetail, nil),
 			})
 		}
 	}

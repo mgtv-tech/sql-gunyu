@@ -29,11 +29,12 @@ type mockColumnProvider struct {
 func newMockColumnProvider() *mockColumnProvider {
 	return &mockColumnProvider{
 		tables: map[string][]string{
-			"users":  {"id", "name", "age", "city", "email"},
-			"orders": {"id", "user_id", "amount", "created_at"},
-			"t1":     {"a", "b", "c"},
-			"t2":     {"x", "y", "z"},
-			"t3":     {"d", "e"},
+			"users":       {"id", "name", "age", "city", "email"},
+			"orders":      {"id", "user_id", "amount", "created_at"},
+			"order_items": {"id", "order_id", "sku", "qty", "price", "created_at"},
+			"t1":          {"a", "b", "c"},
+			"t2":          {"x", "y", "z"},
+			"t3":          {"d", "e"},
 		},
 	}
 }
@@ -234,6 +235,50 @@ func TestBuildVirtualTable_OrderGroupBy(t *testing.T) {
 	}
 	if !vt.BlockPushdown.HasFlag(VBlockAggregate) {
 		t.Error("expected VBlockAggregate flag")
+	}
+}
+
+func TestBuildVirtualTable_OrderByAggregateAliasKeepsOnlyPhysicalDependencies(t *testing.T) {
+	sql := "SELECT sku, SUM(qty * price) AS item_total FROM order_items WHERE qty >= 2 AND price >= 10 GROUP BY sku ORDER BY item_total DESC"
+	stmt := parseSQLForTest(t, sql)
+
+	vt, err := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider()).
+		BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	if vt.OrderFields.Len() != 1 {
+		t.Fatalf("expected one ORDER BY field, got %d", vt.OrderFields.Len())
+	}
+	orderField := vt.OrderFields.All()[0]
+	if orderField.Column != nil || !orderField.IsExpr {
+		t.Fatalf("aggregate alias must remain an expression, got %#v", orderField)
+	}
+	if vt.AllColumns.Contains("item_total") {
+		t.Fatal("aggregate alias item_total must not be recorded as a physical column")
+	}
+	for _, column := range []string{"sku", "qty", "price"} {
+		if !vt.AllColumns.Contains(column) {
+			t.Fatalf("expected physical dependency %q in AllColumns", column)
+		}
+	}
+}
+
+func TestBuildVirtualTable_OrderBySimpleAliasResolvesPhysicalColumn(t *testing.T) {
+	stmt := parseSQLForTest(t, "SELECT sku AS item_sku FROM order_items ORDER BY item_sku")
+
+	vt, err := NewVirtualTableBuilder().
+		WithColumnProvider(newMockColumnProvider()).
+		BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	orderField := vt.OrderFields.All()[0]
+	if orderField.Column == nil || orderField.Name() != "sku" {
+		t.Fatalf("simple alias must resolve to sku, got %#v", orderField)
 	}
 }
 

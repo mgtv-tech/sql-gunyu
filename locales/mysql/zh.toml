@@ -1039,3 +1039,6 @@ other = "查询类型"
 
 [SQLExplainHeaderTable]
 other = "表"
+
+[OptIndexBasisSummary]
+other = "表行数={{.Rows}}{{if .Columns}}；相关列=[{{range $index, $column := .Columns}}{{if $index}}，{{end}}{{$column.Column}}（基数={{$column.Cardinality}}，选择度={{printf \"%.2f\" $column.Selectivity}}%）{{end}}]{{end}}"

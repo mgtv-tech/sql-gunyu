@@ -59,7 +59,11 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 		Message: ctx.Localize(OptFilesortMessage, map[string]any{
 			"Table": tableName, "Rows": rows,
 		}),
+		MessageRef: NewMessageRef(OptFilesortMessage, map[string]any{
+			"Table": tableName, "Rows": rows,
+		}),
 		Detail:     ctx.Localize(OptFilesortDetail, nil),
+		DetailRef:  NewMessageRef(OptFilesortDetail, nil),
 		Extra:      "Using filesort",
 		Rows:       rows,
 		AccessType: ta.AccessType,
@@ -86,7 +90,11 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 		Message: ctx.Localize(OptTempTableMessage, map[string]any{
 			"Table": tableName,
 		}),
+		MessageRef: NewMessageRef(OptTempTableMessage, map[string]any{
+			"Table": tableName,
+		}),
 		Detail:     ctx.Localize(OptTempTableDetail, nil),
+		DetailRef:  NewMessageRef(OptTempTableDetail, nil),
 		Extra:      "Using temporary",
 		Rows:       ta.RowsExaminedPerScan,
 		AccessType: ta.AccessType,

@@ -65,41 +65,46 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 		// 列类型校验
 		dataType := getColumnDataType(tableInfo, colNameL)
 		if isUnsupportedIndexColumnType(dataType) {
+			unsupportedArgs := map[string]any{
+				"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
+			}
 			warnings = append(warnings, &Issue{
-				ID:       nextIssueID("OPT"),
-				Source:   SourceExplain,
-				Category: IssueCategoryIndex,
-				Type:     IssueNotSuitableForIndex,
-				Severity: SeverityInfo,
-				Clause:   "WHERE",
-				Table:    pt.GetRealNameO(),
-				Columns:  []string{op.ColumnL},
-				ExprSQL:  op.ColumnL,
-				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptUnsupportedColTypeMessage, map[string]interface{}{
-					"Table": pt.GetRealNameO(), "Column": op.ColumnL, "DataType": dataType,
-				}),
+				ID:         nextIssueID("OPT"),
+				Source:     SourceExplain,
+				Category:   IssueCategoryIndex,
+				Type:       IssueNotSuitableForIndex,
+				Severity:   SeverityInfo,
+				Clause:     "WHERE",
+				Table:      pt.GetRealNameO(),
+				Columns:    []string{op.ColumnL},
+				ExprSQL:    op.ColumnL,
+				Message:    sqli18n.LocalizeWithCatalog(catalog, lang, OptUnsupportedColTypeMessage, unsupportedArgs),
+				MessageRef: NewMessageRef(OptUnsupportedColTypeMessage, unsupportedArgs),
 			})
 			continue
 		}
 
 		// 列选择性校验
 		selectivity := getColumnSelectivity(tableInfo, colNameL)
-		if config != nil && config.MinColumnSelectivity > 0 &&
+		if usesColumnDistinctnessThreshold(op.Code) && config != nil && config.MinColumnSelectivity > 0 &&
 			selectivity < config.MinColumnSelectivity {
+			selectivityArgs := map[string]any{
+				"Table":       pt.GetRealNameO(),
+				"Column":      op.ColumnL,
+				"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
+			}
 			warnings = append(warnings, &Issue{
-				ID:       nextIssueID("OPT"),
-				Source:   SourceExplain,
-				Category: IssueCategoryIndex,
-				Type:     IssuePoorSelectivity,
-				Severity: SeverityInfo,
-				Clause:   "WHERE",
-				Table:    pt.GetRealNameO(),
-				Columns:  []string{op.ColumnL},
-				ExprSQL:  op.ColumnL,
-				Message: sqli18n.LocalizeWithCatalog(catalog, lang, OptLowSelectivityColMessage, map[string]interface{}{
-					"Table": pt.GetRealNameO(), "Column": op.ColumnL,
-					"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
-				}),
+				ID:         nextIssueID("OPT"),
+				Source:     SourceExplain,
+				Category:   IssueCategoryIndex,
+				Type:       IssuePoorSelectivity,
+				Severity:   SeverityInfo,
+				Clause:     "WHERE",
+				Table:      pt.GetRealNameO(),
+				Columns:    []string{op.ColumnL},
+				ExprSQL:    op.ColumnL,
+				Message:    sqli18n.LocalizeWithCatalog(catalog, lang, OptLowSelectivityColMessage, selectivityArgs),
+				MessageRef: NewMessageRef(OptLowSelectivityColMessage, selectivityArgs),
 			})
 			continue
 		}
@@ -136,8 +141,11 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	})
 
 	// 范围列按选择性降序排序
-	sort.Slice(cc.rangeCols, func(i, j int) bool {
-		return cc.rangeCols[i].selectivity > cc.rangeCols[j].selectivity
+	sort.SliceStable(cc.rangeCols, func(i, j int) bool {
+		if cc.rangeCols[i].selectivity != cc.rangeCols[j].selectivity {
+			return cc.rangeCols[i].selectivity > cc.rangeCols[j].selectivity
+		}
+		return strings.ToLower(cc.rangeCols[i].name) < strings.ToLower(cc.rangeCols[j].name)
 	})
 
 	// 收集 ORDER BY 列
@@ -182,6 +190,10 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	collectSelectCols(cc, pt, tableInfo, tableNameL, seen)
 
 	return cc, warnings
+}
+
+func usesColumnDistinctnessThreshold(code explain.OpConditionCode) bool {
+	return code == explain.OpConditionCodeEq || code == explain.OpConditionCodeIn
 }
 
 // collectSelectCols 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
@@ -412,10 +424,14 @@ func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 	return cols, getCoveringColumns(cols, table, maxCols)
 }
 
-// generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围列(最多1个)] + [排序列]
+// generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围访问首列] + [其余范围过滤列] + [排序列]
 func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
 	var cols []string
 	seen := make(map[string]bool)
+	maxCols := 10
+	if config != nil && config.MaxIndexColumns > 0 {
+		maxCols = config.MaxIndexColumns
+	}
 
 	// 等值列（跳过 PK 列：InnoDB 二级索引隐式包含 PK，显式添加浪费列名额）
 	for _, c := range cc.eqCols {
@@ -435,12 +451,24 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		}
 	}
 
-	// 范围列（最多1个，跳过 PK 列）：选择估算过滤成本最低的范围列
+	// 选择一个范围访问首列；其余范围列随后作为过滤/覆盖列追加。
 	if best, ok := selectBestRangeColumn(cc.rangeCols, seen, tableRows); ok {
 		if !isPKColumn(table, best.name) {
 			cols = append(cols, best.name)
 			seen[strings.ToLower(best.name)] = true
 		}
+	}
+	// Once a range column leads the index, trailing GROUP BY/ORDER BY columns
+	// cannot provide a global order across the scanned range. Keep the other
+	// range predicates ahead of grouping columns so MySQL can still evaluate
+	// them from the covering index (and use ICP where supported).
+	for _, candidate := range cc.rangeCols {
+		nameL := strings.ToLower(candidate.name)
+		if len(cols) >= maxCols || seen[nameL] || isPKColumn(table, candidate.name) {
+			continue
+		}
+		cols = append(cols, candidate.name)
+		seen[nameL] = true
 	}
 
 	// 排序/分组列
@@ -449,6 +477,9 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 		sortCols = cc.groupCols
 	}
 	for i, c := range sortCols {
+		if len(cols) >= maxCols {
+			break
+		}
 		nameL := strings.ToLower(c.name)
 		if seen[nameL] {
 			continue
@@ -513,17 +544,18 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	var issues []*Issue
 
 	for _, c := range passed {
+		messageArgs := map[string]any{"Table": tableNameO}
+		message, messageRef := localized(ctx.AnalyzeContext, OptBetterIndexFoundMessage, messageArgs)
 		issue := &Issue{
-			ID:       nextIssueID("OPT"),
-			Source:   SourceExplain,
-			Category: IssueCategoryIndex,
-			Type:     IssuePoorSelectivity,
-			Severity: SeverityWarning,
-			Clause:   "PLAN",
-			Table:    tableNameO,
-			Message: ctx.Localize(OptBetterIndexFoundMessage, map[string]interface{}{
-				"Table": tableNameO,
-			}),
+			ID:         nextIssueID("OPT"),
+			Source:     SourceExplain,
+			Category:   IssueCategoryIndex,
+			Type:       IssuePoorSelectivity,
+			Severity:   SeverityWarning,
+			Clause:     "PLAN",
+			Table:      tableNameO,
+			Message:    message,
+			MessageRef: messageRef,
 		}
 
 		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
@@ -766,16 +798,18 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			}
 			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 			if sug != nil {
+				messageArgs := map[string]interface{}{"Indexes": indexNames}
 				removeAction := &SugAction{
-					Type:    SugRemoveForce,
-					Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
+					Type:       SugRemoveForce,
+					Message:    ctx.Localize(OptSugRemoveForceActionMessage, nil),
+					MessageRef: NewMessageRef(OptSugRemoveForceActionMessage, nil),
 				}
 				sug.Actions = append([]*SugAction{removeAction}, sug.Actions...)
 				sug.HintChanges = []SuggestionHintChange{hintRemovalChange(hint)}
-				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, map[string]interface{}{
-					"Indexes": indexNames,
-				})
+				sug.Message = ctx.Localize(OptHintRemoveForceNewIndexMessage, messageArgs)
+				sug.MessageRef = NewMessageRef(OptHintRemoveForceNewIndexMessage, messageArgs)
 				issue.Message = sug.Message
+				issue.MessageRef = sug.MessageRef
 				issue.Detail = sug.Reason
 				issue.Suggestions = append(issue.Suggestions, sug)
 				return []*Issue{issue}
@@ -785,20 +819,25 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// 检查去掉 FORCE 后是否显著更好
 	if isSignificantlyBetter(costWithoutHint, costWithHint, minImprovement) {
+		messageArgs := map[string]any{"Indexes": indexNames}
+		message, messageRef := localized(ctx.AnalyzeContext, OptHintRemoveForceLetOptimizerMessage, messageArgs)
+		actionMessage, actionMessageRef := localized(ctx.AnalyzeContext, OptSugRemoveForceActionMessage, nil)
+		reason, reasonRef := localized(ctx.AnalyzeContext, OptSugRemoveForceReason, messageArgs)
+		risk, riskRef := localized(ctx.AnalyzeContext, OptSugRemoveForceRisk, nil)
 		sug := &Suggestion{
-			ID:    nextSuggestionID(),
-			Table: tableNameO,
-			Message: ctx.Localize(OptHintRemoveForceLetOptimizerMessage, map[string]interface{}{
-				"Indexes": indexNames,
-			}),
+			ID:         nextSuggestionID(),
+			Table:      tableNameO,
+			Message:    message,
+			MessageRef: messageRef,
 			Actions: []*SugAction{{
-				Type:    SugRemoveForce,
-				Message: ctx.Localize(OptSugRemoveForceActionMessage, nil),
+				Type:       SugRemoveForce,
+				Message:    actionMessage,
+				MessageRef: actionMessageRef,
 			}},
-			Reason: ctx.Localize(OptSugRemoveForceReason, map[string]interface{}{
-				"Indexes": indexNames,
-			}),
-			Risk:        ctx.Localize(OptSugRemoveForceRisk, nil),
+			Reason:      reason,
+			ReasonRefs:  []*MessageRef{reasonRef},
+			Risk:        risk,
+			RiskRef:     riskRef,
 			Priority:    7,
 			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
@@ -807,13 +846,14 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	// FORCE 有效或无显著差异 → 保持
+	keepForceArgs := map[string]any{"Indexes": indexNames}
+	keepForceMessage, keepForceMessageRef := localized(ctx.AnalyzeContext, OptHintKeepForceMessage, keepForceArgs)
 	sug := &Suggestion{
-		ID:    nextSuggestionID(),
-		Table: tableNameO,
-		Message: ctx.Localize(OptHintKeepForceMessage, map[string]interface{}{
-			"Indexes": indexNames,
-		}),
-		Priority: 3,
+		ID:         nextSuggestionID(),
+		Table:      tableNameO,
+		Message:    keepForceMessage,
+		MessageRef: keepForceMessageRef,
+		Priority:   3,
 	}
 	issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
 	return []*Issue{issue}
@@ -828,19 +868,22 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// 检查去掉 IGNORE 后是否显著更好（被忽略的索引其实有用）
 	if isSignificantlyBetter(costWithoutHint, costWithHint, minImprovement) {
+		messageArgs := map[string]any{"Indexes": indexNames}
+		message, messageRef := localized(ctx.AnalyzeContext, OptHintRemoveIgnoreMessage, messageArgs)
+		actionMessage, actionMessageRef := localized(ctx.AnalyzeContext, OptSugRemoveIgnoreActionMessage, nil)
+		reason, reasonRef := localized(ctx.AnalyzeContext, OptSugRemoveIgnoreReason, messageArgs)
 		sug := &Suggestion{
-			ID:    nextSuggestionID(),
-			Table: tableNameO,
-			Message: ctx.Localize(OptHintRemoveIgnoreMessage, map[string]interface{}{
-				"Indexes": indexNames,
-			}),
+			ID:         nextSuggestionID(),
+			Table:      tableNameO,
+			Message:    message,
+			MessageRef: messageRef,
 			Actions: []*SugAction{{
-				Type:    SugRemoveIgnore,
-				Message: ctx.Localize(OptSugRemoveIgnoreActionMessage, nil),
+				Type:       SugRemoveIgnore,
+				Message:    actionMessage,
+				MessageRef: actionMessageRef,
 			}},
-			Reason: ctx.Localize(OptSugRemoveIgnoreReason, map[string]interface{}{
-				"Indexes": indexNames,
-			}),
+			Reason:      reason,
+			ReasonRefs:  []*MessageRef{reasonRef},
 			Priority:    6,
 			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
@@ -862,10 +905,11 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
 		if sug != nil {
-			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, map[string]interface{}{
-				"Indexes": indexNames,
-			})
+			messageArgs := map[string]interface{}{"Indexes": indexNames}
+			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, messageArgs)
+			sug.MessageRef = NewMessageRef(OptHintKeepIgnoreNewIndexMessage, messageArgs)
 			issue.Message = sug.Message
+			issue.MessageRef = sug.MessageRef
 			issue.Detail = sug.Reason
 			issue.Suggestions = append(issue.Suggestions, sug)
 			return []*Issue{issue}
@@ -873,13 +917,14 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	// IGNORE 合理 → 保持
+	keepIgnoreArgs := map[string]any{"Indexes": indexNames}
+	keepIgnoreMessage, keepIgnoreMessageRef := localized(ctx.AnalyzeContext, OptHintKeepIgnoreMessage, keepIgnoreArgs)
 	sug := &Suggestion{
-		ID:    nextSuggestionID(),
-		Table: tableNameO,
-		Message: ctx.Localize(OptHintKeepIgnoreMessage, map[string]interface{}{
-			"Indexes": indexNames,
-		}),
-		Priority: 3,
+		ID:         nextSuggestionID(),
+		Table:      tableNameO,
+		Message:    keepIgnoreMessage,
+		MessageRef: keepIgnoreMessageRef,
+		Priority:   3,
 	}
 	issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
 	return []*Issue{issue}
@@ -943,6 +988,10 @@ func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, mes
 		if sug.Table == "" {
 			sug.Table = table
 		}
+		issue.MessageRef = sug.MessageRef
+		if len(sug.ReasonRefs) == 1 {
+			issue.DetailRef = sug.ReasonRefs[0]
+		}
 		issue.Suggestions = append(issue.Suggestions, sug)
 	}
 	return issue
@@ -981,6 +1030,9 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if len(indexCols) == 0 {
 		return nil
 	}
+	if !indexColumnsExist(tableInfo, indexCols) {
+		return nil
+	}
 
 	indexName := generateIndexName(tableNameO, indexCols)
 	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
@@ -988,32 +1040,41 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 
 	// 构建理由
 	var reason string
+	var reasonRefs []*MessageRef
 	switch candidate.candidateType {
 	case "ESR":
 		reason = ctx.Localize(OptESRSelectedReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptESRSelectedReason, nil))
 	case "ERS":
 		reason = ctx.Localize(OptERSSelectedReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptERSSelectedReason, nil))
 	default:
 		reason = ctx.Localize(OptSugSimpleIndexReason, nil)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptSugSimpleIndexReason, nil))
 	}
 
 	// 覆盖索引列说明
 	coveringCols := sanitizeIndexColumns(candidate.coveringCols)
 	if len(coveringCols) > 0 {
-		reason += "; " + ctx.Localize(OptSugCoveringColsReason, map[string]interface{}{
+		coveringArgs := map[string]interface{}{
 			"Columns": strings.Join(coveringCols, ", "),
-		})
+		}
+		reason += "; " + ctx.Localize(OptSugCoveringColsReason, coveringArgs)
+		reasonRefs = append(reasonRefs, NewMessageRef(OptSugCoveringColsReason, coveringArgs))
 	}
 
 	// 风险检查
 	risk := ""
+	var riskRef *MessageRef
 	if tableInfo == nil {
 		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
 	}
 	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.Config.MaxIndexesPerTable {
-		risk = ctx.Localize(OptSugTooManyIndexesRisk, map[string]interface{}{
+		riskArgs := map[string]interface{}{
 			"Count": tableInfo.GetIndexCount(),
-		})
+		}
+		risk = ctx.Localize(OptSugTooManyIndexesRisk, riskArgs)
+		riskRef = NewMessageRef(OptSugTooManyIndexesRisk, riskArgs)
 	}
 
 	issueID := ""
@@ -1025,27 +1086,46 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if tableInfo != nil {
 		basis = buildIndexBasis(ctx.AnalyzeContext, tableInfo, indexCols)
 	}
+	messageRef := NewMessageRef(OptSugCreateIndexMessage, nil)
+	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": tableNameO}
 
 	sug := &Suggestion{
-		ID:      nextSuggestionID(),
-		IssueID: issueID,
-		Table:   tableNameO,
-		Message: ctx.Localize(OptSugCreateIndexMessage, nil),
-		Basis:   basis,
+		ID:         nextSuggestionID(),
+		IssueID:    issueID,
+		Table:      tableNameO,
+		Message:    ctx.Localize(OptSugCreateIndexMessage, nil),
+		MessageRef: messageRef,
+		Basis:      basis,
+		BasisRef:   indexEvidenceMessageRef(buildIndexEvidence(tableInfo, indexCols)),
 		Actions: []*SugAction{{
-			Type: SugCreateIndex,
-			SQL:  actionSQL,
-			Message: ctx.Localize(OptSugCreateIndexActionMessage, map[string]interface{}{
-				"IndexName": indexName, "Table": tableNameO,
-			}),
+			Type:       SugCreateIndex,
+			SQL:        actionSQL,
+			Message:    ctx.Localize(OptSugCreateIndexActionMessage, actionArgs),
+			MessageRef: NewMessageRef(OptSugCreateIndexActionMessage, actionArgs),
 		}},
 		Reason:       reason,
+		ReasonRefs:   reasonRefs,
 		Risk:         risk,
+		RiskRef:      riskRef,
 		Priority:     8,
 		IndexColumns: indexCols,
+		Index:        newIndexSpec(ctx.AnalyzeContext, tableNameO, indexName, indexCols, coveringCols),
+		Evidence:     buildIndexEvidence(tableInfo, indexCols),
 	}
 
 	return sug
+}
+
+func indexColumnsExist(tableInfo *db.TableInfo, columns []string) bool {
+	if tableInfo == nil || tableInfo.Meta == nil || len(tableInfo.Meta.Columns) == 0 {
+		return true
+	}
+	for _, column := range columns {
+		if tableInfo.GetColumn(strings.ToLower(column)) == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // columnsEqual 比较两个列名切片是否相同
@@ -1118,8 +1198,9 @@ func selectBestRangeColumn(rangeCols []indexColumn, seen map[string]bool, tableR
 	return best, found
 }
 
-// getColumnSelectivity 获取列的区分度
-// @TODO 改正成选择性 1/NDV
+// getColumnSelectivity returns the distinct-value ratio used to rank persistent
+// index designs. Predicate selectivity is estimated separately by the cost
+// model because NDV/tableRows cannot describe a specific range threshold.
 func getColumnSelectivity(tableInfo *db.TableInfo, colNameL string) float64 {
 	if tableInfo == nil {
 		return 0
@@ -1131,5 +1212,5 @@ func getColumnSelectivity(tableInfo *db.TableInfo, colNameL string) float64 {
 	}
 
 	sel := float64(stats.GetDistinctCount()) / float64(tableInfo.GetTableRows())
-	return math.Max(1, sel)
+	return math.Min(1, math.Max(0, sel))
 }

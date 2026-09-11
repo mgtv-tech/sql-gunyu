@@ -62,17 +62,21 @@ func (r *CTERule) checkSingleRefMaterialize(ctx *AnalyzeContext, sel *parser.Sel
 		count := refCounts[cteName]
 		if count == 1 {
 			data := map[string]any{"CTEName": cte.Name.O}
+			message, messageRef := localized(ctx, OptCTESingleRefMaterializeMessage, data)
+			detail, detailRef := localized(ctx, OptCTESingleRefMaterializeDetail, data)
 			issues = append(issues, &Issue{
-				ID:       nextIssueID("AST"),
-				Source:   SourceAST,
-				Category: IssueCategorySubquery,
-				Type:     IssueCTESingleRefMaterialize,
-				Severity: r.GetSeverity(IssueCTESingleRefMaterialize, SeverityNotice),
-				Clause:   "CTE",
-				Table:    cte.Name.O,
-				ExprSQL:  cte.Name.O,
-				Message:  ctx.Localize(OptCTESingleRefMaterializeMessage, data),
-				Detail:   ctx.Localize(OptCTESingleRefMaterializeDetail, data),
+				ID:         nextIssueID("AST"),
+				Source:     SourceAST,
+				Category:   IssueCategorySubquery,
+				Type:       IssueCTESingleRefMaterialize,
+				Severity:   r.GetSeverity(IssueCTESingleRefMaterialize, SeverityNotice),
+				Clause:     "CTE",
+				Table:      cte.Name.O,
+				ExprSQL:    cte.Name.O,
+				Message:    message,
+				MessageRef: messageRef,
+				Detail:     detail,
+				DetailRef:  detailRef,
 			})
 		}
 	}
@@ -95,17 +99,21 @@ func (r *CTERule) checkRecursiveNoLimit(ctx *AnalyzeContext, sel *parser.SelectS
 		hasLimit := cteHasLimitOrDepthControl(cte, sel)
 		if !hasLimit {
 			data := map[string]any{"CTEName": cte.Name.O}
+			message, messageRef := localized(ctx, OptCTERecursiveNoLimitMessage, data)
+			detail, detailRef := localized(ctx, OptCTERecursiveNoLimitDetail, data)
 			issues = append(issues, &Issue{
-				ID:       nextIssueID("AST"),
-				Source:   SourceAST,
-				Category: IssueCategorySubquery,
-				Type:     IssueCTERecursiveNoLimit,
-				Severity: r.GetSeverity(IssueCTERecursiveNoLimit, SeverityWarning),
-				Clause:   "CTE",
-				Table:    cte.Name.O,
-				ExprSQL:  cte.Name.O,
-				Message:  ctx.Localize(OptCTERecursiveNoLimitMessage, data),
-				Detail:   ctx.Localize(OptCTERecursiveNoLimitDetail, data),
+				ID:         nextIssueID("AST"),
+				Source:     SourceAST,
+				Category:   IssueCategorySubquery,
+				Type:       IssueCTERecursiveNoLimit,
+				Severity:   r.GetSeverity(IssueCTERecursiveNoLimit, SeverityWarning),
+				Clause:     "CTE",
+				Table:      cte.Name.O,
+				ExprSQL:    cte.Name.O,
+				Message:    message,
+				MessageRef: messageRef,
+				Detail:     detail,
+				DetailRef:  detailRef,
 			})
 		}
 	}

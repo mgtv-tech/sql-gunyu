@@ -423,6 +423,15 @@ components:
           type: array
           items:
             type: string
+        candidate_indexes:
+          type: array
+          description: Hypothetical indexes used by the evaluated candidate plan, including below-threshold candidates.
+          items:
+            $ref: "#/components/schemas/WhatIfCandidateIndex"
+        recommendation_threshold_percent:
+          type: number
+          format: double
+          description: Minimum modeled efficiency improvement required for a recommendation; present for EVALUATED_LOW_IMPROVEMENT.
         constraint_changes:
           type: array
           items:
@@ -449,10 +458,26 @@ components:
       enum:
         - EVALUATED_IMPROVED
         - EVALUATED_NO_CHANGE
+        - EVALUATED_LOW_IMPROVEMENT
         - EVALUATED_BASELINE_BEST
         - NOT_EVALUABLE_NO_CANDIDATE
         - NOT_EVALUABLE_UNSUPPORTED_SQL
         - NOT_EVALUABLE_STATS
+
+    WhatIfCandidateIndex:
+      type: object
+      required: [table, name, columns]
+      properties:
+        suggestion_id:
+          type: string
+        table:
+          type: string
+        name:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
 
     CostModelIdentity:
       type: object

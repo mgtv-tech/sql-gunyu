@@ -77,6 +77,8 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 				tableName = extractFirstTableName(sel)
 			}
 
+			message, messageRef := localized(ctx, OptSelectStarMessage, nil)
+			detail, detailRef := localized(ctx, OptSelectStarDetail, nil)
 			return []*Issue{{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -86,8 +88,10 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
-				Message:     ctx.Localize(OptSelectStarMessage, nil),
-				Detail:      ctx.Localize(OptSelectStarDetail, nil),
+				Message:     message,
+				MessageRef:  messageRef,
+				Detail:      detail,
+				DetailRef:   detailRef,
 			}}
 		}
 	}
@@ -100,6 +104,8 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 		return nil
 	}
 	tableName := extractFirstTableName(sel)
+	message, messageRef := localized(ctx, OptLimitNoOrderByMessage, nil)
+	detail, detailRef := localized(ctx, OptLimitNoOrderByDetail, nil)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
 		Source:      SourceAST,
@@ -109,8 +115,10 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 		Clause:      "LIMIT",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     ctx.Localize(OptLimitNoOrderByMessage, nil),
-		Detail:      ctx.Localize(OptLimitNoOrderByDetail, nil),
+		Message:     message,
+		MessageRef:  messageRef,
+		Detail:      detail,
+		DetailRef:   detailRef,
 	}}
 }
 
@@ -126,6 +134,8 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 	args := map[string]any{"Length": sqlLen, "MaxLength": maxLen}
+	message, messageRef := localized(ctx, OptSQLTooLongMessage, args)
+	detail, detailRef := localized(ctx, OptSQLTooLongDetail, args)
 	return []*Issue{{
 		ID:          nextIssueID("AST"),
 		Source:      SourceAST,
@@ -134,8 +144,10 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 		Severity:    r.GetSeverity(IssueSQLTooLong, SeverityNotice),
 		Clause:      "STATEMENT",
 		ExplainLine: -1,
-		Message:     ctx.Localize(OptSQLTooLongMessage, args),
-		Detail:      ctx.Localize(OptSQLTooLongDetail, args),
+		Message:     message,
+		MessageRef:  messageRef,
+		Detail:      detail,
+		DetailRef:   detailRef,
 	}}
 }
 
@@ -179,6 +191,8 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				"MaxColumnCount": maxItems,
 				"Column":         columnName,
 			}
+			message, messageRef := localized(ctx, OptWhereInTooManyMessage, args)
+			detail, detailRef := localized(ctx, OptWhereInTooManyDetail, nil)
 			issues = append(issues, &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -189,8 +203,10 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				Table:       tableName,
 				Columns:     columns,
 				ExplainLine: -1,
-				Message:     ctx.Localize(OptWhereInTooManyMessage, args),
-				Detail:      ctx.Localize(OptWhereInTooManyDetail, nil),
+				Message:     message,
+				MessageRef:  messageRef,
+				Detail:      detail,
+				DetailRef:   detailRef,
 			})
 		}
 
@@ -201,6 +217,8 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				continue
 			}
 			if inSel.Where == nil {
+				message, messageRef := localized(ctx, OptWhereInNoWhereMessage, nil)
+				detail, detailRef := localized(ctx, OptWhereInNoWhereDetail, nil)
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -210,8 +228,10 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 					Clause:      "SUBQUERY",
 					Table:       extractFirstTableName(inSel),
 					ExplainLine: -1,
-					Message:     ctx.Localize(OptWhereInNoWhereMessage, nil),
-					Detail:      ctx.Localize(OptWhereInNoWhereDetail, nil),
+					Message:     message,
+					MessageRef:  messageRef,
+					Detail:      detail,
+					DetailRef:   detailRef,
 				})
 			}
 		}
@@ -246,6 +266,8 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 				"LimitValue":    count,
 				"MaxLimitValue": maxLimit,
 			}
+			message, messageRef := localized(ctx, OptLimitExceedMessage, args)
+			detail, detailRef := localized(ctx, OptLimitExceedDetail, nil)
 			issues = append(issues, &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -254,8 +276,10 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 				Severity:    r.GetSeverity(IssueLimitExceed, SeverityWarning),
 				Clause:      "LIMIT",
 				ExplainLine: -1,
-				Message:     ctx.Localize(OptLimitExceedMessage, args),
-				Detail:      ctx.Localize(OptLimitExceedDetail, nil),
+				Message:     message,
+				MessageRef:  messageRef,
+				Detail:      detail,
+				DetailRef:   detailRef,
 			})
 		}
 	}
@@ -290,6 +314,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 
 		// 不建议使用 OFFSET
 		if checkNoUse {
+			message, messageRef := localized(ctx, OptLimitNoUseOffsetMessage, nil)
+			detail, detailRef := localized(ctx, OptLimitNoUseOffsetDetail, nil)
 			issues = append(issues, &Issue{
 				ID:          nextIssueID("AST"),
 				Source:      SourceAST,
@@ -298,8 +324,10 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 				Severity:    r.GetSeverity(IssueLimitNoUseOffset, SeverityNotice),
 				Clause:      "LIMIT",
 				ExplainLine: -1,
-				Message:     ctx.Localize(OptLimitNoUseOffsetMessage, nil),
-				Detail:      ctx.Localize(OptLimitNoUseOffsetDetail, nil),
+				Message:     message,
+				MessageRef:  messageRef,
+				Detail:      detail,
+				DetailRef:   detailRef,
 			})
 		}
 
@@ -310,6 +338,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					"OffsetValue":    offsetVal,
 					"MaxOffsetValue": errorThreshold,
 				}
+				message, messageRef := localized(ctx, OptLimitOffsetExceedMessage, args)
+				detail, detailRef := localized(ctx, OptLimitOffsetExceedDetail, nil)
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -319,14 +349,18 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     ctx.Localize(OptLimitOffsetExceedMessage, args),
-					Detail:      ctx.Localize(OptLimitOffsetExceedDetail, nil),
+					Message:     message,
+					MessageRef:  messageRef,
+					Detail:      detail,
+					DetailRef:   detailRef,
 				})
 			} else if warnThreshold > 0 && offsetVal > warnThreshold {
 				args := map[string]any{
 					"OffsetValue":    offsetVal,
 					"MaxOffsetValue": warnThreshold,
 				}
+				message, messageRef := localized(ctx, OptLimitOffsetExceedMessage, args)
+				detail, detailRef := localized(ctx, OptLimitOffsetExceedDetail, nil)
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -336,8 +370,10 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
-					Message:     ctx.Localize(OptLimitOffsetExceedMessage, args),
-					Detail:      ctx.Localize(OptLimitOffsetExceedDetail, nil),
+					Message:     message,
+					MessageRef:  messageRef,
+					Detail:      detail,
+					DetailRef:   detailRef,
 				})
 			}
 		}
@@ -366,6 +402,8 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 			funcName := node.FnName.L
 			if forbidden[funcName] {
 				args := map[string]any{"Function": funcName}
+				message, messageRef := localized(ctx, OptForbiddenFuncMessage, args)
+				detail, detailRef := localized(ctx, OptForbiddenFuncDetail, args)
 				issue := &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -376,8 +414,10 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 					Table:       tableName,
 					ExplainLine: -1,
 					ExprSQL:     funcName + "(...)",
-					Message:     ctx.Localize(OptForbiddenFuncMessage, args),
-					Detail:      ctx.Localize(OptForbiddenFuncDetail, args),
+					Message:     message,
+					MessageRef:  messageRef,
+					Detail:      detail,
+					DetailRef:   detailRef,
 				}
 				for _, arg := range node.Args {
 					applyIssueFromExpr(issue, arg, "FUNCTION_CALL")
@@ -418,6 +458,8 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 			}
 			if strings.HasPrefix(data, " ") || strings.HasSuffix(data, " ") {
 				args := map[string]any{"Value": data}
+				message, messageRef := localized(ctx, OptValueStringSpaceMessage, args)
+				detail, detailRef := localized(ctx, OptValueStringSpaceDetail, nil)
 				issues = append(issues, &Issue{
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
@@ -428,8 +470,10 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 					Table:       tableName,
 					ExplainLine: -1,
 					ExprSQL:     data,
-					Message:     ctx.Localize(OptValueStringSpaceMessage, args),
-					Detail:      ctx.Localize(OptValueStringSpaceDetail, nil),
+					Message:     message,
+					MessageRef:  messageRef,
+					Detail:      detail,
+					DetailRef:   detailRef,
 				})
 			}
 		},

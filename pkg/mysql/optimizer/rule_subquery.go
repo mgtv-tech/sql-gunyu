@@ -100,7 +100,9 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				QueryBlockID: sub.Explain.SelectID,
 				PlanPath:     "query_block.attached_subqueries",
 				Message:      ctx.Localize(OptDependentSubqueryMessage, nil),
+				MessageRef:   NewMessageRef(OptDependentSubqueryMessage, nil),
 				Detail:       ctx.Localize(OptDependentSubqueryDetail, nil),
+				DetailRef:    NewMessageRef(OptDependentSubqueryDetail, nil),
 			})
 		}
 
@@ -121,7 +123,11 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 					Message: ctx.Localize(OptExpensiveMaterializeMessage, map[string]any{
 						"Cost": fmt.Sprintf("%.2f", sub.Explain.CostInfo.QueryCost),
 					}),
-					Detail: ctx.Localize(OptExpensiveMaterializeDetail, nil),
+					MessageRef: NewMessageRef(OptExpensiveMaterializeMessage, map[string]any{
+						"Cost": fmt.Sprintf("%.2f", sub.Explain.CostInfo.QueryCost),
+					}),
+					Detail:    ctx.Localize(OptExpensiveMaterializeDetail, nil),
+					DetailRef: NewMessageRef(OptExpensiveMaterializeDetail, nil),
 				})
 			}
 		}
@@ -145,7 +151,9 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				QueryBlockID: sub.Explain.SelectID,
 				PlanPath:     "query_block.select_list_subqueries",
 				Message:      ctx.Localize(OptSelectListDependentSubqueryMessage, nil),
+				MessageRef:   NewMessageRef(OptSelectListDependentSubqueryMessage, nil),
 				Detail:       ctx.Localize(OptSelectListDependentSubqueryDetail, nil),
+				DetailRef:    NewMessageRef(OptSelectListDependentSubqueryDetail, nil),
 			})
 		}
 	}
@@ -194,7 +202,11 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 			Message: ctx.Localize(OptSubqueryToJoinMessage, map[string]any{
 				"Table": tableName, "Column": col.GetColumnNameO(),
 			}),
-			Detail: ctx.Localize(OptSubqueryToJoinDetail, nil),
+			MessageRef: NewMessageRef(OptSubqueryToJoinMessage, map[string]any{
+				"Table": tableName, "Column": col.GetColumnNameO(),
+			}),
+			Detail:    ctx.Localize(OptSubqueryToJoinDetail, nil),
+			DetailRef: NewMessageRef(OptSubqueryToJoinDetail, nil),
 		})
 	})
 
@@ -231,7 +243,9 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				ExplainLine: -1,
 				ExprSQL:     item.subqueryText,
 				Message:     ctx.Localize(OptWhereScalarSubqueryMessage, args),
+				MessageRef:  NewMessageRef(OptWhereScalarSubqueryMessage, args),
 				Detail:      ctx.Localize(OptWhereScalarSubqueryDetail, args),
+				DetailRef:   NewMessageRef(OptWhereScalarSubqueryDetail, args),
 			}
 			issues = append(issues, issue)
 
@@ -240,16 +254,19 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				"Subquery": item.subqueryText,
 			})
 			issue.Suggestions = append(issue.Suggestions, &Suggestion{
-				ID:      nextSuggestionID(),
-				IssueID: issue.ID,
-				Message: ctx.Localize(OptSugWhereScalarSubqueryMessage, nil),
+				ID:         nextSuggestionID(),
+				IssueID:    issue.ID,
+				Message:    ctx.Localize(OptSugWhereScalarSubqueryMessage, nil),
+				MessageRef: NewMessageRef(OptSugWhereScalarSubqueryMessage, nil),
 				Actions: []*SugAction{{
-					Type:    SugRewriteSQL,
-					SQL:     actionSQL,
-					Message: ctx.Localize(OptSugWhereScalarSubqueryActionMessage, nil),
+					Type:       SugRewriteSQL,
+					SQL:        actionSQL,
+					Message:    ctx.Localize(OptSugWhereScalarSubqueryActionMessage, nil),
+					MessageRef: NewMessageRef(OptSugWhereScalarSubqueryActionMessage, nil),
 				}},
-				Reason:   ctx.Localize(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op}),
-				Priority: r.GetPriority(IssueWhereScalarSubquery, 5),
+				Reason:     ctx.Localize(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op}),
+				ReasonRefs: []*MessageRef{NewMessageRef(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op})},
+				Priority:   r.GetPriority(IssueWhereScalarSubquery, 5),
 			})
 		}
 	}
@@ -282,7 +299,9 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					ExplainLine: -1,
 					ExprSQL:     subText,
 					Message:     ctx.Localize(OptSelectScalarSubqueryMessage, args),
+					MessageRef:  NewMessageRef(OptSelectScalarSubqueryMessage, args),
 					Detail:      ctx.Localize(OptSelectScalarSubqueryDetail, args),
+					DetailRef:   NewMessageRef(OptSelectScalarSubqueryDetail, args),
 				}
 				issues = append(issues, issue)
 
@@ -290,16 +309,19 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					"Subquery": subText,
 				})
 				issue.Suggestions = append(issue.Suggestions, &Suggestion{
-					ID:      nextSuggestionID(),
-					IssueID: issue.ID,
-					Message: ctx.Localize(OptSugSelectScalarSubqueryMessage, nil),
+					ID:         nextSuggestionID(),
+					IssueID:    issue.ID,
+					Message:    ctx.Localize(OptSugSelectScalarSubqueryMessage, nil),
+					MessageRef: NewMessageRef(OptSugSelectScalarSubqueryMessage, nil),
 					Actions: []*SugAction{{
-						Type:    SugRewriteSQL,
-						SQL:     actionSQL,
-						Message: ctx.Localize(OptSugSelectScalarSubqueryActionMessage, nil),
+						Type:       SugRewriteSQL,
+						SQL:        actionSQL,
+						Message:    ctx.Localize(OptSugSelectScalarSubqueryActionMessage, nil),
+						MessageRef: NewMessageRef(OptSugSelectScalarSubqueryActionMessage, nil),
 					}},
-					Reason:   ctx.Localize(OptSugSelectScalarSubqueryReason, nil),
-					Priority: r.GetPriority(IssueSelectScalarSubquery, 5),
+					Reason:     ctx.Localize(OptSugSelectScalarSubqueryReason, nil),
+					ReasonRefs: []*MessageRef{NewMessageRef(OptSugSelectScalarSubqueryReason, nil)},
+					Priority:   r.GetPriority(IssueSelectScalarSubquery, 5),
 				})
 			}
 		}
@@ -802,7 +824,9 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptMaxNestedSubqueryMessage, args),
+		MessageRef:  NewMessageRef(OptMaxNestedSubqueryMessage, args),
 		Detail:      ctx.Localize(OptMaxNestedSubqueryDetail, nil),
+		DetailRef:   NewMessageRef(OptMaxNestedSubqueryDetail, nil),
 	}}
 }
 
@@ -842,7 +866,9 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 		Table:       tableName,
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptMaxSubqueryCountMessage, args),
+		MessageRef:  NewMessageRef(OptMaxSubqueryCountMessage, args),
 		Detail:      ctx.Localize(OptMaxSubqueryCountDetail, nil),
+		DetailRef:   NewMessageRef(OptMaxSubqueryCountDetail, nil),
 	}}
 }
 
@@ -920,7 +946,9 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 					ExplainLine: -1,
 					ExprSQL:     "NOT IN (subquery)",
 					Message:     ctx.Localize(OptNotInNullableColumnMessage, args),
+					MessageRef:  NewMessageRef(OptNotInNullableColumnMessage, args),
 					Detail:      ctx.Localize(OptNotInNullableColumnDetail, nil),
+					DetailRef:   NewMessageRef(OptNotInNullableColumnDetail, nil),
 				})
 			}
 		})

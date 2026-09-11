@@ -119,6 +119,10 @@ func (a *Agent) Close() {
 // Explain executes traditional EXPLAIN and returns normalized, localized plan
 // rows without running audit rules or what-if optimization.
 func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error) {
+	if err := checkExplainCapability(sql); err != nil {
+		return nil, err
+	}
+
 	dbCtx, err := a.newDBContext(ctx, opts...)
 	if err != nil {
 		return nil, err
@@ -164,6 +168,17 @@ func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOp
 		a.resolveLanguage(opts...),
 		optimizer.WithAnalyzeCatalog(a.catalog),
 	)
+}
+
+// RenderResult refreshes structured diagnostic messages in another language
+// without executing SQL analysis again. The supplied result is mutated.
+func (a *Agent) RenderResult(result *optimizer.OptimizeResult, lang string) *optimizer.OptimizeResult {
+	return optimizer.RenderResult(result, a.catalog, lang)
+}
+
+// RenderMessage renders one persisted optimizer message reference.
+func (a *Agent) RenderMessage(ref *optimizer.MessageRef, lang string) string {
+	return optimizer.RenderMessage(a.catalog, lang, ref)
 }
 
 // InvalidateTableInfoCache removes the sampled metadata entry for one table.

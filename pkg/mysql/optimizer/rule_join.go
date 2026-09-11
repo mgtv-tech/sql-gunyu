@@ -182,7 +182,11 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 		Message: ctx.Localize(OptJoinFullScanMessage, map[string]any{
 			"Table": tableName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
 		}),
+		MessageRef: NewMessageRef(OptJoinFullScanMessage, map[string]any{
+			"Table": tableName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
+		}),
 		Detail:     ctx.Localize(OptJoinFullScanDetail, nil),
+		DetailRef:  NewMessageRef(OptJoinFullScanDetail, nil),
 		AccessType: ta.AccessType,
 		Rows:       ta.RowsExaminedPerScan,
 		Filtered:   ta.Filtered,
@@ -237,7 +241,14 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 					"Driver": driverName, "DriverRows": driverRows,
 					"Inner": innerName, "InnerRows": innerTotalRows,
 				}),
+				MessageRef: NewMessageRef(OptBadDriverTableMessage, map[string]any{
+					"Driver": driverName, "DriverRows": driverRows,
+					"Inner": innerName, "InnerRows": innerTotalRows,
+				}),
 				Detail: ctx.Localize(OptBadDriverTableDetail, map[string]any{
+					"Ratio": ratio,
+				}),
+				DetailRef: NewMessageRef(OptBadDriverTableDetail, map[string]any{
 					"Ratio": ratio,
 				}),
 				Rows: driverRows,
@@ -266,7 +277,11 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 		Message: ctx.Localize(OptJoinBufferMessage, map[string]any{
 			"Table": tableName, "Buffer": ta.UsingJoinBuffer,
 		}),
+		MessageRef: NewMessageRef(OptJoinBufferMessage, map[string]any{
+			"Table": tableName, "Buffer": ta.UsingJoinBuffer,
+		}),
 		Detail:     ctx.Localize(OptJoinBufferDetail, nil),
+		DetailRef:  NewMessageRef(OptJoinBufferDetail, nil),
 		AccessType: ta.AccessType,
 		Extra:      fmt.Sprintf("Using join buffer (%s)", ta.UsingJoinBuffer),
 		Rows:       ta.RowsExaminedPerScan,
@@ -400,7 +415,11 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Message: ctx.Localize(OptJoinNoIndexMessage, map[string]any{
 				"Table": c.tableO, "Columns": strings.Join(uncoverCols, ", "),
 			}),
+			MessageRef: NewMessageRef(OptJoinNoIndexMessage, map[string]any{
+				"Table": c.tableO, "Columns": strings.Join(uncoverCols, ", "),
+			}),
 			Detail:     ctx.Localize(OptJoinNoIndexDetail, nil),
+			DetailRef:  NewMessageRef(OptJoinNoIndexDetail, nil),
 			AccessType: ta.AccessType,
 			Rows:       ta.RowsExaminedPerScan,
 		}
@@ -448,7 +467,11 @@ func (r *JoinRule) checkJoinIndexForCTERef(ctx *AnalyzeContext, pt *explain.Virt
 		Message: ctx.Localize(OptJoinCTEFullScanMessage, map[string]any{
 			"CTE": cteName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
 		}),
+		MessageRef: NewMessageRef(OptJoinCTEFullScanMessage, map[string]any{
+			"CTE": cteName, "AccessType": ta.AccessType, "Rows": ta.RowsExaminedPerScan,
+		}),
 		Detail:     ctx.Localize(OptJoinCTEFullScanDetail, nil),
+		DetailRef:  NewMessageRef(OptJoinCTEFullScanDetail, nil),
 		AccessType: ta.AccessType,
 		Rows:       ta.RowsExaminedPerScan,
 	}}

@@ -583,6 +583,11 @@ var (
 		ID:    "OptIndexBasisSeparator",
 		Other: "; ",
 	}
+	OptIndexBasisSummary = &i18n.Message{
+		ID: "OptIndexBasisSummary",
+		Other: "table rows={{.Rows}}{{if .Columns}}; columns=[{{range $index, $column := .Columns}}{{if $index}}, {{end}}{{$column.Column}} " +
+			"(cardinality={{$column.Cardinality}}, selectivity={{printf \"%.2f\" $column.Selectivity}}%){{end}}]{{end}}",
+	}
 	OptSugTooManyIndexesRisk = &i18n.Message{
 		ID:    "OptSugTooManyIndexesRisk",
 		Other: "Table currently has {{.Count}} indexes, adding indexes increases write overhead",

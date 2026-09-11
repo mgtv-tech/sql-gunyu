@@ -53,6 +53,8 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 	if insertStmt.Table != nil && insertStmt.Table.TableRefs != nil {
 		tableName = extractTableNameFromNode(insertStmt.Table.TableRefs.Left)
 	}
+	message, messageRef := localized(ctx, OptInsertRequireColsMessage, nil)
+	detail, detailRef := localized(ctx, OptInsertRequireColsDetail, nil)
 	return []*Issue{{
 		ID:          nextIssueID("DML"),
 		Source:      SourceAST,
@@ -62,8 +64,10 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 		Clause:      "INSERT",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     ctx.Localize(OptInsertRequireColsMessage, nil),
-		Detail:      ctx.Localize(OptInsertRequireColsDetail, nil),
+		Message:     message,
+		MessageRef:  messageRef,
+		Detail:      detail,
+		DetailRef:   detailRef,
 	}}
 }
 
@@ -140,6 +144,9 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 		if isInsertStmt {
 			clause = "INSERT"
 		}
+		args := map[string]any{"Column": incrColName}
+		message, messageRef := localized(ctx, OptInsertAutoIncrementMessage, args)
+		detail, detailRef := localized(ctx, OptInsertAutoIncrementDetail, args)
 		return []*Issue{{
 			ID:          nextIssueID("DML"),
 			Source:      SourceAST,
@@ -150,12 +157,10 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 			Table:       tableName,
 			Columns:     []string{incrColName},
 			ExplainLine: -1,
-			Message: ctx.Localize(OptInsertAutoIncrementMessage, map[string]any{
-				"Column": incrColName,
-			}),
-			Detail: ctx.Localize(OptInsertAutoIncrementDetail, map[string]any{
-				"Column": incrColName,
-			}),
+			Message:     message,
+			MessageRef:  messageRef,
+			Detail:      detail,
+			DetailRef:   detailRef,
 		}}
 	}
 
@@ -175,6 +180,8 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 		lockType == parser.SelectLockForUpdateWaitN ||
 		lockType == parser.SelectLockForUpdateSkipLocked {
 		tableName := extractFirstTableName(sel)
+		message, messageRef := localized(ctx, OptLockUpdateMessage, nil)
+		detail, detailRef := localized(ctx, OptLockUpdateDetail, nil)
 		return []*Issue{{
 			ID:          nextIssueID("DML"),
 			Source:      SourceAST,
@@ -184,8 +191,10 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 			Clause:      "LOCK",
 			Table:       tableName,
 			ExplainLine: -1,
-			Message:     ctx.Localize(OptLockUpdateMessage, nil),
-			Detail:      ctx.Localize(OptLockUpdateDetail, nil),
+			Message:     message,
+			MessageRef:  messageRef,
+			Detail:      detail,
+			DetailRef:   detailRef,
 		}}
 	}
 
@@ -219,6 +228,8 @@ func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
 	}
 
 	args := map[string]any{"StatementType": statementType}
+	message, messageRef := localized(ctx, OptUpdateDeleteNoWhereMessage, args)
+	detail, detailRef := localized(ctx, OptUpdateDeleteNoWhereDetail, args)
 	return []*Issue{{
 		ID:          nextIssueID("DML"),
 		Source:      SourceAST,
@@ -228,7 +239,9 @@ func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
 		Clause:      "WHERE",
 		Table:       tableName,
 		ExplainLine: -1,
-		Message:     ctx.Localize(OptUpdateDeleteNoWhereMessage, args),
-		Detail:      ctx.Localize(OptUpdateDeleteNoWhereDetail, args),
+		Message:     message,
+		MessageRef:  messageRef,
+		Detail:      detail,
+		DetailRef:   detailRef,
 	}}
 }

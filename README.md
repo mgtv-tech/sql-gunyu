@@ -183,6 +183,12 @@ The result contains:
 
 `Explain` does not run audit rules or what-if optimization.
 
+`Explain` rejects statement types that are positively identified as unsupported before accessing
+the database. Callers can use `errors.Is(err, sqlgunyu.ErrExplainUnsupported)` to skip them. If the
+bundled parser cannot classify newer server syntax, the database remains the final authority.
+Application code should not import `pkg/mysql/parser` to perform this check; parser and AST details
+are implementation concerns behind the Agent API.
+
 ### 3. Analyze SQL
 
 ```go
