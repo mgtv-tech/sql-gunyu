@@ -24,10 +24,21 @@ type agentOptions struct {
 	optimizeConfig    *optimizer.OptimizeConfig
 	tableCache        *db.TableInfoCacheConfig
 	optimizationCache *cost.OptimizationCacheConfig
+	ruleSet           *optimizer.RuleSet
 }
 
 type requestOptions struct {
-	language string
+	language   string
+	ruleSet    *optimizer.RuleSet
+	ruleFilter *optimizer.RuleFilter
+}
+
+func WithRuleSet(rs *optimizer.RuleSet) Option { return func(o *agentOptions) { o.ruleSet = rs } }
+func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption {
+	return func(o *requestOptions) { o.ruleSet = rs }
+}
+func WithRequestRuleFilter(f optimizer.RuleFilter) RequestOption {
+	return func(o *requestOptions) { o.ruleFilter = &f }
 }
 
 // defaultOptions returns the default options

@@ -591,6 +591,8 @@ type RuleResult struct {
 // separate internal cost space; their absolute costs are intentionally not
 // interchangeable.
 type OptimizeResult struct {
+	RuleSetName string   `json:"rule_set_name,omitempty"`
+	RulesUsed   []string `json:"rules_used,omitempty"`
 	// SQL is the original statement supplied by the caller.
 	SQL string `json:"sql"`
 	// Language identifies the language used by the materialized display strings.

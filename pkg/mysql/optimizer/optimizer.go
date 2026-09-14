@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
@@ -23,7 +24,14 @@ type Optimizer struct {
 type AnalyzeOption func(*analyzeOptions)
 
 type analyzeOptions struct {
-	catalog *sqli18n.Catalog
+	catalog    *sqli18n.Catalog
+	ruleSet    *RuleSet
+	ruleFilter *RuleFilter
+}
+
+func WithAnalyzeRuleSet(rs *RuleSet) AnalyzeOption { return func(o *analyzeOptions) { o.ruleSet = rs } }
+func WithAnalyzeRuleFilter(f RuleFilter) AnalyzeOption {
+	return func(o *analyzeOptions) { o.ruleFilter = &f }
 }
 
 // NewOptimizer 创建优化器
@@ -77,10 +85,13 @@ func (o *Optimizer) AnalyzeStatic(sql string, lang string, opts ...AnalyzeOption
 		catalog = sqli18n.NewCatalog()
 	}
 
-	return o.analyzeASTStmt(sql, stmt, lang, catalog)
+	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, analyzeOpts)
 }
 
 func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
+	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, nil)
+}
+func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog, opts *analyzeOptions) (*OptimizeResult, error) {
 	if catalog == nil {
 		catalog = sqli18n.NewCatalog()
 	}
@@ -97,6 +108,21 @@ func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string
 		VTable:   vtable,
 		CTE:      BuildCTESemantics(vtable, nil),
 		Config:   o.config,
+	}
+	if opts != nil && opts.ruleSet != nil {
+		ctx.EnabledRules = map[string]bool{}
+		for _, n := range opts.ruleSet.Rules {
+			ctx.EnabledRules[n] = true
+		}
+	}
+	if opts != nil && opts.ruleFilter != nil {
+		rs, _ := NewRuleSetFromFilter("request", *opts.ruleFilter)
+		if rs != nil {
+			ctx.EnabledRules = map[string]bool{}
+			for _, n := range rs.Rules {
+				ctx.EnabledRules[n] = true
+			}
+		}
 	}
 
 	// 只运行 RequiresAST 的 Rule
@@ -119,6 +145,7 @@ func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string
 		Language: lang,
 		Issues:   issues,
 	}
+	result.RulesUsed = enabledRuleNames(ctx)
 	result.Sort()
 	return result, nil
 }
@@ -138,19 +165,45 @@ func (o *Optimizer) ExplainRows(dbCtx *db.DBContext, sql string) ([]ExplainRow, 
 // result keeps NativeExplain in the database's cost space and WhatIf in the
 // internal model space; callers must not compare their absolute costs.
 func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, error) {
+	return o.analyzeWithOptions(dbCtx, sql, nil)
+}
+func (o *Optimizer) AnalyzeWithOptions(dbCtx *db.DBContext, sql string, opts ...AnalyzeOption) (*OptimizeResult, error) {
+	a := &analyzeOptions{}
+	for _, fn := range opts {
+		fn(a)
+	}
+	return o.analyzeWithOptions(dbCtx, sql, a)
+}
+func (o *Optimizer) analyzeWithOptions(dbCtx *db.DBContext, sql string, a *analyzeOptions) (*OptimizeResult, error) {
 	tidbStmt, err := parser.ParseOneStmt(sql)
 	if err != nil {
 		return nil, fmt.Errorf("parse SQL failed: %w", err)
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
 	if !supportsExplainAnalysis(stmt) {
-		return o.analyzeASTStmt(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx))
+		return o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a)
 	}
 
 	// 1. 准备完整上下文（包含 AST + EXPLAIN + TableInfo + Cost）
 	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt)
 	if err != nil {
 		return nil, err
+	}
+	if a != nil && a.ruleSet != nil {
+		ctx.EnabledRules = map[string]bool{}
+		for _, n := range a.ruleSet.Rules {
+			ctx.EnabledRules[n] = true
+		}
+	}
+	if a != nil && a.ruleFilter != nil {
+		rs, e := NewRuleSetFromFilter("request", *a.ruleFilter)
+		if e != nil {
+			return nil, e
+		}
+		ctx.EnabledRules = map[string]bool{}
+		for _, n := range rs.Rules {
+			ctx.EnabledRules[n] = true
+		}
 	}
 
 	// 2. 运行所有规则（AST + EXPLAIN）
@@ -183,6 +236,7 @@ func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, e
 		NativeExplain:  buildNativeExplainBaseline(ctx),
 		TablesAnalyzed: extractTableNames(ctx),
 	}
+	result.RulesUsed = enabledRuleNames(ctx)
 
 	// 7. 在同一内部模型口径下评估整查询的基线与候选方案。
 	result.WhatIf = computeWhatIfEvaluation(ctx, issues)
@@ -190,6 +244,20 @@ func (o *Optimizer) Analyze(dbCtx *db.DBContext, sql string) (*OptimizeResult, e
 
 	result.Sort()
 	return result, nil
+}
+
+func enabledRuleNames(ctx *AnalyzeContext) []string {
+	if ctx == nil || ctx.EnabledRules == nil {
+		return nil
+	}
+	var out []string
+	for n := range ctx.EnabledRules {
+		if strings.Contains(n, ".") {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql string, stmt parser.StmtNode) (*AnalyzeContext, error) {

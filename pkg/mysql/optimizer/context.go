@@ -31,21 +31,36 @@ type AnalyzeContext struct {
 	CTE          *CTESemantics            // CTE 归一化语义缓存
 
 	// 配置
-	Config *OptimizeConfig
+	Config       *OptimizeConfig
+	EnabledRules map[string]bool
 }
 
 // IsEnabled 检查指定检查项是否启用
 // 支持层级检查：如果 "sql_style" 被禁用，则 "sql_style.select_star" 也被禁用
 func (ctx *AnalyzeContext) IsEnabled(name string) bool {
-	if ctx.Config == nil || len(ctx.Config.DisabledRules) == 0 {
+	parent := name
+	if i := strings.IndexByte(name, '.'); i >= 0 {
+		parent = name[:i]
+	}
+	if ctx.Config != nil {
+		if ctx.Config.DisabledRules[name] || (parent != name && ctx.Config.DisabledRules[parent]) {
+			return false
+		}
+	}
+	if ctx.EnabledRules == nil {
 		return true
 	}
-	// 精确匹配
-	if ctx.Config.DisabledRules[name] {
-		return false
+	if ctx.EnabledRules[name] || ctx.EnabledRules[parent] {
+		return true
 	}
-
-	return true
+	if name == parent {
+		for n := range ctx.EnabledRules {
+			if strings.HasPrefix(n, parent+".") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasExplain 是否有 EXPLAIN 数据（判断是否为动态分析模式）

@@ -153,7 +153,19 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 	if err != nil {
 		return nil, err
 	}
-	return a.optimizer.Analyze(dbCtx, sql)
+	ro := &requestOptions{}
+	for _, fn := range opts {
+		fn(ro)
+	}
+	var ao []optimizer.AnalyzeOption
+	if ro.ruleSet != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleSet(ro.ruleSet))
+	} else if ro.ruleFilter != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleFilter(*ro.ruleFilter))
+	} else if a.opts.ruleSet != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
+	}
+	return a.optimizer.AnalyzeWithOptions(dbCtx, sql, ao...)
 }
 
 // AnalyzeStatic analyzes SQL text without querying database metadata or
@@ -163,12 +175,26 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	_ = ctx
 
+	ro := &requestOptions{}
+	for _, fn := range opts {
+		fn(ro)
+	}
+	var ao []optimizer.AnalyzeOption
+	if ro.ruleSet != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleSet(ro.ruleSet))
+	} else if ro.ruleFilter != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleFilter(*ro.ruleFilter))
+	} else if a.opts.ruleSet != nil {
+		ao = append(ao, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
+	}
 	return a.optimizer.AnalyzeStatic(
 		sql,
 		a.resolveLanguage(opts...),
-		optimizer.WithAnalyzeCatalog(a.catalog),
+		append(ao, optimizer.WithAnalyzeCatalog(a.catalog))...,
 	)
 }
+
+func (a *Agent) ListRules() []optimizer.RuleDescriptor { return optimizer.DefaultRuleCatalog() }
 
 // RenderResult refreshes structured diagnostic messages in another language
 // without executing SQL analysis again. The supplied result is mutated.
