@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,25 +13,44 @@ import (
 )
 
 func buildTestTableInfoWithSamples(recordCount int) *TableInfo {
+	columnMeta := &TableColumnMeta{Name: "id", NameL: "id", PrimaryKey: true}
+	columnStats := &ColumnStats{Name: "id", DistinctCount: 1000, MinValue: []byte("1")}
+	indexMeta := &TableIndexMeta{Table: "users", Name: "PRIMARY", Columns: []*IndexColMeta{{IndexName: "PRIMARY", ColumnName: "id", ColumnNameL: "id", IsPrimary: true}}}
+	indexStats := &IndexStats{Name: "PRIMARY", Cardinality: 1000, Columns: []*IndexColumn{{Name: "id", NameL: "id", Position: 1}}}
+	columnMap := collections.NewMap[string, *TableColumnMeta]()
+	columnMap.Set("id", columnMeta)
+	indexMap := collections.NewMap[string, *TableIndexMeta]()
+	indexMap.Set("primary", indexMeta)
+	indexInfo := &TableIndexInfo{Meta: indexMeta, Stats: indexStats}
 	page := &PageSample{
 		Rows:        []map[string]any{{"id": 1, "name": "a"}},
 		PageNumber:  0,
 		RecordCount: recordCount,
 	}
-	return &TableInfo{
-		Meta: &TableMeta{Schema: "test", Name: "users"},
+	info := &TableInfo{
+		Meta: &TableMeta{
+			Schema: "test", Name: "users", Columns: []*TableColumnMeta{columnMeta},
+			ColumnMap: columnMap, Indexes: indexMap,
+		},
 		Stats: &TableStats{
 			Database:     "test",
 			Table:        "users",
 			TotalRows:    1000,
 			SampledPages: 1,
-			Columns: []*ColumnStats{
-				{Name: "id", DistinctCount: 1000},
+			Columns:      []*ColumnStats{columnStats},
+			Indexes:      []*IndexStats{indexStats},
+			Histograms: map[string]*Histogram{
+				"id": {ColumnName: "id", Buckets: []HistogramBucket{{LowerBound: []byte("1"), UpperBound: []any{1000}}}},
 			},
-			Indexes:     []*IndexStats{{Name: "PRIMARY", Cardinality: 1000}},
 			PageSamples: []*PageSample{page},
 		},
+		Columns:         []*TableColumnInfo{{Meta: columnMeta, Stats: columnStats}},
+		ColIndexes:      map[string][]*TableIndexInfo{"id": {indexInfo}},
+		FirstColIndexes: map[string][]*TableIndexInfo{"id": {indexInfo}},
+		Indexes:         []*TableIndexInfo{indexInfo},
 	}
+	info.Stats.InitColumnsMap()
+	return info
 }
 
 func TestTableInfoLayeredCache_BaseAndSampleHit(t *testing.T) {
@@ -64,7 +84,7 @@ func TestTableInfoLayeredCache_BaseAndSampleHit(t *testing.T) {
 	assert.Zero(t, ti.Stats.PageSamples[0].ApproxBytes)
 }
 
-func TestTableInfoLayeredCache_SetTableInfoSharesCallerData(t *testing.T) {
+func TestTableInfoLayeredCache_SetTableInfoCopiesCallerData(t *testing.T) {
 	cfg := &TableInfoCacheConfig{
 		BaseTTL:                time.Minute,
 		MaxBaseEntries:         8,
@@ -82,6 +102,11 @@ func TestTableInfoLayeredCache_SetTableInfoSharesCallerData(t *testing.T) {
 
 	ti.Stats.Columns[0].DistinctCount = 7
 	ti.Stats.PageSamples[0].Rows[0]["id"] = 99
+	ti.Stats.Columns[0].MinValue.([]byte)[0] = '9'
+	ti.Stats.Histograms["id"].Buckets[0].LowerBound.([]byte)[0] = '9'
+	ti.Meta.Columns[0].Name = "changed"
+	ti.Indexes[0].Meta.Columns[0].ColumnName = "changed"
+	ti.ColIndexes["id"][0].Stats.Cardinality = 7
 
 	got, ok := cache.GetTableInfo("test", "users")
 	require.True(t, ok)
@@ -89,11 +114,18 @@ func TestTableInfoLayeredCache_SetTableInfoSharesCallerData(t *testing.T) {
 	require.NotNil(t, got.Stats)
 	require.Len(t, got.Stats.Columns, 1)
 	require.Len(t, got.Stats.PageSamples, 1)
-	assert.Equal(t, int64(7), got.Stats.Columns[0].DistinctCount)
-	assert.Equal(t, 99, got.Stats.PageSamples[0].Rows[0]["id"])
+	assert.Equal(t, int64(1000), got.Stats.Columns[0].DistinctCount)
+	assert.Equal(t, 1, got.Stats.PageSamples[0].Rows[0]["id"])
+	assert.Equal(t, []byte("1"), got.Stats.Columns[0].MinValue)
+	assert.Equal(t, []byte("1"), got.Stats.Histograms["id"].Buckets[0].LowerBound)
+	assert.Equal(t, "id", got.Meta.Columns[0].Name)
+	assert.Equal(t, "id", got.Indexes[0].Meta.Columns[0].ColumnName)
+	assert.Equal(t, int64(1000), got.ColIndexes["id"][0].Stats.Cardinality)
+	assert.Same(t, got.Meta.Columns[0], got.Columns[0].Meta)
+	assert.Same(t, got.Indexes[0], got.ColIndexes["id"][0])
 }
 
-func TestTableInfoLayeredCache_ReturnedInfoSharesCacheData(t *testing.T) {
+func TestTableInfoLayeredCache_ReturnedInfoDoesNotShareCacheData(t *testing.T) {
 	cfg := &TableInfoCacheConfig{
 		BaseTTL:                time.Minute,
 		MaxBaseEntries:         8,
@@ -114,13 +146,59 @@ func TestTableInfoLayeredCache_ReturnedInfoSharesCacheData(t *testing.T) {
 	require.NotNil(t, got.Stats)
 	got.Stats.Columns[0].DistinctCount = 3
 	got.Stats.PageSamples[0].Rows[0]["id"] = 42
+	got.Stats.Columns[0].MinValue.([]byte)[0] = '4'
+	got.Stats.Histograms["id"].Buckets[0].UpperBound.([]any)[0] = 42
+	got.Meta.Columns[0].Name = "changed"
+	got.Indexes[0].Meta.Columns[0].ColumnName = "changed"
 
 	again, ok := cache.GetTableInfo("test", "users")
 	require.True(t, ok)
 	require.NotNil(t, again)
 	require.NotNil(t, again.Stats)
-	assert.Equal(t, int64(3), again.Stats.Columns[0].DistinctCount)
-	assert.Equal(t, 42, again.Stats.PageSamples[0].Rows[0]["id"])
+	assert.Equal(t, int64(1000), again.Stats.Columns[0].DistinctCount)
+	assert.Equal(t, 1, again.Stats.PageSamples[0].Rows[0]["id"])
+	assert.Equal(t, []byte("1"), again.Stats.Columns[0].MinValue)
+	assert.Equal(t, []any{1000}, again.Stats.Histograms["id"].Buckets[0].UpperBound)
+	assert.Equal(t, "id", again.Meta.Columns[0].Name)
+	assert.Equal(t, "id", again.Indexes[0].Meta.Columns[0].ColumnName)
+}
+
+func TestTableInfoLayeredCache_ConcurrentReadersReceiveIndependentCopies(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(value int) {
+			defer wg.Done()
+			for iteration := 0; iteration < 100; iteration++ {
+				got, ok := cache.GetTableInfo("test", "users")
+				if !ok || got == nil || got.Stats == nil {
+					t.Errorf("cache miss for worker %d iteration %d", value, iteration)
+					return
+				}
+				got.Stats.Columns[0].DistinctCount = int64(value)
+				got.Stats.PageSamples[0].Rows[0]["id"] = value
+			}
+		}(worker)
+	}
+	wg.Wait()
+
+	again, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	assert.Equal(t, int64(1000), again.Stats.Columns[0].DistinctCount)
+	assert.Equal(t, 1, again.Stats.PageSamples[0].Rows[0]["id"])
 }
 
 func TestTableInfoLayeredCache_SkipLargeSampleEntry(t *testing.T) {
@@ -232,7 +310,7 @@ func TestEstimatePageSamplesBytes_FallbackWithoutApproxBytes(t *testing.T) {
 	}
 
 	assert.Equal(t, estimatePageSampleBytes(page), estimatePageSamplesBytes([]*PageSample{page}))
-	assert.Equal(t, estimatePageSampleBytes(page), page.ApproxBytes)
+	assert.Zero(t, page.ApproxBytes)
 }
 
 func TestTableInfoLayeredCache_NoApproxBytesWithoutMemoryBudget(t *testing.T) {
@@ -364,7 +442,7 @@ func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
 
 	schemaTables := collections.NewMap[string, *tableCachedInfo]()
 	schemaTables.Set("users", &tableCachedInfo{
-		info:    shallowCloneTableInfo(ti),
+		info:    cloneTableInfo(ti),
 		updated: time.Now(),
 	})
 	schemaTables.Get("users").info.Stats.PageSamples = nil
@@ -415,7 +493,7 @@ func TestDBContext_GetTableInfoWithSamples_UsesSharedCacheSamples(t *testing.T) 
 
 	schemaTables := collections.NewMap[string, *tableCachedInfo]()
 	schemaTables.Set("users", &tableCachedInfo{
-		info:    shallowCloneTableInfo(ti),
+		info:    cloneTableInfo(ti),
 		updated: time.Now(),
 	})
 	schemaTables.Get("users").info.Stats.PageSamples = nil
@@ -468,4 +546,26 @@ func TestTableInfoLayeredCache_BackgroundSweep(t *testing.T) {
 	sampleLen := cache.samples.lru.Len()
 	cache.samples.mu.Unlock()
 	assert.Equal(t, 0, sampleLen, "sample layer should be cleaned by background sweep")
+}
+
+func BenchmarkTableInfoLayeredCacheGetWithSamples(b *testing.B) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	b.Cleanup(cache.Close)
+	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		info, ok := cache.GetTableInfo("test", "users")
+		if !ok || info == nil {
+			b.Fatal("cache miss")
+		}
+	}
 }

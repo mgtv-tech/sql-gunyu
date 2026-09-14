@@ -1,0 +1,55 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Hash Join",
+      "Join Type": "Inner",
+      "Startup Cost": 12.20,
+      "Total Cost": 48.20,
+      "Plan Rows": 10,
+      "Plan Width": 32,
+      "Hash Cond": "(a.id = e.account_id)",
+      "Plans": [
+        {
+          "Node Type": "Seq Scan",
+          "Parent Relationship": "Outer",
+          "Schema": "public",
+          "Relation Name": "accounts",
+          "Alias": "a",
+          "Startup Cost": 0.00,
+          "Total Cost": 20.00,
+          "Plan Rows": 1000,
+          "Plan Width": 16,
+          "Filter": "a.active"
+        },
+        {
+          "Node Type": "Hash",
+          "Parent Relationship": "Inner",
+          "Startup Cost": 8.00,
+          "Total Cost": 8.00,
+          "Plan Rows": 20,
+          "Plan Width": 16,
+          "Plans": [
+            {
+              "Node Type": "Index Scan",
+              "Parent Relationship": "Outer",
+              "Schema": "public",
+              "Relation Name": "events",
+              "Alias": "e",
+              "Index Name": "events_account_id_idx",
+              "Scan Direction": "Forward",
+              "Startup Cost": 0.29,
+              "Total Cost": 8.00,
+              "Plan Rows": 20,
+              "Plan Width": 16,
+              "Index Cond": "(e.account_id = a.id)"
+            }
+          ]
+        }
+      ]
+    },
+    "Settings": {
+      "random_page_cost": "4",
+      "work_mem": "4MB"
+    }
+  }
+]

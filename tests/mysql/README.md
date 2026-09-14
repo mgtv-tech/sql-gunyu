@@ -17,10 +17,12 @@ tests/mysql/
 Use the repository Makefile as the canonical local entry point:
 
 ```bash
-make ci             # offline CI parity: vet, go test ./..., fixture replay, diff check
+make ci-fast        # fast offline checks: vet, go test ./..., fixture replay, diff check
+make ci             # full offline PR checks: ci-fast plus race
 make test-golden    # GlobalCost plan and public what_if snapshots
 make test-fixtures  # replay committed MySQL 8.0.45 fixtures without MySQL
-make test-race      # race test for pkg/mysql
+make test-race      # race tests for MySQL and PostgreSQL packages
+make benchmark-mysql # parser and shared-cache allocation/timing evidence
 ```
 
 The default CI pipeline runs only offline regressions and race checks. Real
@@ -40,21 +42,36 @@ The shadow backend uses a separate variable because it temporarily creates and d
 export SQL_GUNYU_MYSQL_SHADOW_DSN='user:***@tcp(127.0.0.1:3306)/test_gunyu_shadow?charset=utf8mb4&parseTime=True&loc=Local'
 ```
 
+All MySQL helpers that can execute DDL or DML require an explicit database
+whose name contains a disposable token such as `test`, `shadow`, `scratch`,
+`sandbox`, `bench`, or `tmp`. Loopback and Unix-socket targets are accepted by
+default. A remote disposable target is rejected unless it has been separately
+authorized:
+
+```bash
+export SQL_GUNYU_MYSQL_ALLOW_REMOTE_DDL=true
+```
+
+This switch does not relax disposable-schema validation. Never set it for a
+shared, staging, or production database.
+
 ## Audit Integration Tests
 
 The initialization script contains `DROP TABLE`, so run it only against a disposable dedicated test schema:
 
 ```bash
 make mysql-init
-make test-mysql
+make test-mysql         # one connected audit smoke
+make test-mysql-matrix  # complete audit and cost calibration matrix
 ```
 
 Initialization is only needed for the first run or when fixtures need to be rebuilt. The tests only check whether fixtures are ready and do not rebuild data automatically.
 
-`make test-mysql` also compiles and runs cost-model real-database calibration
-tests behind the `mysql_integration` build tag. Those tests live beside
-`pkg/mysql/cost` because they exercise package-internal cost helpers, but they
-are excluded from ordinary `go test ./...` runs.
+The audit integration files and cost-model real-database calibration use the
+`mysql_integration` build tag and are excluded from ordinary `go test ./...`
+runs. AST-provable audit and language-selection cases live in `pkg/mysql` and
+run offline. `make test-mysql` is the minimal connected contract; use
+`make test-mysql-matrix` only when complete live calibration is required.
 
 Run the shadow invisible-index backend separately because it requires its own
 schema and creates temporary invisible indexes:

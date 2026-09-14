@@ -1,3 +1,5 @@
+//go:build mysql_integration
+
 package mysql_test
 
 import (
@@ -408,9 +410,8 @@ func mustGetMySQLTestDSN(t *testing.T) string {
 		t.Skipf("set %s to run MySQL integration tests", mysqltestenv.IntegrationDSNEnv)
 	}
 
-	cfg, err := gomysql.ParseDSN(dsn)
-	require.NoError(t, err, "invalid mysql dsn in %s", source)
-	require.NotEmpty(t, cfg.DBName, "dsn in %s must include database name", source)
+	_, err := mysqltestenv.ValidateMutationTarget(dsn, mysqltestenv.AllowRemoteDDL())
+	require.NoError(t, err, "unsafe mysql mutation target in %s", source)
 
 	return dsn
 }

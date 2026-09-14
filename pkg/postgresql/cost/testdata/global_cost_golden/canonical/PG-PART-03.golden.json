@@ -1,0 +1,71 @@
+{
+  "id": "PG-PART-03",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-PART-03",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "1133b9183608db964537ae3a4673373e3c07297bce528286aa5de25627d8e06c",
+    "cost_relation": "less",
+    "candidate_indexes": [
+      "idx_pg_part_03_created"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "APPEND",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "HIGH",
+      "reason": "cost_append sum of child paths",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "APPEND",
+      "status": "EVALUABLE",
+      "startup_cost": 0.4175,
+      "total_cost": 206.1675,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "cost_append sum of child paths",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "BTREE_INDEX_ONLY_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0.4175,
+          "total_cost": 206.1675,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "used_index": "idx_pg_part_03_created",
+          "confidence": "MEDIUM",
+          "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+        }
+      ]
+    }
+  }
+}

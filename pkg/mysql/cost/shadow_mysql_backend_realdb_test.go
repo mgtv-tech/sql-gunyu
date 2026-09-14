@@ -4,11 +4,9 @@ package cost
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
@@ -21,9 +19,9 @@ func TestShadowMySQLBackendWithRealInvisibleIndex(t *testing.T) {
 	if dsn == "" {
 		t.Skipf("%s is not configured", mysqltestenv.ShadowDSNEnv)
 	}
-	config, err := gomysql.ParseDSN(dsn)
-	if err != nil || strings.TrimSpace(config.DBName) == "" {
-		t.Fatalf("invalid shadow test DSN: %v", err)
+	config, err := mysqltestenv.ValidateMutationTarget(dsn, mysqltestenv.AllowRemoteDDL())
+	if err != nil {
+		t.Fatalf("unsafe shadow test target: %v", err)
 	}
 	gormDB, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
 	if err != nil {

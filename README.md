@@ -4,13 +4,13 @@
 
 `sql-gunyu` is a framework for SQL auditing and optimization recommendations.
 
-The repository currently provides a **MySQL adapter** with support for:
+The repository provides independent **MySQL** and **PostgreSQL 16/17** adapters with support for:
 
 - execution-plan analysis based on `EXPLAIN`;
 - static SQL rule auditing based on the AST;
 - structured issues, severity levels, and optimization suggestions, including executable SQL actions.
 
-Additional database engines, such as PostgreSQL and TiDB, can be added through the same adapter model.
+The PostgreSQL implementation uses the common `pkg/analysis` contract. The existing MySQL API remains independent and is not wrapped by that contract in this release.
 
 ## Features
 
@@ -22,9 +22,10 @@ Additional database engines, such as PostgreSQL and TiDB, can be added through t
 
 ## Supported Versions
 
-- Database engine: MySQL, currently the only implemented adapter.
+- Database engines: MySQL 5.6+ and PostgreSQL 16 and 17.
 - Go `1.22+`.
 - MySQL `5.6+`. `Analyze` relies on `EXPLAIN FORMAT=JSON`; MySQL 5.7 or 8.0+ is recommended.
+- PostgreSQL parsing uses `pg_query_go/v6.1.0` and therefore requires CGO and a supported C toolchain at build time.
 
 ## Installation
 
@@ -97,6 +98,63 @@ func main() {
 > The response models consumed by Swagger UI and code generators are defined in the
 > [OpenAPI 3.0 contract](docs/openapi.yaml). This project is a Go library and does not expose
 > HTTP routes, so the OpenAPI document intentionally has an empty `paths` object.
+
+## Quick Start with PostgreSQL
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+)
+
+func main() {
+	ctx := context.Background()
+	agent, err := postgresql.NewAnalysisAgent(
+		ctx,
+		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
+		postgresql.WithLanguage("en"),
+		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // optional policy
+		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // explicit opt-in
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agent.Close()
+
+	result, err := agent.Analyze(ctx,
+		`SELECT payload FROM public.items WHERE tenant_id = 7`,
+		analysis.WithLanguage("zh"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = result
+}
+```
+
+Use an empty DSN for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. `AnalyzeRuntimePlan` also works offline and only consumes caller-provided JSON EXPLAIN, including optional runtime fields; it never executes the represented SQL. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. `WithForbiddenFunctions` enables an exact, PostgreSQL-normalized static policy and defaults to an empty list. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
+
+PostgreSQL also provides `AnalyzeDDLBatch(ctx, sql, ...)` for ordered migration scripts (transaction/CONCURRENTLY/enum/RLS sequencing, lock/statement timeout, nested BEGIN, and NOT VALID follow-up) without relaxing the one-statement `Analyze`/`AnalyzeDDL` contract. `AnalyzeDDL(ctx, sql, ...)` reviews one DDL or governance statement: TRUNCATE (including CASCADE), DROP TABLE/DATABASE/INDEX and other DROP CASCADE, VACUUM FULL, COPY, CLUSTER, GRANT, SET lock/statement timeout, CREATE/ALTER DOMAIN, CREATE TABLE (including logged tables), CREATE INDEX, REFRESH MATERIALIZED VIEW, CREATE FUNCTION/PROCEDURE, CREATE EXTENSION, RENAME TABLE/COLUMN, and ALTER TABLE actions such as ADD COLUMN, SET NOT NULL, ATTACH/DETACH PARTITION, SET TABLESPACE, ENABLE/FORCE RLS, drop column or constraint, change a column type, SET LOGGED/UNLOGGED, or add PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY. An empty DSN uses syntax evidence; a connected agent adds read-only catalog evidence for relation identities, constraints, dependencies, partition keys, and type conversion. This entry point never executes or EXPLAINs the supplied DDL, and its suggestions contain no executable actions. COPY PROGRAM does not echo the command. DROP DATABASE only reports statement intent and does not enumerate database objects. See [the rule scope and remaining limits](docs/postgresql_sql_rules.md).
+
+Connected `Analyze` suppresses the `NOT IN` subquery NULL warning only when all direct output columns have exact bound identities, catalog `attnotnull`, and a supported NULL-preserving query shape. Static analysis and unproven outputs retain the diagnostic; neither path generates a `NOT EXISTS` rewrite. See [the rule scope and remaining limits](docs/postgresql_sql_rules.md).
+
+Connected PostgreSQL analysis also diagnoses missing WHERE search keys and unconstrained leading columns of existing multi-column B-tree indexes, and enriches `PG.PREDICATE_EXPRESSION` when a direct-column B-tree key exists. These catalog-backed diagnostics are conservative, respect existing index/bitmap paths, and never generate executable rewrites or DDL. Offline static analysis retains only the original expression diagnostic.
+
+The PostgreSQL query/join/aggregation review group adds 15 diagnostics for mixed join syntax, duplicate output aliases, outer-join NULL filtering, pagination and DISTINCT uniqueness, grouped predicates, aggregate NULL behavior, temporal literals, selective filters, and partition keys. Only the two syntax checks run offline; the remaining checks require bound catalog evidence, and access-path checks also require a matching native plan. Suggestions are explanatory and carry no executable rewrites. See [implemented scope and evidence limits](docs/postgresql_sql_rules.md).
+
+Separate PostgreSQL special-index rules can return reviewable DDL candidates for direct `lower(text)`, AND-implied `IS [NOT] NULL` partial indexes, and extension-proven `pg_trgm` GIN/GiST LIKE/ILIKE indexes. They require bound catalog/statistics and matching scan evidence; missing proof yields explanation only. Candidates are never executed and are not evaluated by the ordinary B-tree what-if model. Hash aggregate diagnostics distinguish estimated output payload from proven runtime spill. See [rule scope and validation limits](docs/postgresql_sql_rules.md); these additions have targeted offline unit coverage, not native PG16/17 qualification.
+
+PostgreSQL analysis uses server-maintained `pg_stats`/extended statistics and never samples user rows. Missing, disabled, stale, or partition-parent statistics produce `PARTIAL` diagnostics with DBA guidance; the library never runs `ANALYZE` or `CREATE STATISTICS`. A connected role without table `SELECT` receives `INSUFFICIENT_PRIVILEGES` instead of a misleading missing-statistics warning.
+
+Set `SQL_GUNYU_POSTGRES_TEST_DSN` only for an explicitly disposable local/test database when running opt-in integration tests. The library never executes caller DML/DDL or recommendation SQL. Test harnesses alone create and remove disposable schemas and real calibration indexes.
+
+PostgreSQL whole-query costs must be compared only when `provider`, complete `model_identity`, `scope`, and `unit` match. `SQL_GUNYU_POSTGRESQL_INTERNAL` and `POSTGRESQL_NATIVE_HYPOPG` are separate cost spaces; neither is actual execution time. See [PostgreSQL release notes](docs/postgresql_release.md) and the [cost-model reference](docs/postgresql_cost_model.md).
 
 ### 1. Create an Agent
 
@@ -251,7 +309,8 @@ cfg.DisabledRules = map[string]bool{
 agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 ```
 
-- See [docs/sql_rules.md](docs/sql_rules.md) for the rule catalog.
+- See [docs/mysql_sql_rules.md](docs/mysql_sql_rules.md) for the MySQL rule catalog and
+  [docs/postgresql_sql_rules.md](docs/postgresql_sql_rules.md) for PostgreSQL rule status.
 - `DisabledRules` accepts stable rule names.
 
 ## Localization
@@ -307,18 +366,21 @@ Global loading is not recommended for multi-Agent or multi-tenant applications.
 Use the Makefile as the shared local and CI entry point:
 
 ```bash
+make ci-fast
 make ci
 make test-golden
 make test-fixtures
 make test-race
 ```
 
-`make ci` is offline-only. MySQL-backed regressions are opt-in and require
+`make ci-fast` is the fast commit-time check. `make ci` adds race testing for
+the full offline PR check. MySQL-backed regressions are opt-in and require
 disposable schemas:
 
 ```bash
 make mysql-init
-make test-mysql
+make test-mysql         # minimal connected smoke
+make test-mysql-matrix  # complete live audit and cost matrix
 make test-shadow
 ```
 

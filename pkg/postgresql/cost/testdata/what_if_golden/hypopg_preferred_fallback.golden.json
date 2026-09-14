@@ -1,0 +1,12 @@
+{
+  "status": "PARTIAL",
+  "scope": "WHOLE_QUERY",
+  "provider": "SQL_GUNYU_POSTGRESQL_INTERNAL",
+  "unit": "INTERNAL_COST_UNIT",
+  "baseline_present": true,
+  "candidate_count": 1,
+  "warning_codes": [
+    "COST_ESTIMATE_ONLY",
+    "PROVIDER_FALLBACK"
+  ]
+}

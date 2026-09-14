@@ -29,7 +29,7 @@ vendor/
 
 # Test
 coverage/
-tests/globalcost/results
+tests/postgresql/workloads/results
 tests/mysql/workloads/results
 *.out
 

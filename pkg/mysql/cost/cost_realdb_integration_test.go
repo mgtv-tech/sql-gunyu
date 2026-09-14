@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	gomysql "github.com/go-sql-driver/mysql"
 	_ "github.com/pingcap/tidb/pkg/parser/test_driver"
@@ -36,7 +37,7 @@ func costIntegrationDSN() string {
 func costIntegrationSchema(dsn string) string {
 	config, err := gomysql.ParseDSN(dsn)
 	if err != nil || config.DBName == "" {
-		return "test2"
+		return ""
 	}
 	return config.DBName
 }
@@ -47,6 +48,8 @@ func connectTestDB(t *testing.T) *gorm.DB {
 	if strings.TrimSpace(testDSN) == "" {
 		t.Skipf("set %s to run cost integration tests", mysqltestenv.IntegrationDSNEnv)
 	}
+	_, err := mysqltestenv.ValidateMutationTarget(testDSN, mysqltestenv.AllowRemoteDDL())
+	require.NoError(t, err, "unsafe MySQL cost test target")
 	gormDB, err := gorm.Open(mysql.Open(testDSN), &gorm.Config{
 		Logger: logger.Discard,
 	})
@@ -164,8 +167,9 @@ func initColumnsMap(stats *db.TableStats) *db.TableStats {
 
 // setupTestTable 创建测试表并插入数据
 func setupTestTable(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
 	// 删除旧表
-	gormDB.Exec("DROP TABLE IF EXISTS cost_test_users")
+	require.NoError(t, gormDB.Exec("DROP TABLE IF EXISTS cost_test_users").Error, "清理旧测试表失败")
 
 	// 创建测试表
 	createSQL := `
@@ -208,12 +212,17 @@ func setupTestTable(t *testing.T, gormDB *gorm.DB) {
 	}
 
 	// 更新统计信息
-	gormDB.Exec("ANALYZE TABLE cost_test_users")
+	require.NoError(t, gormDB.Exec("ANALYZE TABLE cost_test_users").Error, "分析测试表失败")
 }
 
 // cleanupTestTable 清理测试表
-func cleanupTestTable(gormDB *gorm.DB) {
-	gormDB.Exec("DROP TABLE IF EXISTS cost_test_users")
+func cleanupTestTable(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := gormDB.WithContext(ctx).Exec("DROP TABLE IF EXISTS cost_test_users").Error; err != nil {
+		t.Errorf("清理测试表失败: %v", err)
+	}
 }
 
 // getExplainCost 获取 EXPLAIN 的成本
@@ -290,11 +299,16 @@ func getExplainJSON(t *testing.T, gormDB *gorm.DB, query string) explain.Explain
 // 这个测试通过 Random Dive 采样收集统计信息，应该能更准确地估算范围查询
 func TestEstimateCost_WithRealStats(t *testing.T) {
 	gormDB := connectTestDB(t)
-	sqlDB, _ := gormDB.DB()
-	defer sqlDB.Close()
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err, "获取底层数据库连接失败")
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Errorf("关闭数据库连接失败: %v", err)
+		}
+	})
 
+	t.Cleanup(func() { cleanupTestTable(t, gormDB) })
 	setupTestTable(t, gormDB)
-	defer cleanupTestTable(gormDB)
 
 	// 收集真实统计信息（包括直方图）
 	t.Log("正在收集真实统计信息（Random Dive 采样 + 直方图）...")
@@ -613,9 +627,6 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 确保索引不存在
-			gormDB.Exec(fmt.Sprintf("DROP INDEX %s ON cost_test_users", tc.indexName))
-
 			tableInfo := collectRealTableInfo(t, gormDB, testSchema, "cost_test_users")
 
 			// Step1: 无索引基准
@@ -660,9 +671,11 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 			require.NoError(t, err, "创建索引失败")
 			err = gormDB.Exec("ANALYZE TABLE cost_test_users").Error
 			require.NoError(t, err, "分析表失败")
-			defer gormDB.Exec(fmt.Sprintf("DROP INDEX %s ON cost_test_users", tc.indexName))
-
-			gormDB.Exec("ANALYZE TABLE cost_test_users")
+			t.Cleanup(func() {
+				if err := gormDB.Exec(fmt.Sprintf("DROP INDEX %s ON cost_test_users", tc.indexName)).Error; err != nil {
+					t.Errorf("清理测试索引 %s 失败: %v", tc.indexName, err)
+				}
+			})
 
 			actualCost, actualRows, actualAccess := getExplainCost(t, gormDB, tc.query)
 			t.Logf("Step3 - MySQL真实估算: cost=%.2f, rows=%d, access=%s", actualCost, actualRows, actualAccess)

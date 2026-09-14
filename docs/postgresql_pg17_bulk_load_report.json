@@ -1,0 +1,4241 @@
+{
+  "postgresql_version": "17.10 (Debian 17.10-1.pgdg13+1)",
+  "database": "sql_gunyu_pg_load",
+  "schema": "sql_gunyu_bulk",
+  "exact_rows": 19820000,
+  "initial_indexes": [
+    "pg_accounts_pkey",
+    "pg_items_pkey",
+    "pg_large_events_pkey",
+    "pg_orders_pkey",
+    "pg_partitioned_orders_2023_pkey",
+    "pg_partitioned_orders_2024_pkey",
+    "pg_partitioned_orders_2025_pkey",
+    "pg_partitioned_orders_2026_pkey",
+    "pg_partitioned_orders_default_pkey",
+    "pg_partitioned_orders_pkey",
+    "pg_tenants_pkey"
+  ],
+  "compatible_case_ids": [
+    "PG-S1-01",
+    "PG-S1-02",
+    "PG-S1-03",
+    "PG-S1-04",
+    "PG-S2-01",
+    "PG-S2-02",
+    "PG-S3-01",
+    "PG-S3-02",
+    "PG-S4-01",
+    "PG-S4-02",
+    "PG-S4-03",
+    "PG-S5-01",
+    "PG-S5-02",
+    "PG-S6-01",
+    "PG-S7-01",
+    "PG-S7-02",
+    "PG-S7-03",
+    "PG-S8-01",
+    "PG-J1-01",
+    "PG-J1-02",
+    "PG-J2-01",
+    "PG-J3-01",
+    "PG-J3-02",
+    "PG-J3-03",
+    "PG-J4-01",
+    "PG-J4-02",
+    "PG-J4-03",
+    "PG-J5-01",
+    "PG-J6-01",
+    "PG-Q1-01",
+    "PG-Q2-01",
+    "PG-Q2-02",
+    "PG-Q3-01",
+    "PG-Q3-02",
+    "PG-C1-01",
+    "PG-C1-02",
+    "PG-C1-03",
+    "PG-C2-01",
+    "PG-O1-01",
+    "PG-O1-02",
+    "PG-O1-03",
+    "PG-A1-01",
+    "PG-A1-02",
+    "PG-A1-03",
+    "PG-A1-04",
+    "PG-W1-01",
+    "PG-W1-02",
+    "PG-W1-03",
+    "PG-DIST-01",
+    "PG-PAR-01",
+    "PG-PAR-02",
+    "PG-PART-01",
+    "PG-PART-02",
+    "PG-PART-03",
+    "PG-DML-01",
+    "PG-DML-02",
+    "PG-DML-03",
+    "PG-DML-04",
+    "PG-DML-05",
+    "PG-DML-06",
+    "PG-DML-07",
+    "PG-LOCK-01",
+    "PG-X-01",
+    "PG-X-02",
+    "PG-X-03",
+    "PG-X-04",
+    "PG-X-05",
+    "PG-SYNTAX-01",
+    "PG-SYNTAX-02",
+    "PG-SYNTAX-03",
+    "PG-SYNTAX-04",
+    "PG-SYNTAX-05",
+    "PG-SYNTAX-06",
+    "PG-SYNTAX-07",
+    "PG-SYNTAX-08",
+    "PG-SYNTAX-09",
+    "PG-SYNTAX-10",
+    "PG-SYNTAX-11",
+    "PG-SYNTAX-12",
+    "PG-SYNTAX-13",
+    "PG-SYNTAX-14",
+    "PG-SYNTAX-15",
+    "PG-SYNTAX-16",
+    "PG-SYNTAX-17",
+    "PG-SYNTAX-18",
+    "PG-SYNTAX-19",
+    "PG-SYNTAX-20",
+    "PG-SYNTAX-21",
+    "PG-SYNTAX-22",
+    "PG-SYNTAX-23",
+    "PG-SYNTAX-24",
+    "PG-SYNTAX-25",
+    "PG-SYNTAX-26",
+    "PG-SYNTAX-27",
+    "PG-SYNTAX-28",
+    "PG-SYNTAX-29",
+    "PG-SYNTAX-30",
+    "PG-SYNTAX-31",
+    "PG-SYNTAX-32",
+    "PG-SYNTAX-33",
+    "PG-SYNTAX-34",
+    "PG-SYNTAX-35",
+    "PG-SYNTAX-36",
+    "PG-SYNTAX-37",
+    "PG-SYNTAX-38",
+    "PG-SYNTAX-39",
+    "PG-SYNTAX-40",
+    "PG-SYNTAX-41",
+    "PG-SYNTAX-42",
+    "PG-SYNTAX-43",
+    "PG-SYNTAX-44",
+    "PG-SYNTAX-45"
+  ],
+  "incompatible_case_ids": [],
+  "matrix": {
+    "postgresql_version": "17.10 (Debian 17.10-1.pgdg13+1)",
+    "profile": "postgresql/17/v1",
+    "provider": "SQL_GUNYU_POSTGRESQL_INTERNAL",
+    "model_revision": "pg-cost-v1",
+    "total_cases": 112,
+    "native_baseline_plans": 112,
+    "model_baselines_evaluable": 97,
+    "baselines_within_thirty_percent": 93,
+    "candidate_cases": 50,
+    "declared_candidates": 53,
+    "created_candidate_indexes": 53,
+    "model_candidates_evaluable": 51,
+    "provider_complete_cases": 47,
+    "provider_partial_cases": 0,
+    "provider_not_evaluable_cases": 65,
+    "direction_matches": 24,
+    "native_candidate_uses": 45,
+    "within_thirty_percent": 7,
+    "used_candidates_within_thirty_percent": 7,
+    "cases": [
+      {
+        "id": "PG-A1-01",
+        "title": "Plain aggregate",
+        "sql": "SELECT count(*) FROM pg_orders WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 138153.15,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174611.65000000002,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 26.38991582891887,
+        "candidates": [
+          {
+            "name": "idx_pg_a1_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_a1_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_a1_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1423.0275,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "cost_agg CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 9.42,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_a1_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 15006.449044585986
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-A1-02",
+        "title": "Group aggregate with sort",
+        "sql": "SELECT account_id, count(*) FROM pg_orders WHERE tenant_id = 42 GROUP BY account_id ORDER BY account_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 138185.53,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174630.23422865343,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 26.373748560108595,
+        "candidates": [
+          {
+            "name": "idx_pg_a1_02_tenant_account",
+            "ddl": "CREATE INDEX \"idx_pg_a1_02_tenant_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_a1_02_tenant_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1441.6117286534334,
+              "output_rows": 249,
+              "confidence": "MEDIUM",
+              "reason": "cost_agg CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 12.53,
+              "output_rows": 249,
+              "used_indexes": [
+                "idx_pg_a1_02_tenant_account"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 11405.281154456772
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-A1-03",
+        "title": "Hash aggregate in work_mem",
+        "sql": "SELECT status, count(*) FROM pg_orders WHERE tenant_id = 42 GROUP BY status",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 138157.48,
+          "output_rows": 2
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174615.5242286534,
+          "output_rows": 2,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 26.388758848709017,
+        "candidates": [
+          {
+            "name": "idx_pg_a1_03_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_a1_03_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"status\")",
+            "created_index_names": [
+              "idx_pg_a1_03_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1010.9017286534333,
+              "output_rows": 2,
+              "confidence": "MEDIUM",
+              "reason": "cost_agg CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 10.05,
+              "output_rows": 2,
+              "used_indexes": [
+                "idx_pg_a1_03_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 9958.723668193366
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-A1-04",
+        "title": "Hash aggregate spill risk",
+        "sql": "SELECT payload, count(*) FROM pg_orders GROUP BY payload",
+        "cost_class": "LOW_CONFIDENCE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 143366.72,
+          "output_rows": 20
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 172530.74719280953,
+          "output_rows": 20,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 20.34225738916921,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-C1-01",
+        "title": "Inlined single-use CTE",
+        "sql": "WITH selected AS (SELECT id FROM pg_orders WHERE tenant_id = 42) SELECT id FROM selected",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138177.57,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174621.4,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374635188619965,
+        "candidates": [
+          {
+            "name": "idx_pg_c1_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_c1_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_c1_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1016.7775,
+              "output_rows": 249,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 8.79,
+              "output_rows": 249,
+              "used_indexes": [
+                "idx_pg_c1_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 11467.434584755405
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-C1-02",
+        "title": "Materialized shared CTE",
+        "sql": "WITH selected AS MATERIALIZED (SELECT id, account_id FROM pg_orders WHERE tenant_id = 42) SELECT count(*) FROM selected s1 JOIN selected s2 ON s1.account_id = s2.account_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 138200.28,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "aggregate requires one modeled child"
+        },
+        "candidates": [
+          {
+            "name": "idx_pg_c1_02_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_c1_02_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\", \"account_id\")",
+            "created_index_names": [
+              "idx_pg_c1_02_tenant"
+            ],
+            "model": {
+              "status": "NOT_EVALUABLE_OPERATOR",
+              "confidence": "LOW",
+              "reason": "aggregate requires one modeled child"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 35.5,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_c1_02_tenant"
+              ]
+            },
+            "model_direction": "not_evaluable",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-C1-03",
+        "title": "Not materialized CTE",
+        "sql": "WITH selected AS NOT MATERIALIZED (SELECT id FROM pg_orders WHERE tenant_id = 42) SELECT id FROM selected",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138177.57,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174621.4,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374635188619965,
+        "candidates": [
+          {
+            "name": "idx_pg_c1_03_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_c1_03_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_c1_03_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1016.7775,
+              "output_rows": 249,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 8.79,
+              "output_rows": 249,
+              "used_indexes": [
+                "idx_pg_c1_03_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 11467.434584755405
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-C2-01",
+        "title": "Recursive CTE with bounded growth",
+        "sql": "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n \u003c 100) SELECT sum(n) FROM r",
+        "cost_class": "LOW_CONFIDENCE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 3.35,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "aggregate requires one modeled child"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DIST-01",
+        "title": "Distinct on with deterministic ordering",
+        "sql": "SELECT DISTINCT ON (account_id) account_id, id FROM pg_orders ORDER BY account_id, created_at DESC, id DESC",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Unique",
+          "total_cost": 947527.42,
+          "output_rows": 1932158
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 998805.9166052884,
+          "output_rows": 1932158,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 5.411821919125924,
+        "candidates": [
+          {
+            "name": "idx_pg_dist_01_account_created_id",
+            "ddl": "CREATE INDEX \"idx_pg_dist_01_account_created_id\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"created_at\" DESC NULLS FIRST, \"id\" DESC NULLS FIRST)",
+            "created_index_names": [
+              "idx_pg_dist_01_account_created_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1499855.4741052885,
+              "output_rows": 1932158,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Result",
+              "total_cost": 186464.43,
+              "output_rows": 1932158,
+              "used_indexes": [
+                "idx_pg_dist_01_account_created_id"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 704.3654621448652
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-01",
+        "title": "Bounded update lookup",
+        "sql": "UPDATE pg_orders SET status = 'closed' WHERE tenant_id = 42 AND id = 7001",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 8.45,
+          "output_rows": 0,
+          "used_indexes": [
+            "pg_orders_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 8.577499999999999,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 1.5088757396449648,
+        "candidates": [
+          {
+            "name": "idx_pg_dml_01_tenant_id",
+            "ddl": "CREATE INDEX \"idx_pg_dml_01_tenant_id\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_dml_01_tenant_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 8.639999999999999,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates; candidate index write maintenance is included"
+            },
+            "native_after_create_index": {
+              "root_operator": "ModifyTable",
+              "total_cost": 8.45,
+              "output_rows": 0,
+              "used_indexes": [
+                "idx_pg_dml_01_tenant_id"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 2.248520710059166
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-02",
+        "title": "Bounded delete lookup",
+        "sql": "DELETE FROM pg_orders WHERE tenant_id = 42 AND id = 7001",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 8.45,
+          "output_rows": 0,
+          "used_indexes": [
+            "pg_orders_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 8.577499999999999,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 1.5088757396449648,
+        "candidates": [
+          {
+            "name": "idx_pg_dml_02_tenant_id",
+            "ddl": "CREATE INDEX \"idx_pg_dml_02_tenant_id\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_dml_02_tenant_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 8.639999999999999,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates; candidate index write maintenance is included"
+            },
+            "native_after_create_index": {
+              "root_operator": "ModifyTable",
+              "total_cost": 8.45,
+              "output_rows": 0,
+              "used_indexes": [
+                "idx_pg_dml_02_tenant_id"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 2.248520710059166
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-03",
+        "title": "Insert select write amplification",
+        "sql": "INSERT INTO pg_order_archive (id, tenant_id, payload) SELECT id, tenant_id, payload FROM pg_orders WHERE created_at \u003c DATE '2025-01-01'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 173611,
+          "output_rows": 0
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 173611,
+          "output_rows": 2496986,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 0,
+        "candidates": [
+          {
+            "name": "idx_pg_dml_03_created",
+            "ddl": "CREATE INDEX \"idx_pg_dml_03_created\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"created_at\" ASC NULLS LAST) INCLUDE (\"id\", \"tenant_id\", \"payload\")",
+            "created_index_names": [
+              "idx_pg_dml_03_created"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 175109.8125,
+              "output_rows": 2496986,
+              "confidence": "MEDIUM",
+              "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+            },
+            "native_after_create_index": {
+              "root_operator": "ModifyTable",
+              "total_cost": 170761.81,
+              "output_rows": 0,
+              "used_indexes": [
+                "idx_pg_dml_03_created"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 2.5462382367579743
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-04",
+        "title": "Candidate index adds write cost",
+        "sql": "INSERT INTO pg_orders (id, tenant_id, status) VALUES (900001, 42, 'open')",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 0.01,
+          "output_rows": 0
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 0.01,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 0,
+        "candidates": [
+          {
+            "name": "idx_pg_dml_04_tenant_status",
+            "ddl": "CREATE INDEX \"idx_pg_dml_04_tenant_status\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"status\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_dml_04_tenant_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 0.0725,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates; candidate index write maintenance is included"
+            },
+            "native_after_create_index": {
+              "root_operator": "ModifyTable",
+              "total_cost": 0.01,
+              "output_rows": 0
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 624.9999999999999
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-05",
+        "title": "Update from multiple source matches",
+        "sql": "UPDATE pg_orders o SET status = s.status FROM pg_order_status_updates s WHERE s.order_id = o.id",
+        "cost_class": "LOW_CONFIDENCE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 18705.01,
+          "output_rows": 0,
+          "used_indexes": [
+            "pg_orders_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 630602.3777372184,
+          "output_rows": 100000,
+          "confidence": "LOW",
+          "reason": "UPDATE source multi-match cardinality and target-row semantics are not proven"
+        },
+        "baseline_relative_error_percent": 3271.302008056764,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-06",
+        "title": "Delete using",
+        "sql": "DELETE FROM pg_orders o USING pg_accounts a WHERE o.account_id = a.id AND a.disabled IS TRUE",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 226179.52,
+          "output_rows": 0
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 233305.6,
+          "output_rows": 250100,
+          "confidence": "LOW",
+          "reason": "DELETE source multi-match cardinality and target-row semantics are not proven"
+        },
+        "baseline_relative_error_percent": 3.150630083572561,
+        "candidates": [
+          {
+            "name": "idx_pg_dml_06_account",
+            "ddl": "CREATE INDEX \"idx_pg_dml_06_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_dml_06_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 706582.4075,
+              "output_rows": 250100,
+              "confidence": "LOW",
+              "reason": "DELETE source multi-match cardinality and target-row semantics are not proven; candidate index write maintenance is included"
+            },
+            "native_after_create_index": {
+              "root_operator": "ModifyTable",
+              "total_cost": 226179.52,
+              "output_rows": 0
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 212.39893315716648
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-DML-07",
+        "title": "Insert on conflict do update",
+        "sql": "INSERT INTO pg_accounts (id, tenant_id) VALUES (1, 42) ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 0.01,
+          "output_rows": 0
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 0.01,
+          "output_rows": 1,
+          "confidence": "LOW",
+          "reason": "INSERT ON CONFLICT lookup and target write costs are only partially modeled"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J1-01",
+        "title": "Parameterized lookup nested loop",
+        "sql": "SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 179548.29,
+          "output_rows": 250
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 223024.4025,
+          "output_rows": 250,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 24.214161271043007,
+        "candidates": [
+          {
+            "name": "idx_pg_j1_01_account",
+            "ddl": "CREATE INDEX \"idx_pg_j1_01_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_j1_01_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 143588.2875,
+              "output_rows": 250,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 42324.3,
+              "output_rows": 250,
+              "used_indexes": [
+                "idx_pg_j1_01_account"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 239.2573238068911
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J1-02",
+        "title": "Join lookup plus composite inner filter",
+        "sql": "SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.tenant_id = 42 AND o.status = 'open'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 183655.43,
+          "output_rows": 200
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 234478.1,
+          "output_rows": 200,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 27.672838205763924,
+        "candidates": [
+          {
+            "name": "idx_pg_j1_02_account_status",
+            "ddl": "CREATE INDEX \"idx_pg_j1_02_account_status\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"status\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_j1_02_account_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 130690.0375,
+              "output_rows": 200,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 42318.35,
+              "output_rows": 200,
+              "used_indexes": [
+                "idx_pg_j1_02_account_status"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 208.82592894099133
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J2-01",
+        "title": "Three-table join reorder",
+        "sql": "SELECT o.id FROM pg_tenants t JOIN pg_accounts a ON a.tenant_id = t.id JOIN pg_orders o ON o.account_id = a.id WHERE t.slug = 'selected'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 182453.11,
+          "output_rows": 250
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 220564.17,
+          "output_rows": 250,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 20.8881394238772,
+        "candidates": [
+          {
+            "name": "idx_pg_j2_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_j2_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_accounts\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j2_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 321699.05,
+              "output_rows": 250,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 141630.45,
+              "output_rows": 250,
+              "used_indexes": [
+                "idx_pg_j2_01_tenant"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 127.13974996196085
+          },
+          {
+            "name": "idx_pg_j2_01_account",
+            "ddl": "CREATE INDEX \"idx_pg_j2_01_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j2_01_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 576528.055,
+              "output_rows": 250,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 42727.2,
+              "output_rows": 250,
+              "used_indexes": [
+                "idx_pg_j2_01_account"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 1249.323276507705
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J3-01",
+        "title": "Hash join over two scans",
+        "sql": "SELECT count(*) FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 215854.65,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 261762.45250000004,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 21.267923808914958,
+        "candidates": [
+          {
+            "name": "idx_pg_j3_01_account",
+            "ddl": "CREATE INDEX \"idx_pg_j3_01_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j3_01_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 617726.3375,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "cost_agg CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 173568.08,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_j3_01_account"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 255.89858313809782
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J3-02",
+        "title": "Merge join with ordered inputs",
+        "sql": "SELECT a.id, o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id ORDER BY a.id, o.id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather Merge",
+          "total_cost": 990720.7,
+          "output_rows": 4166666
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 726272.9011361728,
+          "output_rows": 4166666,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.69246729818274,
+        "candidates": [
+          {
+            "name": "idx_pg_j3_02_account_id",
+            "ddl": "CREATE INDEX \"idx_pg_j3_02_account_id\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j3_02_account_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1091280.7861361727,
+              "output_rows": 4166666,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Merge Join",
+              "total_cost": 271443.98,
+              "output_rows": 5000000,
+              "used_indexes": [
+                "idx_pg_j3_02_account_id",
+                "pg_accounts_pkey"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 302.0279934504986
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J3-03",
+        "title": "Nested loop versus hash join crossover",
+        "sql": "SELECT o.id FROM pg_accounts a JOIN pg_orders o ON o.account_id = a.id WHERE a.id \u003c 100",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138446.87,
+          "output_rows": 262,
+          "used_indexes": [
+            "pg_accounts_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 167339.2875,
+          "output_rows": 262,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 20.86895680631856,
+        "candidates": [
+          {
+            "name": "idx_pg_j3_03_account",
+            "ddl": "CREATE INDEX \"idx_pg_j3_03_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j3_03_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 523303.17250000004,
+              "output_rows": 262,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Nested Loop",
+              "total_cost": 1731.76,
+              "output_rows": 262,
+              "used_indexes": [
+                "idx_pg_j3_03_account",
+                "pg_accounts_pkey"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 30117.996287014368
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J4-01",
+        "title": "Left join preserved rows",
+        "sql": "SELECT a.id, o.id FROM pg_accounts a LEFT JOIN pg_orders o ON o.account_id = a.id AND o.status = 'open'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 314466.16,
+          "output_rows": 3997767
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 304276.0875,
+          "output_rows": 3997767,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 3.240435314248106,
+        "candidates": [
+          {
+            "name": "idx_pg_j4_01_account_status",
+            "ddl": "CREATE INDEX \"idx_pg_j4_01_account_status\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"status\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_j4_01_account_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 298234.5675,
+              "output_rows": 3997767,
+              "confidence": "MEDIUM",
+              "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+            },
+            "native_after_create_index": {
+              "root_operator": "Merge Join",
+              "total_cost": 283442.62,
+              "output_rows": 3997767,
+              "used_indexes": [
+                "idx_pg_j4_01_account_status",
+                "pg_accounts_pkey"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 5.218674418123856
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J4-02",
+        "title": "Right join preserved rows",
+        "sql": "SELECT a.id, o.id FROM pg_accounts a RIGHT JOIN pg_orders o ON o.account_id = a.id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 314385.02,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 304304,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 3.2065840796104146,
+        "candidates": [
+          {
+            "name": "idx_pg_j4_02_id",
+            "ddl": "CREATE INDEX \"idx_pg_j4_02_id\" ON \"sql_gunyu_bulk\".\"pg_accounts\" USING btree (\"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j4_02_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 446111.5525,
+              "output_rows": 5000000,
+              "confidence": "MEDIUM",
+              "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+            },
+            "native_after_create_index": {
+              "root_operator": "Hash Join",
+              "total_cost": 314385.02,
+              "output_rows": 5000000
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 41.89974843585104
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J4-03",
+        "title": "Full join preserved rows",
+        "sql": "SELECT a.id, o.id FROM pg_accounts a FULL JOIN pg_orders o ON o.account_id = a.id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 314385.02,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 304304,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 3.2065840796104146,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J5-01",
+        "title": "Non-equi join",
+        "sql": "SELECT a.id, o.id FROM pg_accounts a JOIN pg_orders o ON o.created_at \u003e= a.created_at",
+        "cost_class": "LOW_CONFIDENCE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Nested Loop",
+          "total_cost": 198830216804,
+          "output_rows": 3333333333333
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 150000216804,
+          "output_rows": 3333333333333,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_nestloop simplification"
+        },
+        "baseline_relative_error_percent": 24.55864143030882,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-J6-01",
+        "title": "Memoize parameterized lookup",
+        "sql": "SELECT o.id FROM pg_orders o JOIN LATERAL (SELECT id FROM pg_accounts a WHERE a.id = o.account_id) a ON true",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 314385.02,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 304304,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 3.2065840796104146,
+        "candidates": [
+          {
+            "name": "idx_pg_j6_01_id",
+            "ddl": "CREATE INDEX \"idx_pg_j6_01_id\" ON \"sql_gunyu_bulk\".\"pg_accounts\" USING btree (\"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_j6_01_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 446111.5525,
+              "output_rows": 5000000,
+              "confidence": "MEDIUM",
+              "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+            },
+            "native_after_create_index": {
+              "root_operator": "Hash Join",
+              "total_cost": 314385.02,
+              "output_rows": 5000000
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 41.89974843585104
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-LOCK-01",
+        "title": "Select for update retains LockRows",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42 FOR UPDATE",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "LockRows",
+          "total_cost": 173613.49,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 173613.49,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "PostgreSQL per-output-tuple wrapper CPU"
+        },
+        "baseline_relative_error_percent": 0,
+        "candidates": [
+          {
+            "name": "idx_pg_lock_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_lock_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_lock_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 15.405,
+              "output_rows": 249,
+              "confidence": "MEDIUM",
+              "reason": "PostgreSQL per-output-tuple wrapper CPU"
+            },
+            "native_after_create_index": {
+              "root_operator": "LockRows",
+              "total_cost": 972.6,
+              "output_rows": 249,
+              "used_indexes": [
+                "idx_pg_lock_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 98.41610117211597
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-O1-01",
+        "title": "Union all",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 1 UNION ALL SELECT id FROM pg_orders WHERE tenant_id = 2",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 275356.17,
+          "output_rows": 498
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 348242.8,
+          "output_rows": 498,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.46994617916134,
+        "candidates": [
+          {
+            "name": "idx_pg_o1_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_o1_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_o1_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1033.555,
+              "output_rows": 498,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Append",
+              "total_cost": 20.07,
+              "output_rows": 498,
+              "used_indexes": [
+                "idx_pg_o1_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 5049.750871948181
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-O1-02",
+        "title": "Union distinct blocking deduplication",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 1 UNION SELECT id FROM pg_orders WHERE tenant_id = 2",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Unique",
+          "total_cost": 275380.97,
+          "output_rows": 498
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 348267.6004048108,
+          "output_rows": 498,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.467562520682108,
+        "candidates": [
+          {
+            "name": "idx_pg_o1_02_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_o1_02_tenant\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_o1_02_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1058.3554048108494,
+              "output_rows": 498,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 26.29,
+              "output_rows": 498,
+              "used_indexes": [
+                "idx_pg_o1_02_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 3925.6957200869133
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-O1-03",
+        "title": "Intersect and except",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 1 INTERSECT SELECT id FROM pg_orders WHERE status = 'open'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "SetOp",
+          "total_cost": 381753.85,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 398207.6,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 4.310041666901329,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-PAR-01",
+        "title": "Parallel sequential scan and gather",
+        "sql": "SELECT count(*) FROM pg_large_events WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 152247.54,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 195997.75500000003,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 28.736237708668412,
+        "candidates": [
+          {
+            "name": "idx_pg_par_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_par_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_large_events\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_par_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1507.5,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "cost_agg CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Aggregate",
+              "total_cost": 10.42,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_par_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 14367.370441458732
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-PAR-02",
+        "title": "Gather merge",
+        "sql": "SELECT id, created_at FROM pg_large_events ORDER BY created_at, id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Sort",
+          "total_cost": 1075571.93,
+          "output_rows": 6000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1075575.43210136,
+          "output_rows": 6000000,
+          "confidence": "MEDIUM",
+          "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups"
+        },
+        "baseline_relative_error_percent": 0.0003256036404856477,
+        "candidates": [
+          {
+            "name": "idx_pg_par_02_created_id",
+            "ddl": "CREATE INDEX \"idx_pg_par_02_created_id\" ON \"sql_gunyu_bulk\".\"pg_large_events\" USING btree (\"created_at\" ASC NULLS LAST, \"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_par_02_created_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1610782.98960136,
+              "output_rows": 6000000,
+              "confidence": "MEDIUM",
+              "reason": "cost_sort/cost_tuplesort simplification; incremental sort uses equal presorted groups"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 182420.43,
+              "output_rows": 6000000,
+              "used_indexes": [
+                "idx_pg_par_02_created_id"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 783.005806751667
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-PART-01",
+        "title": "Range partition pruning",
+        "sql": "SELECT id FROM pg_partitioned_orders WHERE created_at \u003e= DATE '2026-01-01' AND created_at \u003c DATE '2026-02-01'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 63187.4,
+          "output_rows": 74443
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "Append native cost includes pruned or otherwise unrepresented child work"
+        },
+        "candidates": [
+          {
+            "name": "idx_pg_part_01_created",
+            "ddl": "CREATE INDEX \"idx_pg_part_01_created\" ON \"sql_gunyu_bulk\".\"pg_partitioned_orders\" USING btree (\"created_at\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_part_01_created",
+              "pg_partitioned_orders_2023_created_at_id_idx",
+              "pg_partitioned_orders_2024_created_at_id_idx",
+              "pg_partitioned_orders_2025_created_at_id_idx",
+              "pg_partitioned_orders_2026_created_at_id_idx",
+              "pg_partitioned_orders_default_created_at_id_idx"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 23162.949999999997,
+              "output_rows": 74443,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Append",
+              "total_cost": 3022.76,
+              "output_rows": 74443,
+              "used_indexes": [
+                "pg_partitioned_orders_2026_created_at_id_idx"
+              ]
+            },
+            "model_direction": "not_evaluable",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 666.2847860895338
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-PART-02",
+        "title": "Runtime parameterized partition pruning",
+        "sql": "SELECT o.id FROM pg_tenants t JOIN LATERAL (SELECT id FROM pg_partitioned_orders p WHERE p.tenant_id = t.id) o ON true",
+        "cost_class": "LOW_CONFIDENCE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 95058.45,
+          "output_rows": 3500001
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_STATS",
+          "confidence": "LOW",
+          "reason": "outer path is not evaluable: valid relation statistics, planner constants, selectivity, and operator counts are required"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-PART-03",
+        "title": "Append across selected partitions",
+        "sql": "SELECT id FROM pg_partitioned_orders WHERE created_at \u003e= DATE '2026-01-01' ORDER BY created_at",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather Merge",
+          "total_cost": 178386.96,
+          "output_rows": 727098
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_STATS",
+          "confidence": "LOW",
+          "reason": "sort input is not evaluable: valid relation statistics, planner constants, selectivity, and operator counts are required"
+        },
+        "candidates": [
+          {
+            "name": "idx_pg_part_03_created",
+            "ddl": "CREATE INDEX \"idx_pg_part_03_created\" ON \"sql_gunyu_bulk\".\"pg_partitioned_orders\" USING btree (\"created_at\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_part_03_created",
+              "pg_partitioned_orders_2023_created_at_id_idx",
+              "pg_partitioned_orders_2024_created_at_id_idx",
+              "pg_partitioned_orders_2025_created_at_id_idx",
+              "pg_partitioned_orders_2026_created_at_id_idx",
+              "pg_partitioned_orders_default_created_at_id_idx"
+            ],
+            "model": {
+              "status": "NOT_EVALUABLE_STATS",
+              "confidence": "LOW",
+              "reason": "sort input is not evaluable: valid relation statistics, planner constants, selectivity, and operator counts are required"
+            },
+            "native_after_create_index": {
+              "root_operator": "Merge Append",
+              "total_cost": 43230.95,
+              "output_rows": 872512,
+              "used_indexes": [
+                "pg_partitioned_orders_2026_created_at_id_idx",
+                "pg_partitioned_orders_default_created_at_id_idx"
+              ]
+            },
+            "model_direction": "not_evaluable",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-Q1-01",
+        "title": "Uncorrelated IN semi join",
+        "sql": "SELECT id FROM pg_accounts WHERE id IN (SELECT account_id FROM pg_orders WHERE status = 'open')",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 352711.74,
+          "output_rows": 1932158
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 308592.085,
+          "output_rows": 1932158,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 12.508700447566609,
+        "candidates": [
+          {
+            "name": "idx_pg_q1_01_status_account",
+            "ddl": "CREATE INDEX \"idx_pg_q1_01_status_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"status\" ASC NULLS LAST, \"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_q1_01_status_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 729642.5650000001,
+              "output_rows": 1932158,
+              "confidence": "MEDIUM",
+              "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+            },
+            "native_after_create_index": {
+              "root_operator": "Merge Join",
+              "total_cost": 219048.99,
+              "output_rows": 1932158,
+              "used_indexes": [
+                "idx_pg_q1_01_status_account",
+                "pg_accounts_pkey"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 233.09560797335797
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-Q2-01",
+        "title": "Correlated EXISTS",
+        "sql": "SELECT a.id FROM pg_accounts a WHERE EXISTS (SELECT 1 FROM pg_orders o WHERE o.account_id = a.id AND o.status = 'open')",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Hash Join",
+          "total_cost": 352711.74,
+          "output_rows": 1932158
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 308592.085,
+          "output_rows": 1932158,
+          "confidence": "MEDIUM",
+          "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+        },
+        "baseline_relative_error_percent": 12.508700447566609,
+        "candidates": [
+          {
+            "name": "idx_pg_q2_01_account_status",
+            "ddl": "CREATE INDEX \"idx_pg_q2_01_account_status\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"status\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_q2_01_account_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 729642.5650000001,
+              "output_rows": 1932158,
+              "confidence": "MEDIUM",
+              "reason": "initial/final cost_hashjoin in-memory simplification; batch spill is not modeled"
+            },
+            "native_after_create_index": {
+              "root_operator": "Merge Join",
+              "total_cost": 237061.73,
+              "output_rows": 1932158,
+              "used_indexes": [
+                "idx_pg_q2_01_account_status",
+                "pg_accounts_pkey"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 207.78589399478355
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-Q2-02",
+        "title": "Correlated scalar aggregate",
+        "sql": "SELECT a.id, (SELECT max(o.amount) FROM pg_orders o WHERE o.account_id = a.id) FROM pg_accounts a",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 347222085693,
+          "output_rows": 2000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 347222100693.00006,
+          "output_rows": 2000000,
+          "confidence": "MEDIUM",
+          "reason": "relation access plus structured auxiliary plan costs"
+        },
+        "baseline_relative_error_percent": 0.000004320001716220771,
+        "candidates": [
+          {
+            "name": "idx_pg_q2_02_account_amount",
+            "ddl": "CREATE INDEX \"idx_pg_q2_02_account_amount\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST, \"amount\" DESC NULLS FIRST)",
+            "created_index_names": [
+              "idx_pg_q2_02_account_amount"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 33320693.000000004,
+              "output_rows": 2000000,
+              "confidence": "MEDIUM",
+              "reason": "relation access plus structured auxiliary plan costs"
+            },
+            "native_after_create_index": {
+              "root_operator": "Seq Scan",
+              "total_cost": 3637359.67,
+              "output_rows": 2000000,
+              "used_indexes": [
+                "idx_pg_q2_02_account_amount"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 816.0681379633818
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-Q3-01",
+        "title": "Nullable NOT IN",
+        "sql": "SELECT id FROM pg_accounts WHERE id NOT IN (SELECT nullable_account_id FROM pg_orders)",
+        "cost_class": "NOT_EVALUABLE_OPERATOR",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 90893058776.33,
+          "output_rows": 1000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 82260043693.7,
+          "output_rows": 1000000,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 9.497991594577273,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-Q3-02",
+        "title": "NOT EXISTS anti join",
+        "sql": "SELECT a.id FROM pg_accounts a WHERE NOT EXISTS (SELECT 1 FROM pg_orders o WHERE o.account_id = a.id)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 230962.4,
+          "output_rows": 67842
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 249246.8075,
+          "output_rows": 67842,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 7.916616514203179,
+        "candidates": [
+          {
+            "name": "idx_pg_q3_02_account",
+            "ddl": "CREATE INDEX \"idx_pg_q3_02_account\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"account_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_q3_02_account"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 605210.6925,
+              "output_rows": 67842,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 188675.83,
+              "output_rows": 67842,
+              "used_indexes": [
+                "idx_pg_q3_02_account"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 220.7674732370331
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S1-01",
+        "title": "High-selectivity equality",
+        "sql": "SELECT id, payload FROM pg_items WHERE tenant_id = 42 AND id = 7001",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Index Scan",
+          "total_cost": 8.45,
+          "output_rows": 1,
+          "used_indexes": [
+            "pg_items_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 8.5725,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+        },
+        "baseline_relative_error_percent": 1.4497041420118404,
+        "candidates": [
+          {
+            "name": "idx_pg_s1_01_tenant_id",
+            "ddl": "CREATE INDEX \"idx_pg_s1_01_tenant_id\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST, \"id\" ASC NULLS LAST) INCLUDE (\"payload\")",
+            "created_index_names": [
+              "idx_pg_s1_01_tenant_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 4.5725,
+              "output_rows": 1,
+              "confidence": "MEDIUM",
+              "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 4.45,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_s1_01_tenant_id"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 2.752808988764036
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S1-02",
+        "title": "Low-selectivity equality keeps the baseline",
+        "sql": "SELECT id FROM pg_items WHERE active IS TRUE",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 73690,
+          "output_rows": 1799087
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 78690,
+          "output_rows": 1799087,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 6.7851811643370885,
+        "candidates": [
+          {
+            "name": "idx_pg_s1_02_active",
+            "ddl": "CREATE INDEX \"idx_pg_s1_02_active\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"active\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s1_02_active"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 270652.575,
+              "output_rows": 1799087,
+              "confidence": "MEDIUM",
+              "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+            },
+            "native_after_create_index": {
+              "root_operator": "Seq Scan",
+              "total_cost": 73690,
+              "output_rows": 1799087
+            },
+            "model_direction": "greater",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 267.2853507938662
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S1-03",
+        "title": "MCV hot value versus non-MCV value",
+        "sql": "SELECT id FROM pg_items WHERE status = 'rare'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 65318.67,
+          "output_rows": 2120
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79778.3,
+          "output_rows": 2120,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 22.13705514824476,
+        "candidates": [
+          {
+            "name": "idx_pg_s1_03_status",
+            "ddl": "CREATE INDEX \"idx_pg_s1_03_status\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"status\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s1_03_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 4652.305,
+              "output_rows": 2120,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Scan",
+              "total_cost": 6304.27,
+              "output_rows": 2120,
+              "used_indexes": [
+                "idx_pg_s1_03_status"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 26.203906241325324
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S1-04",
+        "title": "NULL fraction selectivity",
+        "sql": "SELECT id FROM pg_items WHERE optional_code IS NULL",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 73690,
+          "output_rows": 200913
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 78690,
+          "output_rows": 200913,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 6.7851811643370885,
+        "candidates": [
+          {
+            "name": "idx_pg_s1_04_optional_code",
+            "ddl": "CREATE INDEX \"idx_pg_s1_04_optional_code\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"optional_code\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s1_04_optional_code"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 221768.53,
+              "output_rows": 200913,
+              "confidence": "MEDIUM",
+              "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+            },
+            "native_after_create_index": {
+              "root_operator": "Bitmap Heap Scan",
+              "total_cost": 57976.63,
+              "output_rows": 200913,
+              "used_indexes": [
+                "idx_pg_s1_04_optional_code"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 282.51366110793265
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S2-01",
+        "title": "Range inside a histogram",
+        "sql": "SELECT id FROM pg_orders WHERE created_at \u003e= DATE '2026-01-01' AND created_at \u003c DATE '2026-02-01'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 154054.1,
+          "output_rows": 106931
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 179066.5,
+          "output_rows": 106931,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 16.236114455895684,
+        "candidates": [
+          {
+            "name": "idx_pg_s2_01_created_at",
+            "ddl": "CREATE INDEX \"idx_pg_s2_01_created_at\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"created_at\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s2_01_created_at"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 185231.77,
+              "output_rows": 106931,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 144718.32,
+              "output_rows": 106931,
+              "used_indexes": [
+                "idx_pg_s2_01_created_at"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 27.994693415456993
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S2-02",
+        "title": "Range outside histogram bounds",
+        "sql": "SELECT id FROM pg_orders WHERE amount \u003c -1 OR amount \u003e 1000000",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 143371,
+          "output_rows": 100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174615.2,
+          "output_rows": 100,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 21.792552189773392,
+        "candidates": [
+          {
+            "name": "idx_pg_s2_02_amount",
+            "ddl": "CREATE INDEX \"idx_pg_s2_02_amount\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"amount\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s2_02_amount"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1177.4925,
+              "output_rows": 100,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Bitmap Heap Scan",
+              "total_cost": 12.9,
+              "output_rows": 1,
+              "used_indexes": [
+                "idx_pg_s2_02_amount"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 9027.848837209302
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S3-01",
+        "title": "Equality plus range composite B-tree",
+        "sql": "SELECT id, amount FROM pg_orders WHERE tenant_id = 42 AND created_at \u003e= DATE '2026-01-01'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 143367.2,
+          "output_rows": 62
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174613.6,
+          "output_rows": 62,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 21.79466433047447,
+        "candidates": [
+          {
+            "name": "idx_pg_s3_01_tenant_created",
+            "ddl": "CREATE INDEX \"idx_pg_s3_01_tenant_created\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"created_at\" ASC NULLS LAST) INCLUDE (\"id\", \"amount\")",
+            "created_index_names": [
+              "idx_pg_s3_01_tenant_created"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1007.6125000000001,
+              "output_rows": 62,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 5.8,
+              "output_rows": 62,
+              "used_indexes": [
+                "idx_pg_s3_01_tenant_created"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 17272.62931034483
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S3-02",
+        "title": "Extended-statistics dependency",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42 AND region_id = 7",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 143363.5,
+          "output_rows": 25
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174612,
+          "output_rows": 25,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 21.796691626529764,
+        "candidates": [
+          {
+            "name": "idx_pg_s3_02_tenant_region",
+            "ddl": "CREATE INDEX \"idx_pg_s3_02_tenant_region\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"region_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s3_02_tenant_region"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1045.7325,
+              "output_rows": 25,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Scan",
+              "total_cost": 104.93,
+              "output_rows": 25,
+              "used_indexes": [
+                "idx_pg_s3_02_tenant_region"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 896.6001143619555
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S4-01",
+        "title": "Index Scan with heap fetches",
+        "sql": "SELECT payload FROM pg_items WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 65116.67,
+          "output_rows": 100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79694.2,
+          "output_rows": 100,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 22.386786670755736,
+        "candidates": [
+          {
+            "name": "idx_pg_s4_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_s4_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s4_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1177.4875,
+              "output_rows": 100,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Bitmap Heap Scan",
+              "total_cost": 393.51,
+              "output_rows": 100,
+              "used_indexes": [
+                "idx_pg_s4_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 199.226830321974
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S4-02",
+        "title": "Index Only Scan after vacuum analyze",
+        "sql": "SELECT id, payload FROM pg_items WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 65116.67,
+          "output_rows": 100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79694.2,
+          "output_rows": 100,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 22.386786670755736,
+        "candidates": [
+          {
+            "name": "idx_pg_s4_02_tenant_cover",
+            "ddl": "CREATE INDEX \"idx_pg_s4_02_tenant_cover\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\", \"payload\")",
+            "created_index_names": [
+              "idx_pg_s4_02_tenant_cover"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1009.4875000000001,
+              "output_rows": 100,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 10.18,
+              "output_rows": 100,
+              "used_indexes": [
+                "idx_pg_s4_02_tenant_cover"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 9816.380157170925
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S4-03",
+        "title": "Partial visibility map",
+        "sql": "SELECT id, payload FROM pg_items WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 65116.67,
+          "output_rows": 100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79694.2,
+          "output_rows": 100,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 22.386786670755736,
+        "candidates": [
+          {
+            "name": "idx_pg_s4_03_tenant_cover",
+            "ddl": "CREATE INDEX \"idx_pg_s4_03_tenant_cover\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST) INCLUDE (\"id\", \"payload\")",
+            "created_index_names": [
+              "idx_pg_s4_03_tenant_cover"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1009.4875000000001,
+              "output_rows": 100,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Index Only Scan",
+              "total_cost": 10.18,
+              "output_rows": 100,
+              "used_indexes": [
+                "idx_pg_s4_03_tenant_cover"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 9816.380157170925
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S5-01",
+        "title": "Filter with ordered limit",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42 ORDER BY created_at DESC NULLS FIRST LIMIT 20",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Limit",
+          "total_cost": 138157.79,
+          "output_rows": 20
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174614.79240260934,
+          "output_rows": 20,
+          "confidence": "MEDIUM",
+          "reason": "cost_limit proportional offset and output run-cost simplification"
+        },
+        "baseline_relative_error_percent": 26.387945553131193,
+        "candidates": [
+          {
+            "name": "idx_pg_s5_01_tenant_created",
+            "ddl": "CREATE INDEX \"idx_pg_s5_01_tenant_created\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"created_at\" DESC NULLS FIRST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_s5_01_tenant_created"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1010.1699026093414,
+              "output_rows": 20,
+              "confidence": "MEDIUM",
+              "reason": "cost_limit proportional offset and output run-cost simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Limit",
+              "total_cost": 1.43,
+              "output_rows": 20,
+              "used_indexes": [
+                "idx_pg_s5_01_tenant_created"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 70541.25193072319
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S5-02",
+        "title": "Incremental sort with presorted prefix",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42 ORDER BY region_id, created_at DESC",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather Merge",
+          "total_cost": 138180.44,
+          "output_rows": 208
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174625.14422865343,
+          "output_rows": 208,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374720060707162,
+        "candidates": [
+          {
+            "name": "idx_pg_s5_02_tenant_region",
+            "ddl": "CREATE INDEX \"idx_pg_s5_02_tenant_region\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"region_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s5_02_tenant_region"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1436.5217286534335,
+              "output_rows": 208,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Sort",
+              "total_cost": 980.65,
+              "output_rows": 249,
+              "used_indexes": [
+                "idx_pg_s5_02_tenant_region"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 46.48669032309524
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S6-01",
+        "title": "Large offset",
+        "sql": "SELECT id FROM pg_orders ORDER BY created_at, id OFFSET 50000 LIMIT 20",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Limit",
+          "total_cost": 311803.5,
+          "output_rows": 20
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 337697.59389071236,
+          "output_rows": 20,
+          "confidence": "MEDIUM",
+          "reason": "cost_limit proportional offset and output run-cost simplification"
+        },
+        "baseline_relative_error_percent": 8.304619380703668,
+        "candidates": [
+          {
+            "name": "idx_pg_s6_01_created_id",
+            "ddl": "CREATE INDEX \"idx_pg_s6_01_created_id\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"created_at\" ASC NULLS LAST, \"id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s6_01_created_id"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 702705.4788907124,
+              "output_rows": 20,
+              "confidence": "MEDIUM",
+              "reason": "cost_limit proportional offset and output run-cost simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "Limit",
+              "total_cost": 1521.24,
+              "output_rows": 20,
+              "used_indexes": [
+                "idx_pg_s6_01_created_id"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 46092.939897104494
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S7-01",
+        "title": "Bitmap AND intersection",
+        "sql": "SELECT id FROM pg_items WHERE tenant_id = 42 AND status = 'open'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 67195,
+          "output_rows": 50
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79692.1,
+          "output_rows": 50,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 18.598258799017792,
+        "candidates": [
+          {
+            "name": "idx_pg_s7_01_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_s7_01_tenant\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s7_01_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1091.02,
+              "output_rows": 50,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Bitmap Heap Scan",
+              "total_cost": 393.74,
+              "output_rows": 50,
+              "used_indexes": [
+                "idx_pg_s7_01_tenant"
+              ]
+            },
+            "model_direction": "less",
+            "native_direction": "less",
+            "direction_matches": true,
+            "native_used_candidate": true,
+            "relative_error_percent": 177.0914816884238
+          },
+          {
+            "name": "idx_pg_s7_01_status",
+            "ddl": "CREATE INDEX \"idx_pg_s7_01_status\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"status\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s7_01_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1091.02,
+              "output_rows": 50,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 67195,
+              "output_rows": 50
+            },
+            "model_direction": "less",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 98.37633752511347
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S7-02",
+        "title": "Bitmap OR union",
+        "sql": "SELECT id FROM pg_items WHERE tenant_id = 42 OR status = 'rare'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 67411.9,
+          "output_rows": 2219
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 79782.5,
+          "output_rows": 2219,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 18.350765962686125,
+        "candidates": [
+          {
+            "name": "idx_pg_s7_02_tenant",
+            "ddl": "CREATE INDEX \"idx_pg_s7_02_tenant\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"tenant_id\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s7_02_tenant"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 4829.24,
+              "output_rows": 2219,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 67411.9,
+              "output_rows": 2219
+            },
+            "model_direction": "less",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 92.83622031125068
+          },
+          {
+            "name": "idx_pg_s7_02_status",
+            "ddl": "CREATE INDEX \"idx_pg_s7_02_status\" ON \"sql_gunyu_bulk\".\"pg_items\" USING btree (\"status\" ASC NULLS LAST)",
+            "created_index_names": [
+              "idx_pg_s7_02_status"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 4825.24,
+              "output_rows": 2219,
+              "confidence": "MEDIUM",
+              "reason": "modeled PostgreSQL wrapper overhead"
+            },
+            "native_after_create_index": {
+              "root_operator": "Gather",
+              "total_cost": 67411.9,
+              "output_rows": 2219
+            },
+            "model_direction": "less",
+            "native_direction": "equal",
+            "direction_matches": false,
+            "native_used_candidate": false,
+            "relative_error_percent": 92.8421539817154
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S7-03",
+        "title": "Lossy bitmap under constrained work_mem",
+        "sql": "SELECT id FROM pg_items WHERE tenant_id BETWEEN 1 AND 90",
+        "cost_class": "NOT_EVALUABLE_OPERATOR",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 68064.2,
+          "output_rows": 8742
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 80054.2,
+          "output_rows": 8742,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 17.61572162752225,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-S8-01",
+        "title": "Non-sargable collation mismatch",
+        "sql": "SELECT id FROM pg_items WHERE lower(status COLLATE \"C\") = 'open'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 68190,
+          "output_rows": 10000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 80106.7,
+          "output_rows": 10000,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 17.475729579117168,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-01",
+        "title": "JSONB containment and text extraction",
+        "sql": "SELECT id, metadata -\u003e\u003e 'source' AS source FROM pg_events WHERE metadata @\u003e '{\"kind\":\"login\"}'::jsonb",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3194,
+          "output_rows": 50000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 50000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 3.913587977457733,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-02",
+        "title": "SQL JSONPath predicate",
+        "sql": "SELECT id FROM pg_events WHERE metadata @@ '$.amount \u003e 100'::jsonpath",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3069,
+          "output_rows": 49500
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 49500,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-03",
+        "title": "Scalar equals any array",
+        "sql": "SELECT id FROM pg_events WHERE 42 = ANY(tag_ids)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3194,
+          "output_rows": 3000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 3000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 3.913587977457733,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-04",
+        "title": "Array overlap operator",
+        "sql": "SELECT id FROM pg_events WHERE tag_ids \u0026\u0026 ARRAY[1, 2, 3]",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3069,
+          "output_rows": 8733
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 8733,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-05",
+        "title": "Array slice subscript",
+        "sql": "SELECT id, tag_ids[1:3] AS first_tags FROM pg_events WHERE cardinality(tag_ids) \u003e= 3",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3319,
+          "output_rows": 33333
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 33333,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 7.532389273877674,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-06",
+        "title": "Date range containment",
+        "sql": "SELECT id FROM pg_campaigns WHERE active_period @\u003e DATE '2026-01-15'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 1887,
+          "output_rows": 75000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1887,
+          "output_rows": 75000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-07",
+        "title": "ILIKE with escape",
+        "sql": "SELECT id FROM pg_accounts WHERE display_name ILIKE 'acme\\_%' ESCAPE '\\'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 55693,
+          "output_rows": 998999
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 55693,
+          "output_rows": 998999,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-08",
+        "title": "Case-insensitive regular expression",
+        "sql": "SELECT id FROM pg_accounts WHERE display_name ~* '^(acme|example)'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 55693,
+          "output_rows": 1999800
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 55693,
+          "output_rows": 1999800,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-09",
+        "title": "IS DISTINCT FROM null-safe comparison",
+        "sql": "SELECT id FROM pg_accounts WHERE optional_code IS DISTINCT FROM previous_code",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 55693,
+          "output_rows": 1990000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 55693,
+          "output_rows": 1990000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-10",
+        "title": "Row constructor comparison",
+        "sql": "SELECT id FROM pg_orders WHERE (tenant_id, id) \u003e (42, 1000) ORDER BY tenant_id, id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather Merge",
+          "total_cost": 917725.25,
+          "output_rows": 4158010
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 648514.7025684528,
+          "output_rows": 4158010,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 29.334547287605652,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-11",
+        "title": "Aggregate filter clause",
+        "sql": "SELECT tenant_id, count(*) FILTER (WHERE status = 'open') AS open_count FROM pg_orders GROUP BY tenant_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 153169.33,
+          "output_rows": 20000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 175127.665,
+          "output_rows": 20000,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 14.335986845408296,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-12",
+        "title": "Ordered aggregate with filter",
+        "sql": "SELECT tenant_id, string_agg(status, ',' ORDER BY created_at DESC) FILTER (WHERE status IS NOT NULL) FROM pg_orders GROUP BY tenant_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 960277.42,
+          "output_rows": 20000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 979463.4166052884,
+          "output_rows": 20000,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 1.9979639430955642,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-13",
+        "title": "Grouping sets and grouping function",
+        "sql": "SELECT tenant_id, status, grouping(tenant_id, status), count(*) FROM pg_orders GROUP BY GROUPING SETS ((tenant_id, status), (tenant_id), ())",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 236861.01,
+          "output_rows": 60001
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 186711.01,
+          "output_rows": 60001,
+          "confidence": "LOW",
+          "reason": "cost_agg hash spill dependencies are not modeled; estimate is low confidence"
+        },
+        "baseline_relative_error_percent": 21.172754435185425,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-14",
+        "title": "Named window frame with exclusion",
+        "sql": "SELECT id, sum(amount) OVER w FROM pg_orders WINDOW w AS (PARTITION BY tenant_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "WindowAgg",
+          "total_cost": 1056708.42,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1189479.4166052884,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "cost_windowagg tuple and window-function CPU simplification"
+        },
+        "baseline_relative_error_percent": 12.564582063734145,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-15",
+        "title": "Fetch first with ties",
+        "sql": "SELECT id, amount FROM pg_orders ORDER BY amount DESC NULLS LAST FETCH FIRST 10 ROWS WITH TIES",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Limit",
+          "total_cost": 177965.6,
+          "output_rows": 10
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 207131.5896185299,
+          "output_rows": 10,
+          "confidence": "MEDIUM",
+          "reason": "cost_limit proportional offset and output run-cost simplification"
+        },
+        "baseline_relative_error_percent": 16.388554652432767,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-16",
+        "title": "Lateral unnest with ordinality",
+        "sql": "SELECT o.id, u.tag_id, u.ordinality FROM pg_orders o CROSS JOIN LATERAL unnest(o.tag_ids) WITH ORDINALITY AS u(tag_id, ordinality)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Nested Loop",
+          "total_cost": 411114.27,
+          "output_rows": 15000000
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "inner path is not evaluable: PostgreSQL plan operator is not modeled: Function Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-17",
+        "title": "Table sample with repeatable seed",
+        "sql": "SELECT id FROM pg_large_events TABLESAMPLE SYSTEM (10) REPEATABLE (42)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Sample Scan",
+          "total_cost": 54000,
+          "output_rows": 600000
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "PostgreSQL plan operator is not modeled: Sample Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-18",
+        "title": "Recursive CTE search and cycle clauses",
+        "sql": "WITH RECURSIVE tree(id, parent_id) AS (SELECT id, parent_id FROM pg_nodes WHERE parent_id IS NULL UNION ALL SELECT n.id, n.parent_id FROM pg_nodes n JOIN tree t ON n.parent_id = t.id) SEARCH DEPTH FIRST BY id SET order_path CYCLE id SET is_cycle USING cycle_path SELECT id, order_path, is_cycle FROM tree",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "CTE Scan",
+          "total_cost": 20709.4,
+          "output_rows": 101
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "PostgreSQL plan operator is not modeled: CTE Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-19",
+        "title": "Data-modifying CTE with returning",
+        "sql": "WITH changed AS (UPDATE pg_orders SET status = 'closed' WHERE tenant_id = 42 RETURNING id) SELECT count(*) FROM changed",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 173616.61,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "aggregate requires one modeled child"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-20",
+        "title": "Insert overriding system value and returning",
+        "sql": "INSERT INTO pg_orders (id, tenant_id, status) OVERRIDING SYSTEM VALUE VALUES (900002, 42, 'open') RETURNING id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 0.01,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 0.01,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-21",
+        "title": "Merge with matched and not matched branches",
+        "sql": "MERGE INTO pg_accounts a USING pg_account_updates s ON a.id = s.id WHEN MATCHED AND a.tenant_id IS DISTINCT FROM s.tenant_id THEN UPDATE SET tenant_id = s.tenant_id WHEN NOT MATCHED THEN INSERT (id, tenant_id) VALUES (s.id, s.tenant_id)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 17998.55,
+          "output_rows": 0,
+          "used_indexes": [
+            "pg_accounts_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 204346.3727372184,
+          "output_rows": 100000,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 1035.3490849941713,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-22",
+        "title": "No-key-update locking with skip locked",
+        "sql": "SELECT id FROM pg_orders WHERE status = 'open' ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "LockRows",
+          "total_cost": 293444.1,
+          "output_rows": 3997767,
+          "used_indexes": [
+            "pg_orders_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 623795.1500000001,
+          "output_rows": 3997767,
+          "confidence": "MEDIUM",
+          "reason": "PostgreSQL per-output-tuple wrapper CPU"
+        },
+        "baseline_relative_error_percent": 112.5771654635415,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-23",
+        "title": "Only relation inheritance boundary",
+        "sql": "SELECT id FROM ONLY pg_orders WHERE tenant_id = 42",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138177.57,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174621.4,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374635188619965,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-24",
+        "title": "Values relation in from clause",
+        "sql": "SELECT v.tenant_id, v.status FROM (VALUES (1, 'open'), (2, 'closed')) AS v(tenant_id, status) ORDER BY v.tenant_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Sort",
+          "total_cost": 0.04,
+          "output_rows": 2
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "sort input is not evaluable: PostgreSQL plan operator is not modeled: Values Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-25",
+        "title": "Generate series range function",
+        "sql": "SELECT g.day::date FROM generate_series(TIMESTAMPTZ '2026-01-01 00:00:00+00', TIMESTAMPTZ '2026-01-07 00:00:00+00', INTERVAL '1 day') AS g(day)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Function Scan",
+          "total_cost": 12.5,
+          "output_rows": 1000
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "PostgreSQL plan operator is not modeled: Function Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-26",
+        "title": "Explicit collation and null ordering",
+        "sql": "SELECT id, display_name FROM pg_accounts ORDER BY display_name COLLATE \"C\" ASC NULLS FIRST",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather Merge",
+          "total_cost": 373409.49,
+          "output_rows": 1666666
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 294549.8229958284,
+          "output_rows": 1666666,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 21.11881704028775,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-27",
+        "title": "At time zone expression",
+        "sql": "SELECT id, created_at AT TIME ZONE 'Asia/Shanghai' AS local_created_at FROM pg_events WHERE created_at \u003e= TIMESTAMPTZ '2026-01-01 00:00:00+00'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 3069,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 3069,
+          "output_rows": 1,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-28",
+        "title": "Except set operation",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 1 EXCEPT SELECT id FROM pg_orders WHERE status = 'closed'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "SetOp",
+          "total_cost": 329332,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 360763.425,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 9.543993599164367,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-29",
+        "title": "Similar to pattern predicate",
+        "sql": "SELECT id FROM pg_accounts WHERE display_name SIMILAR TO '(Acme|Example)%'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 55693,
+          "output_rows": 1999800
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 55693,
+          "output_rows": 1999800,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-30",
+        "title": "Full-text search match",
+        "sql": "SELECT id FROM pg_documents WHERE to_tsvector('english', body) @@ plainto_tsquery('english', 'database tuning')",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 27084,
+          "output_rows": 2
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "scan expression cost exceeds the structured operator-cost inputs available from PostgreSQL EXPLAIN"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-31",
+        "title": "Network containment operator",
+        "sql": "SELECT id FROM pg_network_events WHERE network \u003e\u003e= ip_address AND ip_address \u003c\u003c inet '10.0.0.0/8'",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 2137,
+          "output_rows": 500
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1887,
+          "output_rows": 500,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 11.69864295741694,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-32",
+        "title": "Geometric distance operator",
+        "sql": "SELECT id, location \u003c-\u003e point(0, 0) AS distance FROM pg_places WHERE location \u003c@ circle(point(0, 0), 10)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 1887.25,
+          "output_rows": 100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1887,
+          "output_rows": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0.013246787653993907,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-33",
+        "title": "XML parse and xpath expression",
+        "sql": "SELECT xpath('/order/id/text()', XMLPARSE(DOCUMENT payload)) FROM pg_xml_messages",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 2636,
+          "output_rows": 100000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 2136,
+          "output_rows": 100000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 18.968133535660094,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-34",
+        "title": "Ordered-set percentile aggregate",
+        "sql": "SELECT tenant_id, percentile_cont(0.95) WITHIN GROUP (ORDER BY amount) FROM pg_orders GROUP BY tenant_id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 938603.42,
+          "output_rows": 20000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 904685.9166052884,
+          "output_rows": 20000,
+          "confidence": "MEDIUM",
+          "reason": "cost_agg CPU simplification"
+        },
+        "baseline_relative_error_percent": 3.6136138726952054,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-35",
+        "title": "Rollup grouping hierarchy",
+        "sql": "SELECT tenant_id, status, count(*) FROM pg_orders GROUP BY ROLLUP (tenant_id, status)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Aggregate",
+          "total_cost": 236711.01,
+          "output_rows": 60001
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 186711.01,
+          "output_rows": 60001,
+          "confidence": "LOW",
+          "reason": "cost_agg hash spill dependencies are not modeled; estimate is low confidence"
+        },
+        "baseline_relative_error_percent": 21.12280286413378,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-36",
+        "title": "Temporal overlaps predicate",
+        "sql": "SELECT id FROM pg_reservations WHERE (starts_at, ends_at) OVERLAPS (TIMESTAMPTZ '2026-01-01 00:00:00+00', TIMESTAMPTZ '2026-01-02 00:00:00+00')",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 2185,
+          "output_rows": 33333
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 2185,
+          "output_rows": 33333,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-37",
+        "title": "Between symmetric predicate",
+        "sql": "SELECT id FROM pg_orders WHERE amount BETWEEN SYMMETRIC 100 AND 10",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 158339.47,
+          "output_rows": 45618
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 176511.8,
+          "output_rows": 45618,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 11.476816235396004,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-38",
+        "title": "Boolean is unknown predicate",
+        "sql": "SELECT id FROM pg_accounts WHERE active IS UNKNOWN",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 50693,
+          "output_rows": 664880
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 55693,
+          "output_rows": 664880,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 9.86329473497327,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-39",
+        "title": "Rows from multiple set-returning functions",
+        "sql": "SELECT x.n, x.label FROM ROWS FROM (generate_series(1, 3), unnest(ARRAY['a', 'b', 'c'])) AS x(n, label)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Function Scan",
+          "total_cost": 0.03,
+          "output_rows": 3
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "PostgreSQL plan operator is not modeled: Function Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-40",
+        "title": "Table command shorthand",
+        "sql": "TABLE pg_orders",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 161111,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 161111,
+          "output_rows": 5000000,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-41",
+        "title": "Insert default values returning",
+        "sql": "INSERT INTO pg_audit_events DEFAULT VALUES RETURNING id, created_at",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 0.01,
+          "output_rows": 1
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 0.01,
+          "output_rows": 1,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-42",
+        "title": "On conflict do nothing",
+        "sql": "INSERT INTO pg_accounts (id, tenant_id) VALUES (1, 42) ON CONFLICT (id) DO NOTHING",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 0.01,
+          "output_rows": 0
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 0.01,
+          "output_rows": 1,
+          "confidence": "LOW",
+          "reason": "INSERT ON CONFLICT lookup and target write costs are only partially modeled"
+        },
+        "baseline_relative_error_percent": 0,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-43",
+        "title": "Delete using returning",
+        "sql": "DELETE FROM pg_orders o USING pg_accounts a WHERE o.account_id = a.id AND a.disabled IS TRUE RETURNING o.id",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 226179.52,
+          "output_rows": 250100
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 233305.6,
+          "output_rows": 250100,
+          "confidence": "LOW",
+          "reason": "DELETE source multi-match cardinality and target-row semantics are not proven"
+        },
+        "baseline_relative_error_percent": 3.150630083572561,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-44",
+        "title": "Merge matched do nothing branch",
+        "sql": "MERGE INTO pg_accounts a USING pg_account_updates s ON a.id = s.id WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (id, tenant_id) VALUES (s.id, s.tenant_id)",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "ModifyTable",
+          "total_cost": 17998.55,
+          "output_rows": 0,
+          "used_indexes": [
+            "pg_accounts_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 204346.3727372184,
+          "output_rows": 100000,
+          "confidence": "MEDIUM",
+          "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates"
+        },
+        "baseline_relative_error_percent": 1035.3490849941713,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-SYNTAX-45",
+        "title": "Limit all with offset",
+        "sql": "SELECT id FROM pg_orders ORDER BY id OFFSET 10 LIMIT ALL",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Limit",
+          "total_cost": 129852.43,
+          "output_rows": 4999990,
+          "used_indexes": [
+            "pg_orders_pkey"
+          ]
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 161812.5575,
+          "output_rows": 4999989.988602409,
+          "confidence": "MEDIUM",
+          "reason": "cost_limit proportional offset and output run-cost simplification"
+        },
+        "baseline_relative_error_percent": 24.612652608811405,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-W1-01",
+        "title": "Window aggregate reuses candidate ordering",
+        "sql": "SELECT id, row_number() OVER (PARTITION BY tenant_id ORDER BY created_at) FROM pg_orders",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "WindowAgg",
+          "total_cost": 1022527.42,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1061305.9166052884,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "cost_windowagg tuple and window-function CPU simplification"
+        },
+        "baseline_relative_error_percent": 3.792416305597786,
+        "candidates": [
+          {
+            "name": "idx_pg_w1_01_tenant_created",
+            "ddl": "CREATE INDEX \"idx_pg_w1_01_tenant_created\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"created_at\" ASC NULLS LAST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_w1_01_tenant_created"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1117911.4741052883,
+              "output_rows": 5000000,
+              "confidence": "MEDIUM",
+              "reason": "cost_windowagg tuple and window-function CPU simplification"
+            },
+            "native_after_create_index": {
+              "root_operator": "WindowAgg",
+              "total_cost": 261616.43,
+              "output_rows": 5000000,
+              "used_indexes": [
+                "idx_pg_w1_01_tenant_created"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 327.3093528970212
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-W1-02",
+        "title": "Window aggregate requires sort",
+        "sql": "SELECT id, rank() OVER (ORDER BY amount DESC) FROM pg_orders",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "NONE",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "WindowAgg",
+          "total_cost": 975853.42,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 954485.9166052884,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "cost_windowagg tuple and window-function CPU simplification"
+        },
+        "baseline_relative_error_percent": 2.1896222277636377,
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-W1-03",
+        "title": "Top-N over a window result",
+        "sql": "SELECT id FROM (SELECT id, row_number() OVER (ORDER BY amount DESC) AS rn FROM pg_orders) ranked WHERE rn \u003c= 10",
+        "cost_class": "DIRECTION_AND_SHAPE",
+        "recommendation": "ACTION",
+        "provider_status": "COMPLETE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Subquery Scan",
+          "total_cost": 1025853.42,
+          "output_rows": 5000000
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1004485.9166052884,
+          "output_rows": 5000000,
+          "confidence": "MEDIUM",
+          "reason": "PostgreSQL per-output-tuple wrapper CPU"
+        },
+        "baseline_relative_error_percent": 2.082900244628677,
+        "candidates": [
+          {
+            "name": "idx_pg_w1_03_amount",
+            "ddl": "CREATE INDEX \"idx_pg_w1_03_amount\" ON \"sql_gunyu_bulk\".\"pg_orders\" USING btree (\"amount\" DESC NULLS FIRST) INCLUDE (\"id\")",
+            "created_index_names": [
+              "idx_pg_w1_03_amount"
+            ],
+            "model": {
+              "status": "EVALUABLE",
+              "cost": 1033963.4741052884,
+              "output_rows": 5000000,
+              "confidence": "MEDIUM",
+              "reason": "PostgreSQL per-output-tuple wrapper CPU"
+            },
+            "native_after_create_index": {
+              "root_operator": "Subquery Scan",
+              "total_cost": 277000.43,
+              "output_rows": 5000000,
+              "used_indexes": [
+                "idx_pg_w1_03_amount"
+              ]
+            },
+            "model_direction": "greater",
+            "native_direction": "less",
+            "direction_matches": false,
+            "native_used_candidate": true,
+            "relative_error_percent": 273.27143286574983
+          }
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-X-01",
+        "title": "Foreign scan",
+        "sql": "SELECT id FROM pg_foreign_orders WHERE tenant_id = 42",
+        "cost_class": "NOT_EVALUABLE_OPERATOR",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Foreign Scan",
+          "total_cost": 1892.05,
+          "output_rows": 5
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_OPERATOR",
+          "confidence": "LOW",
+          "reason": "PostgreSQL plan operator is not modeled: Foreign Scan"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-X-02",
+        "title": "Custom scan extension access method",
+        "sql": "SELECT id FROM pg_custom_orders WHERE tenant_id = 42",
+        "cost_class": "NOT_EVALUABLE_OPERATOR",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 1791,
+          "output_rows": 5
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 1791,
+          "output_rows": 5,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        },
+        "baseline_relative_error_percent": 0,
+        "setup_limitations": [
+          "pg_custom_orders is a controlled ordinary table; no custom-scan extension is installed by tests"
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-X-03",
+        "title": "Missing relation statistics",
+        "sql": "SELECT id FROM pg_unanalyzed_orders WHERE tenant_id = 42",
+        "cost_class": "NOT_EVALUABLE_STATS",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Seq Scan",
+          "total_cost": 1792.06,
+          "output_rows": 500
+        },
+        "model_baseline": {
+          "status": "NOT_EVALUABLE_STATS",
+          "confidence": "LOW",
+          "reason": "valid relation statistics, planner constants, selectivity, and operator counts are required"
+        },
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-X-04",
+        "title": "Unsafe numerical input",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42",
+        "cost_class": "NOT_EVALUABLE_OVERFLOW",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138177.57,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174621.4,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374635188619965,
+        "setup_limitations": [
+          "the manifest's synthetic failure injection is not present in a normal connected planning identity"
+        ],
+        "all_comparisons_made": true
+      },
+      {
+        "id": "PG-X-05",
+        "title": "Planning identity mismatch",
+        "sql": "SELECT id FROM pg_orders WHERE tenant_id = 42",
+        "cost_class": "NOT_EVALUABLE_OPERATOR",
+        "recommendation": "DIAGNOSTIC",
+        "provider_status": "NOT_EVALUABLE",
+        "provider_verified": true,
+        "native_baseline": {
+          "root_operator": "Gather",
+          "total_cost": 138177.57,
+          "output_rows": 249
+        },
+        "model_baseline": {
+          "status": "EVALUABLE",
+          "cost": 174621.4,
+          "output_rows": 249,
+          "confidence": "MEDIUM",
+          "reason": "modeled PostgreSQL wrapper overhead"
+        },
+        "baseline_relative_error_percent": 26.374635188619965,
+        "setup_limitations": [
+          "the manifest's synthetic failure injection is not present in a normal connected planning identity"
+        ],
+        "all_comparisons_made": true
+      }
+    ]
+  }
+}

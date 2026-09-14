@@ -1,0 +1,5 @@
+{
+  "error_code": "PROVIDER_UNAVAILABLE",
+  "error_stage": "PROVIDER",
+  "error_capability": "HYPOPG"
+}

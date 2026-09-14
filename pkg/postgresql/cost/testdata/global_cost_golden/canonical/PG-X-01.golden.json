@@ -1,0 +1,41 @@
+{
+  "id": "PG-X-01",
+  "cost_class": "NOT_EVALUABLE_OPERATOR",
+  "recommendation": "DIAGNOSTIC",
+  "reason_code": "FOREIGN_SCAN_UNMODELED",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-X-01",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "7fed4979bb79b8e620085de1742a44d01cb4c5a9aca2e747f100e24ff4ae8d39",
+    "cost_relation": "not_comparable",
+    "before": {
+      "path": "0",
+      "operator": "FOREIGN_SCAN",
+      "status": "NOT_EVALUABLE_OPERATOR",
+      "startup_cost": 0,
+      "total_cost": 0,
+      "output_rows": 0,
+      "plan_rows": 10,
+      "row_width": 0,
+      "confidence": "LOW",
+      "reason": "PostgreSQL plan operator is not modeled: Foreign Scan"
+    },
+    "after": {
+      "path": "0",
+      "operator": "FOREIGN_SCAN",
+      "status": "NOT_EVALUABLE_OPERATOR",
+      "startup_cost": 0,
+      "total_cost": 0,
+      "output_rows": 0,
+      "plan_rows": 10,
+      "row_width": 0,
+      "confidence": "LOW",
+      "reason": "PostgreSQL plan operator is not modeled: Foreign Scan"
+    }
+  }
+}

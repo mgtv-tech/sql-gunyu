@@ -1,0 +1,70 @@
+{
+  "id": "PG-O1-03",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "NONE",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_PLAN"
+  ],
+  "snapshot": {
+    "case_id": "PG-O1-03",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "92aa50d428235ead547c37ec35a743d87a4a47f17985083f280367e8760c8deb",
+    "cost_relation": "equal",
+    "before": {
+      "path": "0",
+      "operator": "SETOP",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250.25,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "modeled PostgreSQL wrapper overhead",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "SETOP",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250.25,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "modeled PostgreSQL wrapper overhead",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    }
+  }
+}

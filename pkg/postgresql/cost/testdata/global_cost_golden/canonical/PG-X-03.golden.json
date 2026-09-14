@@ -1,0 +1,43 @@
+{
+  "id": "PG-X-03",
+  "cost_class": "NOT_EVALUABLE_STATS",
+  "recommendation": "DIAGNOSTIC",
+  "reason_code": "RELATION_STATS_MISSING",
+  "public_status": "NOT_EVALUABLE",
+  "unsupported_codes": [
+    "NOT_EVALUABLE_STATS"
+  ],
+  "snapshot": {
+    "case_id": "PG-X-03",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "863884986e0ccd2aa0774854ce6d7edd21bab896390bfe70770b12c2e510000a",
+    "cost_relation": "not_comparable",
+    "before": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "NOT_EVALUABLE_STATS",
+      "startup_cost": 0,
+      "total_cost": 0,
+      "output_rows": 0,
+      "plan_rows": 10,
+      "row_width": 32,
+      "relation_oid": 9999,
+      "confidence": "LOW",
+      "reason": "relation metadata is unavailable for sql_gunyu_fixture.missing"
+    },
+    "after": {
+      "path": "0",
+      "operator": "SEQ_SCAN",
+      "status": "NOT_EVALUABLE_STATS",
+      "startup_cost": 0,
+      "total_cost": 0,
+      "output_rows": 0,
+      "plan_rows": 10,
+      "row_width": 32,
+      "relation_oid": 9999,
+      "confidence": "LOW",
+      "reason": "relation metadata is unavailable for sql_gunyu_fixture.missing"
+    }
+  }
+}

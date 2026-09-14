@@ -1,3 +1,5 @@
+//go:build mysql_integration
+
 package mysql_test
 
 import (
@@ -202,15 +204,6 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 		runMySQLAuditCase(t, env, c)
 	})
 
-	// LIKE 前导通配（WHERE_LIKE_FUZZY_MATCH）
-	t.Run("where_like_leading_wildcard_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "where like leading wildcard should be reported",
-			SQL:         "SELECT id FROM users WHERE name LIKE '%123'",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueType("WHERE_LIKE_FUZZY_MATCH")}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
 	// LIKE 后导通配，创建索引
 	t.Run("where_like_trailing_wildcard_should_be_reported", func(t *testing.T) {
 		c := auditCase{
@@ -292,10 +285,10 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 		runMySQLAuditCase(t, env, c)
 	})
 
-	// WHERE 表达式运算
-	t.Run("where_function_on_column_should_be_reported", func(t *testing.T) {
+	// 该断言需要 metadata 证明 created_at 已有索引，不能降级为纯 AST 测试。
+	t.Run("where_function_on_indexed_column_should_be_reported", func(t *testing.T) {
 		c := auditCase{
-			Name: "where function on column should be reported",
+			Name: "where function on indexed column should be reported",
 			SQL:  "SELECT id FROM users WHERE YEAR(created_at) = 2024",
 			ExpectIssue: []*optimizer.Issue{
 				{Type: optimizer.IssueWhereIndexInvalidOp},
@@ -303,73 +296,9 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 		}
 		runMySQLAuditCase(t, env, c)
 	})
-
-	// 无 WHERE 条件
-	t.Run("query_without_where_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "query without where should be reported",
-			SQL:         "SELECT id FROM users",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueWhereNoWhere}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-}
-
-func runMySQLAuditSortGroupCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
-	// LIMIT 无 ORDER BY（LIMIT_NO_ORDER_BY）
-	t.Run("limit_without_order_by_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "limit without order by should be reported",
-			SQL:         "SELECT id FROM users WHERE age = 20 LIMIT 20",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueLimitNoOrderBy}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
-	// GROUP BY 涉及不同表（GROUPBY_DIFF_TABLE）
-	t.Run("group_by_different_tables_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "group by different tables should be reported",
-			SQL:         "SELECT u.city, o.status, COUNT(*) FROM users u JOIN orders o ON u.id=o.user_id GROUP BY u.city, o.status",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueGroupByDiffTable}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
-	// GROUP BY 无 ORDER BY（GROUPBY_NO_ORDER_BY）
-	t.Run("group_by_without_order_by_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "group by without order by should be reported",
-			SQL:         "SELECT city, COUNT(*) FROM users GROUP BY city",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueGroupByNoOrderBy}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
 }
 
 func runMySQLAuditJoinCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
-	// JOIN 无 ON 条件（JOIN_NO_CONDITION）
-	t.Run("join_without_condition_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "join without condition should be reported",
-			SQL:         "SELECT u.id FROM users u JOIN orders o WHERE u.id < 10",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueJoinNoCondition}},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
-	// JOIN ON 列有函数/运算（JOIN_ON_OP_COL）
-	t.Run("join_on_expression_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name: "join on expression should be reported",
-			SQL:  "SELECT u.id FROM users u JOIN orders o ON u.id + 1 = o.user_id WHERE u.id < 1000",
-			ExpectIssue: []*optimizer.Issue{
-				{Type: optimizer.IssueJoinOnOpCol},
-			},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
 	// JOIN ON 缺索引（JOIN_ON_NOT_INDEX_AST）
 	t.Run("join_on_non_indexed_columns_should_be_reported", func(t *testing.T) {
 		c := auditCase{
@@ -390,18 +319,6 @@ func runMySQLAuditJoinCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			SQL:  "SELECT u.id FROM users u JOIN orders o ON u.city = o.status WHERE u.id < 1000",
 			ExpectIssue: []*optimizer.Issue{
 				{Type: optimizer.IssueJoinNoIndex},
-			},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
-	// JOIN 表数量超限（JOIN_MAX_TABLE）
-	t.Run("join_table_count_over_limit_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name: "join table count over limit should be reported",
-			SQL:  "SELECT u.id FROM users u JOIN orders o ON u.id=o.user_id JOIN logs l ON l.id=u.id JOIN orders o2 ON o2.id=o.id WHERE u.age < 10",
-			ExpectIssue: []*optimizer.Issue{
-				{Type: optimizer.IssueJoinMaxTable},
 			},
 		}
 		runMySQLAuditCase(t, env, c)
@@ -481,30 +398,6 @@ func runMySQLAuditSubqueryCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 				},
 				{Type: optimizer.IssueWhereNoWhere, Table: "c"},
 			},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-
-	// WHERE 中 OR：跨表导致索引失效（WHERE_OR_DIFF_TABLE）
-	t.Run("where_or_across_join_tables_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name: "where or across join tables should be reported",
-			SQL:  "SELECT u.id FROM users u JOIN orders o ON u.id=o.user_id WHERE (u.age=20 OR o.status='PAID')",
-			ExpectIssue: []*optimizer.Issue{
-				{Type: optimizer.IssueWhereOrDiffTable},
-			},
-		}
-		runMySQLAuditCase(t, env, c)
-	})
-}
-
-func runMySQLAuditSQLStyleCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
-	// SELECT *（SELECT_STAR）
-	t.Run("select_star_should_be_reported", func(t *testing.T) {
-		c := auditCase{
-			Name:        "select star should be reported",
-			SQL:         "SELECT * FROM users WHERE id = 42",
-			ExpectIssue: []*optimizer.Issue{{Type: optimizer.IssueSelectStar}},
 		}
 		runMySQLAuditCase(t, env, c)
 	})

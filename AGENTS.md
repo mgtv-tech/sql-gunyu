@@ -1,166 +1,199 @@
 # AGENTS.md
 
-This file applies to the entire `sql-gunyu` repository and is intended for automated coding agents working on this project.
+本文适用于整个 `sql-gunyu` 仓库，用于约束自动化编码代理和 AI 编程工具的工作方式。
 
-## Project Scope
+本文不是完整测试规范。开始工作前必须阅读当前目录及父目录中适用的
+`AGENTS.md`。其他文档按任务范围读取：
 
-`sql-gunyu` is a SQL auditing and optimization recommendation framework written in Go. The current implementation targets MySQL and provides the following core capabilities:
+- 涉及贡献流程、Pull Request 或合并要求时，阅读 `CONTRIBUTING.md`；
+- 修改代码、测试或公开行为时，先判断修改所属层，再阅读
+  `docs/testing.md` 中与该层对应的章节；
+- 涉及跨层能力、公共分析契约、测试基础设施、CI、Golden、fixture、真实数据库、
+  成本模型、共享缓存、并发或性能时，完整阅读 `docs/testing.md`；
+- 纯文档勘误、注释调整或不改变行为的局部重构，无需完整阅读上述文档。
 
-- SQL AST parsing and static rule auditing based on TiDB Parser;
-- execution plan analysis based on MySQL `EXPLAIN` / `EXPLAIN FORMAT=JSON`;
-- collection of table schemas, indexes, statistics, and sampled data;
-- cost estimation for access paths, JOINs, subqueries, sorting, aggregation, CTEs, window functions, and related operations;
-- index and SQL rewrite recommendations, together with whole-query global cost comparisons;
-- diagnostic messages and agent-level multilingual catalogs;
-- a long-term goal of supporting multiple database systems, including MySQL and PostgreSQL.
+可按以下范围定位 `docs/testing.md`：
 
-Optimization recommendations must prioritize SQL semantic correctness. Performance improvements must never come at the cost of changing result sets, `NULL` semantics, duplicate rows, ordering, aggregation results, locking behavior, or the scope of rows affected by DML.
+| 修改范围 | 重点章节 |
+|---|---|
+| 公共 API 或结果模型 | 按修改层选择测试、回归测试 |
+| Parser 或 Binder | Parser 和 Binder、SQL 语义验证 |
+| 规则或诊断 | 规则和诊断、SQL 语义验证 |
+| 索引或 SQL 建议 | 索引和 SQL 建议、SQL 语义验证 |
+| EXPLAIN、Metadata 或 Statistics | EXPLAIN、Metadata 和 Statistics |
+| Cost 或 What-if | Cost 和 What-if、确定性和并发、性能和规模 |
+| Golden 或 Fixture | Golden 和 Fixture |
+| CI 或真实数据库 | 真实数据库安全、CI 分层、Skip、失败和阈值 |
 
-This project does not aim to fully reproduce the MySQL optimizer or precisely replicate its execution plans and cost values. The internal cost/what-if model uses the SQL AST, the current EXPLAIN output, metadata, statistics, and sampled data to construct a constrained set of candidate plans and predict and compare their relative benefits under a consistent model. Internal candidate plans and costs are neither MySQL-native plans produced after candidate indexes are created nor equivalent to actual execution time. Final recommendations must still be validated with database-native EXPLAIN, a shadow environment, or actual testing.
+如果局部 `AGENTS.md` 与本文冲突，以适用范围更具体的文件为准；用户在当前任务中的明确要求优先级更高。
 
-## Repository Structure
+## 项目范围
 
-- `sqlgunyu.go`, `doc.go`: top-level public capabilities and embedded resources.
-- `pkg/mysql/agent.go`: public MySQL entry point responsible for connections, configuration, caching, and localization.
-- `pkg/mysql/parser/`: conversion from the TiDB AST to the project's internal AST; investigate syntax-support issues here first.
-- `pkg/mysql/explain/`: EXPLAIN parsing, virtual-table construction, and field/condition mapping.
-- `pkg/mysql/db/`: MySQL metadata, statistics, sampling, and caching.
-- `pkg/mysql/optimizer/`: rule registration, issue diagnosis, recommendation generation, result deduplication, and global cost comparison.
-- `pkg/mysql/cost/`: internal cost model, access-path enumeration, JOIN optimization, and what-if physical design.
-- `pkg/mysql/helper/`: AST visitors and expression/index helpers.
-- `pkg/i18n/`, `pkg/mysql/locale/`, `locales/`: localization infrastructure and translation resources.
-- `tests/mysql/mysqltestinit/`: initialization tool for real-database test data.
-- `tests/mysql/mysqlplanbench/`: comparison tool for the internal cost model against MySQL costs and execution results.
-- `tests/mysql/`: audit and cost regression tests that depend on a real MySQL instance.
-- `tests/mysql/workloads/`: canonical SQL workloads, sanitized replay fixtures, and local run artifacts shared across the parser, auditing, cost model, and real-MySQL comparisons.
-- `docs/sql_rules.md`: master list of SQL rules; update it whenever a rule's status changes.
+`sql-gunyu` 是用 Go 编写的 SQL 审计与优化建议框架，当前支持 MySQL 和 PostgreSQL，主要能力包括：
 
-The primary analysis pipeline is:
+- SQL 解析、AST 转换、名称绑定和静态规则审计；
+- MySQL 和 PostgreSQL 原生 EXPLAIN 解析；
+- schema、索引、统计信息和受控采样数据收集；
+- 访问路径、JOIN、子查询、排序、聚合、CTE、窗口函数和 DML 的成本估算；
+- 索引建议、SQL 改写建议和 whole-query what-if 比较；
+- 稳定诊断结果、公共分析契约和多语言消息。
+
+优化建议必须优先保证 SQL 语义正确。任何性能改进都不得以改变结果集、`NULL` 语义、重复行、排序、聚合结果、锁行为或 DML 影响范围为代价。
+
+内部成本和候选计划用于在一致模型内比较相对收益，不是数据库原生候选计划，也不是实际执行时间。不得把模型成本下降表述为数据库一定选用该计划或实际耗时按同比例下降。
+
+## 仓库结构
+
+- `pkg/analysis/`：跨数据库公共分析契约；
+- `pkg/mysql/`：MySQL Agent、Parser、EXPLAIN、元数据、规则和成本模型；
+- `pkg/postgresql/`：PostgreSQL Agent、Parser、Binder、EXPLAIN、元数据、规则、成本模型和 HypoPG provider；
+- `pkg/i18n/`、`locales/`：公共和方言本地化资源；
+- `tests/mysql/`：MySQL 真实库测试、canonical workload、fixture 和 planbench；
+- `tests/postgresql/`：PostgreSQL 真实库测试、canonical workload、fixture 和 bulk loader；
+- `internal/postgresqltestenv/`、`internal/postgresqltestworkload/`：PostgreSQL 测试环境安全检查和共享 workload 契约；
+- `docs/mysql_sql_rules.md`、`docs/postgresql_sql_rules.md`：方言规则状态；
+- `docs/testing.md`：完整测试规范。
+
+主要分析流程为：
 
 ```text
-Agent -> Parser -> VirtualTable/EXPLAIN -> DB metadata/statistics
-      -> Optimizer rules -> Cost/what-if -> Issues/Suggestions/GlobalCost
+Agent -> Parser/Binder -> EXPLAIN -> Metadata/Statistics
+      -> Optimizer rules -> Cost/what-if -> Issues/Suggestions
 ```
 
-Before making a change, identify the layer where the issue belongs. Do not bypass a root cause in the parser, metadata, or cost model by adding string-based checks at a higher layer.
+修改前必须先判断问题属于哪一层。不得在 optimizer 中增加 SQL 字符串特例来掩盖 parser、binder、metadata、EXPLAIN 或 cost model 的根因。
 
-## Working Principles
+## 工作流程
 
-1. Run `git status --short` before starting work and preserve the user's existing changes. Do not reset, overwrite, or opportunistically format unrelated files.
-2. Prefer the smallest verifiable change. Unless the task explicitly requires it, do not change public APIs, JSON fields, rule names, Issue types, or default thresholds.
-3. Add a test that reproduces the problem before fixing the implementation. Include at least a positive case, a negative case, and relevant boundary conditions.
-4. Static AST analysis may report only facts that can be proven from the SQL text. Conclusions that depend on indexes, data volume, selectivity, or the actual plan must come from database metadata or EXPLAIN.
-5. Do not present cost estimates as certainties. Explain the estimation sources, comparison scope, and conditions the model cannot represent.
-6. Keep output stable and reproducible. Do not generate Issues, recommendations, or golden results based on map iteration order, the current time, or random sampling order.
-7. Evaluate performance impact when implementing and reviewing changes. Pay particular attention to algorithmic complexity, repeated computation and memory allocation on hot paths, repeated AST traversal, database round trips, metadata and sampling requests, cache hits and invalidation, and lock contention under concurrency. Avoid unnecessary full scans, repeated parsing, repeated queries, and large-object copies. Changes with potentially significant performance impact must be validated with benchmarks, performance tests, or profiling, and the comparison results must be recorded. Performance optimization must not compromise SQL semantic correctness, diagnostic completeness, or concurrency safety.
+1. 执行 `git status --short`，识别并保留用户已有修改。
+2. 阅读适用的 `AGENTS.md`，并按上述规则读取任务所需的贡献和测试文档。
+3. 定位问题所属层，检查现有公共 API、规则名、JSON 字段、阈值和兼容范围。
+4. 对缺陷先增加能够复现问题的回归测试；新能力至少考虑正例、反例和边界。
+5. 实现最小、可验证的修改，不顺手重构或格式化无关文件。
+6. 从最窄的测试开始，逐步扩大验证范围。
+7. 检查语义、性能、并发、确定性、兼容性和数据库安全影响。
+8. 最终报告修改、验证、未执行测试及剩余风险。
 
-## SQL Optimization Correctness Requirements
+未经任务明确要求，不得修改公共 API、JSON 契约、规则名、Issue 类型、默认阈值或支持版本。
 
-When adding a rule, rewrite, or index recommendation, check at least the following:
+## 分层边界
 
-- the SQL statement type and the supported MySQL version range;
-- ownership of table names, schemas, aliases, and query blocks;
-- `NULL`, three-valued logic, implicit type conversion, character sets, and collations;
-- preserved-row semantics of INNER/LEFT/RIGHT JOINs and predicate-pushdown boundaries;
-- subquery correlation, scalar constraints, and the differences among `IN`, `NOT IN`, and `EXISTS`;
-- deduplication and aggregation semantics of `DISTINCT`, `GROUP BY`, `HAVING`, window functions, and set operations;
-- `ORDER BY`, `LIMIT`, OFFSET, and nondeterministic ordering when no explicit order is specified;
-- UPDATE/DELETE target tables, WHERE scope, and locking behavior;
-- whether the suggested SQL is executable, identifiers are quoted correctly, and index columns are valid.
+- SQL 语法、AST、字段位置和 query block 问题应在 parser/binder 修复；
+- 原生计划字段、节点和条件映射问题应在 EXPLAIN 层修复；
+- schema、索引、统计、采样、权限和缓存问题应在 db/metadata 层修复；
+- 选择率、访问路径、物理算子和候选计划问题应在 cost 层修复；
+- optimizer 负责使用已有证据生成诊断、建议、去重和稳定输出；
+- 公共字段和跨数据库序列化问题应在 `pkg/analysis/` 或对应公共结果模型处理。
 
-Index recommendations:
+静态 AST 规则只能报告由 SQL 文本证明的事实。依赖索引、数据量、选择率、统计信息或执行计划的结论必须使用 metadata 或 EXPLAIN 证据。
 
-- Index recommendations must also account for existing index prefixes, equality/range/order column ordering, coverage, selectivity, column types, index length, redundant indexes, and write/storage costs. Do not recommend an index merely because a column appears in a WHERE clause.
-- Index candidate generation and persistent design selection must not depend on the specific predicate values in the current SQL instance. Evaluate applicability across bound values using the SQL fingerprint, NDV, index-prefix cardinality, and general selectivity. GlobalCost may use the current predicate values to estimate the expected benefit of a selected design for that SQL instance, but it must not use those values to alter the default persistent index design or present model costs as actual execution time.
+## SQL 语义要求
 
-The `WHOLE_QUERY` result in `global_cost` is the project's consistent internal basis for comparing whole-query candidate designs; access-path-level costs describe only local candidates. Do not mix the two scopes, and do not state that a local or global cost reduction in the internal model means MySQL will necessarily choose that plan, the entire query will necessarily become faster, or actual execution time will decrease by the same proportion.
+增加或修改规则、改写、索引建议和成本模型时，至少检查：
 
-## Rule and Diagnostic Development
+- statement 类型和目标数据库版本；
+- schema、表、alias 和 query block 归属；
+- `NULL`、三值逻辑、隐式类型转换、字符集和 collation；
+- INNER/LEFT/RIGHT/FULL JOIN 的保留行语义和谓词下推边界；
+- 子查询相关性、标量约束以及 `IN`、`NOT IN`、`EXISTS` 的差异；
+- `DISTINCT`、`GROUP BY`、`HAVING`、窗口函数和集合运算；
+- `ORDER BY`、`LIMIT`、OFFSET 和无显式排序时的不确定性；
+- UPDATE/DELETE/MERGE 的目标关系、WHERE 范围、多源匹配和锁行为；
+- 建议 SQL 是否可执行，identifier quoting 和索引列是否合法。
 
-Rule implementations are located in `pkg/mysql/optimizer/`. When adding or modifying a rule:
+无法证明语义安全时，不得生成可执行改写或 DDL；应返回限定性解释、降低置信度或明确不可评估原因。
 
-- use a stable, configurable `Rule.Name()` and declare `SubRules()` correctly;
-- return `RequiresAST`, `RequiresExplain`, or `RequiresBoth` according to the rule's data dependencies;
-- populate the Issue's `Rule`, `Source`, `Category`, `Type`, `Severity`, `Clause`, table/column, and location fields completely;
-- do not generate duplicate Issues from multiple rules for the same root cause; adjust centralized deduplication or post-processing when necessary;
-- explain the reason for every recommendation. Generate an executable SQL action only when enough information is available; otherwise provide a qualified explanation;
-- place default English messages in Go `i18n.Message` values and add the corresponding Chinese translations to `locales/mysql/zh.toml` or `locales/common/zh.toml`;
-- add tests for default English messages, Chinese translations, and request-level language overrides;
-- update implementation status, severity, and notes in `docs/sql_rules.md`.
+持久化索引设计不得由当前 SQL 的具体谓词值决定。当前值只能用于估算该 SQL 实例的预期收益，不能改变默认索引形状。
 
-Rule tests should assert stable semantic fields, such as the Issue type, rule name, affected tables/columns, and action, rather than comparing only full description strings that are likely to change.
+## 测试要求
 
-## Parser, EXPLAIN, and Cost Model
+具体要求以 `docs/testing.md` 为准。最低要求包括：
 
-- Parser conversion must preserve the AST structure, field positions, aliases, and query-block information. Unsupported nodes must trigger an explicit reduction in capability or a clear error; they must not silently produce an incorrect AST.
-- EXPLAIN mapping must remain compatible with MySQL 5.6+. Check the server version or field availability before using MySQL 8.0-specific fields.
-- Select Base, Stats, or Samples metadata levels according to the need. Do not make static or lightweight paths trigger expensive sampling unconditionally.
-- Treat objects in shared caches as potentially read concurrently. Do not mutate shareable table information, statistics, index slices, or plan objects in place. Prefer copying before modification during what-if analysis.
-- Invalidate the relevant table caches after DDL or test setup changes a table schema. Real-database test cases must declare `TouchedTables` and clean up reliably.
-- Cost calculations must guard against missing statistics, zero rows, unknown cardinality, overflow, NaN, and Inf. Fallback results must be conservative and carry a diagnosable reason.
-- Cost model changes must cover both the current plan and candidate plans, and must verify access paths, output row counts, index usage direction, and the direction of global cost changes.
-- Cost model development should improve general modeling of statistics, cardinality, access paths, and physical operators. Do not add special cases solely to match a particular EXPLAIN value, individual SQL statement, or golden case precisely. Query structures that the model cannot cover reliably must explicitly fall back, reduce confidence, or return a reason why they cannot be evaluated.
-- Before updating golden data, confirm that the difference comes from the intended algorithmic change. Do not mechanically rewrite golden files merely to make tests pass.
+- 缺陷修复必须有能覆盖根因的回归测试；
+- 新规则必须覆盖正例、反例、边界、稳定语义字段和适用语言；
+- parser 变更必须验证 AST 结构、位置、alias 和 query block；
+- EXPLAIN 变更必须验证支持版本、缺失字段和未知节点降级；
+- metadata/cache 变更必须验证权限、失效、copy/共享和并发；
+- cost/what-if 变更必须同时验证 baseline 与 candidate、输出行数、访问路径、索引使用和成本方向；
+- 共享缓存、catalog、采样或全局优化变更必须运行 race；
+- 热路径或可能显著增加数据库请求的变更必须提供 benchmark、性能测试或 profiling 证据。
 
-## Database Safety Boundaries
+普通单元测试必须默认离线运行，不得依赖网络、真实数据库或本机环境变量。
 
-- Library analysis paths may only parse SQL, read metadata/statistics, and execute EXPLAIN. They must not execute user-provided DML, DDL, or recommended SQL.
-- Do not write real DSNs, passwords, production database names, or sampled data to code, logs, documentation, fixtures, or test snapshots.
-- Do not run initialization, benchmark, or cleanup commands that modify a database without explicit user authorization.
-- `go run ./tests/mysql/mysqltestinit` executes `tests/mysql/bootstrap/init.sql`, which contains `DROP TABLE`; connect it only to a dedicated test schema.
-- `tests/mysql/mysqlplanbench` creates and drops test indexes and may create and drop temporary schemas. Run it only against a disposable test database and verify cleanup afterward.
-- Index creation, index removal, and other schema changes in integration tests must restore the original state through `t.Cleanup` or an equivalent mechanism.
+## 禁止弱化测试
 
-## Go Coding Guidelines
+不得为了让 CI 通过而：
 
-- Use syntax and standard-library features compatible with Go 1.22.
-- Run `gofmt` after modifying Go files, and preserve the existing import grouping and package-naming style.
-- Add accurate Go doc comments to exported identifiers. Comments should explain SQL semantics, algorithmic rationale, and non-obvious constraints rather than restating the code.
-- Use `%w` to preserve error causes and add context such as the current operation, table, rule, or plan phase. Do not swallow errors that affect the conclusion.
-- Long-running database operations must use the caller-provided `context.Context`; do not replace it with an unbounded `context.Background()`.
-- Avoid adding global mutable state without a clear reason. Caches and catalogs must have explicit lifetimes, isolation scopes, and concurrency guarantees.
-- Compare names according to the project's existing MySQL case-normalization conventions while retaining original names for display.
-- Do not introduce unnecessary full-table scans, repeated metadata requests, or full sampling into a single invocation.
+- 机械更新 Golden 或 fixture；
+- 删除正例、反例、边界或语义断言；
+- 把失败改为日志、`CHECK`、warning 或无条件 skip；
+- 放宽成本误差、覆盖率、性能、timeout 或其他阈值；
+- 只断言结果非空而不验证稳定语义字段；
+- mock 掉本应由真实数据库验证的核心行为；
+- 使用当前时间、无固定 seed 的随机数或 map 遍历顺序生成结果。
 
-## Testing and Verification
+确需修改 Golden、阈值、skip 或 timeout 时，必须证明原因来自预期算法、数据库版本或测试环境变化，并在交付报告中单独说明。
 
-Run the following commands from narrowest to broadest according to the scope of the change:
+## 数据库安全
+
+- 库的正常分析路径只能解析 SQL、读取 metadata/statistics 和执行不带 `ANALYZE` 的 EXPLAIN；
+- 不得执行调用方提供的 DML、DDL 或推荐 SQL；
+- 不得把真实 DSN、密码、生产库名、hostname、role 或样本行写入代码、日志、文档和 fixture；
+- 未经用户明确授权，不得运行会创建、删除或修改数据库对象的初始化、benchmark、fixture 生成和 cleanup 命令；
+- 真实库测试必须使用明确的 disposable database/schema；
+- 测试创建的表、schema、索引和扩展状态必须通过 `t.Cleanup` 或等价机制恢复；
+- cleanup 失败必须使测试失败，并在可能时执行独立残留对象审计；
+- 缺少对应 DSN 时集成测试应明确 skip，不得回退到硬编码凭据。
+
+## Go、并发与性能
+
+- 保持 Go 1.22 兼容；
+- 修改 Go 文件后运行 `gofmt`；
+- exported identifier 必须有准确的 Go doc；
+- 使用 `%w` 保留错误原因并增加操作、表、规则或计划阶段上下文；
+- 长数据库操作必须使用调用方提供的 `context.Context`；
+- 共享缓存、统计、索引 slice 和计划对象视为可能被并发读取，不得原地修改；
+- what-if 分析应先复制再修改共享数据；
+- 避免重复 AST 遍历、重复解析、重复 metadata 请求、无条件采样和大对象复制；
+- 输出不得依赖当前时间、随机采样顺序或 map 遍历顺序。
+
+## 文档与本地化
+
+- 公共 API、配置、支持版本或行为变化时更新 README 和 API 文档；
+- 规则状态、severity 或行为变化时更新对应方言规则文档；
+- 成本语义、比较范围、阈值或 benchmark 变化时更新相关设计和测试文档；
+- 默认英文消息放在 Go `i18n.Message` 中，中文翻译放在对应 locale 文件；
+- 规则消息变化应测试默认英文、中文和 request-level language override。
+
+## 验证命令
+
+按修改范围从窄到宽执行：
 
 ```bash
 gofmt -w <changed-go-files>
 go test ./path/to/changed/package -count=1
-go test ./...
+go test ./... -count=1
 go vet ./...
 git diff --check
 ```
 
-When changes affect concurrent caches, shared catalogs, sampling, or global optimization logic, also run:
+影响共享状态、缓存、catalog、采样或全局优化时还应执行：
 
 ```bash
-go test -race ./pkg/mysql/... -count=1
+go test -race ./pkg/mysql/... ./pkg/postgresql/... -count=1
 ```
 
-Tests that do not depend on a real database must run offline by default. Do not introduce network, MySQL, or environment-variable dependencies into ordinary unit tests.
+`make ci-fast` 是日常和提交前的快速离线入口；`make ci` 是 PR 前的完整离线入口，并在 `ci-fast` 基础上增加 race 测试。真实 MySQL、PostgreSQL、shadow、HypoPG、真实索引和 bulk 测试均为 opt-in，只能在获得授权并确认目标安全后运行。
 
-Real-database tests are explicitly opt-in:
+## 交付要求
 
-```bash
-export SQL_GUNYU_MYSQL_TEST_DSN='user:password@tcp(127.0.0.1:3306)/test_gunyu?charset=utf8mb4&parseTime=True&loc=Local'
-go run ./tests/mysql/mysqltestinit
-go test ./tests/mysql -count=1 -v
-```
+最终报告必须包含：
 
-Related environment variables:
+- 修改的文件和行为；
+- 新增或调整的测试；
+- 实际执行的验证命令及结果；
+- 未执行的真实数据库、性能或版本测试及原因；
+- Golden、fixture、阈值、skip 或 timeout 是否变化；
+- 当前仍存在的模型限制、兼容性风险和后续工作。
 
-- `SQL_GUNYU_MYSQL_TEST_DSN`: real-database auditing, cost-model, and mysqlplanbench tests;
-- `SQL_GUNYU_MYSQL_SHADOW_DSN`: shadow MySQL backend tests.
-
-When the corresponding DSN is not configured, integration tests must skip explicitly rather than fall back to hard-coded credentials.
-
-## Documentation and Delivery
-
-- Update `README.md` when public APIs, configuration options, supported versions, or behavior change.
-- Update `docs/sql_rules.md` when rule coverage changes.
-- Update the relevant design or test documentation when cost semantics, comparison scope, benchmark cases, or decision thresholds change.
-- Do not commit `tests/mysql/workloads/results/`, coverage output, logs, temporary database exports, or local configuration.
-- The final report must list the changes made, verification commands run, real-database tests not run and the reason, and any remaining model limitations or risks.
+不得提交 `tests/*/workloads/results/`、coverage 输出、日志、临时数据库导出、真实配置或凭据。

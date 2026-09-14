@@ -1,0 +1,70 @@
+{
+  "id": "PG-DML-04",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-DML-04",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "da63954bab598ad2411cde62f2bd6b4f370d4ccfba50c9b2c6ef6d3c33ab1148",
+    "cost_relation": "greater",
+    "candidate_indexes": [
+      "idx_pg_dml_04_tenant_status"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 0.01,
+      "output_rows": 1,
+      "plan_rows": 1,
+      "row_width": 24,
+      "relation_oid": 100,
+      "confidence": "MEDIUM",
+      "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "RESULT",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 0.01,
+          "output_rows": 1,
+          "plan_rows": 1,
+          "row_width": 24,
+          "confidence": "HIGH",
+          "reason": "cost_result constant-tuple CPU"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 0.0575,
+      "output_rows": 1,
+      "plan_rows": 1,
+      "row_width": 24,
+      "relation_oid": 100,
+      "confidence": "MEDIUM",
+      "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates; candidate index write maintenance is included",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "RESULT",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 0.01,
+          "output_rows": 1,
+          "plan_rows": 1,
+          "row_width": 24,
+          "confidence": "HIGH",
+          "reason": "cost_result constant-tuple CPU"
+        }
+      ]
+    }
+  }
+}

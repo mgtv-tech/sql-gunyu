@@ -1,0 +1,137 @@
+name: PostgreSQL Integration
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgresql-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-nonfunctional:
+    if: github.event_name == 'schedule'
+    name: Offline benchmark evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Run deterministic parser, cache, and cost benchmarks
+        run: make benchmark
+
+  fixed-release-matrix:
+    name: PostgreSQL ${{ matrix.major }} fixed image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 16
+            image: postgres:16-bookworm@sha256:92620daddcd947f8d5ab5ba66e848702fe443d87fed30c4cea8e389fd78dfc55
+          - major: 17
+            image: postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394
+    services:
+      postgres:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Run PostgreSQL connected matrix
+        env:
+          PG_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          SQL_GUNYU_POSTGRES_EXPECT_MAJOR: ${{ matrix.major }}
+        run: |
+          printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
+          export SQL_GUNYU_POSTGRES_TEST_DSN
+          make test-postgresql-matrix
+      - name: Run PostgreSQL 17 canonical real-index freshness matrix
+        if: matrix.major == 17
+        env:
+          PG_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          SQL_GUNYU_POSTGRES_EXPECT_MAJOR: ${{ matrix.major }}
+        run: |
+          printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
+          export SQL_GUNYU_POSTGRES_TEST_DSN
+          make test-postgresql-canonical-real-index
+
+  floating-major-smoke:
+    if: github.event_name == 'schedule'
+    name: PostgreSQL ${{ matrix.major }} floating patch smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 16
+            image: postgres:16-bookworm
+          - major: 17
+            image: postgres:17-bookworm
+    services:
+      postgres:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Check current patch behavior without updating fixtures
+        env:
+          PG_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          SQL_GUNYU_POSTGRES_EXPECT_MAJOR: ${{ matrix.major }}
+        run: |
+          printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
+          export SQL_GUNYU_POSTGRES_TEST_DSN
+          make test-postgresql-smoke
+
+  hypopg-opt-in:
+    name: Existing HypoPG extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_WITH_HYPOPG_DSN: ${{ secrets.SQL_GUNYU_POSTGRES_HYPOPG_TEST_DSN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Run HypoPG session/isolation tests when configured
+        if: env.POSTGRES_WITH_HYPOPG_DSN != ''
+        run: |
+          export SQL_GUNYU_POSTGRES_TEST_DSN="$POSTGRES_WITH_HYPOPG_DSN"
+          make test-postgresql-hypopg
+      - name: Report unconfigured HypoPG job
+        if: env.POSTGRES_WITH_HYPOPG_DSN == ''
+        run: echo "HypoPG integration skipped because no PostgreSQL instance with the extension is configured."

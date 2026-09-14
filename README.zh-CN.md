@@ -4,13 +4,13 @@
 
 `sql-gunyu` 是一个面向 SQL 审计与优化建议的分析框架。
 
-当前仓库**已实现 MySQL 适配器**，支持：
+当前仓库已实现相互隔离的 **MySQL** 与 **PostgreSQL 16/17** 适配器，支持：
 
 - 基于 `EXPLAIN` 的执行计划分析
 - 基于 AST 的 SQL 规则审计
 - 输出问题列表、严重等级、优化建议（含可执行 SQL）
 
-后续可按同一模式扩展其他数据库引擎（如 PostgreSQL / TiDB 等）。
+PostgreSQL 适配器实现公共 `pkg/analysis` contract；本次发布不包装或改造已有 MySQL API。
 
 ## 能力概览
 
@@ -22,9 +22,10 @@
 
 ## 当前支持
 
-- 数据库引擎：MySQL（当前唯一已实现引擎）
+- 数据库引擎：MySQL 5.6+、PostgreSQL 16 和 17
 - Go `1.22+`
 - MySQL `5.6+`（`Analyze` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）
+- PostgreSQL parser 固定使用 `pg_query_go/v6.1.0`，构建时需要 CGO 和可用的 C 工具链
 
 ## 安装
 
@@ -97,6 +98,63 @@ func main() {
 > 完整的 Go 方法、配置、JSON 字段及兼容性说明见 [公共接口文档](docs/api.md)；
 > 可供 Swagger UI 和代码生成器读取的响应模型见 [OpenAPI 3.0 数据契约](docs/openapi.yaml)。
 > 本项目是 Go 库，不直接提供 HTTP 路由，因此 OpenAPI 的 `paths` 为空。
+
+## 快速开始（PostgreSQL）
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+)
+
+func main() {
+	ctx := context.Background()
+	agent, err := postgresql.NewAnalysisAgent(
+		ctx,
+		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
+		postgresql.WithLanguage("zh"),
+		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // 可选策略
+		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // 显式启用
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer agent.Close()
+
+	result, err := agent.Analyze(ctx,
+		`SELECT payload FROM public.items WHERE tenant_id = 7`,
+		analysis.WithLanguage("zh"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = result
+}
+```
+
+空 DSN 可用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。`AnalyzeRuntimePlan` 也可离线使用，只消费调用方提供的 JSON EXPLAIN（包括可选运行时字段），不会执行计划所代表的 SQL。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。`WithForbiddenFunctions` 提供按 PostgreSQL identifier 规范化的精确静态策略，默认列表为空。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
+
+PostgreSQL 新增 `AnalyzeDDLBatch(ctx, sql, ...)`，用于审查有序迁移脚本中的事务、CONCURRENTLY、enum、RLS 顺序、lock/statement timeout、嵌套 BEGIN 以及 NOT VALID 后续 VALIDATE，且不放宽 `Analyze`/`AnalyzeDDL` 的单语句契约。`AnalyzeDDL(ctx, sql, ...)` 审查单条 DDL 或治理语句：TRUNCATE（含 CASCADE）、DROP TABLE/DATABASE/INDEX 及其他 DROP CASCADE、VACUUM FULL、COPY、CLUSTER、GRANT、SET lock/statement timeout、CREATE/ALTER DOMAIN、CREATE TABLE（含普通 logged 表）、CREATE INDEX、REFRESH MATERIALIZED VIEW、CREATE FUNCTION/PROCEDURE、CREATE EXTENSION、RENAME TABLE/COLUMN，以及 ALTER TABLE 中 ADD COLUMN、SET NOT NULL、ATTACH/DETACH PARTITION、SET TABLESPACE、ENABLE/FORCE RLS、删除列或约束、修改列类型、SET LOGGED/UNLOGGED、添加 PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY。空 DSN 使用语法证据；connected agent 补充关系身份、约束、依赖、分区键和类型转换的只读 catalog 证据。该入口不会执行输入 DDL，也不会对其运行 EXPLAIN，建议不含可执行 action。COPY PROGRAM 不回显命令。DROP DATABASE 只报告语句意图，不枚举数据库对象。详见[规则范围与限制](docs/postgresql_sql_rules.md)。
+
+connected `Analyze` 仅在子查询全部直接输出列具有精确绑定身份、catalog `attnotnull` 且查询形状不会引入 NULL 时，抑制 `NOT IN` 子查询告警。静态分析及无法证明的输出保留诊断，两条路径都不生成 `NOT EXISTS` 改写；适用范围与保守限制见[规则表](docs/postgresql_sql_rules.md)。
+
+PostgreSQL connected 分析还会诊断 WHERE 搜索键缺失、已有多列 B-tree 前导列缺少约束，并在列确有普通 B-tree 搜索键时增强 `PG.PREDICATE_EXPRESSION`。这些 catalog 诊断保守处理已有索引/bitmap 路径，不生成可执行改写或 DDL；离线静态路径只保留原有表达式提示。
+
+PostgreSQL 查询、连接与聚合组补齐 15 项诊断，覆盖混合连接语法、重复输出别名、外连接 NULL 过滤、分页与 DISTINCT 唯一性、分组谓词、聚合 NULL、日期字面量、高选择性过滤和分区键。仅两项语法检查可离线触发，其余要求精确绑定的 catalog，访问路径检查还要求匹配的原生计划。建议只作解释，不生成可执行改写。详见[实现范围与证据限制](docs/postgresql_sql_rules.md)。
+
+独立的 PostgreSQL 特殊索引规则可为直接 `lower(text)`、AND 蕴含的 `IS [NOT] NULL` partial index，以及扩展证明充分的 `pg_trgm` GIN/GiST LIKE/ILIKE 返回可审查的 DDL 候选。它们要求精确绑定的 catalog/统计和匹配扫描证据，缺证据只解释；候选不会被执行，也不进入普通 B-tree what-if 模型。Hash aggregate 诊断区分估算输出载荷与已证实运行时 spill。详见[规则范围与验证限制](docs/postgresql_sql_rules.md)；本组仅有定向离线单元测试证据，尚未完成原生 PG16/17 验收。
+
+PostgreSQL 分析直接使用服务端维护的 `pg_stats`/扩展统计，绝不对用户表执行采样。统计缺失、禁用、过期或分区父表统计可能滞后时，结果以 `PARTIAL` diagnostics 返回 DBA 建议；库不会执行 `ANALYZE` 或 `CREATE STATISTICS`。connected role 缺少表级 `SELECT` 时返回 `INSUFFICIENT_PRIVILEGES`，不会误报为统计缺失。
+
+只有在专用、可丢弃的本地/测试数据库中，才应设置 `SQL_GUNYU_POSTGRES_TEST_DSN` 并运行 opt-in 集成测试。库的普通分析路径从不执行调用方 DML/DDL 或建议 SQL；只有测试 harness 会创建并清理 disposable schema 与真实校准索引。
+
+PostgreSQL whole-query cost 只有在 `provider`、完整 `model_identity`、`scope` 与 `unit` 全部一致时才能比较。`SQL_GUNYU_POSTGRESQL_INTERNAL` 与 `POSTGRESQL_NATIVE_HYPOPG` 是不同成本空间，且都不是实际执行时间。详见 [PostgreSQL 发布说明](docs/postgresql_release.md) 与 [成本模型参考](docs/postgresql_cost_model.md)。
 
 ### 1. 创建 Agent
 
@@ -228,7 +286,8 @@ agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
 
 说明：
 
-- 规则总表见 [docs/sql_rules.md](docs/sql_rules.md)
+- MySQL 规则总表见 [docs/mysql_sql_rules.md](docs/mysql_sql_rules.md)，PostgreSQL 规则状态见
+  [docs/postgresql_sql_rules.md](docs/postgresql_sql_rules.md)
 - `DisabledRules` 支持按规则名禁用
 
 ## 多语言说明
@@ -286,18 +345,20 @@ _ = locale.LoadTranslateFile("locales/mysql/zh.toml")
 统一使用 Makefile 作为本地和 CI 入口：
 
 ```bash
+make ci-fast
 make ci
 make test-golden
 make test-fixtures
 make test-race
 ```
 
-`make ci` 只运行离线回归。真实 MySQL 回归需要显式配置可丢弃的测试
-schema：
+`make ci-fast` 是提交前的快速检查；`make ci` 在此基础上增加 race，作为 PR
+前的完整离线检查。真实 MySQL 回归需要显式配置可丢弃的测试 schema：
 
 ```bash
 make mysql-init
-make test-mysql
+make test-mysql         # 最小连接 smoke
+make test-mysql-matrix  # 完整真实库审计和成本矩阵
 make test-shadow
 ```
 

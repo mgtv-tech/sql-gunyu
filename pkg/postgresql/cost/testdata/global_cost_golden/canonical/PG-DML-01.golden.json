@@ -1,0 +1,72 @@
+{
+  "id": "PG-DML-01",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-DML-01",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "8e26ae247a3373361af1d15211b5c7c4c2fae8aa969c258cc9d29f399c26cfee",
+    "cost_relation": "less",
+    "candidate_indexes": [
+      "idx_pg_dml_01_tenant_id"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2250,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "MEDIUM",
+      "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "MODIFYTABLE",
+      "status": "EVALUABLE",
+      "startup_cost": 4.775,
+      "total_cost": 315.90667,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "relation_oid": 100,
+      "confidence": "MEDIUM",
+      "reason": "ModifyTable retains its source path cost; runtime writes are not execution-time estimates; candidate index write maintenance is included",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "BITMAP_HEAP_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 4.775,
+          "total_cost": 311.15667,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "MEDIUM",
+          "reason": "cost_bitmap_heap_scan interpolation using distinct bitmap-access and final-output selectivity; lossy bitmap memory behavior is not modeled"
+        }
+      ]
+    }
+  }
+}

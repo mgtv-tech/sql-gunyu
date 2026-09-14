@@ -1,0 +1,71 @@
+{
+  "id": "PG-LOCK-01",
+  "cost_class": "DIRECTION_AND_SHAPE",
+  "recommendation": "ACTION",
+  "public_status": "COMPLETE",
+  "snapshot": {
+    "case_id": "PG-LOCK-01",
+    "profile": "postgresql/17/v1",
+    "model_revision": "pg-cost-v4",
+    "plan_digest": "af75f152f9ca398cf57085fa66d4492228b550825bcff75edce445d47c0ea72b",
+    "cost_relation": "less",
+    "candidate_indexes": [
+      "idx_pg_lock_01_tenant"
+    ],
+    "before": {
+      "path": "0",
+      "operator": "LOCKROWS",
+      "status": "EVALUABLE",
+      "startup_cost": 0,
+      "total_cost": 2251,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "PostgreSQL per-output-tuple wrapper CPU",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "SEQ_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0,
+          "total_cost": 2250,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "confidence": "HIGH",
+          "reason": "cost_seqscan simplification using relation pages, tuples, qual CPU, and optional worker divisor"
+        }
+      ]
+    },
+    "after": {
+      "path": "0",
+      "operator": "LOCKROWS",
+      "status": "EVALUABLE",
+      "startup_cost": 4.775,
+      "total_cost": 312.15667,
+      "output_rows": 100,
+      "plan_rows": 100,
+      "row_width": 32,
+      "confidence": "MEDIUM",
+      "reason": "PostgreSQL per-output-tuple wrapper CPU",
+      "children": [
+        {
+          "path": "0.0",
+          "operator": "BTREE_INDEX_ONLY_SCAN",
+          "status": "EVALUABLE",
+          "startup_cost": 0.4175,
+          "total_cost": 206.1675,
+          "output_rows": 100,
+          "plan_rows": 100,
+          "row_width": 32,
+          "relation_oid": 100,
+          "used_index": "idx_pg_lock_01_tenant",
+          "confidence": "MEDIUM",
+          "reason": "cost_index/genericcostestimate/btcostestimate simplification; cache competition and AM internals are conservative"
+        }
+      ]
+    }
+  }
+}
