@@ -14,6 +14,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestShadowMySQLBackendRequiresExplicitDDLPermission(t *testing.T) {
@@ -37,8 +38,8 @@ func TestShadowMySQLBackendCreatesExplainsAndDropsInvisibleIndex(t *testing.T) {
 	stmt := parseShadowStatement(t, "SELECT id FROM orders WHERE user_id = 42")
 	query := &LogicalQuery{Statement: stmt}
 	index := &db.VirtualIndex{TableL: "orders", TableO: "orders", Name: "idx_orders_user_id", ColumnsL: []string{"user_id"}}
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
 	}}
 	backend := NewShadowMySQLWhatIfBackend(dbCtx, ShadowMySQLBackendConfig{
 		Enabled: true, AllowShadowDDL: true, ShadowSchema: "shadow", IndexNamePrefix: "_test_", RefreshStatistics: true,
@@ -96,8 +97,8 @@ func TestShadowMySQLBackendCleansUpIndexWhenExplainFails(t *testing.T) {
 	dbCtx := db.NewDBContext(context.Background(), gormDB)
 	stmt := parseShadowStatement(t, "SELECT id FROM orders")
 	index := &db.VirtualIndex{TableL: "orders", Name: "idx_orders_id", ColumnsL: []string{"id"}}
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
 	}}
 	backend := NewShadowMySQLWhatIfBackend(dbCtx, ShadowMySQLBackendConfig{
 		Enabled: true, AllowShadowDDL: true, ShadowSchema: "shadow", IndexNamePrefix: "_fail_",
@@ -130,8 +131,8 @@ func TestShadowMySQLBackendSurfacesExplainAndCleanupFailures(t *testing.T) {
 	dbCtx := db.NewDBContext(context.Background(), gormDB)
 	stmt := parseShadowStatement(t, "SELECT id FROM orders")
 	index := &db.VirtualIndex{TableL: "orders", Name: "idx_orders_id", ColumnsL: []string{"id"}}
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
 	}}
 	backend := NewShadowMySQLWhatIfBackend(dbCtx, ShadowMySQLBackendConfig{
 		Enabled: true, AllowShadowDDL: true, ShadowSchema: "shadow", IndexNamePrefix: "_fail_",

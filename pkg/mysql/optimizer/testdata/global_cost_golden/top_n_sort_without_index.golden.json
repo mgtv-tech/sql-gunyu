@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "top_n_sort_without_index",
   "before": {
-    "plan_digest": "9de2e383b4145917",
+    "plan_digest": "62bdc0af1f342be9",
     "startup_cost": 10250,
     "total_cost": 10250,
     "output_rows": 10,
@@ -57,6 +57,7 @@
               "details": {
                 "access_method": "ALL",
                 "alias": "orders",
+                "database": "test",
                 "index_used": "",
                 "table": "orders"
               }
@@ -67,7 +68,7 @@
     }
   },
   "after": {
-    "plan_digest": "9de2e383b4145917",
+    "plan_digest": "62bdc0af1f342be9",
     "startup_cost": 10250,
     "total_cost": 10250,
     "output_rows": 10,
@@ -123,6 +124,7 @@
               "details": {
                 "access_method": "ALL",
                 "alias": "orders",
+                "database": "test",
                 "index_used": "",
                 "table": "orders"
               }

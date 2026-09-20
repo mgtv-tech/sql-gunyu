@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestPlanNodeCostForRowsHonorsBlockingStartupCost(t *testing.T) {
@@ -20,10 +21,10 @@ func TestPlanNodeCostForRowsHonorsBlockingStartupCost(t *testing.T) {
 func TestPhysicalDesignKeepsBaselineIndexesAndDeduplicatesCandidates(t *testing.T) {
 	existing := &db.VirtualIndex{TableL: "orders", Name: "idx_user", ColumnsL: []string{"user_id"}}
 	added := &db.VirtualIndex{TableL: "orders", Name: "idx_user_duplicate", ColumnsL: []string{"user_id"}}
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {ExistingIndexes: []*db.VirtualIndex{existing}, AddedIndexes: []*db.VirtualIndex{added}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {ExistingIndexes: []*db.VirtualIndex{existing}, AddedIndexes: []*db.VirtualIndex{added}},
 	}}
-	indexes := design.AvailableIndexes("orders")
+	indexes := design.AvailableIndexes(tableKey("orders"))
 	if len(indexes) != 1 || indexes[0] != existing {
 		t.Fatalf("available indexes = %#v, want baseline index only once", indexes)
 	}

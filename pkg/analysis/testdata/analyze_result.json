@@ -40,7 +40,11 @@
         {
           "type": "REWRITE",
           "summary": "List the required columns explicitly.",
-          "reason": "A narrower projection makes the query contract explicit."
+          "reason": "A narrower projection makes the query contract explicit.",
+          "target": {
+            "schema": "public",
+            "relation": "accounts"
+          }
         }
       ]
     }
@@ -62,7 +66,10 @@
     ]
   },
   "tables_analyzed": [
-    "public.accounts"
+    {
+      "schema": "public",
+      "relation": "accounts"
+    }
   ],
   "warnings": [
     {

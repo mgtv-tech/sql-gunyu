@@ -31,6 +31,9 @@ components:
         sql:
           type: string
           description: Original SQL supplied by the caller.
+        database:
+          type: string
+          description: Frozen request default database.
         explainRowHeaders:
           type: array
           nullable: true
@@ -141,11 +144,26 @@ components:
       maximum: 4
       description: 0=NORMAL, 1=NOTICE, 2=WARN, 3=ERROR, 4=PANIC.
 
+    RelationRef:
+      type: object
+      required: [table]
+      properties:
+        database:
+          type: string
+        table:
+          type: string
+
     OptimizeResult:
       type: object
       description: Complete connected or static SQL analysis result.
-      required: [sql, issues, tables_analyzed]
+      required: [sql, status, issues, tables_analyzed]
       properties:
+        database:
+          type: string
+          description: Frozen request default database; individual relations may use another explicit database.
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL, UNSUPPORTED]
         sql:
           type: string
           description: Original SQL supplied by the caller.
@@ -162,7 +180,28 @@ components:
           type: array
           nullable: true
           items:
-            type: string
+            $ref: "#/components/schemas/RelationRef"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/OptimizerDiagnostic"
+        unsupported:
+          type: array
+          items:
+            $ref: "#/components/schemas/OptimizerDiagnostic"
+
+    OptimizerDiagnostic:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        database:
+          type: string
+        table:
+          type: string
 
     Issue:
       type: object
@@ -195,6 +234,8 @@ components:
         clause:
           type: string
           example: WHERE
+        database:
+          type: string
         table:
           type: string
         table_alias:
@@ -282,6 +323,8 @@ components:
           type: string
         issue_id:
           type: string
+        database:
+          type: string
         table:
           type: string
         message:
@@ -352,6 +395,20 @@ components:
       properties:
         table:
           type: string
+        database:
+          type: string
+        physical_table:
+          type: string
+        alias:
+          type: string
+        query_block_id:
+          type: integer
+          format: int32
+        plan_path:
+          type: string
+        binding_status:
+          type: string
+          enum: [MAPPED, MISSING, AMBIGUOUS, UNMAPPED]
         access_method:
           type: string
           example: range
@@ -462,6 +519,7 @@ components:
         - EVALUATED_BASELINE_BEST
         - NOT_EVALUABLE_NO_CANDIDATE
         - NOT_EVALUABLE_UNSUPPORTED_SQL
+        - NOT_EVALUABLE_RELATION_AMBIGUOUS
         - NOT_EVALUABLE_STATS
 
     WhatIfCandidateIndex:
@@ -469,6 +527,8 @@ components:
       required: [table, name, columns]
       properties:
         suggestion_id:
+          type: string
+        database:
           type: string
         table:
           type: string
@@ -667,6 +727,8 @@ components:
       type: object
       required: [table, source]
       properties:
+        database:
+          type: string
         table:
           type: string
         source:
@@ -726,9 +788,18 @@ components:
         version:
           type: string
 
+    AnalysisRelationRef:
+      type: object
+      required: [relation]
+      properties:
+        schema:
+          type: string
+        relation:
+          type: string
+
     AnalysisAnalyzeResult:
       type: object
-      description: Engine-neutral PostgreSQL Analyze/AnalyzeStatic summary. Engine internals are intentionally excluded.
+      description: Engine-neutral Analyze/AnalyzeStatic summary. Engine internals are intentionally excluded.
       required: [sql, engine, profile, status]
       properties:
         sql:
@@ -736,6 +807,8 @@ components:
         engine:
           $ref: "#/components/schemas/AnalysisEngine"
         engine_version:
+          type: string
+        database:
           type: string
         profile:
           $ref: "#/components/schemas/AnalysisVersionProfile"
@@ -756,7 +829,7 @@ components:
         tables_analyzed:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/AnalysisRelationRef"
         warnings:
           type: array
           items:
@@ -776,6 +849,8 @@ components:
         engine:
           $ref: "#/components/schemas/AnalysisEngine"
         engine_version:
+          type: string
+        database:
           type: string
         profile:
           $ref: "#/components/schemas/AnalysisVersionProfile"
@@ -838,7 +913,7 @@ components:
       properties:
         code:
           type: string
-          enum: [COST_ESTIMATE_ONLY, NOT_EVALUABLE_STATS, NOT_EVALUABLE_PLAN, NOT_EVALUABLE_OVERFLOW, UNKNOWN_AST_NODE, UNKNOWN_PLAN_NODE, PLANNING_CONTEXT_MISMATCH, PROVIDER_FALLBACK, UNSAFE_RECOMMENDATION, STATISTICS_MISSING, STATISTICS_TARGET_DISABLED, STATISTICS_STALE, PARTITION_STATISTICS_STALE, EXTENDED_STATISTICS_MISSING]
+          enum: [COST_ESTIMATE_ONLY, NOT_EVALUABLE_STATS, NOT_EVALUABLE_PLAN, NOT_EVALUABLE_OVERFLOW, UNKNOWN_AST_NODE, UNKNOWN_PLAN_NODE, PLANNING_CONTEXT_MISMATCH, PROVIDER_FALLBACK, UNSAFE_RECOMMENDATION, METADATA_UNAVAILABLE, STATISTICS_MISSING, STATISTICS_TARGET_DISABLED, STATISTICS_STALE, PARTITION_STATISTICS_STALE, EXTENDED_STATISTICS_MISSING]
         stage:
           type: string
           enum: [PROFILE, PARSE, BIND, METADATA, EXPLAIN, RULE, COST, PROVIDER]
@@ -889,6 +964,8 @@ components:
           type: string
         reason:
           type: string
+        target:
+          $ref: "#/components/schemas/AnalysisRelationRef"
         action:
           $ref: "#/components/schemas/AnalysisAction"
 
@@ -979,7 +1056,7 @@ components:
           $ref: "#/components/schemas/AnalysisEngine"
         provider:
           type: string
-          enum: [SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
+          enum: [SQL_GUNYU_MYSQL_INTERNAL, SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
         profile:
           type: string
         server_version:
@@ -1065,7 +1142,7 @@ components:
           enum: [WHOLE_QUERY, ACCESS_PATH]
         provider:
           type: string
-          enum: [SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
+          enum: [SQL_GUNYU_MYSQL_INTERNAL, SQL_GUNYU_POSTGRESQL_INTERNAL, POSTGRESQL_NATIVE_HYPOPG]
         model_identity:
           $ref: "#/components/schemas/AnalysisCostModelIdentity"
         baseline:

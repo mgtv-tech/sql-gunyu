@@ -24,10 +24,10 @@ func (r *SortGroupRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 		if ctx.IsEnabled("sort_group.filesort") {
-			result.Issues = append(result.Issues, r.checkFilesort(ctx, pt, i)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkFilesort(ctx, pt, i), pt)...)
 		}
 		if ctx.IsEnabled("sort_group.temp_table") {
-			result.Issues = append(result.Issues, r.checkTempTable(ctx, pt, i)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkTempTable(ctx, pt, i), pt)...)
 		}
 	}
 

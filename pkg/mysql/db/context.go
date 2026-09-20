@@ -11,6 +11,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
@@ -24,11 +25,13 @@ type DBContext struct {
 	catalog *sqli18n.Catalog
 	db      *gorm.DB
 
-	schemaCache *collections.Map[string, *schemaCachedInfo]
-	sysVarCache *collections.Map[string, string]
-	kvCache     *collections.Map[string, any]
-	tableCache  *TableInfoLayeredCache
-	Version     util.MySQLVersion
+	schemaCache      *collections.Map[string, *schemaCachedInfo]
+	sysVarCache      *collections.Map[string, string]
+	kvCache          *collections.Map[string, any]
+	tableCache       *TableInfoLayeredCache
+	canonicalizer    relation.Canonicalizer
+	canonicalizerSet bool
+	Version          util.MySQLVersion
 }
 
 func NewDBContext(ctx context.Context, db *gorm.DB) *DBContext {
@@ -36,15 +39,60 @@ func NewDBContext(ctx context.Context, db *gorm.DB) *DBContext {
 }
 
 func NewDBContextWithTableCache(ctx context.Context, db *gorm.DB, tableCache *TableInfoLayeredCache) *DBContext {
-	return &DBContext{
-		Context:     ctx,
-		db:          db,
-		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
-		sysVarCache: collections.NewMap[string, string](),
-		kvCache:     collections.NewMap[string, any](),
-		tableCache:  tableCache,
-		Version:     *GetMySQLVersion(ctx, db),
+	canonicalizer := relation.MustCanonicalizer(1)
+	if tableCache != nil {
+		canonicalizer = tableCache.Canonicalizer()
 	}
+	return NewDBContextForRequest(ctx, db, "", canonicalizer, tableCache)
+}
+
+// NewDBContextForRequest constructs a request-local context around a pinned
+// GORM connection, request default database, and frozen relation canonicalizer.
+// When a shared cache is provided, its frozen canonicalizer is authoritative so
+// local and shared lookup identities cannot diverge.
+func NewDBContextForRequest(
+	ctx context.Context,
+	pinnedDB *gorm.DB,
+	requestDefault string,
+	canonicalizer relation.Canonicalizer,
+	tableCache *TableInfoLayeredCache,
+) *DBContext {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if tableCache != nil {
+		canonicalizer = tableCache.Canonicalizer()
+	}
+	version := GetMySQLVersion(ctx, pinnedDB)
+	var resolved util.MySQLVersion
+	if version != nil {
+		resolved = *version
+	}
+	return &DBContext{
+		Context:          ctx,
+		Schema:           requestDefault,
+		db:               pinnedDB,
+		schemaCache:      collections.NewMap[string, *schemaCachedInfo](),
+		sysVarCache:      collections.NewMap[string, string](),
+		kvCache:          collections.NewMap[string, any](),
+		tableCache:       tableCache,
+		canonicalizer:    canonicalizer,
+		canonicalizerSet: true,
+		Version:          resolved,
+	}
+}
+
+// Canonicalizer returns the frozen relation canonicalizer used by this request.
+func (ctx *DBContext) Canonicalizer() relation.Canonicalizer {
+	if ctx == nil || !ctx.canonicalizerSet {
+		return relation.MustCanonicalizer(1)
+	}
+	return ctx.canonicalizer
+}
+
+// RelationKey returns the request's canonical lookup identity for a table.
+func (ctx *DBContext) RelationKey(schemaName, tableName string) relation.Key {
+	return ctx.Canonicalizer().Key(schemaName, tableName)
 }
 
 // InvalidateTableInfo removes cached metadata, statistics, and samples for one
@@ -61,24 +109,41 @@ func (ctx *DBContext) InvalidateTableInfo(schemaName, tableName string) {
 	if schemaName == "" || tableName == "" {
 		return
 	}
+	ctx.InvalidateTableInfoByKey(ctx.RelationKey(schemaName, tableName))
+}
+
+// InvalidateTableInfoByKey removes request-local and shared entries for one
+// canonical physical relation.
+func (ctx *DBContext) InvalidateTableInfoByKey(key relation.Key) {
+	if ctx == nil || key.Empty() {
+		return
+	}
 	if ctx.schemaCache != nil {
-		for _, schemaKey := range ctx.schemaCache.Keys() {
-			if !strings.EqualFold(schemaKey, schemaName) {
-				continue
-			}
-			schema := ctx.schemaCache.Get(schemaKey)
-			if schema == nil || schema.tables == nil {
-				continue
-			}
-			for _, tableKey := range schema.tables.Keys() {
-				if strings.EqualFold(tableKey, tableName) {
-					schema.tables.Delete(tableKey)
+		if schema := ctx.schemaCache.Get(key.Database); schema != nil && schema.tables != nil {
+			schema.tables.Delete(key.Table)
+		}
+
+		// Preserve compatibility for contexts assembled directly instead of via
+		// a constructor, whose maps may still contain display-form keys.
+		if !ctx.canonicalizerSet {
+			for _, schemaKey := range ctx.schemaCache.Keys() {
+				if !strings.EqualFold(schemaKey, key.Database) {
+					continue
+				}
+				schema := ctx.schemaCache.Get(schemaKey)
+				if schema == nil || schema.tables == nil {
+					continue
+				}
+				for _, tableKey := range schema.tables.Keys() {
+					if strings.EqualFold(tableKey, key.Table) {
+						schema.tables.Delete(tableKey)
+					}
 				}
 			}
 		}
 	}
 	if ctx.tableCache != nil {
-		ctx.tableCache.InvalidateTableAll(schemaName, tableName)
+		ctx.tableCache.InvalidateRelation(key)
 	}
 }
 
@@ -104,25 +169,24 @@ const (
 )
 
 func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, error) {
-	scm := ctx.schemaCache.Get(schemaName)
+	key := ctx.RelationKey(schemaName, tableName)
+	scm := ctx.schemaCache.Get(key.Database)
 	if scm != nil {
-		info := scm.tables.Get(tableName)
-		if info != nil {
-			if info.updated.Add(time.Hour).After(time.Now()) {
-				return info.info.Meta, nil
-			}
+		info := scm.tables.Get(key.Table)
+		if info != nil && info.info != nil && info.updated.Add(time.Hour).After(time.Now()) {
+			return info.info.Meta, nil
 		}
 	}
 	if scm == nil {
-		schemeMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
+		schemaMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
 		if err != nil {
 			return nil, err
 		}
 		scm = &schemaCachedInfo{
-			meta:   schemeMeta,
+			meta:   schemaMeta,
 			tables: collections.NewMap[string, *tableCachedInfo](),
 		}
-		ctx.schemaCache.Set(schemaName, scm)
+		ctx.schemaCache.Set(key.Database, scm)
 	}
 
 	meta, err := GetTableMeta(ctx.Context, ctx.db, schemaName, tableName)
@@ -130,7 +194,7 @@ func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, er
 		return nil, err
 	}
 
-	scm.tables.Set(tableName, &tableCachedInfo{
+	scm.tables.Set(key.Table, &tableCachedInfo{
 		info: &TableInfo{
 			Meta: meta,
 		},
@@ -159,102 +223,99 @@ func (ctx *DBContext) GetTableInfoWithSamples(schemaName, tableName string) (*Ta
 }
 
 func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInfoDetail) (*TableInfo, error) {
-	scm := ctx.schemaCache.Get(schemaName)
+	key := ctx.RelationKey(schemaName, tableName)
+	scm := ctx.schemaCache.Get(key.Database)
 	var baseHint *TableInfo
 	if scm != nil {
-		info := scm.tables.Get(tableName)
-		if info != nil {
-			if info.updated.Add(time.Hour).After(time.Now()) && info.info != nil {
-				if tableInfoSatisfiesDetail(info.info, detail) {
-					if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
-						if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil &&
-							cached.Stats != nil && len(cached.Stats.PageSamples) > 0 {
-							info.info = cached
-							info.updated = time.Now()
-							return cached, nil
-						}
-					}
-					return info.info, nil
-				}
-
-				baseHint = info.info
-				if ctx.tableCache != nil {
-					if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
+		info := scm.tables.Get(key.Table)
+		if info != nil && info.updated.Add(time.Hour).After(time.Now()) && info.info != nil {
+			if tableInfoSatisfiesDetail(info.info, detail) {
+				if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
+					if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil &&
+						cached.Stats != nil && len(cached.Stats.PageSamples) > 0 {
 						info.info = cached
 						info.updated = time.Now()
-						if tableInfoSatisfiesDetail(cached, detail) {
-							return cached, nil
-						}
-						baseHint = cached
+						return cached, nil
 					}
 				}
+				return info.info, nil
+			}
+
+			baseHint = info.info
+			if ctx.tableCache != nil {
+				if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil {
+					info.info = cached
+					info.updated = time.Now()
+					if tableInfoSatisfiesDetail(cached, detail) {
+						return cached, nil
+					}
+					baseHint = cached
+				}
+			}
+		}
+	}
+
+	if ctx.tableCache != nil {
+		if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil {
+			if tableInfoSatisfiesDetail(cached, detail) {
+				if scm != nil {
+					scm.tables.Set(key.Table, &tableCachedInfo{info: cached, updated: time.Now()})
+				}
+				return cached, nil
+			}
+			baseHint = cached
+			if scm != nil {
+				scm.tables.Set(key.Table, &tableCachedInfo{info: baseHint, updated: time.Now()})
 			}
 		}
 	}
 
 	if scm == nil {
-		schemeMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
+		schemaMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
 		if err != nil {
 			return nil, err
 		}
 		scm = &schemaCachedInfo{
-			meta:   schemeMeta,
+			meta:   schemaMeta,
 			tables: collections.NewMap[string, *tableCachedInfo](),
 		}
-		ctx.schemaCache.Set(schemaName, scm)
+		ctx.schemaCache.Set(key.Database, scm)
 	}
 
-	if ctx.tableCache != nil {
-		if cached, ok := ctx.tableCache.GetTableInfo(schemaName, tableName); ok && cached != nil {
-			if tableInfoSatisfiesDetail(cached, detail) {
-				scm.tables.Set(tableName, &tableCachedInfo{
-					info:    cached,
-					updated: time.Now(),
-				})
-				return cached, nil
-			}
-			baseHint = cached
-			scm.tables.Set(tableName, &tableCachedInfo{
-				info:    baseHint,
-				updated: time.Now(),
-			})
-		}
+	if baseHint != nil {
+		scm.tables.Set(key.Table, &tableCachedInfo{info: baseHint, updated: time.Now()})
 	}
 
-	if detail != tableInfoDetailBase && tableInfoHasBaseMetadata(baseHint) {
-		ti, err := CollectTableStatsByTableMetaWithHistogramConfig(
-			ctx.Context, ctx.db, baseHint, ctx.Version, SamplingMethodRandom, nil,
-		)
-		if err == nil && ti != nil {
-			if ctx.tableCache != nil {
-				ctx.tableCache.SetTableInfo(schemaName, tableName, ti)
+	loader := func() (*TableInfo, error) {
+		if detail != tableInfoDetailBase && tableInfoHasBaseMetadata(baseHint) {
+			ti, err := CollectTableStatsByTableMetaWithHistogramConfig(
+				ctx.Context, ctx.db, baseHint, ctx.Version, SamplingMethodRandom, nil,
+			)
+			if err == nil && ti != nil {
+				return ti, nil
 			}
-			scm.tables.Set(tableName, &tableCachedInfo{
-				info:    ti,
-				updated: time.Now(),
-			})
-			return ti, nil
 		}
+
+		if detail == tableInfoDetailBase {
+			return CollectTableInfoWithoutStats(ctx.Context, ctx.db, schemaName, tableName)
+		}
+		return CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
 	}
 
 	var (
 		ti  *TableInfo
 		err error
 	)
-	if detail == tableInfoDetailBase {
-		ti, err = CollectTableInfoWithoutStats(ctx.Context, ctx.db, schemaName, tableName)
+	if ctx.tableCache != nil {
+		ti, err = ctx.tableCache.loadTableInfo(ctx.Context, key, detail, loader)
 	} else {
-		ti, err = CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
+		ti, err = loader()
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	if ctx.tableCache != nil {
-		ctx.tableCache.SetTableInfo(schemaName, tableName, ti)
-	}
-
-	scm.tables.Set(tableName, &tableCachedInfo{
+	scm.tables.Set(key.Table, &tableCachedInfo{
 		info:    ti,
 		updated: time.Now(),
 	})
@@ -357,13 +418,18 @@ const (
 	SysVarInnoDBBufferPoolSize = "innodb_buffer_pool_size"
 )
 
+// LowerCaseTableNamesMode returns the server's lower_case_table_names mode.
+func (ac *DBContext) LowerCaseTableNamesMode() (relation.CaseMode, error) {
+	return GetLowerCaseTableNamesMode(ac.Context, ac.db)
+}
+
 func (ac *DBContext) LowerCaseTableName() bool {
-	lowerCaseTableNames, err := GetSystemVariable(ac.Context, ac.db, sysVarLowerCaseTableNames)
+	mode, err := ac.LowerCaseTableNamesMode()
 	if err != nil {
 		slog.Error("get system variable failed", "err", err)
-		lowerCaseTableNames = "0"
+		return false
 	}
-	return lowerCaseTableNames != "0"
+	return mode != relation.CaseSensitive
 }
 
 func (ac *DBContext) GetSystemVariable(key string) (string, error) {

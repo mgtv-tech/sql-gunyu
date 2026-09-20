@@ -24,6 +24,7 @@ func TestSanitizeIndexColumns(t *testing.T) {
 func TestSimpleIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
 	}
 	issue := &Issue{
@@ -41,7 +42,7 @@ func TestSimpleIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	}
 
 	gotSQL := sugs[0].Actions[0].SQL
-	wantSQL := "CREATE INDEX idx_logs_log_text_created_at ON logs (log_text, created_at)"
+	wantSQL := "CREATE INDEX `idx_logs_log_text_created_at` ON `test`.`logs` (`log_text`, `created_at`)"
 	if gotSQL != wantSQL {
 		t.Fatalf("action SQL = %q, want %q", gotSQL, wantSQL)
 	}
@@ -79,10 +80,22 @@ func TestBuildIndexBasisLocalizesEvidence(t *testing.T) {
 }
 
 func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
+	tableInfo := &db.TableInfo{
+		Meta: &db.TableMeta{
+			Schema: testRelationDatabase(),
+			Name:   "logs",
+			Columns: []*db.TableColumnMeta{
+				{Name: "log_text", NameL: "log_text"},
+				{Name: "created_at", NameL: "created_at"},
+			},
+		},
+	}
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language: "en",
-			Config:   DefaultOptimizeConfig(),
+			Language:   "en",
+			Schema:     testRelationDatabase(),
+			Config:     DefaultOptimizeConfig(),
+			TableInfos: keyedTableInfos(map[string]*db.TableInfo{"logs": tableInfo}),
 		},
 	}
 	candidate := &candidateIndex{
@@ -90,7 +103,7 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 		joinCols:    "log_text,log_text,created_at,created_at",
 	}
 
-	sug := buildIndexSuggestion(ctx, "logs", candidate, nil, &db.TableInfo{})
+	sug := buildIndexSuggestion(ctx, "logs", candidate, nil, tableInfo)
 	if sug == nil {
 		t.Fatal("expected suggestion not nil")
 	}
@@ -99,7 +112,7 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	}
 
 	gotSQL := sug.Actions[0].SQL
-	wantSQL := "CREATE INDEX idx_logs_log_text_created_at ON logs (log_text, created_at)"
+	wantSQL := "CREATE INDEX `idx_logs_log_text_created_at` ON `test`.`logs` (`log_text`, `created_at`)"
 	if gotSQL != wantSQL {
 		t.Fatalf("action SQL = %q, want %q", gotSQL, wantSQL)
 	}
@@ -143,6 +156,7 @@ func TestCandidateIndexesForConjunct_EnumeratesRangeLeadingAlternatives(t *testi
 			})
 			pt := explain.NewVirtualTable(parser.NewCIStr("order_items"), explain.VTablePhysical, nil)
 			pt.RealName = parser.NewCIStr("order_items")
+			pt.Schema = parser.NewCIStr(testRelationDatabase())
 			pt.AllColumns.Add("sku")
 			pt.AllColumns.Add("qty")
 			pt.AllColumns.Add("price")
@@ -197,7 +211,7 @@ func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
 		t.Fatalf("parse SQL: %v", err)
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
-	pt, err := explain.NewVirtualTableBuilder().WithColumnProvider(indexSuggestionColumnProvider{
+	pt, err := explain.NewVirtualTableBuilder().WithDefaultDatabase(testRelationDatabase()).WithColumnProvider(indexSuggestionColumnProvider{
 		"order_items": {"id", "order_id", "sku", "qty", "price", "created_at"},
 	}).BuildVirtualTable(stmt)
 	if err != nil {
@@ -213,8 +227,9 @@ func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
 	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
 		SQL:        sql,
 		Stmt:       stmt,
+		Schema:     testRelationDatabase(),
 		VTable:     pt,
-		TableInfos: map[string]*db.TableInfo{"order_items": tableInfo},
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{"order_items": tableInfo}),
 		Language:   "en",
 		Config:     DefaultOptimizeConfig(),
 	}}
@@ -277,6 +292,7 @@ func TestJoinRuleCheckJoinIndex_DedupIssueColumns(t *testing.T) {
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -296,12 +312,13 @@ func TestJoinRuleCheckJoinIndex_DedupIssueColumns(t *testing.T) {
 
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
@@ -320,6 +337,7 @@ func TestJoinRuleCheckJoinIndex_DedupSameColumnsAcrossJoinIDs(t *testing.T) {
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -345,12 +363,13 @@ func TestJoinRuleCheckJoinIndex_DedupSameColumnsAcrossJoinIDs(t *testing.T) {
 
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
@@ -368,6 +387,7 @@ func TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered(t *testing.T) {
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -401,12 +421,13 @@ func TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered(t *testing.T) {
 
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
@@ -431,6 +452,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -451,8 +473,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing
 	idxA := newTableIndexInfo("idx_a", "logs", "a")
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxA},
 				ColIndexes: map[string][]*db.TableIndexInfo{
@@ -460,7 +483,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing
 				},
 				CompositeIndexCols: map[string][]*db.TableIndexInfo{},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
@@ -476,6 +499,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossInd
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -498,8 +522,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossInd
 	idxBC := newTableIndexInfo("idx_b_c", "logs", "b", "c")
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxAB, idxBC},
 				ColIndexes: map[string][]*db.TableIndexInfo{
@@ -513,7 +538,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossInd
 					"c": {idxBC},
 				},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
@@ -526,6 +551,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentO
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
+	pt.Schema = parser.NewCIStr(testRelationDatabase())
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
 		RowsExaminedPerScan: 1000,
@@ -546,8 +572,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentO
 	idxBA := newTableIndexInfo("idx_b_a", "logs", "b", "a")
 	ctx := &AnalyzeContext{
 		Language: "en",
+		Schema:   testRelationDatabase(),
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxBA},
 				ColIndexes: map[string][]*db.TableIndexInfo{
@@ -559,7 +586,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentO
 					"b": {idxBA},
 				},
 			},
-		},
+		}),
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)

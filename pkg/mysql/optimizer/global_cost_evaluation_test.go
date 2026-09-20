@@ -299,8 +299,8 @@ func TestInternalWhatIfVersionedPlanCacheInvalidatesOnDesignStatsAndOptions(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	first, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || first == nil || !first.Valid {
 		t.Fatalf("first=%#v err=%v", first, err)
@@ -328,7 +328,7 @@ func TestInternalWhatIfVersionedPlanCacheInvalidatesOnDesignStatsAndOptions(t *t
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	if _, err = backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions()); err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +368,8 @@ func TestInternalWhatIfReusesVersionedAccessPathAndCardinalityCaches(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	if _, err = backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions()); err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestInternalWhatIfReusesVersionedAccessPathAndCardinalityCaches(t *testing.
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	if _, err = backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions()); err != nil {
 		t.Fatal(err)
 	}

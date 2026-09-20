@@ -261,7 +261,7 @@ func (b *InternalWhatIfBackend) correlatedExistsCoveringScan(table *LogicalTable
 	if !ok {
 		return nil, 0, nil
 	}
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	info := b.tableInfoForLogical(table)
 	if info == nil || info.GetTableRows() <= 0 {
 		return nil, 0, nil
 	}
@@ -291,9 +291,9 @@ func (b *InternalWhatIfBackend) correlatedExistsCoveringScan(table *LogicalTable
 	return &PlanNode{
 		Operator: PlanIndexScan, RunCost: best.TotalCost, TotalCost: best.TotalCost,
 		OutputRows: rows, CostRows: rows, RowsExamined: best.RowsExaminedPerScan,
-		UsedIndexes: []IndexRef{{Table: table.RealName, Name: bestIndex.Name}},
+		UsedIndexes: []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: bestIndex.Name}},
 		Details: map[string]any{
-			"table": table.RealName, "alias": table.Alias, "access_method": "index",
+			"database": table.Relation.Database, "table": table.RealName, "alias": table.Alias, "access_method": "index",
 			"index_used": bestIndex.Name, "nested_exists_driving_scan": true,
 		},
 		Pipeline: true,
@@ -425,7 +425,7 @@ func (b *InternalWhatIfBackend) applyNotInNullSemantics(plan *PlanNode, subquery
 		return false, false
 	}
 	table := subquery.Query.Tables[subquery.OutputTableID]
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	info := b.tableInfoForLogical(table)
 	if info == nil || subqueryOutputRejectsNull(subquery) {
 		return false, false
 	}
@@ -479,7 +479,7 @@ func (b *InternalWhatIfBackend) correlatedSubqueryLocalRows(subquery *LogicalSub
 		return 1
 	}
 	table := subquery.Query.Tables[0]
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	info := b.tableInfoForLogical(table)
 	if info == nil || info.GetTableRows() <= 0 {
 		return 1
 	}
@@ -579,7 +579,7 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 		return nil
 	}
 
-	info := b.tableInfoFor(innerTable.RealName, innerTable.Alias)
+	info := b.tableInfoForLogical(innerTable)
 	if info == nil || info.GetTableRows() <= 0 {
 		return nil
 	}
@@ -611,15 +611,18 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 			{
 				Operator: PlanIndexScan, TotalCost: looseScanCost, RunCost: looseScanCost,
 				OutputRows: distinctRows, CostRows: distinctRows, RowsExamined: tableRows,
-				UsedIndexes: []IndexRef{{Table: innerTable.RealName, Name: innerIndex.Name}},
-				Details: map[string]any{"table": innerTable.RealName, "alias": innerTable.Alias,
+				UsedIndexes: []IndexRef{{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name}},
+				Details: map[string]any{"database": innerTable.Relation.Database, "table": innerTable.RealName, "alias": innerTable.Alias,
 					"index_used": innerIndex.Name, "access_method": "index", "loosescan": true}, Pipeline: true,
 			},
 		},
 		StartupCost: startup, RunCost: math.Max(total-startup, 0), TotalCost: total,
 		OutputRows: outer.OutputRows, CostRows: distinctRows,
 		RowsExamined: clampRows(float64(tableRows) + float64(distinctRows)),
-		UsedIndexes:  []IndexRef{{Table: innerTable.RealName, Name: innerIndex.Name}, {Table: outerTable.RealName, Name: outerIndex.Name}},
+		UsedIndexes: []IndexRef{
+			{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name},
+			{Relation: outerTable.Relation, Table: outerTable.RealName, Name: outerIndex.Name},
+		},
 		Details: map[string]any{
 			"location": subquery.Location, "strategy": "LOOSE_SCAN",
 			"distinct_rows": distinctRows, "groups_examined": groupRows, "outer_lookup_index": outerIndex.Name,
@@ -716,7 +719,7 @@ func (b *InternalWhatIfBackend) buildMaterializedInLookupPlanWithOptions(query *
 		OutputRows:   outputRows,
 		CostRows:     minInt64(rows, maxInt64(planCostRows(outer), 1)),
 		RowsExamined: clampRows(float64(inner.RowsExamined) + float64(rows)),
-		UsedIndexes:  mergeIndexRefs(inner.UsedIndexes, []IndexRef{{Table: table.RealName, Name: lookupIndex.Name}}),
+		UsedIndexes:  mergeIndexRefs(inner.UsedIndexes, []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: lookupIndex.Name}}),
 		Details: map[string]any{
 			"location": subquery.Location, "strategy": "MATERIALIZATION_EQ_REF",
 			"materialized_rows": rows, "outer_lookup_index": lookupIndex.Name,
@@ -921,9 +924,12 @@ func (b *InternalWhatIfBackend) buildLooseScanSubqueryPlan(outer *PlanNode,
 		TotalCost:    startup + looseRunCost,
 		OutputRows:   clampRows(ndv),
 		RowsExamined: clampRows(ndv),
-		UsedIndexes:  []IndexRef{{Table: table.RealName, Name: selected.Name}},
-		Details:      map[string]any{"table": table.RealName, "alias": table.Alias, "index_used": selected.Name, "strategy": "LOOSE_SCAN"},
-		Pipeline:     true,
+		UsedIndexes:  []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: selected.Name}},
+		Details: map[string]any{
+			"database": table.Relation.Database, "table": table.RealName, "alias": table.Alias,
+			"index_used": selected.Name, "strategy": "LOOSE_SCAN",
+		},
+		Pipeline: true,
 	}
 	probeCost := float64(outer.OutputRows) * model.KeyCompareCost
 	total := outer.TotalCost + loose.TotalCost + probeCost

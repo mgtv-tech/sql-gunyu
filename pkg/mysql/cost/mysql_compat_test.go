@@ -7,6 +7,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestMySQL8026IndexAccessCostRegression(t *testing.T) {
@@ -238,8 +239,8 @@ func TestClassicSingleTableChoosesAccessBeforeWindowCost(t *testing.T) {
 	if selected != index {
 		t.Fatalf("selected access path=%#v, want cheaper index leaf", selected)
 	}
-	selectedRoot := backend.applyWindowOperators(query, selected.PlanNode("orders", "orders"), &PhysicalDesign{})
-	scanRoot := backend.applyWindowOperators(query, scan.PlanNode("orders", "orders"), &PhysicalDesign{})
+	selectedRoot := backend.applyWindowOperators(query, selected.PlanNode(tableKey("orders"), "orders", "orders"), &PhysicalDesign{})
+	scanRoot := backend.applyWindowOperators(query, scan.PlanNode(tableKey("orders"), "orders", "orders"), &PhysicalDesign{})
 	if selectedRoot.TotalCost <= scanRoot.TotalCost {
 		t.Fatalf("test setup requires window-wrapped index cost %.2f > scan cost %.2f", selectedRoot.TotalCost, scanRoot.TotalCost)
 	}
@@ -265,12 +266,12 @@ func TestGroupedInMaterializationKeepsRootQueryCost(t *testing.T) {
 	groupedRoot := explain.NewVirtualTable(parser.NewCIStr("orders"), explain.VTablePhysical, nil)
 	groupedRoot.GroupFields.Add(explain.NewVirtualField(
 		parser.NewColumnName("", "orders", "user_id"), explain.VFieldGroup))
-	query := &LogicalQuery{Root: outerRoot, Tables: []*LogicalTable{{ID: 0, RealName: "users"}}}
+	query := &LogicalQuery{Root: outerRoot, Tables: []*LogicalTable{{ID: 0, RealName: "users", Relation: tableKey("users")}}}
 	subquery := &LogicalSubquery{Location: "WHERE", Query: &LogicalQuery{Root: groupedRoot}}
 	primary := db.NewVirtualIndex("users", "PRIMARY", []string{"id"}, &db.IndexStats{IsPrimary: true, IsUnique: true})
 	primary.Exist = true
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"users": {ExistingIndexes: []*db.VirtualIndex{primary}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {ExistingIndexes: []*db.VirtualIndex{primary}},
 	}}
 	outer := &PlanNode{TotalCost: 5069, StartupCost: 10, RunCost: 5059, OutputRows: 50000, CostRows: 50000, RowsExamined: 50000, Pipeline: true}
 	inner := &PlanNode{TotalCost: 20000, OutputRows: 6000, CostRows: 6000, RowsExamined: 200000}

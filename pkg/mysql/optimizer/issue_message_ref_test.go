@@ -212,9 +212,9 @@ func TestWhereCheckIndexValTypeIssueCarriesMessageRef(t *testing.T) {
 		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
 		Language: "en",
 		Config:   cfg,
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {Meta: meta},
-		},
+		}),
 	}
 
 	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
@@ -253,14 +253,14 @@ func TestInsertAutoIncrementIssueCarriesMessageRef(t *testing.T) {
 		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
 		Language: "en",
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{Name: "users"},
 				Columns: []*db.TableColumnInfo{{
 					Meta: &db.TableColumnMeta{Name: "id", NameL: "id", AutoIncrement: true},
 				}},
 			},
-		},
+		}),
 	}
 
 	issues := (&DMLRule{}).Analyze(ctx).Issues

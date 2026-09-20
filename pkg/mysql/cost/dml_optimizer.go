@@ -10,6 +10,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type DMLKind string
@@ -24,6 +25,7 @@ const (
 type LogicalDML struct {
 	Kind           DMLKind
 	TargetTable    string
+	TargetRelation relation.Key
 	Targets        []LogicalDMLTarget
 	UpdatedColumns []string
 	InsertedRows   int64
@@ -36,6 +38,7 @@ type LogicalDML struct {
 type LogicalDMLTarget struct {
 	TableID        int
 	Table          string
+	Relation       relation.Key
 	Alias          string
 	UpdatedColumns []string
 }
@@ -114,16 +117,18 @@ func buildLogicalDML(stmt parser.StmtNode, root *explain.VirtualTable) (*Logical
 		}
 	}
 	if table != nil {
+		logical.TargetRelation = physicalRelationKey(table)
 		logical.TargetTable = table.GetRealNameL()
 		if logical.TargetTable == "" {
 			logical.TargetTable = table.GetNameL()
 		}
 	}
 	if len(logical.Targets) == 0 && table != nil {
-		logical.Targets = []LogicalDMLTarget{{TableID: 0, Table: logical.TargetTable, Alias: table.GetNameL()}}
+		logical.Targets = []LogicalDMLTarget{{TableID: 0, Table: logical.TargetTable, Relation: logical.TargetRelation, Alias: table.GetNameL()}}
 	}
 	if len(logical.Targets) == 1 {
 		logical.TargetTable = logical.Targets[0].Table
+		logical.TargetRelation = logical.Targets[0].Relation
 		logical.UpdatedColumns = append([]string(nil), logical.Targets[0].UpdatedColumns...)
 	} else if len(logical.Targets) > 1 {
 		names := make([]string, 0, len(logical.Targets))
@@ -136,7 +141,7 @@ func buildLogicalDML(stmt parser.StmtNode, root *explain.VirtualTable) (*Logical
 	if logical.Read != nil {
 		tables = logical.Read.Tables
 	} else if table != nil {
-		tables = []*LogicalTable{{ID: 0, Alias: table.GetNameL(), RealName: logical.TargetTable, Node: table}}
+		tables = []*LogicalTable{{ID: 0, Alias: table.GetNameO(), RealName: logical.TargetTable, Relation: logical.TargetRelation, CaseMode: table.Canonicalizer().Mode(), Node: table}}
 	}
 	return &LogicalQuery{
 		Statement: stmt,
@@ -164,14 +169,15 @@ func updateDMLTargets(stmt *parser.UpdateStmt, tables []*LogicalTable) ([]Logica
 			continue
 		}
 		column := strings.ToLower(assignment.Column.Name.L)
-		tableID, err := resolveDMLTargetTable(assignment.Column.Table.L, column, tables)
+		database := firstNonEmptyCostString(assignment.Column.ResolvedSchema.O, assignment.Column.Schema.O)
+		tableID, err := resolveDMLTargetTable(database, assignment.Column.Table.O, column, tables)
 		if err != nil {
 			return nil, err
 		}
 		target := targets[tableID]
 		if target == nil {
 			table := tables[tableID]
-			target = &LogicalDMLTarget{TableID: tableID, Table: table.RealName, Alias: table.Alias}
+			target = &LogicalDMLTarget{TableID: tableID, Table: table.RealName, Relation: logicalRelationKey(table), Alias: table.Alias}
 			targets[tableID] = target
 		}
 		target.UpdatedColumns = appendUniqueDMLColumn(target.UpdatedColumns, column)
@@ -184,7 +190,7 @@ func deleteDMLTargets(stmt *parser.DeleteStmt, tables []*LogicalTable) ([]Logica
 		if len(tables) != 1 {
 			return nil, fmt.Errorf("single-table DELETE resolved %d relations", len(tables))
 		}
-		return []LogicalDMLTarget{{TableID: 0, Table: tables[0].RealName, Alias: tables[0].Alias}}, nil
+		return []LogicalDMLTarget{{TableID: 0, Table: tables[0].RealName, Relation: logicalRelationKey(tables[0]), Alias: tables[0].Alias}}, nil
 	}
 	if stmt.Tables == nil || len(stmt.Tables.Tables) == 0 {
 		return nil, fmt.Errorf("multi-table DELETE target list is empty")
@@ -194,23 +200,36 @@ func deleteDMLTargets(stmt *parser.DeleteStmt, tables []*LogicalTable) ([]Logica
 		if named == nil {
 			continue
 		}
-		tableID, err := resolveDMLTargetTable(named.Name.L, "", tables)
+		tableID, err := resolveDMLTargetTable(named.Schema.O, named.Name.O, "", tables)
 		if err != nil {
 			return nil, err
 		}
 		table := tables[tableID]
-		targets[tableID] = &LogicalDMLTarget{TableID: tableID, Table: table.RealName, Alias: table.Alias}
+		targets[tableID] = &LogicalDMLTarget{TableID: tableID, Table: table.RealName, Relation: logicalRelationKey(table), Alias: table.Alias}
 	}
 	return orderedDMLTargets(targets)
 }
 
-func resolveDMLTargetTable(name, column string, tables []*LogicalTable) (int, error) {
-	name = strings.ToLower(strings.TrimSpace(name))
+func resolveDMLTargetTable(database, name, column string, tables []*LogicalTable) (int, error) {
+	database = strings.TrimSpace(database)
+	name = strings.TrimSpace(name)
 	if name != "" {
+		matches := make([]int, 0, 1)
 		for _, table := range tables {
-			if strings.EqualFold(name, table.Alias) || strings.EqualFold(name, table.RealName) {
-				return table.ID, nil
+			key := logicalRelationKey(table)
+			caseSensitive := table != nil && table.Node != nil && table.CaseMode == relation.CaseSensitive
+			if database != "" && !dmlIdentifierEqual(database, key.Database, caseSensitive) {
+				continue
 			}
+			if dmlIdentifierEqual(name, table.Alias, caseSensitive) || dmlIdentifierEqual(name, table.RealName, caseSensitive) {
+				matches = appendUniqueInt(matches, table.ID)
+			}
+		}
+		if len(matches) == 1 {
+			return matches[0], nil
+		}
+		if len(matches) > 1 {
+			return 0, fmt.Errorf("DML target table %s is ambiguous", name)
 		}
 		return 0, fmt.Errorf("DML target table %s is not part of the read plan", name)
 	}
@@ -230,6 +249,13 @@ func resolveDMLTargetTable(name, column string, tables []*LogicalTable) (int, er
 	return 0, fmt.Errorf("unqualified DML target column %s is ambiguous", column)
 }
 
+func dmlIdentifierEqual(left, right string, caseSensitive bool) bool {
+	if caseSensitive {
+		return left == right
+	}
+	return strings.EqualFold(left, right)
+}
+
 func orderedDMLTargets(byID map[int]*LogicalDMLTarget) ([]LogicalDMLTarget, error) {
 	if len(byID) == 0 {
 		return nil, fmt.Errorf("DML target table could not be determined")
@@ -247,6 +273,12 @@ func orderedDMLTargets(byID map[int]*LogicalDMLTarget) ([]LogicalDMLTarget, erro
 }
 
 func dmlTableMatchesTarget(table *explain.VirtualTable, target LogicalDMLTarget) bool {
+	if table == nil {
+		return false
+	}
+	if target.Relation.Table != "" {
+		return physicalRelationKey(table) == target.Relation
+	}
 	return strings.EqualFold(table.GetNameL(), target.Alias) || strings.EqualFold(table.GetRealNameL(), target.Table)
 }
 
@@ -265,7 +297,7 @@ func (b *InternalWhatIfBackend) optimizeDML(ctx context.Context, query *LogicalQ
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"DML logical plan is incomplete"}}, nil
 	}
 	for _, target := range query.DML.Targets {
-		info := b.tableInfoFor(target.Table, target.Alias)
+		info := b.tableInfoForRelation(target.Relation, target.Table, target.Alias)
 		if info == nil || !info.HasStats() {
 			return &QueryPlanEstimate{Valid: false, Unsupported: []string{
 				fmt.Sprintf("target table statistics are unavailable for %s", target.Table)}}, nil
@@ -321,16 +353,17 @@ func (b *InternalWhatIfBackend) optimizeDML(ctx context.Context, query *LogicalQ
 	targetDetails := make([]map[string]any, 0, len(query.DML.Targets))
 	for _, target := range query.DML.Targets {
 		rows := affectedByTarget[target.TableID]
-		info := b.tableInfoFor(target.Table, target.Alias)
+		info := b.tableInfoForRelation(target.Relation, target.Table, target.Alias)
 		targetDML := *query.DML
 		targetDML.TargetTable = target.Table
+		targetDML.TargetRelation = target.Relation
 		targetDML.UpdatedColumns = target.UpdatedColumns
 		cost, indexes, checks := b.estimateDMLWriteCost(&targetDML, rows, info, design)
 		writeCost += cost
 		maintained += indexes
 		uniqueChecks += checks
 		targetDetails = append(targetDetails, map[string]any{
-			"table": target.Table, "alias": target.Alias, "affected_rows": rows,
+			"database": target.Relation.Database, "table": target.Table, "alias": target.Alias, "affected_rows": rows,
 			"write_cost": cost, "maintained_indexes": indexes, "unique_checks": checks,
 		})
 	}
@@ -357,7 +390,8 @@ func (b *InternalWhatIfBackend) optimizeDML(ctx context.Context, query *LogicalQ
 		Operator: operator, Children: children, StartupCost: total, TotalCost: total,
 		OutputRows: affectedRows, RowsExamined: rowsExamined, UsedIndexes: used, Pipeline: false,
 		Details: map[string]any{
-			"table": query.DML.TargetTable, "affected_rows": affectedRows, "target_writes": targetDetails,
+			"database": query.DML.TargetRelation.Database,
+			"table":    query.DML.TargetTable, "affected_rows": affectedRows, "target_writes": targetDetails,
 			"read_cost": readCost, "write_cost": writeCost,
 			"maintained_indexes": maintained, "unique_checks": uniqueChecks,
 		},
@@ -388,7 +422,7 @@ func (b *InternalWhatIfBackend) estimateDMLWriteCost(dml *LogicalDML, rows int64
 		updated[strings.ToLower(column)] = true
 	}
 	maintained, uniqueChecks := 0, 0
-	for _, index := range design.AvailableIndexes(dml.TargetTable) {
+	for _, index := range design.AvailableIndexes(dml.TargetRelation) {
 		if index == nil || index.IsPrimary {
 			continue
 		}
@@ -429,9 +463,14 @@ func estimateDMLTargetRows(root *PlanNode, joinRows int64, target LogicalDMLTarg
 		if node == nil || baseRows > 0 {
 			return
 		}
+		database, _ := node.Details["database"].(string)
 		table, _ := node.Details["table"].(string)
 		alias, _ := node.Details["alias"].(string)
-		if (strings.EqualFold(table, target.Table) || strings.EqualFold(alias, target.Alias)) &&
+		relationMatches := target.Relation.Table != "" &&
+			strings.EqualFold(database, target.Relation.Database) && strings.EqualFold(table, target.Relation.Table)
+		legacyTableMatches := target.Relation.Table == "" && strings.EqualFold(table, target.Table)
+		aliasMatches := target.Relation.Table == "" && target.Alias != "" && strings.EqualFold(alias, target.Alias)
+		if (relationMatches || legacyTableMatches || aliasMatches) &&
 			(node.Operator == PlanTableScan || node.Operator == PlanIndexScan || node.Operator == PlanCTEInline) {
 			baseRows = node.OutputRows
 			return

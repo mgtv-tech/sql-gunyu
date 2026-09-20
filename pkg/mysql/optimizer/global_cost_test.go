@@ -8,6 +8,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type globalCostColumnProvider struct {
@@ -19,6 +20,29 @@ func (p globalCostColumnProvider) GetTableColumns(_, table string) []string {
 }
 
 func (p globalCostColumnProvider) GetPrimaryKeyColumns(_, _ string) []string { return nil }
+
+func testRelationDatabase() string { return "test" }
+
+func tableKey(table string) relation.Key {
+	return relation.Key{Database: testRelationDatabase(), Table: table}
+}
+
+func keyedTableInfos(infos map[string]*db.TableInfo) map[relation.Key]*db.TableInfo {
+	if infos == nil {
+		return nil
+	}
+	out := make(map[relation.Key]*db.TableInfo, len(infos))
+	for name, info := range infos {
+		database := testRelationDatabase()
+		if info != nil && info.Meta != nil && info.Meta.Schema != "" {
+			database = info.Meta.Schema
+		} else if info != nil && info.Stats != nil && info.Stats.Database != "" {
+			database = info.Stats.Database
+		}
+		out[relation.Key{Database: database, Table: name}] = info
+	}
+	return out
+}
 
 func buildGlobalCostContext(t *testing.T, sql string, tableInfos map[string]*db.TableInfo) *AnalyzeContext {
 	t.Helper()
@@ -34,15 +58,16 @@ func buildGlobalCostContext(t *testing.T, sql string, tableInfos map[string]*db.
 		"items":     {"id", "order_id"},
 		"logs":      {"id", "user_id", "level"},
 	}}
-	vtable, err := explain.NewVirtualTableBuilder().WithColumnProvider(provider).BuildVirtualTable(stmt)
+	vtable, err := explain.NewVirtualTableBuilder().WithColumnProvider(provider).WithDefaultDatabase(testRelationDatabase()).BuildVirtualTable(stmt)
 	if err != nil {
 		t.Fatalf("build virtual table: %v", err)
 	}
 	return &AnalyzeContext{
 		SQL:        sql,
 		Stmt:       stmt,
+		Schema:     testRelationDatabase(),
 		VTable:     vtable,
-		TableInfos: tableInfos,
+		TableInfos: keyedTableInfos(tableInfos),
 		NativeCost: &cost.QueryCost{
 			TotalCost:           12000,
 			AccessMethod:        cost.AccessMethodTableScan,

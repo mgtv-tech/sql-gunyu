@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "window_reuses_composite_ordering",
   "before": {
-    "plan_digest": "0e65aefb79f7b384",
+    "plan_digest": "4c328ee78d5bfa3a",
     "startup_cost": 20250,
     "total_cost": 20250,
     "output_rows": 100,
@@ -50,6 +50,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "orders",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -58,7 +59,7 @@
     }
   },
   "after": {
-    "plan_digest": "ebde386788366375",
+    "plan_digest": "73dee61ab85719ff",
     "startup_cost": 28.8125,
     "total_cost": 28.8125,
     "output_rows": 100,
@@ -125,6 +126,7 @@
           "details": {
             "access_method": "ref",
             "alias": "orders",
+            "database": "test",
             "index_used": "idx_orders_customer_id_created_at",
             "table": "orders"
           }

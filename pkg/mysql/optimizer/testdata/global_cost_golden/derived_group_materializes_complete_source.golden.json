@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "derived_group_materializes_complete_source",
   "before": {
-    "plan_digest": "f681f4000a2ce91b",
+    "plan_digest": "55f715420454cffd",
     "startup_cost": 0,
     "total_cost": 1000,
     "output_rows": 100,
@@ -94,6 +94,7 @@
                       "details": {
                         "access_method": "ALL",
                         "alias": "orders",
+                        "database": "test",
                         "index_used": "",
                         "table": "orders"
                       }
@@ -108,7 +109,7 @@
     }
   },
   "after": {
-    "plan_digest": "91025b9d4d883394",
+    "plan_digest": "117e60840741ad0a",
     "startup_cost": 0,
     "total_cost": 100,
     "output_rows": 100,
@@ -210,6 +211,7 @@
                   "details": {
                     "access_method": "ref",
                     "alias": "orders",
+                    "database": "test",
                     "index_used": "idx_orders_status_user_id",
                     "table": "orders"
                   }

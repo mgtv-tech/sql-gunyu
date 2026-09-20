@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // PlanOperator identifies a physical operator in an internal query plan.
@@ -74,7 +76,9 @@ type PhysicalProperties struct {
 
 // IndexRef identifies one physical or hypothetical index used by a plan.
 type IndexRef struct {
-	// Table is the normalized physical table name.
+	// Relation is the canonical physical relation owning the index.
+	Relation relation.Key `json:"-"`
+	// Table is the normalized physical table name retained for display compatibility.
 	Table string `json:"table"`
 	// Name is the index name used by the modeled access path.
 	Name string `json:"name"`
@@ -194,6 +198,9 @@ func planDigestText(node *PlanNode) string {
 		return ""
 	}
 	parts := []string{string(node.Operator)}
+	if database, ok := node.Details["database"].(string); ok && database != "" {
+		parts = append(parts, "database="+database)
+	}
 	if table, ok := node.Details["table"].(string); ok && table != "" {
 		parts = append(parts, "table="+table)
 	}
@@ -204,7 +211,11 @@ func planDigestText(node *PlanNode) string {
 		parts = append(parts, "partitions="+strings.Join(partitions, ","))
 	}
 	for _, index := range node.UsedIndexes {
-		parts = append(parts, index.Table+"."+index.Name)
+		key := index.Relation
+		if key.Table == "" {
+			key.Table = index.Table
+		}
+		parts = append(parts, key.Encode()+"."+index.Name)
 	}
 	for _, child := range node.Children {
 		parts = append(parts, "("+planDigestText(child)+")")

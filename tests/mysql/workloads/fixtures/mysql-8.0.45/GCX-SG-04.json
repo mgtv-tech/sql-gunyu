@@ -3602,8 +3602,8 @@
   "expected": {
     "internal_before_cost": 20176.5,
     "internal_after_cost": 20061.670588235294,
-    "before_plan_digest": "62e1327f6ff16687",
-    "after_plan_digest": "118effe197836110",
+    "before_plan_digest": "d6722e22c1ced2cb",
+    "after_plan_digest": "7b86534d094ea5b1",
     "before_output_rows": 300,
     "after_output_rows": 300,
     "internal_used_candidate_indexes": [

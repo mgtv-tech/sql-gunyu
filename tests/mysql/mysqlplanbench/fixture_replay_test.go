@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +16,12 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+)
+
+var updatePlanDigests = flag.Bool(
+	"update-plan-digests",
+	false,
+	"rewrite only expected before/after plan digests in recorded replay fixtures after non-digest gates pass",
 )
 
 func TestCandidateIndexUsageRequiresExactTableAndIndexSet(t *testing.T) {
@@ -188,7 +197,7 @@ func TestReplayFixtureOmitsSamplesAndReplaysDeterministically(t *testing.T) {
 		CandidateIndexes: []benchIndex{{Table: "gc_users", Name: "idx_replay_city", Columns: []string{"city"}}},
 	}
 	infos := map[string]*gunyudb.TableInfo{"gc_users": info}
-	tables, candidates, err := captureReplayInputs(caseDef, infos)
+	tables, candidates, err := captureReplayInputs(caseDef, relationTableInfosFromBare(infos))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +258,7 @@ func TestReplayFixtureExpectationsUseSerializedStatistics(t *testing.T) {
 		SQL:              "SELECT id FROM gc_orders WHERE created_at >= '2024-06-01'",
 		CandidateIndexes: []benchIndex{{Table: "gc_orders", Name: "idx_replay_created", Columns: []string{"created_at"}}},
 	}
-	tables, candidates, err := captureReplayInputs(caseDef, map[string]*gunyudb.TableInfo{"gc_orders": info})
+	tables, candidates, err := captureReplayInputs(caseDef, relationTableInfosFromBare(map[string]*gunyudb.TableInfo{"gc_orders": info}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,6 +293,12 @@ func TestReplayFixtureExpectationsUseSerializedStatistics(t *testing.T) {
 }
 
 func TestRecordedReplayFixtures(t *testing.T) {
+	if *updatePlanDigests {
+		t.Log("-update-plan-digests rewrites only expected before_plan_digest/after_plan_digest after cost/direction/index/output gates pass")
+		t.Cleanup(func() {
+			t.Log("re-run TestRecordedReplayFixtures without -update-plan-digests to review rewritten digests")
+		})
+	}
 	cases, err := loadCases(canonicalWorkloadFile)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +323,19 @@ func TestRecordedReplayFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			report := replayOneFixture(context.Background(), fixture)
-			if len(report.Errors) > 0 {
+			digestErrors, otherErrors := splitReplayDigestErrors(report.Errors)
+			if *updatePlanDigests {
+				if len(otherErrors) > 0 {
+					t.Fatalf("%s: refusing -update-plan-digests while non-digest gates fail: %v", report.CaseID, report.Errors)
+				}
+				if len(digestErrors) > 0 {
+					if err := updateReplayFixturePlanDigests(path, report.Result.InternalBaselineRaw.PlanDigest, report.Result.InternalCandidateRaw.PlanDigest); err != nil {
+						t.Fatalf("%s: update plan digests: %v", report.CaseID, err)
+					}
+					t.Logf("%s: rewrote before_plan_digest=%s after_plan_digest=%s",
+						report.CaseID, report.Result.InternalBaselineRaw.PlanDigest, report.Result.InternalCandidateRaw.PlanDigest)
+				}
+			} else if len(report.Errors) > 0 {
 				t.Fatalf("%s: %v", report.CaseID, report.Errors)
 			}
 			wantCase, ok := wantCases[fixture.Case.ID]
@@ -331,6 +358,102 @@ func TestRecordedReplayFixtures(t *testing.T) {
 			t.Errorf("canonical case %s has no recorded replay fixture", id)
 		}
 	}
+}
+
+func TestRewriteReplayFixturePlanDigestsOnlyChangesDigestFields(t *testing.T) {
+	original := []byte(`{
+  "version": 2,
+  "expected": {
+    "after_output_rows": 50,
+    "after_plan_digest": "old-after",
+    "before_output_rows": 50,
+    "before_plan_digest": "old-before",
+    "direction_match": true,
+    "index_usage_match": true
+  }
+}
+`)
+	got, err := rewriteReplayFixturePlanDigests(original, "new-before", "new-after")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(got, []byte(`"before_plan_digest": "old-before"`)) || bytes.Contains(got, []byte(`"after_plan_digest": "old-after"`)) {
+		t.Fatalf("digest values were not replaced: %s", got)
+	}
+	if !bytes.Contains(got, []byte(`"before_plan_digest": "new-before"`)) || !bytes.Contains(got, []byte(`"after_plan_digest": "new-after"`)) {
+		t.Fatalf("updated digest values missing: %s", got)
+	}
+	if !bytes.Contains(got, []byte(`"version": 2`)) || !bytes.Contains(got, []byte(`"direction_match": true`)) || !bytes.Contains(got, []byte(`"index_usage_match": true`)) {
+		t.Fatalf("non-digest fields changed: %s", got)
+	}
+	strippedOriginal := bytes.ReplaceAll(bytes.ReplaceAll(original, []byte("old-before"), nil), []byte("old-after"), nil)
+	strippedGot := bytes.ReplaceAll(bytes.ReplaceAll(got, []byte("new-before"), nil), []byte("new-after"), nil)
+	if !bytes.Equal(strippedOriginal, strippedGot) {
+		t.Fatalf("rewrite changed fields other than digest values:\noriginal remainder:\n%s\ngot remainder:\n%s", strippedOriginal, strippedGot)
+	}
+
+	if _, err := rewriteReplayFixturePlanDigests([]byte(`{"before_plan_digest":"a"}`), "b", "c"); err == nil {
+		t.Fatal("missing after_plan_digest must be rejected")
+	}
+}
+
+func splitReplayDigestErrors(errors []string) (digestErrors, otherErrors []string) {
+	for _, err := range errors {
+		if isPlanDigestMismatch(err) {
+			digestErrors = append(digestErrors, err)
+			continue
+		}
+		otherErrors = append(otherErrors, err)
+	}
+	return digestErrors, otherErrors
+}
+
+func isPlanDigestMismatch(err string) bool {
+	return strings.Contains(err, "baseline plan digest=") || strings.Contains(err, "candidate plan digest=")
+}
+
+func updateReplayFixturePlanDigests(path, beforeDigest, afterDigest string) error {
+	if strings.TrimSpace(beforeDigest) == "" || strings.TrimSpace(afterDigest) == "" {
+		return fmt.Errorf("refusing to write empty plan digest before=%q after=%q", beforeDigest, afterDigest)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	updated, err := rewriteReplayFixturePlanDigests(data, beforeDigest, afterDigest)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(data, updated) {
+		return nil
+	}
+	return os.WriteFile(path, updated, 0o644)
+}
+
+func rewriteReplayFixturePlanDigests(data []byte, beforeDigest, afterDigest string) ([]byte, error) {
+	updated, err := replaceUniqueJSONStringField(data, "before_plan_digest", beforeDigest)
+	if err != nil {
+		return nil, err
+	}
+	return replaceUniqueJSONStringField(updated, "after_plan_digest", afterDigest)
+}
+
+func replaceUniqueJSONStringField(data []byte, field, value string) ([]byte, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	pattern := regexp.MustCompile(`("` + regexp.QuoteMeta(field) + `"\s*:\s*)"[^"]*"`)
+	count := 0
+	out := pattern.ReplaceAllFunc(data, func(match []byte) []byte {
+		count++
+		parts := pattern.FindSubmatch(match)
+		return append(append([]byte{}, parts[1]...), encoded...)
+	})
+	if count != 1 {
+		return nil, fmt.Errorf("fixture JSON has %d %q fields, want 1", count, field)
+	}
+	return out, nil
 }
 
 func TestCalibratedReplayCostsStayWithinMySQLTolerance(t *testing.T) {

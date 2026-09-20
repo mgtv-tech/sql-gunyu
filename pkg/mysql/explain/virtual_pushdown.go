@@ -579,6 +579,14 @@ func detectBlockFlags(vt *VirtualTable) {
 	for _, child := range vt.Children {
 		detectBlockFlags(child)
 	}
+
+	// 后序遍历阶段：如果当前是 CTERef，再次传播 CTERef 的屏障标志（支持 CTE 嵌套引用 CTE）
+	if vt.Type == VTableCTERef && vt.CTERef != nil {
+		vt.SetBlockFlag(vt.CTERef.BlockPushdown)
+		for _, child := range vt.CTERef.Children {
+			vt.SetBlockFlag(child.BlockPushdown)
+		}
+	}
 	for _, sub := range vt.SelectSubs {
 		detectBlockFlags(sub)
 	}

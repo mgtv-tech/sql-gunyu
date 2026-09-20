@@ -74,9 +74,9 @@ func TestAnalyzeContextResolveCTEColumnToPhysicalFallback(t *testing.T) {
 
 	ctx := &AnalyzeContext{
 		VTable: root,
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": logsInfo,
-		},
+		}),
 	}
 	gotInfo, gotCol := ctx.ResolveCTEColumnToPhysical("ua", "user_id")
 	if gotInfo != logsInfo || gotCol != "id" {
@@ -154,7 +154,7 @@ func TestSubqueryRuleCheckNotInNullWithCTEColumnResolution(t *testing.T) {
 		Config:   DefaultOptimizeConfig(),
 		VTable:   root,
 		CTE:      BuildCTESemantics(root, nil),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Meta: &db.TableMeta{
 					Name: "logs",
@@ -163,7 +163,7 @@ func TestSubqueryRuleCheckNotInNullWithCTEColumnResolution(t *testing.T) {
 					},
 				},
 			},
-		},
+		}),
 	}
 
 	issues := (&SubqueryRule{}).checkNotInNull(ctx)
@@ -200,7 +200,7 @@ func TestSubqueryRuleCheckNotInNullSkipsNonNullableCTEColumn(t *testing.T) {
 		Config:   DefaultOptimizeConfig(),
 		VTable:   root,
 		CTE:      BuildCTESemantics(root, nil),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Meta: &db.TableMeta{
 					Name: "logs",
@@ -209,7 +209,7 @@ func TestSubqueryRuleCheckNotInNullSkipsNonNullableCTEColumn(t *testing.T) {
 					},
 				},
 			},
-		},
+		}),
 	}
 
 	issues := (&SubqueryRule{}).checkNotInNull(ctx)

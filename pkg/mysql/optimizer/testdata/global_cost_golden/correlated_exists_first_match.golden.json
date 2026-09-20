@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "correlated_exists_first_match",
   "before": {
-    "plan_digest": "2596e94560a9f8c9",
+    "plan_digest": "87a406868b68dc5a",
     "startup_cost": 11750,
     "total_cost": 11765.25,
     "output_rows": 100,
@@ -46,6 +46,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -65,6 +66,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "o",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -73,7 +75,7 @@
     }
   },
   "after": {
-    "plan_digest": "253d619fe295dbce",
+    "plan_digest": "5c9fe9f6040aacab",
     "startup_cost": 0.25,
     "total_cost": 360.25,
     "output_rows": 100,
@@ -120,6 +122,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -148,6 +151,7 @@
             "constant_keys": [
               "user_id"
             ],
+            "database": "test",
             "index_used": "idx_orders_user_id",
             "local_predicates_covered": true,
             "matched_prefix": 1,

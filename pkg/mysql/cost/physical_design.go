@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // DesignActionType describes a physical-design change evaluated by the
@@ -19,7 +20,7 @@ const (
 
 // PhysicalDesign is the set of indexes visible to a what-if optimization.
 type PhysicalDesign struct {
-	Tables map[string]*TablePhysicalDesign
+	Tables map[relation.Key]*TablePhysicalDesign
 }
 
 // TablePhysicalDesign contains the baseline and hypothetical indexes for one
@@ -31,17 +32,13 @@ type TablePhysicalDesign struct {
 }
 
 // NewPhysicalDesign builds the current physical design from table metadata.
-func NewPhysicalDesign(tableInfos map[string]*db.TableInfo) *PhysicalDesign {
-	design := &PhysicalDesign{Tables: make(map[string]*TablePhysicalDesign, len(tableInfos))}
-	for name, info := range tableInfos {
+func NewPhysicalDesign(tableInfos map[relation.Key]*db.TableInfo) *PhysicalDesign {
+	design := &PhysicalDesign{Tables: make(map[relation.Key]*TablePhysicalDesign, len(tableInfos))}
+	for key, info := range tableInfos {
 		if info == nil {
 			continue
 		}
-		tableL := strings.ToLower(name)
-		if realName := info.GetTableNameL(); realName != "" {
-			tableL = realName
-		}
-		design.Tables[tableL] = &TablePhysicalDesign{
+		design.Tables[key] = &TablePhysicalDesign{
 			ExistingIndexes: append([]*db.VirtualIndex(nil), info.GetVirtualIndexes()...),
 			RemovedIndexes:  make(map[string]bool),
 		}
@@ -52,11 +49,11 @@ func NewPhysicalDesign(tableInfos map[string]*db.TableInfo) *PhysicalDesign {
 // Clone returns a copy whose per-table slices and removal maps can be changed
 // independently from the original design.
 func (d *PhysicalDesign) Clone() *PhysicalDesign {
-	clone := &PhysicalDesign{Tables: make(map[string]*TablePhysicalDesign)}
+	clone := &PhysicalDesign{Tables: make(map[relation.Key]*TablePhysicalDesign)}
 	if d == nil {
 		return clone
 	}
-	for table, td := range d.Tables {
+	for key, td := range d.Tables {
 		if td == nil {
 			continue
 		}
@@ -64,7 +61,7 @@ func (d *PhysicalDesign) Clone() *PhysicalDesign {
 		for name, value := range td.RemovedIndexes {
 			removed[name] = value
 		}
-		clone.Tables[table] = &TablePhysicalDesign{
+		clone.Tables[key] = &TablePhysicalDesign{
 			ExistingIndexes: append([]*db.VirtualIndex(nil), td.ExistingIndexes...),
 			AddedIndexes:    append([]*db.VirtualIndex(nil), td.AddedIndexes...),
 			RemovedIndexes:  removed,
@@ -77,11 +74,8 @@ func (d *PhysicalDesign) Clone() *PhysicalDesign {
 // optimizer. Baseline indexes retain their name identity for index hints;
 // hypothetical indexes that duplicate an available column definition are
 // removed, and DROP actions are honored.
-func (d *PhysicalDesign) AvailableIndexes(table string) []*db.VirtualIndex {
-	if d == nil {
-		return nil
-	}
-	td := d.Tables[strings.ToLower(table)]
+func (d *PhysicalDesign) AvailableIndexes(key relation.Key) []*db.VirtualIndex {
+	resolvedKey, td := d.tableDesign(key)
 	if td == nil {
 		return nil
 	}
@@ -92,15 +86,15 @@ func (d *PhysicalDesign) AvailableIndexes(table string) []*db.VirtualIndex {
 		if index == nil || td.RemovedIndexes[strings.ToLower(index.Name)] {
 			return
 		}
-		key := indexFingerprint(index)
-		if seen[key] {
+		fingerprint := indexFingerprint(resolvedKey, index)
+		if seen[fingerprint] {
 			return
 		}
-		structure := indexStructureFingerprint(index)
+		structure := indexStructureFingerprint(resolvedKey, index)
 		if hypothetical && seenStructures[structure] {
 			return
 		}
-		seen[key] = true
+		seen[fingerprint] = true
 		seenStructures[structure] = true
 		result = append(result, index)
 	}
@@ -113,55 +107,82 @@ func (d *PhysicalDesign) AvailableIndexes(table string) []*db.VirtualIndex {
 	return result
 }
 
+func (d *PhysicalDesign) tableDesign(key relation.Key) (relation.Key, *TablePhysicalDesign) {
+	if d == nil {
+		return relation.Key{}, nil
+	}
+	if td := d.Tables[key]; td != nil {
+		return key, td
+	}
+	if key.Database != "" || key.Table == "" {
+		return relation.Key{}, nil
+	}
+	var matchedKey relation.Key
+	var match *TablePhysicalDesign
+	matches := 0
+	for candidate, td := range d.Tables {
+		if td == nil || !strings.EqualFold(candidate.Table, key.Table) {
+			continue
+		}
+		matches++
+		matchedKey, match = candidate, td
+		if matches > 1 {
+			return relation.Key{}, nil
+		}
+	}
+	return matchedKey, match
+}
+
 // Fingerprint is stable across map iteration order and is suitable for memo
 // keys used during candidate search.
 func (d *PhysicalDesign) Fingerprint() string {
 	if d == nil {
 		return ""
 	}
-	tables := make([]string, 0, len(d.Tables))
-	for table := range d.Tables {
-		tables = append(tables, table)
+	keys := make([]relation.Key, 0, len(d.Tables))
+	for key := range d.Tables {
+		keys = append(keys, key)
 	}
-	sort.Strings(tables)
-	parts := make([]string, 0, len(tables))
-	for _, table := range tables {
-		indexes := d.AvailableIndexes(table)
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		indexes := d.AvailableIndexes(key)
 		fingerprints := make([]string, 0, len(indexes))
 		for _, index := range indexes {
-			fingerprints = append(fingerprints, indexFingerprint(index))
+			fingerprints = append(fingerprints, indexFingerprint(key, index))
 		}
 		sort.Strings(fingerprints)
-		parts = append(parts, table+":"+strings.Join(fingerprints, ","))
+		parts = append(parts, key.Encode()+":"+strings.Join(fingerprints, ","))
 	}
 	return strings.Join(parts, ";")
 }
 
-func (d *PhysicalDesign) TableFingerprint(table string) string {
-	if d == nil {
-		return ""
+// TableFingerprint returns the stable design identity for one physical relation.
+func (d *PhysicalDesign) TableFingerprint(key relation.Key) string {
+	resolvedKey, td := d.tableDesign(key)
+	if td == nil {
+		return key.Encode() + ":"
 	}
-	table = strings.ToLower(table)
-	indexes := d.AvailableIndexes(table)
+	indexes := d.AvailableIndexes(resolvedKey)
 	fingerprints := make([]string, 0, len(indexes))
 	for _, index := range indexes {
-		fingerprints = append(fingerprints, indexFingerprint(index))
+		fingerprints = append(fingerprints, indexFingerprint(resolvedKey, index))
 	}
 	sort.Strings(fingerprints)
-	return table + ":" + strings.Join(fingerprints, ",")
+	return resolvedKey.Encode() + ":" + strings.Join(fingerprints, ",")
 }
 
-func indexFingerprint(index *db.VirtualIndex) string {
+func indexFingerprint(key relation.Key, index *db.VirtualIndex) string {
 	if index == nil {
 		return ""
 	}
-	return strings.ToLower(index.TableL) + ":" + strings.ToLower(index.Name) +
+	return key.Encode() + ":" + strings.ToLower(index.Name) +
 		"(" + strings.Join(index.ColumnsL, ",") + ")"
 }
 
-func indexStructureFingerprint(index *db.VirtualIndex) string {
+func indexStructureFingerprint(key relation.Key, index *db.VirtualIndex) string {
 	if index == nil {
 		return ""
 	}
-	return strings.ToLower(index.TableL) + "(" + strings.Join(index.ColumnsL, ",") + ")"
+	return key.Encode() + "(" + strings.Join(index.ColumnsL, ",") + ")"
 }

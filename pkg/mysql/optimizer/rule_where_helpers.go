@@ -6,6 +6,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // indexColDTCmpValue compares index column data type with a value expression
@@ -336,24 +337,37 @@ func evalStringFromExpr(expr parser.ExprNode) string {
 
 // getTableInfoForColumn finds the TableInfo for a column expression
 func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.TableInfo {
-	if ctx.TableInfos == nil || col == nil || col.Name == nil {
+	if ctx == nil || ctx.TableInfos == nil || col == nil || col.Name == nil {
 		return nil
 	}
-	tableName := col.Name.Table.L
-	if tableName != "" {
-		return ctx.GetTableInfo(tableName)
-	}
-	// If no table qualifier, try all tables
-	for _, ti := range ctx.TableInfos {
-		if ti.GetColumn(col.Name.Name.L) != nil {
-			return ti
+	database := col.Name.GetSchemaNameL()
+	for _, tableName := range []string{
+		col.Name.GetOriginalTableNameL(),
+		col.Name.GetResolvedPhysicalTableNameL(),
+		col.Name.GetTableNameL(),
+	} {
+		if key, ok := ctx.relationKeyForName(database, tableName); ok {
+			return ctx.TableInfo(key)
 		}
 	}
-	return nil
+
+	// An unqualified column is usable only when exactly one relation contains it.
+	var resolvedKey relation.Key
+	for key, tableInfo := range ctx.TableInfos {
+		if tableInfo == nil || tableInfo.GetColumn(col.Name.Name.L) == nil {
+			continue
+		}
+		if !resolvedKey.Empty() && resolvedKey != key {
+			return nil
+		}
+		resolvedKey = key
+	}
+	return ctx.TableInfo(resolvedKey)
 }
 
 // PhyTableWhere 含有 WHERE 条件的物理表
 type PhyTableWhere struct {
+	DatabaseL  string          // database 名 (lowercase，空表示使用已绑定默认值)
 	TableNameL string          // 物理表名 (lowercase)
 	Where      parser.ExprNode // 该语句的 WHERE 表达式
 }
@@ -372,33 +386,27 @@ type phyTableWhereCollector struct {
 }
 
 func (v *phyTableWhereCollector) Enter(node parser.Node) (parser.Node, bool) {
+	appendRelations := func(from parser.ResultSetNode, where parser.ExprNode) {
+		for _, key := range extractAllRelationKeysFromNode(from) {
+			v.results = append(v.results, PhyTableWhere{
+				DatabaseL:  key.Database,
+				TableNameL: key.Table,
+				Where:      where,
+			})
+		}
+	}
 	switch stmt := node.(type) {
 	case *parser.SelectStmt:
 		if stmt.From != nil && stmt.Where != nil && stmt.From.TableRefs != nil {
-			for _, tbl := range extractAllTableNamesFromNode(stmt.From.TableRefs) {
-				v.results = append(v.results, PhyTableWhere{
-					TableNameL: tbl,
-					Where:      stmt.Where,
-				})
-			}
+			appendRelations(stmt.From.TableRefs, stmt.Where)
 		}
 	case *parser.UpdateStmt:
 		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-			for _, tbl := range extractAllTableNamesFromNode(stmt.TableRefs.TableRefs) {
-				v.results = append(v.results, PhyTableWhere{
-					TableNameL: tbl,
-					Where:      stmt.Where,
-				})
-			}
+			appendRelations(stmt.TableRefs.TableRefs, stmt.Where)
 		}
 	case *parser.DeleteStmt:
 		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-			for _, tbl := range extractAllTableNamesFromNode(stmt.TableRefs.TableRefs) {
-				v.results = append(v.results, PhyTableWhere{
-					TableNameL: tbl,
-					Where:      stmt.Where,
-				})
-			}
+			appendRelations(stmt.TableRefs.TableRefs, stmt.Where)
 		}
 	}
 	return node, false
@@ -408,8 +416,10 @@ func (v *phyTableWhereCollector) Leave(node parser.Node) (parser.Node, bool) {
 	return node, true
 }
 
-// extractAllTableNamesFromNode 从 ResultSetNode 中递归提取所有物理表名（lowercase）
-func extractAllTableNamesFromNode(node parser.ResultSetNode) []string {
+// extractAllRelationKeysFromNode recursively extracts physical relation names.
+// An empty Database is intentional and is resolved against the bound request
+// context by the caller.
+func extractAllRelationKeysFromNode(node parser.ResultSetNode) []relation.Key {
 	if node == nil {
 		return nil
 	}
@@ -418,16 +428,16 @@ func extractAllTableNamesFromNode(node parser.ResultSetNode) []string {
 		switch src := n.Source.(type) {
 		case *parser.TableName:
 			if name := src.GetNameL(); name != "" {
-				return []string{name}
+				return []relation.Key{{Database: src.Schema.L, Table: name}}
 			}
 		case *parser.Join:
-			return extractAllTableNamesFromNode(src)
+			return extractAllRelationKeysFromNode(src)
 		}
 	case *parser.Join:
-		var names []string
-		names = append(names, extractAllTableNamesFromNode(n.Left)...)
-		names = append(names, extractAllTableNamesFromNode(n.Right)...)
-		return names
+		var keys []relation.Key
+		keys = append(keys, extractAllRelationKeysFromNode(n.Left)...)
+		keys = append(keys, extractAllRelationKeysFromNode(n.Right)...)
+		return keys
 	}
 	return nil
 }

@@ -31,9 +31,9 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestworkload"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	gunyuoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type benchCase = mysqltestworkload.Case
@@ -139,11 +139,21 @@ type columnProvider struct {
 	pk      map[string][]string
 }
 
-func (p columnProvider) GetTableColumns(_, table string) []string {
+func (p columnProvider) GetTableColumns(schema, table string) []string {
+	if schema != "" {
+		if cols, ok := p.columns[tableRelationKey(schema, table).Encode()]; ok {
+			return append([]string(nil), cols...)
+		}
+	}
 	return append([]string(nil), p.columns[strings.ToLower(table)]...)
 }
 
-func (p columnProvider) GetPrimaryKeyColumns(_, table string) []string {
+func (p columnProvider) GetPrimaryKeyColumns(schema, table string) []string {
+	if schema != "" {
+		if cols, ok := p.pk[tableRelationKey(schema, table).Encode()]; ok {
+			return append([]string(nil), cols...)
+		}
+	}
 	return append([]string(nil), p.pk[strings.ToLower(table)]...)
 }
 
@@ -553,25 +563,25 @@ func prepareLocalFixtureStatements(target, source string) []string {
 	}
 }
 
-func collectTableInfos(ctx context.Context, dbCtx *gunyudb.DBContext, schema string, c benchCase) (map[string]*gunyudb.TableInfo, error) {
-	infos := map[string]*gunyudb.TableInfo{}
+func collectTableInfos(ctx context.Context, dbCtx *gunyudb.DBContext, schema string, c benchCase) (map[relation.Key]*gunyudb.TableInfo, error) {
+	infos := map[relation.Key]*gunyudb.TableInfo{}
 	for _, table := range caseTables(c) {
 		info, err := dbCtx.GetTableInfo(schema, table)
 		if err != nil {
 			return nil, err
 		}
-		infos[strings.ToLower(table)] = info
+		infos[tableRelationKey(schema, table)] = info
 	}
 	return infos, nil
 }
 
-func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, infos map[string]*gunyudb.TableInfo) (rawPlan, rawPlan, error) {
+func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, infos map[relation.Key]*gunyudb.TableInfo) (rawPlan, rawPlan, error) {
 	stmt, err := parser.ParseOneStmt(c.SQL)
 	if err != nil {
 		return rawPlan{}, rawPlan{}, err
 	}
 	custom := parser.ConvertTiDBStmtToCustom(stmt)
-	vt, err := explain.NewVirtualTableBuilder().WithColumnProvider(providerFromInfos(infos)).BuildVirtualTable(custom)
+	vt, err := bindVirtualTable(infos, custom)
 	if err != nil {
 		return rawPlan{}, rawPlan{}, err
 	}
@@ -587,7 +597,7 @@ func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, inf
 	}
 	candidate := baseline.Clone()
 	for _, spec := range c.CandidateIndexes {
-		info := infos[strings.ToLower(spec.Table)]
+		info := lookupTableInfo(infos, spec.Table)
 		if info == nil {
 			return rawPlan{}, rawPlan{}, fmt.Errorf("missing table info for %s", spec.Table)
 		}
@@ -596,7 +606,7 @@ func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, inf
 			return rawPlan{}, rawPlan{}, err
 		}
 		index.Name = spec.Name
-		td := candidate.Tables[strings.ToLower(spec.Table)]
+		td := lookupDesignTable(candidate, infos, spec.Table)
 		if td == nil {
 			return rawPlan{}, rawPlan{}, fmt.Errorf("missing design for %s", spec.Table)
 		}
@@ -659,11 +669,21 @@ func analysisCandidateFingerprint(result *gunyuoptimizer.OptimizeResult) string 
 	return candidateIndexFingerprint(indexes)
 }
 
-func providerFromInfos(infos map[string]*gunyudb.TableInfo) columnProvider {
+func providerFromInfos(infos map[relation.Key]*gunyudb.TableInfo) columnProvider {
 	p := columnProvider{columns: map[string][]string{}, pk: map[string][]string{}}
-	for table, info := range infos {
-		p.columns[strings.ToLower(table)] = info.GetColumnNamesL()
-		p.pk[strings.ToLower(table)] = info.GetPrimaryKeyColumns("", table)
+	tableCounts := map[string]int{}
+	for key := range infos {
+		tableCounts[key.Table]++
+	}
+	for key, info := range infos {
+		cols := info.GetColumnNamesL()
+		pks := info.GetPrimaryKeyColumns(key.Database, key.Table)
+		p.columns[key.Encode()] = cols
+		p.pk[key.Encode()] = pks
+		if tableCounts[key.Table] == 1 {
+			p.columns[key.Table] = cols
+			p.pk[key.Table] = pks
+		}
 	}
 	return p
 }
@@ -1024,10 +1044,10 @@ func existingCandidateIndexes(ctx context.Context, db *sql.DB, schema string, in
 	return present, nil
 }
 
-func existingSupportingIndexes(c benchCase, infos map[string]*gunyudb.TableInfo) []string {
+func existingSupportingIndexes(c benchCase, infos map[relation.Key]*gunyudb.TableInfo) []string {
 	seen := map[string]bool{}
 	for _, candidate := range c.CandidateIndexes {
-		info := infos[strings.ToLower(candidate.Table)]
+		info := lookupTableInfo(infos, candidate.Table)
 		if info == nil {
 			continue
 		}

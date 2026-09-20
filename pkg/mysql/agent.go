@@ -2,7 +2,9 @@ package mysql
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	gomysql "github.com/go-sql-driver/mysql"
@@ -14,7 +16,10 @@ import (
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+	mysqlparser "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // Agent is the main entry point for SQL analysis
@@ -25,6 +30,11 @@ type Agent struct {
 	tableCache        *db.TableInfoLayeredCache
 	optimizationCache *cost.SharedOptimizationCache
 	catalog           *sqli18n.Catalog
+
+	defaultDatabaseMu sync.RWMutex
+	defaultDatabase   string
+	canonicalizer     relation.Canonicalizer
+	canonicalizerSet  bool
 }
 
 // NewAgent creates a new Agent with the given DSN and options.
@@ -36,9 +46,14 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 		opt(options)
 	}
 
-	// 如果没有schema，从dsn中获取
+	// An empty explicit option keeps the DSN database as the initial default.
 	if options.schema == "" {
 		options.schema = getSchemaFromDSN(dsn)
+	}
+	if options.schema != "" {
+		if err := relation.ValidateIdentifier(options.schema); err != nil {
+			return nil, fmt.Errorf("default database %q: %w: %w", options.schema, ErrInvalidDatabaseName, err)
+		}
 	}
 
 	catalog, err := buildLocaleCatalog(options)
@@ -50,16 +65,26 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	canonicalizer, err := db.GetRelationCanonicalizer(ctx, connector)
+	if err != nil {
+		if sqlDB, dbErr := connector.DB(); dbErr == nil {
+			_ = sqlDB.Close()
+		}
+		return nil, fmt.Errorf("initialize MySQL identifier canonicalizer: %w", err)
+	}
 
 	agent := &Agent{
-		opts:      options,
-		db:        connector,
-		optimizer: optimizer.NewOptimizerWithConfig(options.optimizeConfig),
-		catalog:   catalog,
+		opts:             options,
+		db:               connector,
+		optimizer:        optimizer.NewOptimizerWithConfig(options.optimizeConfig),
+		catalog:          catalog,
+		defaultDatabase:  options.schema,
+		canonicalizer:    canonicalizer,
+		canonicalizerSet: true,
 	}
 
 	if options.tableCache != nil {
-		agent.tableCache = db.NewTableInfoLayeredCache(options.tableCache)
+		agent.tableCache = db.NewTableInfoLayeredCacheWithCanonicalizer(options.tableCache, canonicalizer)
 	}
 	if options.optimizationCache != nil {
 		agent.optimizationCache, err = cost.NewSharedOptimizationCache(options.optimizationCache)
@@ -100,6 +125,156 @@ func newDB(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
+type analysisRequest struct {
+	options         requestOptions
+	requestDefault  string
+	sessionDatabase string
+	language        string
+	canonicalizer   relation.Canonicalizer
+}
+
+func (a *Agent) canonicalizerSnapshot() relation.Canonicalizer {
+	if a != nil && a.canonicalizerSet {
+		return a.canonicalizer
+	}
+	return relation.MustCanonicalizer(1)
+}
+
+func (a *Agent) defaultDatabaseSnapshot() string {
+	if a == nil {
+		return ""
+	}
+	a.defaultDatabaseMu.RLock()
+	value := a.defaultDatabase
+	a.defaultDatabaseMu.RUnlock()
+	// Preserve compatibility for package-local offline Agents assembled by tests.
+	if value == "" && a.opts != nil {
+		value = a.opts.schema
+	}
+	return value
+}
+
+func (a *Agent) prepareRequest(opts ...RequestOption) (analysisRequest, error) {
+	req := analysisRequest{canonicalizer: a.canonicalizerSnapshot()}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&req.options)
+		}
+	}
+	req.requestDefault = a.defaultDatabaseSnapshot()
+	if req.options.database != "" {
+		req.requestDefault = req.options.database
+	}
+	if req.requestDefault != "" {
+		if err := relation.ValidateIdentifier(req.requestDefault); err != nil {
+			return analysisRequest{}, fmt.Errorf("request database %q: %w: %w", req.requestDefault, ErrInvalidDatabaseName, err)
+		}
+	}
+	if req.options.language != "" {
+		req.language = req.options.language
+	} else if a != nil && a.opts != nil && a.opts.language != "" {
+		req.language = a.opts.language
+	} else {
+		req.language = "en"
+	}
+	return req, nil
+}
+
+func parseStatement(sql string) (mysqlparser.StmtNode, error) {
+	tidbStmt, err := mysqlparser.ParseOneStmt(sql)
+	if err != nil {
+		return nil, fmt.Errorf("parse SQL failed: %w", err)
+	}
+	return mysqlparser.ConvertTiDBStmtToCustom(tidbStmt), nil
+}
+
+func (a *Agent) resolveSessionDatabase(req *analysisRequest, stmt mysqlparser.StmtNode) error {
+	if stmt == nil {
+		if req.requestDefault != "" {
+			req.sessionDatabase = req.requestDefault
+			return nil
+		}
+		return ErrDatabaseRequired
+	}
+	vtable, err := explain.NewVirtualTableBuilder().
+		WithDefaultDatabase(req.requestDefault).
+		WithCanonicalizer(req.canonicalizer).
+		BuildVirtualTable(stmt)
+	if err != nil {
+		if errors.Is(err, relation.ErrInvalidIdentifier) {
+			return fmt.Errorf("resolve session database: %w: %w", ErrInvalidDatabaseName, err)
+		}
+		if req.requestDefault != "" {
+			// AST-only statements such as DDL have no VirtualTable representation.
+			req.sessionDatabase = req.requestDefault
+			return nil
+		}
+		return fmt.Errorf("resolve session database: %w", ErrDatabaseRequired)
+	}
+	if req.requestDefault != "" {
+		req.sessionDatabase = req.requestDefault
+		return nil
+	}
+	physical := vtable.AllPhysicalTables()
+	if len(physical) == 0 {
+		return ErrDatabaseRequired
+	}
+	var canonicalDatabase string
+	for _, table := range physical {
+		identity := table.RelationIdentity()
+		if identity.Key.Database == "" {
+			return ErrDatabaseRequired
+		}
+		if canonicalDatabase != "" && canonicalDatabase != identity.Key.Database {
+			return ErrDatabaseRequired
+		}
+		canonicalDatabase = identity.Key.Database
+		display := identity.DisplayDatabase
+		if display == "" {
+			display = identity.Key.Database
+		}
+		if err := relation.ValidateIdentifier(display); err != nil {
+			return fmt.Errorf("session database %q: %w: %w", display, ErrInvalidDatabaseName, err)
+		}
+		req.sessionDatabase = display
+	}
+	if req.sessionDatabase == "" {
+		return ErrDatabaseRequired
+	}
+	return nil
+}
+
+func useDatabase(conn *gorm.DB, database string) error {
+	quoted, err := relation.QuoteIdentifier(database)
+	if err != nil {
+		return fmt.Errorf("database %q: %w", database, err)
+	}
+	if conn == nil {
+		return errors.New("nil database connection")
+	}
+	return conn.Exec("USE " + quoted).Error
+}
+
+// UseDatabase validates access on a pinned connection and atomically changes
+// the default observed by requests that start after it succeeds.
+func (a *Agent) UseDatabase(ctx context.Context, database string) error {
+	if err := relation.ValidateIdentifier(database); err != nil {
+		return fmt.Errorf("database %q: %w: %w", database, ErrInvalidDatabaseName, err)
+	}
+	if a == nil || a.db == nil {
+		return fmt.Errorf("database %q: %w: Agent has no connection pool", database, ErrDatabaseSwitchFailed)
+	}
+	if err := a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		return useDatabase(conn, database)
+	}); err != nil {
+		return fmt.Errorf("database %q: %w: %w", database, ErrDatabaseSwitchFailed, err)
+	}
+	a.defaultDatabaseMu.Lock()
+	a.defaultDatabase = database
+	a.defaultDatabaseMu.Unlock()
+	return nil
+}
+
 // Close closes the agent and releases resources
 func (a *Agent) Close() {
 	if a.optimizationCache != nil {
@@ -122,22 +297,43 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 	if err := checkExplainCapability(sql); err != nil {
 		return nil, err
 	}
-
-	dbCtx, err := a.newDBContext(ctx, opts...)
+	req, err := a.prepareRequest(opts...)
 	if err != nil {
 		return nil, err
 	}
-
-	rows, err := a.optimizer.ExplainRows(dbCtx, sql)
-	if err != nil {
+	stmt, parseErr := parseStatement(sql)
+	if parseErr != nil && req.requestDefault == "" {
+		return nil, ErrDatabaseRequired
+	}
+	if err := a.resolveSessionDatabase(&req, stmt); err != nil {
 		return nil, err
 	}
+	if a == nil || a.db == nil {
+		return nil, errors.New("MySQL Agent has no connection pool")
+	}
 
-	return &SQLExplainResult{
-		SQL:               sql,
-		ExplainRowHeaders: optimizer.ExplainRowHeaders(dbCtx),
-		ExplainRows:       rows,
-	}, nil
+	var result *SQLExplainResult
+	err = a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		if err := useDatabase(conn, req.sessionDatabase); err != nil {
+			return fmt.Errorf("switch database %q: %w: %w", req.sessionDatabase, ErrDatabaseSwitchFailed, err)
+		}
+		dbCtx, err := a.newDBContext(ctx, conn, req)
+		if err != nil {
+			return err
+		}
+		rows, err := a.optimizer.ExplainRows(dbCtx, sql)
+		if err != nil {
+			return err
+		}
+		result = &SQLExplainResult{
+			SQL:               sql,
+			Database:          req.requestDefault,
+			ExplainRowHeaders: optimizer.ExplainRowHeaders(dbCtx),
+			ExplainRows:       rows,
+		}
+		return nil
+	})
+	return result, err
 }
 
 // Analyze performs connected SQL analysis using AST rules, read-only metadata,
@@ -149,23 +345,34 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 // SQL_GUNYU_INTERNAL cost space. Callers must inspect WhatIf.Status before using
 // its estimates and must not compare their absolute values with MySQL query_cost.
 func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
-	dbCtx, err := a.newDBContext(ctx, opts...)
+	req, err := a.prepareRequest(opts...)
 	if err != nil {
 		return nil, err
 	}
-	ro := &requestOptions{}
-	for _, fn := range opts {
-		fn(ro)
+	stmt, err := parseStatement(sql)
+	if err != nil {
+		return nil, err
 	}
-	var ao []optimizer.AnalyzeOption
-	if ro.ruleSet != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleSet(ro.ruleSet))
-	} else if ro.ruleFilter != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleFilter(*ro.ruleFilter))
-	} else if a.opts.ruleSet != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
+	if err := a.resolveSessionDatabase(&req, stmt); err != nil {
+		return nil, err
 	}
-	return a.optimizer.AnalyzeWithOptions(dbCtx, sql, ao...)
+	if a == nil || a.db == nil {
+		return nil, errors.New("MySQL Agent has no connection pool")
+	}
+
+	var result *optimizer.OptimizeResult
+	err = a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		if err := useDatabase(conn, req.sessionDatabase); err != nil {
+			return fmt.Errorf("switch database %q: %w: %w", req.sessionDatabase, ErrDatabaseSwitchFailed, err)
+		}
+		dbCtx, err := a.newDBContext(ctx, conn, req)
+		if err != nil {
+			return err
+		}
+		result, err = a.optimizer.AnalyzePreparedWithOptions(dbCtx, sql, stmt, a.analyzeOptions(req)...)
+		return err
+	})
+	return result, err
 }
 
 // AnalyzeStatic analyzes SQL text without querying database metadata or
@@ -174,24 +381,35 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 // connected entry points but is not consumed by the current synchronous parser.
 func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	_ = ctx
-
-	ro := &requestOptions{}
-	for _, fn := range opts {
-		fn(ro)
+	req, err := a.prepareRequest(opts...)
+	if err != nil {
+		return nil, err
 	}
-	var ao []optimizer.AnalyzeOption
-	if ro.ruleSet != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleSet(ro.ruleSet))
-	} else if ro.ruleFilter != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleFilter(*ro.ruleFilter))
-	} else if a.opts.ruleSet != nil {
-		ao = append(ao, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
-	}
-	return a.optimizer.AnalyzeStatic(
+	result, err := a.optimizer.AnalyzeStatic(
 		sql,
-		a.resolveLanguage(opts...),
-		append(ao, optimizer.WithAnalyzeCatalog(a.catalog))...,
+		req.language,
+		a.analyzeOptions(req)...,
 	)
+	if errors.Is(err, relation.ErrInvalidIdentifier) {
+		return nil, fmt.Errorf("analyze static relation: %w: %w", ErrInvalidDatabaseName, err)
+	}
+	return result, err
+}
+
+func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
+	options := []optimizer.AnalyzeOption{
+		optimizer.WithAnalyzeCatalog(a.catalog),
+		optimizer.WithAnalyzeDefaultDatabase(req.requestDefault),
+		optimizer.WithAnalyzeCanonicalizer(req.canonicalizer),
+	}
+	if req.options.ruleSet != nil {
+		options = append(options, optimizer.WithAnalyzeRuleSet(req.options.ruleSet))
+	} else if req.options.ruleFilter != nil {
+		options = append(options, optimizer.WithAnalyzeRuleFilter(*req.options.ruleFilter))
+	} else if a != nil && a.opts != nil && a.opts.ruleSet != nil {
+		options = append(options, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
+	}
+	return options
 }
 
 func (a *Agent) ListRules() []optimizer.RuleDescriptor { return optimizer.DefaultRuleCatalog() }
@@ -223,25 +441,23 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
 	a.tableCache.InvalidateTableAll(schemaName, tableName)
 }
 
-// newDBContext creates a new DBContext from the agent's options.
-func (a *Agent) newDBContext(ctx context.Context, opts ...RequestOption) (*db.DBContext, error) {
-	dbCtx := db.NewDBContextWithTableCache(ctx, a.db, a.tableCache)
-	dbCtx.Language = a.resolveLanguage(opts...)
-	dbCtx.Schema = a.opts.schema
+// newDBContext creates a request context around the callback's pinned connection.
+func (a *Agent) newDBContext(ctx context.Context, conn *gorm.DB, req analysisRequest) (*db.DBContext, error) {
+	dbCtx := db.NewDBContextForRequest(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache)
+	dbCtx.Language = req.language
 	dbCtx.SetLocaleCatalog(a.catalog)
 	if a.optimizationCache != nil {
 		dbCtx.SetContextKV(cost.OptimizationCacheContextKey, a.optimizationCache)
 	}
 
-	// 如果未显式设置 charset/collation，则从 schema 获取
-	if a.opts.charset != "" {
+	if a.opts != nil && a.opts.charset != "" {
 		dbCtx.Charset = a.opts.charset
 	}
-	if a.opts.collation != "" {
+	if a.opts != nil && a.opts.collation != "" {
 		dbCtx.Collation = a.opts.collation
 	}
-	if (dbCtx.Charset == "" || dbCtx.Collation == "") && dbCtx.Schema != "" {
-		schemaMeta, err := db.GetSchemaMeta(ctx, a.db, dbCtx.Schema)
+	if (dbCtx.Charset == "" || dbCtx.Collation == "") && req.sessionDatabase != "" {
+		schemaMeta, err := db.GetSchemaMeta(ctx, conn, req.sessionDatabase)
 		if err != nil {
 			return nil, err
 		}
@@ -295,6 +511,8 @@ func buildLocaleCatalog(options *agentOptions) (*sqli18n.Catalog, error) {
 type SQLExplainResult struct {
 	// SQL is the original statement supplied by the caller.
 	SQL string `json:"sql"`
+	// Database is the request default database used for this request.
+	Database string `json:"database,omitempty"`
 	// ExplainRowHeaders contains localized column labels for ExplainRows.
 	ExplainRowHeaders []string `json:"explainRowHeaders"`
 	// ExplainRows contains normalized native EXPLAIN rows in execution order.

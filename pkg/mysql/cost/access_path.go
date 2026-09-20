@@ -59,8 +59,7 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 		options = &AccessPathOptions{}
 	}
 
-	tableName := table.GetTable()
-	info := tableInfo.GetTableInfoByName(tableName.Name.O, tableName.Name.L)
+	info := tableInfo.GetTableInfoFor(table)
 	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
 		return nil
 	}
@@ -76,7 +75,7 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 		if qc == nil || qc.TotalCost <= 0 {
 			return
 		}
-		path := accessPathFromQueryCost(qc, logicalRows, table.GetRealNameL(), pathIndexes)
+		path := accessPathFromQueryCost(qc, logicalRows, physicalRelationKey(table), table.GetRealNameL(), pathIndexes)
 		path.Warnings = append(path.Warnings, warnings...)
 		paths = appendDistinctAccessPath(paths, path)
 	}
@@ -169,12 +168,13 @@ func EstimateBestAccessPathCost(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 }
 
 // PlanNode builds the leaf node consumed by the whole-query optimizer.
-func (p *AccessPathEstimate) PlanNode(table, alias string) *PlanNode {
+func (p *AccessPathEstimate) PlanNode(relation explain.RelationKey, table, alias string) *PlanNode {
 	if p == nil {
 		return nil
 	}
 	details := cloneAccessPathDetails(p.Details)
 	details["table"] = table
+	details["database"] = relation.Database
 	details["alias"] = alias
 	details["access_method"] = string(p.AccessMethod)
 	details["index_used"] = p.IndexUsed
@@ -217,7 +217,7 @@ func (p *AccessPathEstimate) QueryCost() *QueryCost {
 	}
 }
 
-func accessPathFromQueryCost(qc *QueryCost, logicalRows int64, table string,
+func accessPathFromQueryCost(qc *QueryCost, logicalRows int64, relation explain.RelationKey, table string,
 	indexes []*db.VirtualIndex) *AccessPathEstimate {
 
 	rowsExamined := qc.RowsExaminedPerScan
@@ -235,7 +235,7 @@ func accessPathFromQueryCost(qc *QueryCost, logicalRows int64, table string,
 	used := make([]IndexRef, 0, len(qc.MatchedIndexes()))
 	usedNames := make(map[string]bool, len(qc.MatchedIndexes()))
 	for _, name := range qc.MatchedIndexes() {
-		used = append(used, IndexRef{Table: table, Name: name})
+		used = append(used, IndexRef{Relation: relation, Table: table, Name: name})
 		usedNames[strings.ToLower(name)] = true
 	}
 	selectedIndexes := make([]*db.VirtualIndex, 0, len(usedNames))

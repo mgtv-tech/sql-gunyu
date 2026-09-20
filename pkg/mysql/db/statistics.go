@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"strings"
@@ -530,11 +531,23 @@ func getBufferPoolSize(ctx context.Context, db *gorm.DB) int64 {
 	}
 
 	var bufferPoolSize int64
-	err := db.WithContext(ctx).Raw("SELECT @@innodb_buffer_pool_size").Row().Scan(&bufferPoolSize)
-	if err != nil || bufferPoolSize <= 0 {
+	tx := db.WithContext(ctx).Raw("SELECT @@innodb_buffer_pool_size")
+	if err := scanSQLRowInt64(tx.Row(), tx.Error, &bufferPoolSize); err != nil || bufferPoolSize <= 0 {
 		return defaultBufferPoolSize
 	}
 	return bufferPoolSize
+}
+
+// scanSQLRowInt64 guards GORM Row() which can return a nil *sql.Row after a
+// canceled or failed query. Calling Scan on that nil pointer panics.
+func scanSQLRowInt64(row *sql.Row, fallbackErr error, dest *int64) error {
+	if row == nil {
+		if fallbackErr != nil {
+			return fallbackErr
+		}
+		return context.Canceled
+	}
+	return row.Scan(dest)
 }
 
 func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, int64) {

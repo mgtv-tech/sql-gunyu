@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 	"gorm.io/gorm"
 )
@@ -19,7 +21,11 @@ func ShowCreateSchema(ctx context.Context, db *gorm.DB, schema string) (string, 
 		Create string
 	}
 
-	query := fmt.Sprintf("SHOW CREATE DATABASE `%s`", schema)
+	quotedSchema, err := relation.QuoteIdentifier(schema)
+	if err != nil {
+		return "", fmt.Errorf("quote schema name: %w", err)
+	}
+	query := "SHOW CREATE DATABASE " + quotedSchema
 
 	var row showCreateDB
 	res, err := db.WithContext(ctx).Raw(query).Rows()
@@ -41,11 +47,19 @@ func ShowCreateTableSQL(ctx context.Context, db *gorm.DB, schema, table string) 
 		Create string
 	}
 
+	quotedTable, err := relation.QuoteIdentifier(table)
+	if err != nil {
+		return "", fmt.Errorf("quote table name: %w", err)
+	}
 	var query string
 	if schema == "" {
-		query = fmt.Sprintf("SHOW CREATE TABLE `%s`", table)
+		query = "SHOW CREATE TABLE " + quotedTable
 	} else {
-		query = fmt.Sprintf("SHOW CREATE TABLE `%s`.`%s`", schema, table)
+		quotedName, quoteErr := relation.QuoteQualified(schema, table)
+		if quoteErr != nil {
+			return "", fmt.Errorf("quote qualified table name: %w", quoteErr)
+		}
+		query = "SHOW CREATE TABLE " + quotedName
 	}
 
 	var row showCreateTable
@@ -62,9 +76,23 @@ func ShowCreateTableSQL(ctx context.Context, db *gorm.DB, schema, table string) 
 	return "", nil
 }
 
+func validSystemVariableName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, char := range name {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func GetSystemVariable(ctx context.Context, db *gorm.DB, varName string) (string, error) {
-	if varName == "" {
-		return "", fmt.Errorf("invalid variable name: %s", varName)
+	if !validSystemVariableName(varName) {
+		return "", fmt.Errorf("invalid variable name: %q", varName)
 	}
 
 	results, err := db.WithContext(ctx).Raw(fmt.Sprintf(`SHOW GLOBAL VARIABLES LIKE '%s'`, varName)).Rows()
@@ -81,11 +109,43 @@ func GetSystemVariable(ctx context.Context, db *gorm.DB, varName string) (string
 	return val, nil
 }
 
+// GetLowerCaseTableNamesMode reads and strictly validates the server's frozen
+// lower_case_table_names identity mode.
+func GetLowerCaseTableNamesMode(ctx context.Context, db *gorm.DB) (relation.CaseMode, error) {
+	if db == nil {
+		return relation.CaseSensitive, fmt.Errorf("read lower_case_table_names: nil database handle")
+	}
+	value, err := GetSystemVariable(ctx, db, sysVarLowerCaseTableNames)
+	if err != nil {
+		return relation.CaseSensitive, fmt.Errorf("read lower_case_table_names: %w", err)
+	}
+	switch strings.TrimSpace(value) {
+	case "0":
+		return relation.CaseSensitive, nil
+	case "1":
+		return relation.CaseLower, nil
+	case "2":
+		return relation.CaseInsensitive, nil
+	default:
+		return relation.CaseSensitive, fmt.Errorf("read lower_case_table_names: unexpected value %q", value)
+	}
+}
+
+// GetRelationCanonicalizer reads lower_case_table_names and returns the
+// canonicalizer that must be shared by an Agent and all of its request caches.
+func GetRelationCanonicalizer(ctx context.Context, db *gorm.DB) (relation.Canonicalizer, error) {
+	mode, err := GetLowerCaseTableNamesMode(ctx, db)
+	if err != nil {
+		return relation.Canonicalizer{}, err
+	}
+	return relation.NewCanonicalizer(int(mode))
+}
+
 func GetMySQLVersion(ctx context.Context, db *gorm.DB) *util.MySQLVersion {
 	rows, err := db.WithContext(ctx).Raw("SELECT VERSION()").Rows()
 	if err != nil {
 		slog.Error("get mysql version failed", "err", err)
-		return nil
+		return &util.MySQLVersion{}
 	}
 	defer rows.Close()
 

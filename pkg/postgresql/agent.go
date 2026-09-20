@@ -400,7 +400,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 		Issues: issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
 	}
 	for _, relation := range relations {
-		result.TablesAnalyzed = append(result.TablesAnalyzed, relation.Schema+"."+relation.Name)
+		result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
 		key := pgdb.MetadataCacheKey{Identity: requestIdentity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
 		agent.metadataCache.Put(key, relation)
 	}
@@ -586,7 +586,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 	}
 	for ordinal := range statement.Relations {
 		if relation := ddlCatalog.Relation(ordinal); relation != nil {
-			result.TablesAnalyzed = append(result.TablesAnalyzed, relation.Schema+"."+relation.Name)
+			result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
 		}
 	}
 	result.Canonicalize()

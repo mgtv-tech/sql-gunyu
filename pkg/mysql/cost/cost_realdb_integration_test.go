@@ -642,16 +642,22 @@ func TestEstimateCost_WithRealStats(t *testing.T) {
 			virtualIndex, _ := db.CreateVirtualIndex("cost_test_users", tc.indexColumns, tableInfo.Stats, false)
 
 			tableInfoMap := TableInfoMap{
-				TableInfos: map[string]*db.TableInfo{
+				TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 					"cost_test_users": tableInfo, // 使用真实统计信息
-				},
+				}),
 			}
 
 			dbCtx := db.NewDBContext(context.Background(), gormDB)
 			logical, err := BuildLogicalQuery(stmts, table)
 			require.NoError(t, err, "BuildLogicalQuery failed")
 			design := NewPhysicalDesign(tableInfoMap.TableInfos)
-			tableDesign := design.Tables["cost_test_users"]
+			var tableDesign *TablePhysicalDesign
+			for key, td := range design.Tables {
+				if key.Table == "cost_test_users" {
+					tableDesign = td
+					break
+				}
+			}
 			require.NotNil(t, tableDesign, "physical design missing target table")
 			tableDesign.AddedIndexes = append(tableDesign.AddedIndexes, virtualIndex)
 			predicted, err := NewInternalWhatIfBackend(dbCtx, tableInfoMap.TableInfos).Optimize(

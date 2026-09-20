@@ -5,32 +5,44 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // simpleIndexSuggestion 基于 issue 列信息生成简单索引建议
 func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) []*Suggestion {
 	indexCols := sanitizeIndexColumns(issue.Columns)
-	if len(indexCols) == 0 {
+	if len(indexCols) == 0 || ctx == nil {
 		return nil
 	}
-	indexName := generateIndexName(tableName, indexCols)
-	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)", indexName, tableName, strings.Join(indexCols, ", "))
-	var basis string
-	if ctx != nil {
-		tableInfo := ctx.GetTableInfo(strings.ToLower(tableName))
-		basis = buildIndexBasis(ctx, tableInfo, indexCols)
+	key, ok := ctx.relationKeyForName(issue.Database, tableName)
+	identity := relation.Identity{}
+	switch {
+	case ok:
+		identity = ctx.relationIdentity(key)
+	case issue.Database != "":
+		identity = relation.MustCanonicalizer(1).Identity(issue.Database, tableName)
+	case len(ctx.physicalTables()) == 0 && ctx.Schema != "":
+		identity = relation.MustCanonicalizer(1).Identity(ctx.Schema, tableName)
+	default:
+		return nil
 	}
+	key = identity.Key
+	indexName := generateIndexName(identity.DisplayTable, indexCols)
+	actionSQL, err := renderCreateIndexSQL(identity, indexName, indexCols)
+	if err != nil {
+		return nil
+	}
+	tableInfo := ctx.TableInfo(key)
+	basis := buildIndexBasis(ctx, tableInfo, indexCols)
 	messageArgs := map[string]interface{}{"Columns": strings.Join(indexCols, ", ")}
-	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": tableName}
-	evidence := buildIndexEvidence(nil, indexCols)
-	if ctx != nil {
-		evidence = buildIndexEvidence(ctx.GetTableInfo(strings.ToLower(tableName)), indexCols)
-	}
+	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": identity.DisplayDatabase + "." + identity.DisplayTable}
+	evidence := buildIndexEvidence(tableInfo, indexCols)
 
 	return []*Suggestion{{
 		ID:         nextSuggestionID(),
 		IssueID:    issue.ID,
-		Table:      tableName,
+		Database:   identity.DisplayDatabase,
+		Table:      identity.DisplayTable,
 		Message:    ctx.Localize(OptSugSimpleIndexMessage, messageArgs),
 		MessageRef: NewMessageRef(OptSugSimpleIndexMessage, messageArgs),
 		Basis:      basis,
@@ -45,7 +57,7 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		ReasonRefs:   []*MessageRef{NewMessageRef(OptSugSimpleIndexReason, nil)},
 		Priority:     calculatePriority(issue),
 		IndexColumns: indexCols,
-		Index:        newIndexSpec(ctx, tableName, indexName, indexCols, nil),
+		Index:        newIndexSpec(identity, indexName, indexCols, nil),
 		Evidence:     evidence,
 	}}
 }
@@ -85,21 +97,42 @@ func buildIndexEvidence(tableInfo *db.TableInfo, cols []string) *IndexEvidence {
 	return evidence
 }
 
-func newIndexSpec(ctx *AnalyzeContext, tableName, indexName string, columns, coveringColumns []string) *IndexSpec {
+func newIndexSpec(identity relation.Identity, indexName string, columns, coveringColumns []string) *IndexSpec {
 	spec := &IndexSpec{
-		Table:           tableName,
+		Schema:          identity.DisplayDatabase,
+		Table:           identity.DisplayTable,
 		Name:            indexName,
 		Method:          "BTREE",
 		KeyParts:        make([]IndexKeyPart, 0, len(columns)),
 		CoveringColumns: append([]string(nil), coveringColumns...),
 	}
-	if ctx != nil {
-		spec.Schema = ctx.Schema
-	}
 	for _, column := range columns {
 		spec.KeyParts = append(spec.KeyParts, IndexKeyPart{Column: column})
 	}
 	return spec
+}
+
+func renderCreateIndexSQL(identity relation.Identity, indexName string, columns []string) (string, error) {
+	quotedIndex, err := relation.QuoteIdentifier(indexName)
+	if err != nil {
+		return "", err
+	}
+	quotedTable, err := relation.QuoteQualified(identity.DisplayDatabase, identity.DisplayTable)
+	if err != nil {
+		return "", err
+	}
+	quotedColumns := make([]string, 0, len(columns))
+	for _, column := range columns {
+		quotedColumn, quoteErr := relation.QuoteIdentifier(column)
+		if quoteErr != nil {
+			return "", quoteErr
+		}
+		quotedColumns = append(quotedColumns, quotedColumn)
+	}
+	if len(quotedColumns) == 0 {
+		return "", fmt.Errorf("index has no key columns")
+	}
+	return fmt.Sprintf("CREATE INDEX %s ON %s (%s)", quotedIndex, quotedTable, strings.Join(quotedColumns, ", ")), nil
 }
 
 // suggestSubqueryToJoin IN 子查询改写为 JOIN

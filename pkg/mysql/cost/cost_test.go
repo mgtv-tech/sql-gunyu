@@ -84,12 +84,12 @@ func TestEstimateBestAccessPathCostNilInputs(t *testing.T) {
 	assert.Equal(t, 0.0, result.TotalCost)
 
 	// 测试空 indexes
-	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
+	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{}, nil, TableInfoMap{TableInfos: keyedTableInfos(map[string]*db.TableInfo{})}, nil)
 	assert.NotNil(t, result)
 	assert.Equal(t, 0.0, result.TotalCost)
 
 	// 测试空 tableInfo
-	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{{Name: "idx_test"}}, nil, TableInfoMap{TableInfos: map[string]*db.TableInfo{}}, nil)
+	result = EstimateBestAccessPathCost(nil, []*db.VirtualIndex{{Name: "idx_test"}}, nil, TableInfoMap{TableInfos: keyedTableInfos(map[string]*db.TableInfo{})}, nil)
 	assert.NotNil(t, result)
 	assert.Equal(t, 0.0, result.TotalCost)
 }
@@ -144,9 +144,9 @@ func TestEstimateBestAccessPathCostSimpleQuery(t *testing.T) {
 	}
 
 	tableInfoMap := TableInfoMap{
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": tableInfo,
-		},
+		}),
 	}
 
 	// 执行成本估算
@@ -246,9 +246,9 @@ func TestComplexCase1_MultiColumnRangeWithAnd(t *testing.T) {
 		})
 
 	tableInfoMap := TableInfoMap{
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"orders": tableInfo,
-		},
+		}),
 	}
 
 	// Test with single index (customer_id)

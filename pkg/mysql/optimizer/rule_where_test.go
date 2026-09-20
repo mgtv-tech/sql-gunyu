@@ -21,12 +21,12 @@ func TestWhereAuditRuleCheckWhereIndex_UnknownTableIsConservative(t *testing.T) 
 		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
 		Language: "en",
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta:       &db.TableMeta{Name: "users"},
 				ColIndexes: map[string][]*db.TableIndexInfo{},
 			},
-		},
+		}),
 	}
 
 	whereExprs := collectWhereExprs(ctx.Stmt)
@@ -65,7 +65,7 @@ func TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabl
 		Config:      cfg,
 		VTable:      &explain.VirtualTable{},
 		ExplainJSON: &explain.ExplainResult{},
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{
 					Name:      "users",
@@ -73,9 +73,9 @@ func TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabl
 					ColumnMap: collections.NewMap[string, *db.TableColumnMeta](),
 				},
 			},
-		},
+		}),
 	}
-	ctx.TableInfos["users"].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
+	ctx.TableInfos[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
 
 	whereExprs := collectWhereExprs(ctx.Stmt)
 	issues := (&WhereAuditRule{}).checkWhereIndex(ctx, whereExprs)
@@ -105,7 +105,7 @@ func TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled(t *test
 		Config:      cfg,
 		VTable:      &explain.VirtualTable{},
 		ExplainJSON: &explain.ExplainResult{},
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{
 					Name:      "users",
@@ -113,9 +113,9 @@ func TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled(t *test
 					ColumnMap: collections.NewMap[string, *db.TableColumnMeta](),
 				},
 			},
-		},
+		}),
 	}
-	ctx.TableInfos["users"].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
+	ctx.TableInfos[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
 
 	whereExprs := collectWhereExprs(ctx.Stmt)
 	issues := (&WhereAuditRule{}).checkWhereIndex(ctx, whereExprs)
@@ -267,9 +267,9 @@ func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, i
 		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
 		Language: "en",
 		Config:   cfg,
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {Meta: meta},
-		},
+		}),
 	}
 }
 

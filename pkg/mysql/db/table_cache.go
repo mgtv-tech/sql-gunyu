@@ -2,13 +2,16 @@ package db
 
 import (
 	"container/list"
+	"context"
+	"errors"
+	"fmt"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // TableInfoCacheConfig controls shared table statistics cache behavior.
@@ -197,25 +200,45 @@ func (c *cacheLayer[T]) delete(key string) {
 	}
 }
 
+type tableInfoLoadCall struct {
+	done chan struct{}
+	info *TableInfo
+	err  error
+}
+
 // TableInfoLayeredCache is a process-level shared layered cache.
 type TableInfoLayeredCache struct {
-	cfg     TableInfoCacheConfig
-	base    *cacheLayer[*TableInfo]
-	samples *cacheLayer[[]*PageSample]
+	cfg           TableInfoCacheConfig
+	canonicalizer relation.Canonicalizer
+	base          *cacheLayer[*TableInfo]
+	samples       *cacheLayer[[]*PageSample]
+	writeMu       sync.Mutex
+	loadMu        sync.Mutex
+	loadCalls     map[string]*tableInfoLoadCall
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
 }
 
+// NewTableInfoLayeredCache constructs a cache with the historical
+// case-insensitive, lowercase lookup behavior.
 func NewTableInfoLayeredCache(cfg *TableInfoCacheConfig) *TableInfoLayeredCache {
+	return NewTableInfoLayeredCacheWithCanonicalizer(cfg, relation.MustCanonicalizer(1))
+}
+
+// NewTableInfoLayeredCacheWithCanonicalizer constructs a cache whose relation
+// identity rules remain frozen for the lifetime of the cache.
+func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canonicalizer relation.Canonicalizer) *TableInfoLayeredCache {
 	if cfg == nil {
 		cfg = DefaultTableInfoCacheConfig()
 	}
 
 	cache := &TableInfoLayeredCache{
-		cfg:    *cfg,
-		base:   newCacheLayer[*TableInfo](cfg.MaxBaseEntries, 0, cfg.BaseTTL, nil),
-		stopCh: make(chan struct{}),
+		cfg:           *cfg,
+		canonicalizer: canonicalizer,
+		base:          newCacheLayer[*TableInfo](cfg.MaxBaseEntries, 0, cfg.BaseTTL, nil),
+		loadCalls:     make(map[string]*tableInfoLoadCall),
+		stopCh:        make(chan struct{}),
 	}
 	if cfg.EnableSampleLayer {
 		var sampleWeightFn func([]*PageSample) int64
@@ -237,7 +260,7 @@ func NewTableInfoLayeredCache(cfg *TableInfoCacheConfig) *TableInfoLayeredCache 
 }
 
 func tableCacheKey(schemaName, tableName string) string {
-	return strings.ToLower(schemaName) + "." + strings.ToLower(tableName)
+	return relation.MustCanonicalizer(1).Key(schemaName, tableName).Encode()
 }
 
 func cloneTableInfo(src *TableInfo) *TableInfo {
@@ -790,13 +813,34 @@ func typeMayReference(t reflect.Type) bool {
 	}
 }
 
+// Canonicalizer returns the immutable relation canonicalizer used by the cache.
+func (c *TableInfoLayeredCache) Canonicalizer() relation.Canonicalizer {
+	if c == nil {
+		return relation.MustCanonicalizer(1)
+	}
+	return c.canonicalizer
+}
+
+func (c *TableInfoLayeredCache) relationKey(schemaName, tableName string) relation.Key {
+	return c.canonicalizer.Key(schemaName, tableName)
+}
+
 func (c *TableInfoLayeredCache) GetTableInfo(schemaName, tableName string) (*TableInfo, bool) {
 	if c == nil {
 		return nil, false
 	}
-	now := time.Now()
-	key := tableCacheKey(schemaName, tableName)
+	return c.GetTableInfoByKey(c.relationKey(schemaName, tableName))
+}
 
+// GetTableInfoByKey returns an independent copy of cached table information.
+func (c *TableInfoLayeredCache) GetTableInfoByKey(key relation.Key) (*TableInfo, bool) {
+	if c == nil {
+		return nil, false
+	}
+	return c.getTableInfo(key.Encode(), time.Now())
+}
+
+func (c *TableInfoLayeredCache) getTableInfo(key string, now time.Time) (*TableInfo, bool) {
 	base, ok := c.base.get(key, now)
 	if !ok || base == nil {
 		return nil, false
@@ -817,12 +861,50 @@ func (c *TableInfoLayeredCache) GetTableInfo(schemaName, tableName string) (*Tab
 }
 
 func (c *TableInfoLayeredCache) SetTableInfo(schemaName, tableName string, ti *TableInfo) {
+	if c == nil {
+		return
+	}
+	c.SetTableInfoByKey(c.relationKey(schemaName, tableName), ti)
+}
+
+func tableInfoCacheDetailRank(info *TableInfo) int {
+	switch {
+	case tableInfoSatisfiesDetail(info, tableInfoDetailSamples):
+		return int(tableInfoDetailSamples)
+	case tableInfoSatisfiesDetail(info, tableInfoDetailStats):
+		return int(tableInfoDetailStats)
+	case tableInfoSatisfiesDetail(info, tableInfoDetailBase):
+		return int(tableInfoDetailBase)
+	default:
+		return -1
+	}
+}
+
+// SetTableInfoByKey explicitly replaces cached table information under a canonical relation key.
+func (c *TableInfoLayeredCache) SetTableInfoByKey(key relation.Key, ti *TableInfo) {
 	if c == nil || ti == nil {
 		return
 	}
-	now := time.Now()
-	key := tableCacheKey(schemaName, tableName)
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	c.setTableInfo(key.Encode(), ti, time.Now())
+}
 
+func (c *TableInfoLayeredCache) setTableInfoMonotonic(key relation.Key, ti *TableInfo) {
+	if c == nil || ti == nil {
+		return
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	now := time.Now()
+	encoded := key.Encode()
+	if existing, ok := c.getTableInfo(encoded, now); ok && tableInfoCacheDetailRank(existing) > tableInfoCacheDetailRank(ti) {
+		return
+	}
+	c.setTableInfo(encoded, ti, now)
+}
+
+func (c *TableInfoLayeredCache) setTableInfo(key string, ti *TableInfo, now time.Time) {
 	if c.samples != nil {
 		c.samples.delete(key)
 	}
@@ -841,15 +923,76 @@ func (c *TableInfoLayeredCache) SetTableInfo(schemaName, tableName string, ti *T
 	c.samples.set(key, clonePageSamples(ti.Stats.PageSamples), now)
 }
 
+func (c *TableInfoLayeredCache) loadTableInfo(
+	ctx context.Context,
+	key relation.Key,
+	detail tableInfoDetail,
+	loader func() (*TableInfo, error),
+) (*TableInfo, error) {
+	if c == nil {
+		return loader()
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	flightKey := fmt.Sprintf("%s:%d", key.Encode(), detail)
+	c.loadMu.Lock()
+	if call := c.loadCalls[flightKey]; call != nil {
+		c.loadMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-call.done:
+			if ctx.Err() == nil && (errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded)) {
+				return c.loadTableInfo(ctx, key, detail, loader)
+			}
+			return cloneTableInfo(call.info), call.err
+		}
+	}
+	call := &tableInfoLoadCall{done: make(chan struct{})}
+	c.loadCalls[flightKey] = call
+	c.loadMu.Unlock()
+
+	// The leader performs the load synchronously. This keeps a request-pinned
+	// connection inside its gorm.Connection callback until all of its database
+	// work has stopped, while followers may still cancel independently.
+	if cached, ok := c.GetTableInfoByKey(key); ok && tableInfoSatisfiesDetail(cached, detail) {
+		call.info = cached
+	} else {
+		call.info, call.err = loader()
+		if call.err == nil && call.info != nil {
+			c.setTableInfoMonotonic(key, call.info)
+		}
+	}
+
+	c.loadMu.Lock()
+	delete(c.loadCalls, flightKey)
+	close(call.done)
+	c.loadMu.Unlock()
+	return cloneTableInfo(call.info), call.err
+}
+
 func (c *TableInfoLayeredCache) InvalidateTable(schemaName, tableName string) {
 	if c == nil {
 		return
 	}
+	c.InvalidateRelation(c.relationKey(schemaName, tableName))
+}
 
-	key := tableCacheKey(schemaName, tableName)
-	c.base.delete(key)
+// InvalidateRelation removes every cached detail level for one canonical relation key.
+func (c *TableInfoLayeredCache) InvalidateRelation(key relation.Key) {
+	if c == nil {
+		return
+	}
+
+	encoded := key.Encode()
+	c.base.delete(encoded)
 	if c.samples != nil {
-		c.samples.delete(key)
+		c.samples.delete(encoded)
 	}
 }
 

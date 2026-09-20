@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 const OptimizationCacheContextKey = "sql_gunyu.global_cost_optimization_cache"
@@ -151,7 +152,7 @@ func (c *SharedOptimizationCache) load() error {
 	if err := json.Unmarshal(data, &persisted); err != nil {
 		return fmt.Errorf("decode optimization cache: %w", err)
 	}
-	if persisted.Version != 1 {
+	if persisted.Version != 2 {
 		return nil
 	}
 	now := time.Now()
@@ -178,7 +179,7 @@ func (c *SharedOptimizationCache) Flush() error {
 		return nil
 	}
 	now := time.Now()
-	persisted := persistedOptimizationCache{Version: 1}
+	persisted := persistedOptimizationCache{Version: 2}
 	for element := c.lru.Front(); element != nil; element = element.Next() {
 		entry := element.Value.(*sharedOptimizationCacheEntry)
 		if now.After(entry.ExpiresAt) {
@@ -364,7 +365,7 @@ func (b *InternalWhatIfBackend) CacheVersion() string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func TableStatsVersion(tableInfos map[string]*db.TableInfo) string {
+func TableStatsVersion(tableInfos map[relation.Key]*db.TableInfo) string {
 	return tableStatsFingerprint(tableInfos)
 }
 
@@ -386,7 +387,9 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 	if table == nil {
 		return ""
 	}
-	stats := TableStatsVersion(map[string]*db.TableInfo{table.RealName: b.tableInfoFor(table.RealName, table.Alias)})
+	tableKey := logicalRelationKey(table)
+	info := b.tableInfoForLogical(table)
+	stats := TableStatsVersion(map[relation.Key]*db.TableInfo{tableKey: info})
 	nodeText := ""
 	if table.Node != nil {
 		if table.Node.StmtNode != nil {
@@ -402,8 +405,8 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 	if constraints != nil {
 		constraintFingerprint = constraints.Fingerprint()
 	}
-	parts := fmt.Sprintf("%s:%s:%s:%s:%s:%s", table.RealName, table.Alias, nodeText,
-		design.TableFingerprint(table.RealName), stats, constraintFingerprint)
+	parts := fmt.Sprintf("%s:%s:%s:%s:%s:%s:%s", tableKey.Encode(), table.RealName, table.Alias, nodeText,
+		design.TableFingerprint(tableKey), stats, constraintFingerprint)
 	sum := sha256.Sum256([]byte(parts + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)))
 	return hex.EncodeToString(sum[:])
 }
@@ -487,7 +490,7 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 	}
 	for _, table := range query.Tables {
 		if table != nil {
-			parts = append(parts, fmt.Sprintf("t:%d:%s:%s:%s:%s", table.ID, table.Alias, table.RealName, table.CTEName, table.DerivedName))
+			parts = append(parts, fmt.Sprintf("t:%d:%s:%s:%s:%s:%s", table.ID, logicalRelationKey(table).Encode(), table.Alias, table.RealName, table.CTEName, table.DerivedName))
 		}
 	}
 	for _, join := range query.Joins {
@@ -502,8 +505,8 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 	if query.DML != nil {
 		parts = append(parts, fmt.Sprintf("dml:%v", query.DML.Kind))
 		for _, target := range query.DML.Targets {
-			parts = append(parts, fmt.Sprintf("dml-target:%d:%s:%s:%v",
-				target.TableID, target.Table, target.Alias, target.UpdatedColumns))
+			parts = append(parts, fmt.Sprintf("dml-target:%d:%s:%s:%s:%v",
+				target.TableID, target.Relation.Encode(), target.Table, target.Alias, target.UpdatedColumns))
 		}
 		if query.DML.Read != nil {
 			parts = append(parts, "dml-read:"+logicalQueryFingerprint(query.DML.Read))
@@ -512,17 +515,18 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 	return strings.Join(parts, ";")
 }
 
-func tableStatsFingerprint(tableInfos map[string]*db.TableInfo) string {
-	tables := make([]string, 0, len(tableInfos))
-	for table := range tableInfos {
-		tables = append(tables, table)
+func tableStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo) string {
+	keys := make([]relation.Key, 0, len(tableInfos))
+	for key := range tableInfos {
+		keys = append(keys, key)
 	}
-	sort.Strings(tables)
-	parts := make([]string, 0, len(tables))
-	for _, table := range tables {
-		info := tableInfos[table]
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		info := tableInfos[key]
+		identity := key.Encode()
 		if info == nil {
-			parts = append(parts, table+":nil")
+			parts = append(parts, identity+":nil")
 			continue
 		}
 		var metaPart string
@@ -580,7 +584,7 @@ func tableStatsFingerprint(tableInfos map[string]*db.TableInfo) string {
 				}
 			}
 		}
-		parts = append(parts, table+":"+metaPart+":"+strings.Join(statsParts, ","))
+		parts = append(parts, identity+":"+metaPart+":"+strings.Join(statsParts, ","))
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:8])

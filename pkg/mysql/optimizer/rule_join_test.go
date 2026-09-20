@@ -155,6 +155,7 @@ func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[str
 
 	left := explain.NewVirtualTable(parser.NewCIStr("users"), explain.VTablePhysical, nil)
 	left.RealName = parser.NewCIStr("users")
+	left.Schema = parser.NewCIStr(testRelationDatabase())
 	left.TableAccess = &explain.ExplainTableAccess{
 		TableName:           "users",
 		AccessType:          "ref",
@@ -163,6 +164,7 @@ func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[str
 
 	right := explain.NewVirtualTable(parser.NewCIStr("orders"), explain.VTablePhysical, nil)
 	right.RealName = parser.NewCIStr("orders")
+	right.Schema = parser.NewCIStr(testRelationDatabase())
 	right.TableAccess = &explain.ExplainTableAccess{
 		TableName:           "orders",
 		AccessType:          "ALL",
@@ -177,9 +179,10 @@ func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[str
 
 	return &AnalyzeContext{
 		Language:    "en",
+		Schema:      testRelationDatabase(),
 		Config:      cfg,
 		VTable:      root,
 		ExplainJSON: &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
-		TableInfos:  tableInfos,
+		TableInfos:  keyedTableInfos(tableInfos),
 	}, right
 }

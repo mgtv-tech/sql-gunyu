@@ -17,7 +17,7 @@ func TestInternalWhatIfExplicitPartitionScopesWholePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -133,10 +133,10 @@ func TestInternalWhatIfRecursiveCTECanUseParameterizedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 	options := cost.DefaultGlobalOptimizeOptions()
 	options.RecursiveCTEMaxIterations = 2
-	baseline := cost.NewPhysicalDesign(infos)
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, options)
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -146,7 +146,7 @@ func TestInternalWhatIfRecursiveCTECanUseParameterizedIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["items"].AddedIndexes = append(candidate.Tables["items"].AddedIndexes, index)
+	candidate.Tables[tableKey("items")].AddedIndexes = append(candidate.Tables[tableKey("items")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidate, options)
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -169,7 +169,7 @@ func TestInternalWhatIfUnknownExplicitPartitionIsNotEvaluable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestInternalWhatIfInfersRangePartitionPruning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}

@@ -1,8 +1,12 @@
 {
   "issues": [],
   "sql": "SELECT id FROM orders FORCE INDEX (idx_status) WHERE status = 1 AND user_id = 42",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders"
+    {
+      "database": "test",
+      "table": "orders"
+    }
   ],
   "what_if": {
     "alignment": {
@@ -16,18 +20,18 @@
       "access_method": "ref",
       "index_used": "idx_status",
       "output_rows": 5,
-      "plan_digest": "b55324b0bae3e101",
+      "plan_digest": "2cbca6870666fcdf",
       "root_operator": "INDEX_SCAN",
       "rows_examined": 50000,
       "startup_cost": 250,
       "total_cost": 5250
     },
-    "baseline_constraints": "ec74bac00322efb34cce877b2f8377d6a30ceade559974137e549f310bc9d028",
+    "baseline_constraints": "2ef88d190eda128503a2ee16ed0430a192a09a7e85cee7a104191e7cca614624",
     "candidate": {
       "access_method": "ref",
       "index_used": "idx_user",
       "output_rows": 5,
-      "plan_digest": "6ab9030aac1517ab",
+      "plan_digest": "3e4dccf9630524e1",
       "root_operator": "INDEX_SCAN",
       "rows_examined": 10,
       "startup_cost": 0.29375,
@@ -42,7 +46,7 @@
     "confidence": 0.55,
     "constraint_changes": [
       {
-        "hint_id": "hint_7ff9d8d58aea26e8",
+        "hint_id": "hint_e81fb8f69bedb917",
         "hint_scope": "ALL",
         "hint_type": "FORCE",
         "index_names": [

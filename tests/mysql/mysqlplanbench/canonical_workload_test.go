@@ -84,7 +84,7 @@ func TestCanonicalWorkloadOptimizesOfflineDeterministically(t *testing.T) {
 	for _, caseDef := range cases {
 		caseDef := caseDef
 		t.Run(caseDef.ID, func(t *testing.T) {
-			tables, candidates, err := captureReplayInputs(caseDef, infos)
+			tables, candidates, err := captureReplayInputs(caseDef, relationTableInfosFromBare(infos))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -17,9 +17,9 @@ func estimateSemanticSafetyPlan(t *testing.T, sql string, infos map[string]*db.T
 		t.Fatalf("build logical query: %v", err)
 	}
 	if design == nil {
-		design = cost.NewPhysicalDesign(infos)
+		design = cost.NewPhysicalDesign(keyedTableInfos(infos))
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("optimize: plan=%#v err=%v", plan, err)
 	}
@@ -32,12 +32,12 @@ func TestInternalWhatIfPreservesDistinctWithCandidateIndex(t *testing.T) {
 	sql := "SELECT DISTINCT user_id FROM orders WHERE tenant_id = 42"
 
 	before := estimateSemanticSafetyPlan(t, sql, infos, nil)
-	candidate := cost.NewPhysicalDesign(infos)
+	candidate := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, err := info.BuildVirtualIndex("orders", []string{"tenant_id", "user_id"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after := estimateSemanticSafetyPlan(t, sql, infos, candidate)
 
 	if !planHasOperator(before.Root, cost.PlanDistinct) || !planHasOperator(after.Root, cost.PlanDistinct) {
@@ -56,12 +56,12 @@ func TestInternalWhatIfPreservesLimitRowsWithOrderingCandidate(t *testing.T) {
 	sql := "SELECT id FROM orders WHERE tenant_id = 42 ORDER BY created_at LIMIT 10"
 
 	before := estimateSemanticSafetyPlan(t, sql, infos, nil)
-	candidate := cost.NewPhysicalDesign(infos)
+	candidate := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, err := info.BuildVirtualIndex("orders", []string{"tenant_id", "created_at"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after := estimateSemanticSafetyPlan(t, sql, infos, candidate)
 
 	if before.Root.Operator != cost.PlanLimit || after.Root.Operator != cost.PlanLimit {
@@ -80,12 +80,12 @@ func TestInternalWhatIfPreservesSingleTableUpdateLimit(t *testing.T) {
 	sql := "UPDATE orders SET amount = amount + 1 WHERE tenant_id = 42 ORDER BY created_at LIMIT 5"
 
 	before := estimateSemanticSafetyPlan(t, sql, infos, nil)
-	candidate := cost.NewPhysicalDesign(infos)
+	candidate := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, err := info.BuildVirtualIndex("orders", []string{"tenant_id", "created_at"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after := estimateSemanticSafetyPlan(t, sql, infos, candidate)
 
 	if !planHasOperator(before.Root, cost.PlanUpdate) || !planHasOperator(after.Root, cost.PlanUpdate) {

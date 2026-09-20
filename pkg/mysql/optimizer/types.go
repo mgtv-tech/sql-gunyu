@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // Severity 问题严重程度
@@ -175,6 +177,29 @@ const (
 	RequiresBoth    = RequiresAST | RequiresExplain
 )
 
+// AnalysisStatus describes whether all requested evidence was evaluated.
+type AnalysisStatus string
+
+const (
+	AnalysisStatusComplete    AnalysisStatus = "COMPLETE"
+	AnalysisStatusPartial     AnalysisStatus = "PARTIAL"
+	AnalysisStatusUnsupported AnalysisStatus = "UNSUPPORTED"
+)
+
+// Diagnostic is a structured non-fatal analysis limitation.
+type Diagnostic struct {
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	Database string `json:"database,omitempty"`
+	Table    string `json:"table,omitempty"`
+}
+
+// RelationRef identifies one physical relation without flattening its database.
+type RelationRef struct {
+	Database string `json:"database,omitempty"`
+	Table    string `json:"table"`
+}
+
 // Issue 诊断出的性能问题
 type Issue struct {
 	ID           string         `json:"id"`                       // 唯一标识，如 "IDX001"
@@ -184,6 +209,7 @@ type Issue struct {
 	Type         IssueType      `json:"type"`                     // 问题类型
 	Severity     Severity       `json:"severity"`                 // 严重程度
 	Clause       string         `json:"clause,omitempty"`         // SQL 子句，如 WHERE/JOIN_ON/GROUP_BY/PLAN
+	Database     string         `json:"database,omitempty"`       // 涉及的 database
 	Table        string         `json:"table"`                    // 涉及的表名
 	TableAlias   string         `json:"table_alias,omitempty"`    // 涉及的表别名
 	Columns      []string       `json:"columns"`                  // 涉及的列名
@@ -213,6 +239,8 @@ type Issue struct {
 
 	// 关联建议（一个问题可有多条建议，OR关系）
 	Suggestions []*Suggestion `json:"suggestions,omitempty"`
+
+	relationKey relation.Key
 }
 
 // MergeKey 返回 Issue 合并键，避免仅按 table+type 造成不同位置问题被吞并。
@@ -224,7 +252,11 @@ func (i *Issue) MergeKey() string {
 	if loc == "" {
 		loc = i.LocationSignature()
 	}
-	return string(i.Type) + "|" + loc
+	identity := strings.ToLower(strings.TrimSpace(i.Database))
+	if !i.relationKey.Empty() {
+		identity = i.relationKey.Encode()
+	}
+	return identity + "|" + string(i.Type) + "|" + loc
 }
 
 // LocationSignature 返回定位签名（不含 Type），用于区分同类问题的不同位置。
@@ -233,10 +265,17 @@ func (i *Issue) LocationSignature() string {
 		return ""
 	}
 	cols := normalizedIssueColumns(i.Columns)
+	database := strings.ToLower(strings.TrimSpace(i.Database))
+	table := strings.ToLower(strings.TrimSpace(i.Table))
+	if !i.relationKey.Empty() {
+		database = i.relationKey.Database
+		table = i.relationKey.Table
+	}
 	parts := []string{
 		string(i.Source),
 		strings.ToUpper(strings.TrimSpace(i.Clause)),
-		strings.ToLower(strings.TrimSpace(i.Table)),
+		database,
+		table,
 		strings.ToLower(strings.TrimSpace(i.TableAlias)),
 		strconv.Itoa(i.QueryBlockID),
 		strconv.Itoa(i.ExplainLine),
@@ -386,6 +425,9 @@ const (
 	// StatusNotEvaluableUnsupported means the statement shape cannot currently be
 	// represented by the internal logical or physical planner.
 	StatusNotEvaluableUnsupported WhatIfStatus = "NOT_EVALUABLE_UNSUPPORTED_SQL"
+	// StatusNotEvaluableRelationAmbiguous means native plan relations could not
+	// be bound uniquely to physical relations.
+	StatusNotEvaluableRelationAmbiguous WhatIfStatus = "NOT_EVALUABLE_RELATION_AMBIGUOUS"
 	// StatusNotEvaluableStats means required metadata, statistics, or a valid
 	// modeled plan was unavailable.
 	StatusNotEvaluableStats WhatIfStatus = "NOT_EVALUABLE_STATS"
@@ -452,8 +494,9 @@ type RejectedPlan struct {
 
 // StatsTrace identifies the strongest statistics source available for a table.
 type StatsTrace struct {
-	// Table is the normalized physical table name.
-	Table string `json:"table"`
+	// Database and Table identify the physical relation.
+	Database string `json:"database,omitempty"`
+	Table    string `json:"table"`
 	// Source identifies the strongest statistics evidence used for the table.
 	Source string `json:"source"`
 	// Confidence is the 0..1 quality score assigned to that evidence.
@@ -534,6 +577,7 @@ type OptimizationTrace struct {
 type Suggestion struct {
 	ID         string         `json:"id"`
 	IssueID    string         `json:"issue_id"`
+	Database   string         `json:"database,omitempty"`
 	Table      string         `json:"table"`
 	Message    string         `json:"message"`
 	Basis      string         `json:"basis"`
@@ -551,6 +595,7 @@ type Suggestion struct {
 	// 内部使用，不序列化
 	IndexColumns []string               `json:"-"` // 建议索引的列（用于整查询 what-if 物理设计候选）
 	HintChanges  []SuggestionHintChange `json:"-"`
+	relationKey  relation.Key
 }
 
 // HasIndexAction 检查是否包含索引相关操作
@@ -593,6 +638,13 @@ type RuleResult struct {
 type OptimizeResult struct {
 	RuleSetName string   `json:"rule_set_name,omitempty"`
 	RulesUsed   []string `json:"rules_used,omitempty"`
+	// Database is the request default database, not a claim that every relation uses it.
+	Database string `json:"database,omitempty"`
+	// Status reports whether every requested analysis capability completed.
+	Status AnalysisStatus `json:"status"`
+	// Warnings and Unsupported retain non-fatal structured degradation reasons.
+	Warnings    []Diagnostic `json:"warnings,omitempty"`
+	Unsupported []Diagnostic `json:"unsupported,omitempty"`
 	// SQL is the original statement supplied by the caller.
 	SQL string `json:"sql"`
 	// Language identifies the language used by the materialized display strings.
@@ -604,7 +656,7 @@ type OptimizeResult struct {
 	// WhatIf is the canonical whole-query comparison in one internal cost space.
 	WhatIf *WhatIfEvaluation `json:"what_if,omitempty"`
 	// TablesAnalyzed lists distinct physical relations visited during analysis.
-	TablesAnalyzed []string `json:"tables_analyzed"`
+	TablesAnalyzed []RelationRef `json:"tables_analyzed"`
 }
 
 // Sort 按严重程度降序排序 Issues，并按优先级降序排序每个 Issue 下的 Suggestions
@@ -630,7 +682,15 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	}
 
 	result := &OptimizeResult{
-		SQL: a.SQL,
+		SQL:         a.SQL,
+		Language:    firstNonEmpty(a.Language, b.Language),
+		Database:    firstNonEmpty(a.Database, b.Database),
+		Status:      AnalysisStatusComplete,
+		Warnings:    append(append([]Diagnostic(nil), a.Warnings...), b.Warnings...),
+		Unsupported: append(append([]Diagnostic(nil), a.Unsupported...), b.Unsupported...),
+	}
+	if a.Status == AnalysisStatusPartial || b.Status == AnalysisStatusPartial {
+		result.Status = AnalysisStatusPartial
 	}
 
 	// 合并并去重 Issues（基于位置敏感 MergeKey）
@@ -674,16 +734,22 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	}
 
 	// 合并 TablesAnalyzed
-	tableSet := make(map[string]bool)
-	for _, t := range a.TablesAnalyzed {
-		tableSet[t] = true
+	tableSet := make(map[RelationRef]bool)
+	for _, table := range a.TablesAnalyzed {
+		tableSet[table] = true
 	}
-	for _, t := range b.TablesAnalyzed {
-		tableSet[t] = true
+	for _, table := range b.TablesAnalyzed {
+		tableSet[table] = true
 	}
-	for t := range tableSet {
-		result.TablesAnalyzed = append(result.TablesAnalyzed, t)
+	for table := range tableSet {
+		result.TablesAnalyzed = append(result.TablesAnalyzed, table)
 	}
+	sort.Slice(result.TablesAnalyzed, func(i, j int) bool {
+		if result.TablesAnalyzed[i].Database != result.TablesAnalyzed[j].Database {
+			return result.TablesAnalyzed[i].Database < result.TablesAnalyzed[j].Database
+		}
+		return result.TablesAnalyzed[i].Table < result.TablesAnalyzed[j].Table
+	})
 
 	result.Sort()
 	return result

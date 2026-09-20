@@ -24,8 +24,8 @@ func TestInternalWhatIfCreateIndexPropertiesRandomized(t *testing.T) {
 		if err != nil {
 			t.Fatalf("iteration %d: %v", iteration, err)
 		}
-		backend := cost.NewInternalWhatIfBackend(nil, infos)
-		baseline := cost.NewPhysicalDesign(infos)
+		backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+		baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 		before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 		if err != nil || before == nil || !before.Valid {
 			t.Fatalf("iteration %d before=%#v err=%v", iteration, before, err)
@@ -35,7 +35,7 @@ func TestInternalWhatIfCreateIndexPropertiesRandomized(t *testing.T) {
 			t.Fatalf("iteration %d: %v", iteration, err)
 		}
 		candidate := baseline.Clone()
-		candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+		candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 		after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 		if err != nil || after == nil || !after.Valid {
 			t.Fatalf("iteration %d after=%#v err=%v", iteration, after, err)
@@ -64,8 +64,8 @@ func TestInternalWhatIfJoinCreateIndexPropertiesRandomized(t *testing.T) {
 		if err != nil {
 			t.Fatalf("iteration %d: %v", iteration, err)
 		}
-		backend := cost.NewInternalWhatIfBackend(nil, infos)
-		baseline := cost.NewPhysicalDesign(infos)
+		backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+		baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 		before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 		if err != nil || before == nil || !before.Valid {
 			t.Fatalf("iteration %d before=%#v err=%v", iteration, before, err)
@@ -75,7 +75,7 @@ func TestInternalWhatIfJoinCreateIndexPropertiesRandomized(t *testing.T) {
 			t.Fatal(err)
 		}
 		candidate := baseline.Clone()
-		candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+		candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 		after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 		if err != nil || after == nil || !after.Valid {
 			t.Fatalf("iteration %d after=%#v err=%v", iteration, after, err)
@@ -130,8 +130,8 @@ func TestComputeWhatIfEvaluationLeftJoinUsesInnerLookupIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -146,7 +146,7 @@ func TestComputeWhatIfEvaluationLeftJoinUsesInnerLookupIndex(t *testing.T) {
 
 	candidate := baseline.Clone()
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id"}, false)
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -186,12 +186,12 @@ func TestInternalWhatIfLeftJoinOnResidualUsesCompositeLookup(t *testing.T) {
 		t.Fatalf("join tree predicates=%v residuals=%v", logical.JoinTree.Predicates, logical.JoinTree.Residuals)
 	}
 
-	baseline := cost.NewPhysicalDesign(infos)
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	candidate := baseline.Clone()
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id", "status"}, false)
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -228,13 +228,13 @@ func TestInternalWhatIfBKAIsOptionalAndKeepsNestedLoopFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, err := infos["orders"].BuildVirtualIndex("orders", []string{"user_id"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 
 	bkaPlan, err := backend.Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || bkaPlan == nil || !bkaPlan.Valid {
@@ -270,15 +270,15 @@ func TestInternalWhatIfSearchesMultiWayIndexMergeIntersection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	for _, column := range []string{"user_id", "tenant_id", "status"} {
 		index, err := info.BuildVirtualIndex("orders", []string{column}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
+		design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
 		context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
@@ -315,7 +315,7 @@ func TestInternalWhatIfRightJoinPreservesRightSide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -348,7 +348,7 @@ func TestInternalWhatIfNaturalOuterJoinIsEvaluated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -378,7 +378,7 @@ func TestInternalWhatIfNonEquiOuterJoinIsEvaluatedWithWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -406,7 +406,7 @@ func TestInternalWhatIfNonEquiInnerJoinIsEvaluatedWithWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -436,7 +436,7 @@ func TestInternalWhatIfNestedLeftJoinPreservesJoinTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -505,8 +505,8 @@ func TestInternalWhatIfInnerJoinChoosesHashWithoutLookupIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build logical query: %v", err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	plan, err := backend.Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	plan, err := backend.Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("optimize: plan=%#v err=%v", plan, err)
 	}
@@ -525,8 +525,8 @@ func TestBaselineAlignmentStructurallyMatchesJoinPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -548,8 +548,8 @@ func TestComputeWhatIfEvaluationKeepsRawCostsWhenBaselineMatchesNative(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	baseline, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || baseline == nil || !baseline.Valid {
 		t.Fatalf("baseline=%#v err=%v", baseline, err)
 	}
@@ -581,8 +581,8 @@ func TestBaselineAlignmentRejectsJoinOrderAndAlgorithmMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}

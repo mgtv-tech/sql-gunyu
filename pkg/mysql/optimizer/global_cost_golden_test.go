@@ -345,8 +345,8 @@ func runGlobalCostGoldenCase(t *testing.T, test globalCostGoldenCase, inputOrder
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 
 	optimizeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -367,7 +367,7 @@ func runGlobalCostGoldenCase(t *testing.T, test globalCostGoldenCase, inputOrder
 		if err != nil {
 			t.Fatalf("build candidate %s(%s): %v", spec.Table, strings.Join(spec.Columns, ","), err)
 		}
-		candidate.Tables[spec.Table].AddedIndexes = append(candidate.Tables[spec.Table].AddedIndexes, index)
+		candidate.Tables[tableKey(spec.Table)].AddedIndexes = append(candidate.Tables[tableKey(spec.Table)].AddedIndexes, index)
 	}
 	after, err := backend.Optimize(optimizeCtx, logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // LogicalQuery is the stable input to a whole-query what-if optimization. The
@@ -39,10 +40,38 @@ type LogicalTable struct {
 	ID          int
 	Alias       string
 	RealName    string
+	Relation    relation.Key
+	CaseMode    relation.CaseMode
 	Node        *explain.VirtualTable
 	SourceQuery *LogicalQuery
 	CTEName     string
 	DerivedName string
+}
+
+func physicalRelationKey(table *explain.VirtualTable) relation.Key {
+	if table == nil {
+		return relation.Key{}
+	}
+	key := table.RelationKey()
+	if key.Table == "" {
+		key.Database = table.GetSchemaL()
+		key.Table = table.GetRealNameL()
+	}
+	return key
+}
+
+func logicalRelationKey(table *LogicalTable) relation.Key {
+	if table == nil {
+		return relation.Key{}
+	}
+	if table.Relation.Table != "" {
+		return table.Relation
+	}
+	key := physicalRelationKey(table.Node)
+	if key.Table == "" {
+		key.Table = table.RealName
+	}
+	return key
 }
 
 type LogicalJoinPredicate struct {
@@ -152,7 +181,7 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 		if len(relations) == 0 {
 			query = &LogicalQuery{Statement: stmt, Root: root, ConstantRows: 1}
 		} else if len(relations) == 1 && root.IsPhysical() {
-			table := &LogicalTable{ID: 0, Alias: relations[0].GetNameL(), RealName: relations[0].GetRealNameL(), Node: relations[0]}
+			table := &LogicalTable{ID: 0, Alias: relations[0].GetNameO(), RealName: relations[0].GetRealNameO(), Relation: physicalRelationKey(relations[0]), CaseMode: relations[0].Canonicalizer().Mode(), Node: relations[0]}
 			query = &LogicalQuery{Statement: stmt, Root: root, Table: relations[0], Tables: []*LogicalTable{table}}
 		} else {
 			if !root.IsJoin() || len(relations) < 2 || len(relations) > 5 {
@@ -164,7 +193,7 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 			nodeToID := make(map[*explain.VirtualTable]int)
 			cteByDef := make(map[*explain.VirtualTable]*LogicalCTE)
 			for id, relation := range relations {
-				logicalTable := &LogicalTable{ID: id, Alias: relation.GetNameL(), RealName: relation.GetRealNameL(), Node: relation}
+				logicalTable := &LogicalTable{ID: id, Alias: relation.GetNameO(), RealName: relation.GetRealNameO(), Relation: physicalRelationKey(relation), CaseMode: relation.Canonicalizer().Mode(), Node: relation}
 				nodeToID[relation] = id
 				if relation.IsCTERef() {
 					cte, err := logicalCTEForReference(relation, cteByDef)
@@ -256,12 +285,12 @@ func buildLogicalQueryWithDerivedRelations(stmt parser.StmtNode,
 	cteByDef := make(map[*explain.VirtualTable]*LogicalCTE)
 	for id, relation := range relations {
 		source := sources[id]
-		alias := strings.ToLower(source.Alias().L)
+		alias := source.Alias().O
 		if alias == "" {
-			alias = relation.GetNameL()
+			alias = relation.GetNameO()
 		}
 		logicalTable := &LogicalTable{
-			ID: id, Alias: alias, RealName: relation.GetRealNameL(), Node: relation,
+			ID: id, Alias: alias, RealName: relation.GetRealNameO(), Relation: physicalRelationKey(relation), CaseMode: relation.Canonicalizer().Mode(), Node: relation,
 		}
 		if isDerivedTableSource(source) {
 			derivedStmt, ok := source.Source.(parser.StmtNode)
@@ -744,7 +773,7 @@ func buildLogicalRecursiveMember(stmt parser.StmtNode, root, selfRef *explain.Vi
 			return nil, fmt.Errorf("nested derived tables and non-self CTE references are not supported")
 		}
 		id := len(member.Tables) + 1
-		table := &LogicalTable{ID: id, Alias: relation.GetNameL(), RealName: relation.GetRealNameL(), Node: relation}
+		table := &LogicalTable{ID: id, Alias: relation.GetNameO(), RealName: relation.GetRealNameO(), Relation: physicalRelationKey(relation), CaseMode: relation.Canonicalizer().Mode(), Node: relation}
 		member.Tables = append(member.Tables, table)
 		for _, name := range []string{table.Alias, table.RealName} {
 			name = strings.ToLower(name)

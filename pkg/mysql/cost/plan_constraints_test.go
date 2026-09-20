@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestPlanConstraintsResolveForceAndIgnoreByScope(t *testing.T) {
@@ -79,20 +80,20 @@ func TestInternalOptimizerPreservesIndexNameIdentityForHints(t *testing.T) {
 	idxAgeCopy := db.NewVirtualIndex("users", "idx_age_copy", []string{"age"}, &db.IndexStats{
 		Name: "idx_age_copy", Cardinality: 100, PrefixCardinalities: []int64{100}, TreeHeight: 2, LeafPages: 20,
 	})
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"users": {
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {
 			ExistingIndexes: []*db.VirtualIndex{idxAge, idxAgeCopy},
 			RemovedIndexes:  map[string]bool{},
 		},
 	}}
-	require.Len(t, design.AvailableIndexes("users"), 2,
+	require.Len(t, design.AvailableIndexes(tableKey("users")), 2,
 		"same-column indexes with different names remain distinct hint targets")
 
 	logical, err := BuildLogicalQuery(table.StmtNode, table)
 	require.NoError(t, err)
 	options := DefaultGlobalOptimizeOptions()
 	options.PlanConstraints = BuildPlanConstraints(table)
-	plan, err := NewInternalWhatIfBackend(nil, map[string]*db.TableInfo{"users": info}).Optimize(
+	plan, err := NewInternalWhatIfBackend(nil, keyedTableInfos(map[string]*db.TableInfo{"users": info})).Optimize(
 		context.Background(), logical, design, options)
 	require.NoError(t, err)
 	require.True(t, plan.Valid, "unsupported=%v", plan.Unsupported)
@@ -113,14 +114,14 @@ func TestInternalOptimizerHonorsForceIndexForOrderBy(t *testing.T) {
 	idxAge := db.NewVirtualIndex("users", "idx_age", []string{"age"}, &db.IndexStats{
 		Name: "idx_age", Cardinality: 100, PrefixCardinalities: []int64{100}, TreeHeight: 2, LeafPages: 20,
 	})
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"users": {AddedIndexes: []*db.VirtualIndex{idxCity, idxAge}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {AddedIndexes: []*db.VirtualIndex{idxCity, idxAge}, RemovedIndexes: map[string]bool{}},
 	}}
 	logical, err := BuildLogicalQuery(table.StmtNode, table)
 	require.NoError(t, err)
 	options := DefaultGlobalOptimizeOptions()
 	options.PlanConstraints = BuildPlanConstraints(table)
-	plan, err := NewInternalWhatIfBackend(nil, map[string]*db.TableInfo{"users": info}).Optimize(
+	plan, err := NewInternalWhatIfBackend(nil, keyedTableInfos(map[string]*db.TableInfo{"users": info})).Optimize(
 		context.Background(), logical, design, options)
 	require.NoError(t, err)
 	require.NotNil(t, plan)
@@ -142,12 +143,12 @@ func TestInternalOptimizerCacheSeparatesConstraintScenarios(t *testing.T) {
 	idxAge := db.NewVirtualIndex("users", "idx_age", []string{"age"}, &db.IndexStats{
 		Name: "idx_age", Cardinality: 100, PrefixCardinalities: []int64{100}, TreeHeight: 2, LeafPages: 20,
 	})
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"users": {AddedIndexes: []*db.VirtualIndex{idxCity, idxAge}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {AddedIndexes: []*db.VirtualIndex{idxCity, idxAge}, RemovedIndexes: map[string]bool{}},
 	}}
 	logical, err := BuildLogicalQuery(table.StmtNode, table)
 	require.NoError(t, err)
-	backend := NewInternalWhatIfBackend(nil, map[string]*db.TableInfo{"users": info})
+	backend := NewInternalWhatIfBackend(nil, keyedTableInfos(map[string]*db.TableInfo{"users": info}))
 
 	constraints := BuildPlanConstraints(table)
 	require.Len(t, constraints.IndexHints, 1)

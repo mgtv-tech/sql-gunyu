@@ -188,7 +188,7 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 - `issues`：命中的问题列表（类型、严重级别、定位、说明）
 - `native_explain`：MySQL `EXPLAIN FORMAT=JSON` 的原生基线，包括根查询成本和逐表访问事实
 - `what_if`：内部模型在同一 `WHOLE_QUERY` 成本空间中的 baseline/candidate 预测
-- `tables_analyzed`：参与分析的表
+- `tables_analyzed`：结构化 `{database, table}` 物理 relation 列表，可区分不同 database 中的同名表
 
 `what_if.baseline` 与 `what_if.candidate` 始终使用同一内部模型单位。相对收益优先读取
 `what_if.change.cost_ratio`、`cost_reduction_percent`、`predicted_speedup_ratio` 和
@@ -263,13 +263,16 @@ func (a *Agent) Close()
 - `mysql.WithLanguage(lang string)`：兼容别名（不推荐，新代码请使用 `WithDefaultLanguage`）
 - `mysql.WithTranslationFiles(files ...string)`：在内置 `common+mysql` 文案之后追加加载翻译文件（Agent 级隔离，可覆盖内置文案）
 - `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`：注入外部构建的 catalog（完全接管 Agent 的文案来源）
-- `mysql.WithSchema(schema string)`：显式指定 schema（DSN 无 DBName 时建议设置）
+- `mysql.WithDefaultDatabase(database string)`：设置 Agent 默认 database；`WithSchema` 是兼容别名
 - `mysql.WithCharset(charset string)`：覆盖字符集
 - `mysql.WithCollation(collation string)`：覆盖排序规则
 - `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
 - `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
 - `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`：配置进程级 what-if 计划缓存及可选持久化路径
-- `mysql.WithRequestLanguage(lang string)`：覆盖单次 `Explain` / `Analyze` 的响应语言
+- `mysql.WithRequestDatabase(database string)`：覆盖单次请求中未限定物理表的默认 database
+- `mysql.WithRequestLanguage(lang string)`：覆盖单次 `Explain` / `Analyze` / `AnalyzeStatic` 的响应语言
+
+`agent.UseDatabase(ctx, database)` 会在 pinned connection 上验证 database，并仅在成功后原子更新后续请求的默认值。每个 connected 请求仍会固定自己的连接并显式执行 `USE`，不会继承连接池中的残留 session 状态。
 
 ## 自定义规则与阈值
 
@@ -374,8 +377,8 @@ DSN 变量、fixture 边界和真实库安全说明见 `tests/mysql/README.md`�
 
 ### 2. DSN 没带库名会怎样？
 
-- 建议在 DSN 中指定 DBName，或通过 `WithSchema` 指定
-- 否则未带 schema 的 SQL 可能无法正确获取表元信息
+- 建议在 DSN 中指定 DBName，或通过 `WithDefaultDatabase`（兼容别名 `WithSchema`）指定
+- 单次请求可通过 `WithRequestDatabase` 覆盖未限定物理表的默认 database
 
 ### 3. 为什么没有建议 SQL？
 

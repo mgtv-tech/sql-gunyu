@@ -47,14 +47,19 @@ func windowOrderingSatisfied(query *LogicalQuery, root *PlanNode, design *Physic
 		return len(keys) == 0
 	}
 	table := query.Tables[0]
+	tableKey := logicalRelationKey(table)
 	for _, used := range root.UsedIndexes {
-		if !strings.EqualFold(used.Table, table.RealName) {
+		if used.Relation.Table != "" {
+			if used.Relation != tableKey {
+				continue
+			}
+		} else if !strings.EqualFold(used.Table, table.RealName) {
 			continue
 		}
 		if !indexAllowedForScope(design, table.Node, IndexScopeOrderBy, constraints, used.Name) {
 			continue
 		}
-		for _, index := range design.AvailableIndexes(table.RealName) {
+		for _, index := range design.AvailableIndexes(tableKey) {
 			if index == nil || !strings.EqualFold(index.Name, used.Name) || len(index.ColumnsL) < len(keys) {
 				continue
 			}

@@ -12,6 +12,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 const globalCostWhatIfGoldenSnapshotDir = "testdata/global_cost_what_if_golden"
@@ -38,7 +39,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			},
 			Status:                 StatusEvaluatedImproved,
 			SelectedSuggestions:    []string{"SUG_USER"},
-			UsedSuggestedIndexes:   []string{"orders.idx_orders_user_id"},
+			UsedSuggestedIndexes:   []string{"test.orders.idx_orders_user_id"},
 			RequireCandidateBetter: true,
 		},
 		{
@@ -88,7 +89,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
 			},
 			Status:                 StatusEvaluatedLowImprovement,
-			UsedSuggestedIndexes:   []string{"orders.idx_orders_user_id"},
+			UsedSuggestedIndexes:   []string{"test.orders.idx_orders_user_id"},
 			RequireCandidateBetter: true,
 		},
 		{
@@ -136,6 +137,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 
 			result := &OptimizeResult{
 				SQL:            ctx.SQL,
+				Status:         AnalysisStatusComplete,
 				Issues:         []*Issue{},
 				WhatIf:         evaluation,
 				TablesAnalyzed: sortedGlobalCostGoldenTableNames(ctx.TableInfos),
@@ -147,6 +149,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			assertGlobalCostWhatIfGoldenSemantics(t, test, secondEvaluation)
 			secondGot := marshalGlobalCostGoldenPublicResult(t, &OptimizeResult{
 				SQL:            secondCtx.SQL,
+				Status:         AnalysisStatusComplete,
 				Issues:         []*Issue{},
 				WhatIf:         secondEvaluation,
 				TablesAnalyzed: sortedGlobalCostGoldenTableNames(secondCtx.TableInfos),
@@ -204,6 +207,11 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 	if !slices.Equal(evaluation.UsedSuggestedIndexes, test.UsedSuggestedIndexes) {
 		t.Fatalf("used suggested indexes=%v, want %v", evaluation.UsedSuggestedIndexes, test.UsedSuggestedIndexes)
 	}
+	for _, idx := range evaluation.CandidateIndexes {
+		if idx.Database != "test" {
+			t.Fatalf("CandidateIndexes.Database=%q table=%q name=%q, want database test", idx.Database, idx.Table, idx.Name)
+		}
+	}
 	if test.RequireUnsupported && len(evaluation.Unsupported) == 0 {
 		t.Fatal("expected an explicit unsupported reason")
 	}
@@ -237,12 +245,17 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 	}
 }
 
-func sortedGlobalCostGoldenTableNames(infos map[string]*db.TableInfo) []string {
-	result := make([]string, 0, len(infos))
-	for table := range infos {
-		result = append(result, table)
+func sortedGlobalCostGoldenTableNames(infos map[relation.Key]*db.TableInfo) []RelationRef {
+	result := make([]RelationRef, 0, len(infos))
+	for key := range infos {
+		result = append(result, RelationRef{Database: key.Database, Table: key.Table})
 	}
-	sort.Strings(result)
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Database != result[j].Database {
+			return result[i].Database < result[j].Database
+		}
+		return result[i].Table < result[j].Table
+	})
 	return result
 }
 

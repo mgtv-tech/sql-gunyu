@@ -377,7 +377,7 @@ func (b *InternalWhatIfBackend) recursiveMemberColumnNDV(member *LogicalRecursiv
 	}
 	for _, table := range member.Tables {
 		if table.ID == ref.TableID {
-			if info := b.tableInfoFor(table.RealName, table.Alias); info != nil {
+			if info := b.tableInfoForLogical(table); info != nil {
 				if column := info.GetColumnStats(ref.Column); column != nil && column.DistinctCount > 0 {
 					return float64(column.DistinctCount)
 				}

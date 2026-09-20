@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "union_all_shares_candidate_design",
   "before": {
-    "plan_digest": "76946284346bd354",
+    "plan_digest": "43c25245e042aa16",
     "startup_cost": 0,
     "total_cost": 20500,
     "output_rows": 20,
@@ -43,6 +43,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "orders",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -62,6 +63,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "orders",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -70,7 +72,7 @@
     }
   },
   "after": {
-    "plan_digest": "1e6888150127287c",
+    "plan_digest": "a5ccbf0931024977",
     "startup_cost": 0.29375,
     "total_cost": 5.875,
     "output_rows": 20,
@@ -125,6 +127,7 @@
           "details": {
             "access_method": "ref",
             "alias": "orders",
+            "database": "test",
             "index_used": "idx_orders_tenant_id",
             "table": "orders"
           }
@@ -154,6 +157,7 @@
           "details": {
             "access_method": "ref",
             "alias": "orders",
+            "database": "test",
             "index_used": "idx_orders_tenant_id",
             "table": "orders"
           }

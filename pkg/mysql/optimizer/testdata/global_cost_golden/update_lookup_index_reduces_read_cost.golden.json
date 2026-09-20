@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "update_lookup_index_reduces_read_cost",
   "before": {
-    "plan_digest": "4e0dc8431158aeef",
+    "plan_digest": "7992975a62673089",
     "startup_cost": 10276,
     "total_cost": 10276,
     "output_rows": 100,
@@ -26,6 +26,7 @@
       "used_indexes": [],
       "details": {
         "affected_rows": 100,
+        "database": "test",
         "maintained_indexes": 0,
         "read_cost": 10250,
         "table": "orders",
@@ -33,6 +34,7 @@
           {
             "affected_rows": 100,
             "alias": "orders",
+            "database": "test",
             "maintained_indexes": 0,
             "table": "orders",
             "unique_checks": 0,
@@ -58,6 +60,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "orders",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -66,7 +69,7 @@
     }
   },
   "after": {
-    "plan_digest": "cd1456bf10bc5564",
+    "plan_digest": "be1efcd205cd27b5",
     "startup_cost": 37.868421,
     "total_cost": 37.868421,
     "output_rows": 100,
@@ -94,6 +97,7 @@
       ],
       "details": {
         "affected_rows": 100,
+        "database": "test",
         "maintained_indexes": 0,
         "read_cost": 11.868421,
         "table": "orders",
@@ -101,6 +105,7 @@
           {
             "affected_rows": 100,
             "alias": "orders",
+            "database": "test",
             "maintained_indexes": 0,
             "table": "orders",
             "unique_checks": 0,
@@ -136,6 +141,7 @@
           "details": {
             "access_method": "ref",
             "alias": "orders",
+            "database": "test",
             "index_used": "idx_orders_tenant_id",
             "table": "orders"
           }

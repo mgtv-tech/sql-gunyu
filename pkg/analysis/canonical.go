@@ -10,7 +10,7 @@ func (result *AnalyzeResult) Canonicalize() {
 	}
 	result.Capabilities = canonicalCapabilities(result.Capabilities)
 	result.Issues = canonicalIssues(result.Issues)
-	result.TablesAnalyzed = canonicalStrings(result.TablesAnalyzed)
+	result.TablesAnalyzed = canonicalRelations(result.TablesAnalyzed)
 	result.Warnings = canonicalDiagnostics(result.Warnings)
 	result.Unsupported = canonicalDiagnostics(result.Unsupported)
 	canonicalNativeExplain(result.NativeExplain)
@@ -45,6 +45,13 @@ func canonicalIssues(values []*Issue) []*Issue {
 	for _, issue := range values {
 		if issue == nil {
 			continue
+		}
+		if issue.Table != "" {
+			for _, suggestion := range issue.Suggestions {
+				if suggestion != nil && suggestion.Target == nil {
+					suggestion.Target = &RelationRef{Schema: issue.Schema, Relation: issue.Table}
+				}
+			}
 		}
 		sort.SliceStable(issue.Suggestions, func(i, j int) bool {
 			return suggestionKey(issue.Suggestions[i]) < suggestionKey(issue.Suggestions[j])
@@ -84,11 +91,15 @@ func suggestionKey(suggestion *Suggestion) string {
 	if suggestion == nil {
 		return ""
 	}
+	target := ""
+	if suggestion.Target != nil {
+		target = suggestion.Target.Schema + "\x00" + suggestion.Target.Relation
+	}
 	action := ""
 	if suggestion.Action != nil {
 		action = string(suggestion.Action.Type) + "\x00" + suggestion.Action.SQL + "\x00" + suggestion.Action.Explanation
 	}
-	return suggestion.ID + "\x00" + string(suggestion.Type) + "\x00" + suggestion.Summary + "\x00" + suggestion.Reason + "\x00" + action
+	return suggestion.ID + "\x00" + string(suggestion.Type) + "\x00" + target + "\x00" + suggestion.Summary + "\x00" + suggestion.Reason + "\x00" + action
 }
 
 func sortableInt(value int) string {
@@ -101,6 +112,16 @@ func sortableInt(value int) string {
 		unsigned >>= 4
 	}
 	return string(result[:])
+}
+
+func canonicalRelations(values []RelationRef) []RelationRef {
+	sort.SliceStable(values, func(i, j int) bool {
+		if values[i].Schema != values[j].Schema {
+			return values[i].Schema < values[j].Schema
+		}
+		return values[i].Relation < values[j].Relation
+	})
+	return dedupeSlice(values, func(left, right RelationRef) bool { return left == right })
 }
 
 func canonicalStrings(values []string) []string {

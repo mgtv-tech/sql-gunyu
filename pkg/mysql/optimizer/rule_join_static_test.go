@@ -220,8 +220,28 @@ func newJoinStaticDBCheckContext(t *testing.T, sql string, tableInfos map[string
 		SQL:        sql,
 		Stmt:       stmt,
 		Language:   "en",
-		Schema:     "testdb",
-		TableInfos: tableInfos,
+		Schema:     joinStaticUniqueSchema(tableInfos),
+		TableInfos: keyedTableInfos(tableInfos),
 		Config:     DefaultOptimizeConfig(),
 	}, sel
+}
+
+func joinStaticUniqueSchema(tableInfos map[string]*db.TableInfo) string {
+	schema := ""
+	for _, info := range tableInfos {
+		if info == nil || info.Meta == nil || info.Meta.Schema == "" {
+			continue
+		}
+		if schema == "" {
+			schema = info.Meta.Schema
+			continue
+		}
+		if schema != info.Meta.Schema {
+			return schema
+		}
+	}
+	if schema == "" {
+		return "testdb"
+	}
+	return schema
 }

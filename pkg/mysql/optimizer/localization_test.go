@@ -34,7 +34,7 @@ func TestRenderResultRelocalizesPersistedIndexRecommendation(t *testing.T) {
 				Index:      &IndexSpec{Table: "orders", Name: "idx_orders_user", Method: "BTREE", KeyParts: []IndexKeyPart{{Column: "user_id"}, {Column: "created_at"}}},
 				Actions: []*SugAction{{
 					Type:       SugCreateIndex,
-					SQL:        "CREATE INDEX idx_orders_user ON orders (user_id, created_at)",
+					SQL:        "CREATE INDEX `idx_orders_user` ON `test`.`orders` (`user_id`, `created_at`)",
 					Message:    "Create index idx_orders_user on table orders",
 					MessageRef: NewMessageRef(OptSugCreateIndexActionMessage, actionArgs),
 				}},

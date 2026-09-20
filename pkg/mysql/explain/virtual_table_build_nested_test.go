@@ -5,6 +5,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExplain_MultiLevelNestedSubquery(t *testing.T) {
@@ -399,62 +400,97 @@ func TestExplain_MultiLevelNestedSubquery(t *testing.T) {
 
 	//
 	result, err := testAnalyzeExplainToVirtualTable(selectStmt, explainResult)
-	assert.Nil(t, err)
+	require.NoError(t, err)
+	require.NotNil(t, result)
 
 	// ============================================
 	// 验证主查询结构
 	// ============================================
-	assert.Len(t, result.Children, 1)
+	require.Len(t, result.Children, 1)
 	//assert.Equal(t, 1732616661.98, result.GetCostInfo().QueryCost)
 	//assert.Equal(t, 32967.00, result.GetCostInfo().SortCost)
 
 	derived := result
 	assert.Equal(t, "derived", derived.GetNameL())
-	assert.NotNil(t, derived.TableAccess)
+	require.NotNil(t, derived.TableAccess)
+	require.NotNil(t, derived.GetCostInfo())
 	assert.NotNil(t, derived.WhereExpr)
 	assert.Equal(t, 13774.61, derived.GetCostInfo().ReadCost)
 	assert.Equal(t, 54860.55, derived.GetCostInfo().PrefixCost)
-	assert.Len(t, derived.Children, 1)
+	require.Len(t, derived.Children, 1)
 
 	fromJoin := derived.Children[0]
+	require.NotNil(t, fromJoin)
 	assert.True(t, fromJoin.IsJoin())
 	assert.True(t, fromJoin.HasGroupBy())
+	require.Len(t, fromJoin.Children, 2)
 
+	require.NotNil(t, fromJoin.Children[0])
 	assert.Equal(t, "u", fromJoin.Children[0].GetAsNameL())
+	require.NotNil(t, fromJoin.Children[0].TableAccess)
+	require.NotNil(t, fromJoin.Children[0].GetCostInfo())
 	assert.Equal(t, 16483.68, fromJoin.Children[0].GetCostInfo().ReadCost)
 	assert.Equal(t, 3296.70, fromJoin.Children[0].GetCostInfo().EvalCost)
-	assert.NotNil(t, fromJoin.Children[0].TableAccess)
 	assert.Equal(t, "u", fromJoin.Children[0].TableAccess.TableName)
+	require.NotNil(t, fromJoin.Children[1])
 	assert.Equal(t, "o", fromJoin.Children[1].GetAsNameL())
+	require.NotNil(t, fromJoin.Children[1].TableAccess)
+	require.NotNil(t, fromJoin.Children[1].GetCostInfo())
 	assert.Equal(t, 13373.18, fromJoin.Children[1].GetCostInfo().ReadCost)
 	assert.Equal(t, 6593.47, fromJoin.Children[1].GetCostInfo().EvalCost)
-	assert.NotNil(t, fromJoin.Children[1].TableAccess)
 	assert.Equal(t, "o", fromJoin.Children[1].TableAccess.TableName)
 
-	// whereSubs
-	assert.Len(t, result.WhereSubs, 1)
-	assert.Equal(t, "l", result.WhereSubs[0].GetAsNameL())
-	assert.Equal(t, 1732583694.98, result.WhereSubs[0].GetCostInfo().PrefixCost)
-	assert.Equal(t, 821793846.15, result.WhereSubs[0].GetCostInfo().ReadCost)
-	assert.Equal(t, 3296.70, result.WhereSubs[0].GetCostInfo().EvalCost)
-	assert.NotNil(t, result.WhereSubs[0].TableAccess)
-	assert.Equal(t, "l", result.WhereSubs[0].TableAccess.TableName)
+	// whereSubs: alias l / o3 remain uniquely mappable.
+	require.Len(t, result.WhereSubs, 1)
+	logsAlias := result.WhereSubs[0]
+	require.NotNil(t, logsAlias)
+	assert.Equal(t, "l", logsAlias.GetAsNameL())
+	require.NotNil(t, logsAlias.TableAccess)
+	require.NotNil(t, logsAlias.GetCostInfo())
+	assert.Equal(t, 1732583694.98, logsAlias.GetCostInfo().PrefixCost)
+	assert.Equal(t, 821793846.15, logsAlias.GetCostInfo().ReadCost)
+	assert.Equal(t, 3296.70, logsAlias.GetCostInfo().EvalCost)
+	assert.Equal(t, "l", logsAlias.TableAccess.TableName)
 
-	assert.Len(t, result.WhereSubs[0].WhereSubs, 1)
-	assert.Equal(t, "o3", result.WhereSubs[0].WhereSubs[0].GetAsNameL())
-	assert.Equal(t, 35576.09, result.WhereSubs[0].WhereSubs[0].GetCostInfo().PrefixCost)
-	assert.Equal(t, 4131.92, result.WhereSubs[0].WhereSubs[0].GetCostInfo().ReadCost)
-	assert.NotNil(t, result.WhereSubs[0].WhereSubs[0].TableAccess)
-	assert.Equal(t, "o3", result.WhereSubs[0].WhereSubs[0].TableAccess.TableName)
+	require.Len(t, logsAlias.WhereSubs, 1)
+	ordersAlias := logsAlias.WhereSubs[0]
+	require.NotNil(t, ordersAlias)
+	assert.Equal(t, "o3", ordersAlias.GetAsNameL())
+	require.NotNil(t, ordersAlias.TableAccess)
+	require.NotNil(t, ordersAlias.GetCostInfo())
+	assert.Equal(t, 35576.09, ordersAlias.GetCostInfo().PrefixCost)
+	assert.Equal(t, 4131.92, ordersAlias.GetCostInfo().ReadCost)
+	assert.Equal(t, "o3", ordersAlias.TableAccess.TableName)
 
-	// logs
-	assert.Len(t, result.WhereSubs[0].WhereSubs[0].WhereSubs, 1)
-	assert.Equal(t, "logs", result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetTable().Name.O)
-	assert.Equal(t, 28138.64, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetCostInfo().ReadCost)
-	assert.Equal(t, 29791.41, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].GetCostInfo().PrefixCost)
-	assert.NotNil(t, result.WhereSubs[0].WhereSubs[0].WhereSubs[0].TableAccess)
-	assert.Equal(t, "logs", result.WhereSubs[0].WhereSubs[0].WhereSubs[0].TableAccess.TableName)
+	// Each SELECT has its own query-block ID, so the two unaliased `logs`
+	// (scalar IN + EXISTS IN) are uniquely MAPPED rather than same-block ambiguous.
+	require.Len(t, ordersAlias.WhereSubs, 1)
+	innerLogs := ordersAlias.WhereSubs[0]
+	require.NotNil(t, innerLogs)
+	require.NotNil(t, innerLogs.GetTable())
+	assert.Equal(t, "logs", innerLogs.GetTable().Name.O)
+	require.NotNil(t, innerLogs.ExplainBinding)
+	require.Equal(t, ExplainRelationMapped, innerLogs.ExplainBinding.Status)
+	require.NotNil(t, innerLogs.TableAccess)
+	require.NotNil(t, innerLogs.GetCostInfo())
+	assert.Equal(t, 28138.64, innerLogs.GetCostInfo().ReadCost)
+	assert.Equal(t, 29791.41, innerLogs.GetCostInfo().PrefixCost)
+	assert.Equal(t, "logs", innerLogs.TableAccess.TableName)
 
+	var unaliasedLogs []*VirtualTable
+	result.Walk(func(node *VirtualTable) bool {
+		if node != nil && node.IsPhysical() && node.GetRealNameL() == "logs" && !node.HasExplicitAlias() {
+			unaliasedLogs = append(unaliasedLogs, node)
+		}
+		return true
+	})
+	require.GreaterOrEqual(t, len(unaliasedLogs), 2)
+	for _, logs := range unaliasedLogs {
+		require.NotNil(t, logs.ExplainBinding)
+		require.Equal(t, ExplainRelationMapped, logs.ExplainBinding.Status)
+		require.NotNil(t, logs.TableAccess)
+		require.NotNil(t, logs.GetCostInfo())
+	}
 }
 
 func TestExplain_DeepNestedSubqueryWithJoin(t *testing.T) {

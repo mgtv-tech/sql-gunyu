@@ -1,8 +1,12 @@
 {
   "issues": [],
   "sql": "SELECT id FROM orders WHERE status = 1",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders"
+    {
+      "database": "test",
+      "table": "orders"
+    }
   ],
   "what_if": {
     "alignment": {
@@ -12,7 +16,7 @@
     "baseline": {
       "access_method": "ALL",
       "output_rows": 100000,
-      "plan_digest": "eceddf1b4432627c",
+      "plan_digest": "bea8aa6c96a15277",
       "root_operator": "TABLE_SCAN",
       "rows_examined": 100000,
       "total_cost": 10250
@@ -20,7 +24,7 @@
     "candidate": {
       "access_method": "ALL",
       "output_rows": 100000,
-      "plan_digest": "eceddf1b4432627c",
+      "plan_digest": "bea8aa6c96a15277",
       "root_operator": "TABLE_SCAN",
       "rows_examined": 100000,
       "total_cost": 10250

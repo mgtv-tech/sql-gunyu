@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type workloadTestBackend struct{ costs map[*LogicalQuery]float64 }
@@ -18,8 +19,8 @@ func (b workloadTestBackend) Optimize(_ context.Context, query *LogicalQuery, _ 
 func TestEvaluateWorkloadWeightsStatementsAndStorage(t *testing.T) {
 	read, write := &LogicalQuery{}, &LogicalQuery{}
 	index := db.NewVirtualIndex("orders", "idx_tenant", []string{"tenant_id"}, &db.IndexStats{IndexPages: 128})
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {AddedIndexes: []*db.VirtualIndex{index}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {AddedIndexes: []*db.VirtualIndex{index}},
 	}}
 	estimate, err := EvaluateWorkload(context.Background(), workloadTestBackend{costs: map[*LogicalQuery]float64{
 		read: 10, write: 30,
@@ -35,8 +36,8 @@ func TestEvaluateWorkloadWeightsStatementsAndStorage(t *testing.T) {
 func TestEvaluateWorkloadEnforcesStorageBudget(t *testing.T) {
 	query := &LogicalQuery{}
 	index := db.NewVirtualIndex("orders", "idx_tenant", []string{"tenant_id"}, &db.IndexStats{IndexPages: 2})
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"orders": {AddedIndexes: []*db.VirtualIndex{index}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("orders"): {AddedIndexes: []*db.VirtualIndex{index}},
 	}}
 	estimate, err := EvaluateWorkload(context.Background(), workloadTestBackend{costs: map[*LogicalQuery]float64{query: 1}},
 		[]WorkloadStatement{{Query: query, Frequency: 1}}, design, WorkloadOptions{MaxAddedIndexStorageBytes: 1024})

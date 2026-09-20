@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"gorm.io/gorm"
 )
 
@@ -149,7 +150,10 @@ func performSampling(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIn
 		return nil, fmt.Errorf("no sampling index available")
 	}
 
-	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Schema, metadata.Name)
+	tableName, err := relation.QuoteQualified(metadata.Schema, metadata.Name)
+	if err != nil {
+		return nil, fmt.Errorf("quote sampling table: %w", err)
+	}
 	indexCol := samplingIndex.Columns[0]
 
 	totalRows := metadata.Rows
@@ -179,7 +183,7 @@ func performSampling(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIn
 	case SamplingMethodSystematic:
 		// Fixed-interval systematic sampling
 		if samplingIndex.Column1.GetType() == ColumnDataTypeInt {
-			return systematicSamplingInteger(db, tableName, indexCol, minFlt, maxFlt, numPages)
+			return systematicSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
 		} else if samplingIndex.Column1.GetType() == ColumnDataTypeFloat {
 			return systematicSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
 		} else {
@@ -201,6 +205,14 @@ func newPageSample(pageRows []map[string]any, pageNumber int) *PageSample {
 		PageNumber:  pageNumber,
 		RecordCount: len(pageRows),
 	}
+}
+
+func samplingRangeQuery(tableName, indexCol string) (string, error) {
+	quotedColumn, err := relation.QuoteIdentifier(indexCol)
+	if err != nil {
+		return "", fmt.Errorf("quote sampling column: %w", err)
+	}
+	return fmt.Sprintf("SELECT * FROM %s WHERE %s >= ? AND %s <= ? LIMIT ?", tableName, quotedColumn, quotedColumn), nil
 }
 
 // randomSamplingInteger implements MySQL's Random Dive algorithm for integer indexes
@@ -232,10 +244,12 @@ func randomSamplingInteger(db *gorm.DB, tableName, indexCol string, min, max int
 
 		// Fetch data in this range
 		var pageRows []map[string]any
-		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
-			tableName, indexCol, indexCol)
+		query, err := samplingRangeQuery(tableName, indexCol)
+		if err != nil {
+			return nil, err
+		}
 
-		err := db.Raw(query, randomStart, end, DefaultSampleRangeSize).Scan(&pageRows).Error
+		err = db.Raw(query, randomStart, end, DefaultSampleRangeSize).Scan(&pageRows).Error
 		if err != nil {
 			// Skip this sample on error
 			continue
@@ -286,10 +300,12 @@ func randomSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, maxVal
 
 		// Fetch data in this range
 		var pageRows []map[string]any
-		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
-			tableName, indexCol, indexCol)
+		query, err := samplingRangeQuery(tableName, indexCol)
+		if err != nil {
+			return nil, err
+		}
 
-		err := db.Raw(query, randomStart, end, DefaultSampleRangeSize).Scan(&pageRows).Error
+		err = db.Raw(query, randomStart, end, DefaultSampleRangeSize).Scan(&pageRows).Error
 		if err != nil {
 			// Skip this sample on error
 			continue
@@ -378,10 +394,12 @@ func systematicSamplingInteger(db *gorm.DB, tableName, indexCol string, minVal, 
 
 		// Fetch data in this range using COUNT queries (database-side aggregation)
 		var pageRows []map[string]any
-		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
-			tableName, indexCol, indexCol)
+		query, err := samplingRangeQuery(tableName, indexCol)
+		if err != nil {
+			return nil, err
+		}
 
-		err := db.Raw(query, start, end, DefaultSampleRangeSize).Scan(&pageRows).Error
+		err = db.Raw(query, start, end, DefaultSampleRangeSize).Scan(&pageRows).Error
 		if err != nil {
 			// Skip this interval on error
 			continue
@@ -436,10 +454,12 @@ func systematicSamplingFloat(db *gorm.DB, tableName, indexCol string, minVal, ma
 
 		// Fetch data in this range using database-side filtering
 		var pageRows []map[string]any
-		query := fmt.Sprintf("SELECT * FROM %s WHERE `%s` >= ? AND `%s` <= ? LIMIT ?",
-			tableName, indexCol, indexCol)
+		query, err := samplingRangeQuery(tableName, indexCol)
+		if err != nil {
+			return nil, err
+		}
 
-		err := db.Raw(query, start, end, DefaultSampleRangeSize).Scan(&pageRows).Error
+		err = db.Raw(query, start, end, DefaultSampleRangeSize).Scan(&pageRows).Error
 		if err != nil {
 			// Skip this interval on error
 			continue

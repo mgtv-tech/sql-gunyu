@@ -1,8 +1,12 @@
 {
   "issues": [],
   "sql": "SELECT id FROM orders WHERE user_id = 42",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders"
+    {
+      "database": "test",
+      "table": "orders"
+    }
   ],
   "what_if": {
     "alignment": {

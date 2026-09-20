@@ -12,6 +12,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestShadowMySQLBackendWithRealInvisibleIndex(t *testing.T) {
@@ -46,8 +47,8 @@ func TestShadowMySQLBackendWithRealInvisibleIndex(t *testing.T) {
 		t.Fatalf("baseline=%#v err=%v", baseline, err)
 	}
 	index := &db.VirtualIndex{TableL: "users", TableO: "users", Name: "idx_users_city", ColumnsL: []string{"city"}}
-	design := &PhysicalDesign{Tables: map[string]*TablePhysicalDesign{
-		"users": {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {AddedIndexes: []*db.VirtualIndex{index}, RemovedIndexes: map[string]bool{}},
 	}}
 	candidate, err := backend.Optimize(ctx, query, design, DefaultGlobalOptimizeOptions())
 	if err != nil || candidate == nil || !candidate.Valid {

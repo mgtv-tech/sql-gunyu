@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"gorm.io/gorm"
 )
 
@@ -72,12 +73,15 @@ func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int
 	// Get index boundaries
 	var minInt, maxInt int64
 	var minFlt, maxFlt float64
-	indexCol := index.Columns[0]
+	indexCol, quoteErr := relation.QuoteIdentifier(index.Columns[0])
+	if quoteErr != nil {
+		return 0, 0, 0, 0, fmt.Errorf("quote sampling index column: %w", quoteErr)
+	}
 	if index.LeadingColType() == ColumnDataTypeInt {
-		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
+		err = db.Raw(fmt.Sprintf("SELECT MIN(%s) as min_val, MAX(%s) as max_val FROM %s",
 			indexCol, indexCol, table)).Row().Scan(&minInt, &maxInt)
 	} else if index.LeadingColType() == ColumnDataTypeFloat {
-		err = db.Raw(fmt.Sprintf("SELECT MIN(`%s`) as min_val, MAX(`%s`) as max_val FROM %s",
+		err = db.Raw(fmt.Sprintf("SELECT MIN(%s) as min_val, MAX(%s) as max_val FROM %s",
 			indexCol, indexCol, table)).Row().Scan(&minFlt, &maxFlt)
 	} else {
 	}
@@ -95,7 +99,10 @@ func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int
 func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, method SamplingMethod) ([]*PageSample, error) {
 	numPages := MySQL80SamplePages
 
-	tableName := fmt.Sprintf("`%s`.`%s`", metadata.Schema, metadata.Name)
+	tableName, err := relation.QuoteQualified(metadata.Schema, metadata.Name)
+	if err != nil {
+		return nil, fmt.Errorf("quote sampling table: %w", err)
+	}
 	totalRows := metadata.Rows
 
 	if totalRows == 0 {

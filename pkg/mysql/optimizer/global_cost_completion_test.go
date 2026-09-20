@@ -28,8 +28,8 @@ func TestInternalWhatIfRecursiveCTEPlansMultipleTablesNonEquiAndNonlinearBound(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical,
-		cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical,
+		cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}

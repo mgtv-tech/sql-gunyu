@@ -157,8 +157,8 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 				detail, detailRef := localized(ctx, OptWhereNoWhereDetail, nil)
 
 				if ctx.TableInfos != nil {
-					tableNameL := strings.ToLower(tableName)
-					if ti := ctx.GetTableInfo(tableNameL); ti != nil {
+					key, _ := ctx.relationKeyForName("", tableName)
+					if ti := ctx.TableInfo(key); ti != nil {
 						rows := ti.GetTableRows()
 						threshold := ctx.Config.NoWhereRowThreshold
 						args := map[string]any{"Table": tableName, "Rows": rows}
@@ -873,7 +873,11 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 	if checkHasIndex {
 		phyTables := collectPhyTablesWithWhere(ctx.Stmt)
 		for _, pt := range phyTables {
-			ti := ctx.GetTableInfo(pt.TableNameL)
+			key, ok := ctx.relationKeyForName(pt.DatabaseL, pt.TableNameL)
+			if !ok {
+				continue
+			}
+			ti := ctx.TableInfo(key)
 			if ti == nil {
 				continue
 			}
@@ -893,6 +897,7 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Clause:      "WHERE",
+					Database:    key.Database,
 					Table:       pt.TableNameL,
 					Columns:     unique,
 					Category:    IssueCategoryIndex,

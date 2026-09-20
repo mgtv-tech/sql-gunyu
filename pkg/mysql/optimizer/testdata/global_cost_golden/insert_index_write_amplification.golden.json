@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "insert_index_write_amplification",
   "before": {
-    "plan_digest": "f837759ea4cd5ce6",
+    "plan_digest": "50e6bf25b1f0f7d3",
     "startup_cost": 1.5,
     "total_cost": 1.5,
     "output_rows": 2,
@@ -26,6 +26,7 @@
       "used_indexes": [],
       "details": {
         "affected_rows": 2,
+        "database": "test",
         "maintained_indexes": 0,
         "read_cost": 0,
         "table": "orders",
@@ -33,6 +34,7 @@
           {
             "affected_rows": 2,
             "alias": "orders",
+            "database": "test",
             "maintained_indexes": 0,
             "table": "orders",
             "unique_checks": 0,
@@ -45,7 +47,7 @@
     }
   },
   "after": {
-    "plan_digest": "f837759ea4cd5ce6",
+    "plan_digest": "50e6bf25b1f0f7d3",
     "startup_cost": 3.3,
     "total_cost": 3.3,
     "output_rows": 2,
@@ -69,6 +71,7 @@
       "used_indexes": [],
       "details": {
         "affected_rows": 2,
+        "database": "test",
         "maintained_indexes": 1,
         "read_cost": 0,
         "table": "orders",
@@ -76,6 +79,7 @@
           {
             "affected_rows": 2,
             "alias": "orders",
+            "database": "test",
             "maintained_indexes": 1,
             "table": "orders",
             "unique_checks": 0,

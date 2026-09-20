@@ -275,7 +275,7 @@ func (b *InternalWhatIfBackend) joinResidualSelectivity(query *LogicalQuery, res
 		if len(residual.TableIDs) == 1 && query != nil && residual.TableIDs[0] >= 0 && residual.TableIDs[0] < len(query.Tables) {
 			table := query.Tables[residual.TableIDs[0]]
 			if table != nil {
-				if info := b.tableInfoFor(table.RealName, table.Alias); info != nil {
+				if info := b.tableInfoForLogical(table); info != nil {
 					selectivity *= clampSelectivity(estimateExprTreeSelectivity(residual.Expr, info))
 					continue
 				}

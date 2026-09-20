@@ -68,9 +68,9 @@
   },
   "expected": {
     "after_output_rows": 50000,
-    "after_plan_digest": "5f17afdbbb9bdf24",
+    "after_plan_digest": "4f9931c10b70f706",
     "before_output_rows": 50000,
-    "before_plan_digest": "46612cb2741cdc73",
+    "before_plan_digest": "90a217b7509d896e",
     "direction_match": true,
     "index_usage_match": true,
     "internal_after_cost": 11791.316129032259,

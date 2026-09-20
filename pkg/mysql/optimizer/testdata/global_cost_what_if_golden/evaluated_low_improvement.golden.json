@@ -1,8 +1,12 @@
 {
   "issues": [],
   "sql": "SELECT id FROM orders WHERE user_id = 42",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders"
+    {
+      "database": "test",
+      "table": "orders"
+    }
   ],
   "what_if": {
     "alignment": {
@@ -12,7 +16,7 @@
     "baseline": {
       "access_method": "ALL",
       "output_rows": 15000,
-      "plan_digest": "eceddf1b4432627c",
+      "plan_digest": "bea8aa6c96a15277",
       "root_operator": "TABLE_SCAN",
       "rows_examined": 100000,
       "total_cost": 10250
@@ -21,7 +25,7 @@
       "access_method": "ref",
       "index_used": "idx_orders_user_id",
       "output_rows": 15000,
-      "plan_digest": "b31ec77378733888",
+      "plan_digest": "bd801baf1d29a17d",
       "root_operator": "INDEX_SCAN",
       "rows_examined": 15000,
       "startup_cost": 175,
@@ -32,6 +36,7 @@
         "columns": [
           "user_id"
         ],
+        "database": "test",
         "name": "idx_orders_user_id",
         "suggestion_id": "SUG_USER",
         "table": "orders"
@@ -53,7 +58,7 @@
     "scope": "WHOLE_QUERY",
     "status": "EVALUATED_LOW_IMPROVEMENT",
     "used_suggested_indexes": [
-      "orders.idx_orders_user_id"
+      "test.orders.idx_orders_user_id"
     ],
     "warnings": [
       "cardinality confidence is based on table statistics and heuristic predicate estimates"

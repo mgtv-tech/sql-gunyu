@@ -450,7 +450,8 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 	var issues []*Issue
 	tableName := extractFirstTableName(sel)
 	tableNameL := strings.ToLower(tableName)
-	baseTableInfo := ctx.GetTableInfo(tableNameL)
+	baseKey, _ := ctx.relationKeyForName("", tableNameL)
+	baseTableInfo := ctx.TableInfo(baseKey)
 
 	resolveColumnMeta := func(col *parser.ColumnName) *db.TableColumnMeta {
 		if col == nil {

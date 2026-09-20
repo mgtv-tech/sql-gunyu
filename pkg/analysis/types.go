@@ -226,12 +226,19 @@ const (
 	SuggestionConfiguration SuggestionType = "CONFIGURATION"
 )
 
+// RelationRef identifies one physical relation without flattening its schema.
+type RelationRef struct {
+	Schema   string `json:"schema,omitempty"`
+	Relation string `json:"relation"`
+}
+
 // Suggestion explains a recommendation and optionally carries a safe action.
 type Suggestion struct {
 	ID      string         `json:"id,omitempty"`
 	Type    SuggestionType `json:"type"`
 	Summary string         `json:"summary"`
 	Reason  string         `json:"reason,omitempty"`
+	Target  *RelationRef   `json:"target,omitempty"`
 	Action  *Action        `json:"action,omitempty"`
 }
 
@@ -300,6 +307,8 @@ const (
 type CostProvider string
 
 const (
+	// CostProviderMySQLInternal is sql-gunyu's MySQL model.
+	CostProviderMySQLInternal CostProvider = "SQL_GUNYU_MYSQL_INTERNAL"
 	// CostProviderPostgreSQLInternal is sql-gunyu's PostgreSQL model.
 	CostProviderPostgreSQLInternal CostProvider = "SQL_GUNYU_POSTGRESQL_INTERNAL"
 	// CostProviderPostgreSQLNativeHypoPG is PostgreSQL native/HypoPG cost.
@@ -376,13 +385,14 @@ type AnalyzeResult struct {
 	SQL            string                `json:"sql"`
 	Engine         Engine                `json:"engine"`
 	EngineVersion  string                `json:"engine_version,omitempty"`
+	Database       string                `json:"database,omitempty"`
 	Profile        VersionProfile        `json:"profile"`
 	Capabilities   []CapabilityStatus    `json:"capabilities,omitempty"`
 	Status         AnalysisStatus        `json:"status"`
 	Issues         []*Issue              `json:"issues,omitempty"`
 	NativeExplain  *NativeExplainSummary `json:"native_explain,omitempty"`
 	WhatIf         *WhatIfEvaluation     `json:"what_if,omitempty"`
-	TablesAnalyzed []string              `json:"tables_analyzed,omitempty"`
+	TablesAnalyzed []RelationRef         `json:"tables_analyzed,omitempty"`
 	Warnings       []Diagnostic          `json:"warnings,omitempty"`
 	Unsupported    []Diagnostic          `json:"unsupported,omitempty"`
 }
@@ -392,6 +402,7 @@ type ExplainResult struct {
 	SQL           string                `json:"sql"`
 	Engine        Engine                `json:"engine"`
 	EngineVersion string                `json:"engine_version,omitempty"`
+	Database      string                `json:"database,omitempty"`
 	Profile       VersionProfile        `json:"profile"`
 	Capabilities  []CapabilityStatus    `json:"capabilities,omitempty"`
 	Status        AnalysisStatus        `json:"status"`

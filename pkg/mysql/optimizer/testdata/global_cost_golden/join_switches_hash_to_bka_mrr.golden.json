@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "join_switches_hash_to_bka_mrr",
   "before": {
-    "plan_digest": "3d2b8a40a928fabb",
+    "plan_digest": "9b3af8b80e924082",
     "startup_cost": 10.25,
     "total_cost": 1010260.25,
     "output_rows": 1000,
@@ -47,6 +47,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "o",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -66,6 +67,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -74,7 +76,7 @@
     }
   },
   "after": {
-    "plan_digest": "bd7d04af817dc448",
+    "plan_digest": "c9d3d6a46357bc94",
     "startup_cost": 7.732892,
     "total_cost": 188.482892,
     "output_rows": 1000,
@@ -127,6 +129,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -154,6 +157,7 @@
             "batch_count": 1,
             "batch_rows": 100,
             "constant_keys": [],
+            "database": "test",
             "index_used": "idx_orders_user_id",
             "matched_prefix": 1,
             "mrr_page_cost_source": "engine_cost+buffer_pool",

@@ -6,6 +6,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // VirtualTableBuilder 虚拟表构建器
@@ -13,8 +14,21 @@ type VirtualTableBuilder struct {
 	// ColumnProvider 提供表的列信息，用于展开 SELECT *
 	ColumnProvider parser.TableInfoProvider
 
-	// LowerCase 是否小写表名
+	// RequestDefaultDatabase is applied only to unqualified physical tables.
+	RequestDefaultDatabase string
+
+	// Canonicalizer is the request-frozen identifier canonicalizer.
+	Canonicalizer    relation.Canonicalizer
+	canonicalizerErr error
+	relationErr      error
+
+	// LowerCase 是否小写表名。保留用于兼容旧调用；新代码应配置 Canonicalizer。
 	LowerCase bool
+
+	// currentQueryBlockID tracks the SELECT containing newly built relations.
+	currentQueryBlockID int
+	nextQueryBlockID    int
+	usedQueryBlockIDs   map[int]bool
 
 	// 内部计数器，用于生成唯一名称
 	counter int
@@ -36,7 +50,7 @@ func AnalyzeExplainToVirtualTable(node parser.StmtNode, explainJson ExplainResul
 	if err != nil {
 		return nil, err
 	}
-	virtualTableMappingExplain(virtualTable, explainJson)
+	virtualTable.MapToExplain(explainJson)
 	return virtualTable, nil
 }
 
@@ -387,27 +401,26 @@ func collectFromBufferResultToList(br *ExplainBufferResult, list *tableAccessLis
 	}
 }
 
-// virtualTableMappingExplain 将 EXPLAIN JSON 结果绑定到 VirtualTable 树
-// 1. 从 ExplainResult 中按顺序收集表访问信息（tableAccessList）
-// 2. 将 explain 中的 cost 信息和 table access 信息绑定到对应的 VirtualTable
-// 3. 递归处理子查询（WHERE 子查询、SELECT 子查询、派生表等）
-// 4. 支持同名表的按顺序匹配，避免绑定错误
-func virtualTableMappingExplain(vt *VirtualTable, explainJson ExplainResult) {
-	// 空检查
-	if vt == nil || explainJson.QueryBlock == nil {
-		return
+// virtualTableMappingExplain first preserves the established cost propagation
+// for non-physical nodes, then replaces every physical-table assignment with
+// query-block-local unique relation bindings.
+func virtualTableMappingExplain(vt *VirtualTable, explainJson ExplainResult) []ExplainRelationBinding {
+	if vt == nil {
+		return nil
+	}
+	if explainJson.QueryBlock == nil {
+		return bindUniqueExplainRelations(vt, &explainJson)
 	}
 
-	// 从 QueryBlock 按顺序收集表访问信息（含 RawJSON fallback）
-	// 注意：UNION 查询的主 QueryBlock 可能没有直接的表访问，
-	// 表信息在 UnionResult.QuerySpecifications 中，由 bindExplainToVirtualTableWithList 递归处理
+	// The legacy traversal also attaches query-level costs to derived/JOIN nodes.
+	// Physical assignments from it are cleared and rebuilt by
+	// bindUniqueExplainRelations below.
 	accessList := collectTableAccessListWithFallback(&explainJson)
 	if accessList == nil {
 		accessList = newTableAccessList()
 	}
-
-	// 递归绑定 VirtualTable 树
 	bindExplainToVirtualTableWithList(vt, explainJson.QueryBlock, accessList)
+	return bindUniqueExplainRelations(vt, &explainJson)
 }
 
 // bindExplainToVirtualTableWithList 递归地将 explain 信息绑定到 VirtualTable
@@ -422,8 +435,7 @@ func bindExplainToVirtualTableWithList(vt *VirtualTable, qb *ExplainQueryBlock, 
 	// 1. 根据虚拟表类型进行绑定
 	switch vt.Type {
 	case VTablePhysical:
-		// 物理表：根据表名或别名查找对应的 ExplainTableAccess
-		bindPhysicalTableWithList(vt, accessList)
+		// Physical relations are bound only by bindUniqueExplainRelations.
 
 	case VTableJoin:
 		// JOIN 表：处理 nested_loop 中的多表连接
@@ -462,32 +474,9 @@ func bindExplainToVirtualTableWithList(vt *VirtualTable, qb *ExplainQueryBlock, 
 	}
 
 	// 5. 如果绑定完成后仍然没有 TableAccess，且 qb 有 CostInfo，创建虚拟 TableAccess
-	if vt.TableAccess == nil && qb != nil && qb.CostInfo != nil {
+	if !vt.IsPhysical() && vt.TableAccess == nil && qb != nil && qb.CostInfo != nil {
 		vt.TableAccess = &ExplainTableAccess{
 			CostInfo: qb.CostInfo,
-		}
-	}
-}
-
-// bindPhysicalTableWithList 绑定物理表的 explain 信息
-// 根据表名（优先别名）按顺序查找 accessList 中第一个未使用的匹配条目
-// 查找顺序：Name -> RealName
-func bindPhysicalTableWithList(vt *VirtualTable, accessList *tableAccessList) {
-	// 1. 优先使用别名（Name）查找
-	lookupName := vt.GetNameL()
-	if lookupName == "" {
-		lookupName = vt.GetRealNameL()
-	}
-
-	if access := accessList.findAndMark(lookupName); access != nil {
-		vt.TableAccess = access
-		return
-	}
-
-	// 2. 最后尝试用 RealName（真实表名）
-	if lookupName != vt.GetRealNameL() {
-		if access := accessList.findAndMark(vt.GetRealNameL()); access != nil {
-			vt.TableAccess = access
 		}
 	}
 }
@@ -644,7 +633,7 @@ func bindWhereSubqueriesWithList(vt *VirtualTable, qb *ExplainQueryBlock, access
 
 		// 如果找到了对应的 QueryBlock 且它有 Table 信息，绑定到子查询的 TableAccess
 		// 这处理物化子查询的情况，其中 subQB.Table 包含子查询内部表的访问信息
-		if subVt.TableAccess == nil && subQB != nil && subQB.Table != nil {
+		if !subVt.IsPhysical() && subVt.TableAccess == nil && subQB != nil && subQB.Table != nil {
 			subVt.TableAccess = subQB.Table
 		}
 
@@ -781,8 +770,8 @@ func tryBindCostFromTableAccessList(vt *VirtualTable, accessList *tableAccessLis
 	// 获取查找名称
 	lookupName := vt.GetNameL()
 
-	// 如果还没有绑定 TableAccess，尝试从 accessList 中查找
-	if vt.TableAccess == nil && lookupName != "" {
+	// Physical relations are handled exclusively by the unique binder.
+	if !vt.IsPhysical() && vt.TableAccess == nil && lookupName != "" {
 		if access := accessList.find(lookupName); access != nil {
 			vt.TableAccess = access
 		}
@@ -797,8 +786,10 @@ func tryBindCostFromTableAccessList(vt *VirtualTable, accessList *tableAccessLis
 // NewVirtualTableBuilder 创建虚拟表构建器
 func NewVirtualTableBuilder() *VirtualTableBuilder {
 	return &VirtualTableBuilder{
-		ColumnProvider: &parser.NoOpTableProvider{},
-		LowerCase:      true,
+		ColumnProvider:      &parser.NoOpTableProvider{},
+		Canonicalizer:       relation.MustCanonicalizer(1),
+		LowerCase:           true,
+		currentQueryBlockID: 1,
 	}
 }
 
@@ -843,6 +834,37 @@ func (b *VirtualTableBuilder) WithColumnProvider(provider parser.TableInfoProvid
 // WithLowerCase 设置是否小写表名
 func (b *VirtualTableBuilder) WithLowerCase(lower bool) *VirtualTableBuilder {
 	b.LowerCase = lower
+	b.canonicalizerErr = nil
+	if lower {
+		b.Canonicalizer = relation.MustCanonicalizer(1)
+	} else {
+		b.Canonicalizer = relation.MustCanonicalizer(0)
+	}
+	return b
+}
+
+// WithDefaultDatabase configures the request default used by unqualified
+// physical relations. It is never applied to CTE or derived/set outputs.
+func (b *VirtualTableBuilder) WithDefaultDatabase(database string) *VirtualTableBuilder {
+	b.RequestDefaultDatabase = database
+	return b
+}
+
+// WithRequestDefaultDatabase is an explicit alias for WithDefaultDatabase.
+func (b *VirtualTableBuilder) WithRequestDefaultDatabase(database string) *VirtualTableBuilder {
+	return b.WithDefaultDatabase(database)
+}
+
+// WithCanonicalizer configures request-frozen MySQL identifier semantics. The
+// optional error permits direct use of constructors returning (value, error).
+func (b *VirtualTableBuilder) WithCanonicalizer(canonicalizer relation.Canonicalizer, errs ...error) *VirtualTableBuilder {
+	b.canonicalizerErr = nil
+	if len(errs) > 0 && errs[0] != nil {
+		b.canonicalizerErr = fmt.Errorf("configure relation canonicalizer: %w", errs[0])
+		return b
+	}
+	b.Canonicalizer = canonicalizer
+	b.LowerCase = canonicalizer.Mode() != relation.CaseSensitive
 	return b
 }
 
@@ -852,6 +874,19 @@ func (b *VirtualTableBuilder) BuildVirtualTable(stmt parser.StmtNode) (*VirtualT
 	if stmt == nil {
 		return nil, fmt.Errorf("statement is nil")
 	}
+	if b.canonicalizerErr != nil {
+		return nil, b.canonicalizerErr
+	}
+	if b.RequestDefaultDatabase != "" {
+		if err := relation.ValidateIdentifier(b.RequestDefaultDatabase); err != nil {
+			return nil, fmt.Errorf("invalid request default database %q: %w", b.RequestDefaultDatabase, err)
+		}
+	}
+	b.currentQueryBlockID = 1
+	b.nextQueryBlockID = 1
+	b.usedQueryBlockIDs = make(map[int]bool)
+	b.relationErr = nil
+	b.cteScope = nil
 
 	var vt *VirtualTable
 
@@ -869,6 +904,9 @@ func (b *VirtualTableBuilder) BuildVirtualTable(stmt parser.StmtNode) (*VirtualT
 	default:
 		return nil, fmt.Errorf("unsupported statement type: %T", stmt)
 	}
+	if b.relationErr != nil {
+		return nil, b.relationErr
+	}
 
 	// 后处理：展开 SELECT *，检测阻止标志，计算下推
 	b.postProcess(vt)
@@ -882,12 +920,46 @@ func (b *VirtualTableBuilder) generateName(prefix string) string {
 	return fmt.Sprintf("%s_%d", prefix, b.counter)
 }
 
+func (b *VirtualTableBuilder) allocateQueryBlockID(preferred int) int {
+	if b.usedQueryBlockIDs == nil {
+		b.usedQueryBlockIDs = make(map[int]bool)
+	}
+	if preferred > 0 && !b.usedQueryBlockIDs[preferred] {
+		b.usedQueryBlockIDs[preferred] = true
+		if preferred >= b.nextQueryBlockID {
+			b.nextQueryBlockID = preferred + 1
+		}
+		return preferred
+	}
+	if b.nextQueryBlockID <= 0 {
+		b.nextQueryBlockID = 1
+	}
+	for b.usedQueryBlockIDs[b.nextQueryBlockID] {
+		b.nextQueryBlockID++
+	}
+	allocated := b.nextQueryBlockID
+	b.usedQueryBlockIDs[allocated] = true
+	b.nextQueryBlockID++
+	return allocated
+}
+
 // buildFromSelect 从 SELECT 语句构建虚拟表
 func (b *VirtualTableBuilder) buildFromSelect(stmt *parser.SelectStmt) *VirtualTable {
+	previousQueryBlockID := b.currentQueryBlockID
+	previousCTEScope := b.cteScope
+	b.currentQueryBlockID = b.allocateQueryBlockID(stmt.QueryBlockOffset + 1)
+	b.cteScope = cloneCTEScope(previousCTEScope)
+	defer func() {
+		b.currentQueryBlockID = previousQueryBlockID
+		b.cteScope = previousCTEScope
+	}()
+
 	// Ensure names are resolved before extracting VirtualField metadata.
 	b.ensureSelectResolved(stmt)
 
 	vt := NewVirtualTable(parser.CIStr{}, VTableSubquery, stmt)
+	vt.QueryBlockID = b.currentQueryBlockID
+	vt.canonicalizer = b.Canonicalizer
 	vt.StmtNode = stmt
 	vt.Distinct = stmt.Distinct
 	vt.Limit = stmt.Limit
@@ -992,6 +1064,14 @@ func (b *VirtualTableBuilder) buildCTEDefinitions(with *parser.WithClause, paren
 	}
 }
 
+func cloneCTEScope(scope map[string]*VirtualTable) map[string]*VirtualTable {
+	cloned := make(map[string]*VirtualTable, len(scope))
+	for name, definition := range scope {
+		cloned[name] = definition
+	}
+	return cloned
+}
+
 // lookupCTE 在 CTE 作用域中查找指定名称的 CTE 定义
 func (b *VirtualTableBuilder) lookupCTE(nameL string) (*VirtualTable, bool) {
 	if b.cteScope == nil {
@@ -1027,15 +1107,36 @@ func (b *VirtualTableBuilder) renameCTEColumns(cteVt *VirtualTable, colNames []p
 	}
 }
 
+func (b *VirtualTableBuilder) bindSingleDMLTarget(node parser.ResultSetNode, target *VirtualTable) bool {
+	switch value := node.(type) {
+	case *parser.Join:
+		if value.Right == nil {
+			return b.bindSingleDMLTarget(value.Left, target)
+		}
+	case *parser.TableSource:
+		if table, ok := value.Source.(*parser.TableName); ok {
+			b.bindPhysicalRelation(target, table, value.AsName)
+			b.populatePhysicalColumns(target)
+			return true
+		}
+	}
+	return false
+}
+
 // buildFromDelete 从 DELETE 语句构建虚拟表
 func (b *VirtualTableBuilder) buildFromDelete(stmt *parser.DeleteStmt) *VirtualTable {
 	vt := NewVirtualTable(parser.CIStr{}, VTableSubquery, stmt)
 	vt.StmtNode = stmt
 	vt.Limit = stmt.Limit
+	if stmt.With != nil {
+		b.buildCTEDefinitions(stmt.With, vt)
+	}
 
-	// 处理 FROM 子句
+	// 处理 FROM 子句。单表 DML target 始终是物理表，不参与 CTE 名称解析。
 	if stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-		b.buildFromResultSetNode(stmt.TableRefs.TableRefs, vt)
+		if stmt.IsMultiTable || !b.bindSingleDMLTarget(stmt.TableRefs.TableRefs, vt) {
+			b.buildFromResultSetNode(stmt.TableRefs.TableRefs, vt)
+		}
 	}
 
 	// 提取 WHERE 字段和 DNF
@@ -1044,6 +1145,7 @@ func (b *VirtualTableBuilder) buildFromDelete(stmt *parser.DeleteStmt) *VirtualT
 		vt.WhereDNF = ConvertToDNF(stmt.Where)
 		resolveWhereDNFRealTable(vt)
 		vt.WhereExpr = stmt.Where
+		b.extractWhereSubqueries(stmt.Where, vt)
 	}
 
 	// 提取 ORDER BY 字段
@@ -1063,10 +1165,15 @@ func (b *VirtualTableBuilder) buildFromUpdate(stmt *parser.UpdateStmt) *VirtualT
 	vt := NewVirtualTable(parser.CIStr{}, VTableSubquery, stmt)
 	vt.StmtNode = stmt
 	vt.Limit = stmt.Limit
+	if stmt.With != nil {
+		b.buildCTEDefinitions(stmt.With, vt)
+	}
 
-	// 处理 FROM 子句
+	// 处理 FROM 子句。单表 DML target 始终是物理表，不参与 CTE 名称解析。
 	if stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-		b.buildFromResultSetNode(stmt.TableRefs.TableRefs, vt)
+		if stmt.MultipleTable || !b.bindSingleDMLTarget(stmt.TableRefs.TableRefs, vt) {
+			b.buildFromResultSetNode(stmt.TableRefs.TableRefs, vt)
+		}
 	}
 
 	// 提取 WHERE 字段和 DNF
@@ -1075,6 +1182,7 @@ func (b *VirtualTableBuilder) buildFromUpdate(stmt *parser.UpdateStmt) *VirtualT
 		vt.WhereDNF = ConvertToDNF(stmt.Where)
 		resolveWhereDNFRealTable(vt)
 		vt.WhereExpr = stmt.Where
+		b.extractWhereSubqueries(stmt.Where, vt)
 	}
 
 	// 提取 ORDER BY 字段
@@ -1098,13 +1206,8 @@ func (b *VirtualTableBuilder) buildFromInsert(stmt *parser.InsertStmt) *VirtualT
 	if stmt.Table != nil && stmt.Table.TableRefs != nil {
 		if ts, ok := stmt.Table.TableRefs.Left.(*parser.TableSource); ok {
 			if tn, ok := ts.Source.(*parser.TableName); ok {
-				vt.TableName = tn
-				vt.RealName = tn.Name
-				vt.Schema = tn.Schema
-				if ts.AsName.L != "" {
-					vt.Name = ts.AsName
-				}
-				vt.Type = VTablePhysical
+				vt.StmtNode = stmt
+				b.bindPhysicalRelation(vt, tn, ts.AsName)
 			}
 		}
 	}
@@ -1122,6 +1225,10 @@ func (b *VirtualTableBuilder) buildFromInsert(stmt *parser.InsertStmt) *VirtualT
 
 // buildFromSetOpr 从 UNION/INTERSECT/EXCEPT 语句构建虚拟表
 func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualTable {
+	previousCTEScope := b.cteScope
+	b.cteScope = cloneCTEScope(previousCTEScope)
+	defer func() { b.cteScope = previousCTEScope }()
+
 	// Resolve each SELECT branch first so downstream field extraction can use
 	// resolved names consistently.
 	b.ensureSetOprResolved(stmt)
@@ -1129,6 +1236,13 @@ func (b *VirtualTableBuilder) buildFromSetOpr(stmt *parser.SetOprStmt) *VirtualT
 	vt := NewVirtualTable(parser.CIStr{}, VTableUnion, stmt)
 	vt.StmtNode = stmt
 	vt.Limit = stmt.Limit
+	with := stmt.With
+	if with == nil && stmt.SelectList != nil {
+		with = stmt.SelectList.With
+	}
+	if with != nil {
+		b.buildCTEDefinitions(with, vt)
+	}
 
 	// 处理各个 SELECT 分支
 	if stmt.SelectList != nil {
@@ -1459,71 +1573,102 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 	}
 }
 
+// bindPhysicalRelation applies explicit database > request default exactly once
+// when a parser table becomes a physical VirtualTable.
+func (b *VirtualTableBuilder) bindPhysicalRelation(vt *VirtualTable, table *parser.TableName, alias parser.CIStr) {
+	if vt == nil || table == nil {
+		return
+	}
+	database := table.Schema.O
+	if database == "" {
+		database = b.RequestDefaultDatabase
+	}
+	if database != "" {
+		if err := relation.ValidateIdentifier(database); err != nil && b.relationErr == nil {
+			b.relationErr = fmt.Errorf("invalid physical relation database %q: %w", database, err)
+		}
+	}
+	if err := relation.ValidateIdentifier(table.Name.O); err != nil && b.relationErr == nil {
+		b.relationErr = fmt.Errorf("invalid physical relation table %q: %w", table.Name.O, err)
+	}
+	identity := b.Canonicalizer.Identity(database, table.Name.O)
+
+	vt.Type = VTablePhysical
+	vt.TableName = table
+	vt.RealName = table.Name
+	vt.Schema = parser.NewCIStr(identity.DisplayDatabase)
+	vt.relationKey = identity.Key
+	vt.relationIdentity = identity
+	vt.QueryBlockID = b.currentQueryBlockID
+	vt.IndexHints = table.IndexHints
+	vt.Alias = alias
+	vt.canonicalizer = b.Canonicalizer
+	if alias.O != "" {
+		vt.Name = alias
+	} else {
+		vt.Name = table.Name
+	}
+}
+
+func (b *VirtualTableBuilder) populatePhysicalColumns(table *VirtualTable) {
+	if table == nil || !table.IsPhysical() {
+		return
+	}
+	cols := b.ColumnProvider.GetTableColumns(table.RelationKey().Database, table.RelationKey().Table)
+	for _, colName := range cols {
+		col := &parser.ColumnName{
+			Name: parser.NewCIStr(colName), Table: parser.NewCIStr(table.GetNameO()), ResolvedName: parser.NewCIStr(colName),
+		}
+		if table.GetRealNameL() != "" {
+			col.ResolvedTable = parser.NewCIStr(table.GetRealNameO())
+		}
+		table.AvailableColumns.Add(NewVirtualField(col, VFieldSelect))
+	}
+	for _, pkCol := range b.ColumnProvider.GetPrimaryKeyColumns(table.RelationKey().Database, table.RelationKey().Table) {
+		table.PKColumns.Add(strings.ToLower(pkCol))
+	}
+}
+
 // buildFromTableSource 从 TableSource 构建虚拟表
 func (b *VirtualTableBuilder) buildFromTableSource(ts *parser.TableSource, parent *VirtualTable) {
 	switch source := ts.Source.(type) {
 	case *parser.TableName:
 		tableName := strings.ToLower(source.Name.O)
 
-		// 检查是否为 CTE 引用
-		if cteDef, ok := b.lookupCTE(tableName); ok {
-			parent.Type = VTableCTERef
-			parent.CTERef = cteDef
-			parent.RealName = source.Name
-			if ts.AsName.L != "" {
-				parent.Name = ts.AsName
-			} else {
-				parent.Name = source.Name
-			}
-			// 继承 CTE 定义的输出列作为 AvailableColumns（深拷贝 ColumnName，用别名重映射表名）
-			for _, f := range cteDef.SelectFields.All() {
-				cloned := f.Clone()
-				if cloned.Column != nil {
-					// 深拷贝 ColumnName 以避免修改 CTE 定义体的字段
-					newCol := *cloned.Column
-					newCol.Table = parser.NewCIStr(parent.GetNameO())
-					if newCol.ResolvedTable.L == "" && cteDef.RealName.L != "" {
-						newCol.ResolvedTable = cteDef.RealName
-					}
-					cloned.Column = &newCol
+		// A qualified name is always physical, even if its table component
+		// matches a CTE visible in this scope.
+		if source.Schema.O == "" {
+			if cteDef, ok := b.lookupCTE(tableName); ok {
+				parent.Type = VTableCTERef
+				parent.CTERef = cteDef
+				parent.RealName = source.Name
+				if ts.AsName.L != "" {
+					parent.Name = ts.AsName
+					parent.Alias = ts.AsName
+				} else {
+					parent.Name = source.Name
 				}
-				parent.AvailableColumns.Add(cloned)
+				// 继承 CTE 定义的输出列作为 AvailableColumns（深拷贝 ColumnName，用别名重映射表名）
+				for _, f := range cteDef.SelectFields.All() {
+					cloned := f.Clone()
+					if cloned.Column != nil {
+						// 深拷贝 ColumnName 以避免修改 CTE 定义体的字段
+						newCol := *cloned.Column
+						newCol.Table = parser.NewCIStr(parent.GetNameO())
+						if newCol.ResolvedTable.L == "" && cteDef.RealName.L != "" {
+							newCol.ResolvedTable = cteDef.RealName
+						}
+						cloned.Column = &newCol
+					}
+					parent.AvailableColumns.Add(cloned)
+				}
+				return
 			}
-			return
 		}
 
 		// 物理表
-		parent.Type = VTablePhysical
-		parent.TableName = source
-		parent.RealName = source.Name
-		parent.Schema = source.Schema
-		parent.IndexHints = source.IndexHints
-		if ts.AsName.L != "" {
-			parent.Name = ts.AsName
-		} else {
-			parent.Name = source.Name
-		}
-
-		// 从 ColumnProvider 获取列信息（存储到 AvailableColumns，用于 SELECT * 展开）
-		cols := b.ColumnProvider.GetTableColumns(parent.GetSchemaL(), parent.GetRealNameL())
-		for _, colName := range cols {
-			col := &parser.ColumnName{
-				Name:         parser.NewCIStr(colName),
-				Table:        parser.NewCIStr(parent.GetNameO()),
-				ResolvedName: parser.NewCIStr(colName),
-			}
-			if parent.GetRealNameL() != "" {
-				col.ResolvedTable = parser.NewCIStr(parent.GetRealNameO())
-			}
-			vf := NewVirtualField(col, VFieldSelect)
-			parent.AvailableColumns.Add(vf)
-		}
-
-		// 从 ColumnProvider 获取主键列信息
-		pkCols := b.ColumnProvider.GetPrimaryKeyColumns(parent.GetSchemaL(), parent.GetRealNameL())
-		for _, pkCol := range pkCols {
-			parent.PKColumns.Add(strings.ToLower(pkCol))
-		}
+		b.bindPhysicalRelation(parent, source, ts.AsName)
+		b.populatePhysicalColumns(parent)
 
 	case *parser.SelectStmt:
 		// 子查询（派生表）

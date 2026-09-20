@@ -10,6 +10,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type OptimizeOptions struct {
@@ -42,17 +43,17 @@ type WhatIfBackend interface {
 
 type InternalWhatIfBackend struct {
 	DBCtx            *db.DBContext
-	TableInfos       map[string]*db.TableInfo
+	TableInfos       map[relation.Key]*db.TableInfo
 	planCache        *optimizationPlanCache
 	accessCache      *joinAccessPathCache
 	cardinalityCache *joinCardinalityCache
 }
 
-func NewInternalWhatIfBackend(dbCtx *db.DBContext, tableInfos map[string]*db.TableInfo) *InternalWhatIfBackend {
+func NewInternalWhatIfBackend(dbCtx *db.DBContext, tableInfos map[relation.Key]*db.TableInfo) *InternalWhatIfBackend {
 	return NewInternalWhatIfBackendWithCache(dbCtx, tableInfos, nil)
 }
 
-func NewInternalWhatIfBackendWithCache(dbCtx *db.DBContext, tableInfos map[string]*db.TableInfo,
+func NewInternalWhatIfBackendWithCache(dbCtx *db.DBContext, tableInfos map[relation.Key]*db.TableInfo,
 	shared *SharedOptimizationCache) *InternalWhatIfBackend {
 	return &InternalWhatIfBackend{
 		DBCtx: dbCtx, TableInfos: tableInfos,
@@ -244,11 +245,7 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 	if query == nil || query.Table == nil {
 		return nil, fmt.Errorf("logical query is empty")
 	}
-	tableName := query.Table.GetRealNameL()
-	info := b.TableInfos[tableName]
-	if info == nil {
-		info = b.TableInfos[query.Table.GetNameL()]
-	}
+	info := b.tableInfoForVirtual(query.Table)
 	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"table statistics are unavailable"}}, nil
 	}
@@ -258,7 +255,7 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil
 	}
 	info = scopedInfo
-	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, originalInfo, info, tableName, query.Table.GetNameL())
+	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, physicalRelationKey(query.Table), originalInfo, info)
 
 	resolved, err := resolveScenarioIndexes(design, query.Table, IndexScopeJoin, options.PlanConstraints)
 	if err != nil {
@@ -343,7 +340,7 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 	if query == nil || query.Table == nil || path == nil || info == nil {
 		return nil
 	}
-	root := path.PlanNode(query.Table.GetRealNameL(), query.Table.GetNameL())
+	root := path.PlanNode(physicalRelationKey(query.Table), query.Table.GetRealNameL(), query.Table.GetNameL())
 	if root == nil {
 		return nil
 	}
@@ -449,7 +446,7 @@ func accessPathSupportsOrderGroup(path *AccessPathEstimate, table *explain.Virtu
 		return false
 	}
 	return len(indexCanOptimizeOrderGroup(indexes, table, items,
-		TableInfoMap{TableInfos: map[string]*db.TableInfo{table.GetRealNameL(): info}})) > 0
+		TableInfoMap{TableInfos: map[relation.Key]*db.TableInfo{physicalRelationKey(table): info}})) > 0
 }
 
 func wrapPlanNode(child *PlanNode, operator PlanOperator, operatorCost float64, outputRows int64, blocking bool) *PlanNode {

@@ -457,7 +457,7 @@ func (c *joinResolvedColumn) key() string {
 	if c == nil {
 		return ""
 	}
-	return strings.ToLower(c.tableNameL) + "." + strings.ToLower(c.columnNameL)
+	return strings.ToLower(c.schemaL) + "." + strings.ToLower(c.tableNameL) + "." + strings.ToLower(c.columnNameL)
 }
 
 type joinScopeBuilder struct {
@@ -1176,9 +1176,11 @@ func (b *joinScopeBuilder) resolveColumnDirectNoReal(col *parser.ColumnName) *jo
 				return target
 			}
 		}
-		if ti := b.ctx.GetTableInfo(tableL); ti != nil {
-			if target := resolvedColumnFromTableInfo(ti, colNameL, col.GetColumnNameO()); target != nil {
-				return target
+		if key, ok := b.ctx.relationKeyForName(col.GetSchemaNameL(), tableL); ok {
+			if ti := b.ctx.TableInfo(key); ti != nil {
+				if target := resolvedColumnFromTableInfo(ti, colNameL, col.GetColumnNameO()); target != nil {
+					return target
+				}
 			}
 		}
 	}
@@ -1203,38 +1205,20 @@ func (b *joinScopeBuilder) getTableInfo(schemaL, tableNameL, tableNameO string) 
 		return nil
 	}
 
-	cacheKey := schemaL + "." + tableNameL
-	if ti, ok := b.tableInfoCache[cacheKey]; ok {
-		return ti
+	key, ok := b.ctx.relationKeyForName(schemaL, tableNameL)
+	if !ok && tableNameO != "" {
+		key, ok = b.ctx.relationKeyForName(schemaL, tableNameO)
 	}
-
-	queryName := firstNonEmptyString(tableNameO, tableNameL)
-	var ti *db.TableInfo
-	if schemaL != "" && b.ctx.DBCtx != nil {
-		info, err := b.ctx.DBCtx.GetTableInfoBase(schemaL, queryName)
-		if err == nil {
-			ti = info
-		}
+	if !ok {
+		return nil
 	}
-	if ti == nil {
-		if info := b.ctx.GetTableInfo(tableNameL); info != nil {
-			if schemaL == "" || info.GetSchemaName() == "" || strings.EqualFold(info.GetSchemaName(), schemaL) {
-				ti = info
-			}
-		}
+	cacheKey := key.Encode()
+	if tableInfo, cached := b.tableInfoCache[cacheKey]; cached {
+		return tableInfo
 	}
-	if ti == nil && b.ctx.DBCtx != nil {
-		schemaForQuery := firstNonEmptyLower(schemaL, b.ctx.Schema)
-		if schemaForQuery != "" {
-			info, err := b.ctx.DBCtx.GetTableInfoBase(schemaForQuery, queryName)
-			if err == nil {
-				ti = info
-			}
-		}
-	}
-
-	b.tableInfoCache[cacheKey] = ti
-	return ti
+	tableInfo := b.ctx.TableInfo(key)
+	b.tableInfoCache[cacheKey] = tableInfo
+	return tableInfo
 }
 
 // resolvedColumnFromTableInfo 从 TableInfo 中提取列检查所需元信息。

@@ -113,11 +113,14 @@ func VirtualRelationKey(table *explain.VirtualTable) string {
 	if table.TableName != nil {
 		position = table.TableName.OriginTextPosition()
 	}
+	key := physicalRelationKey(table)
+	if key.Table == "" {
+		key = explain.RelationKey{Database: table.GetSchemaL(), Table: table.GetRealNameL()}
+	}
 	return strings.Join([]string{
 		strconv.Itoa(position),
-		(table.GetSchemaL()),
-		(table.GetRealNameL()),
-		(table.GetNameL()),
+		key.Encode(),
+		table.GetNameL(),
 	}, ":")
 }
 
@@ -344,7 +347,7 @@ func resolveScenarioIndexes(design *PhysicalDesign, table *explain.VirtualTable,
 	constraints *PlanConstraints) (ResolvedIndexConstraint, error) {
 	var indexes []*db.VirtualIndex
 	if design != nil && table != nil {
-		indexes = design.AvailableIndexes(table.GetRealNameL())
+		indexes = design.AvailableIndexes(physicalRelationKey(table))
 	}
 	if constraints == nil {
 		return ResolvedIndexConstraint{
@@ -364,7 +367,7 @@ func resolveLogicalTableIndexes(design *PhysicalDesign, table *LogicalTable, sco
 	}
 	var indexes []*db.VirtualIndex
 	if design != nil {
-		indexes = design.AvailableIndexes(table.RealName)
+		indexes = design.AvailableIndexes(logicalRelationKey(table))
 	}
 	return ResolvedIndexConstraint{Indexes: indexes, Scope: scope}, nil
 }

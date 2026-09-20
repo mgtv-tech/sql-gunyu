@@ -21,7 +21,7 @@ func TestInternalWhatIfNotExistsUsesAntiJoinStrategy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -55,8 +55,8 @@ func TestInternalWhatIfNotInUsesNullAwareSemantics(t *testing.T) {
 	if len(logical.Subqueries) != 1 || logical.Subqueries[0].Type != cost.SubqueryTypeNotIn {
 		t.Fatalf("subqueries=%+v, want one NOT_IN subquery", logical.Subqueries)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -82,7 +82,7 @@ func TestInternalWhatIfUnionAllAndDistinctHaveDifferentOperators(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build logical query: %v", err)
 		}
-		plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+		plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 		if err != nil || plan == nil || !plan.Valid {
 			t.Fatalf("plan=%#v err=%v", plan, err)
 		}
@@ -152,7 +152,7 @@ func TestInternalWhatIfIntersectAndExceptPlans(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build %s: %v", test.sql, err)
 		}
-		plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+		plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 		if err != nil || plan == nil || !plan.Valid {
 			t.Fatalf("plan=%#v err=%v", plan, err)
 		}
@@ -177,8 +177,8 @@ func TestComputeWhatIfEvaluationWindowReusesSuggestedOrdering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -190,7 +190,7 @@ func TestComputeWhatIfEvaluationWindowReusesSuggestedOrdering(t *testing.T) {
 
 	candidate := baseline.Clone()
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"customer_id", "created_at"}, false)
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -283,8 +283,8 @@ func TestInternalWhatIfTopNUsesClassicMySQLSortCost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build logical query: %v", err)
 		}
-		backend := cost.NewInternalWhatIfBackend(nil, tableInfos)
-		plan, err := backend.Optimize(context.Background(), logical, cost.NewPhysicalDesign(tableInfos), cost.DefaultGlobalOptimizeOptions())
+		backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(tableInfos))
+		plan, err := backend.Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(tableInfos)), cost.DefaultGlobalOptimizeOptions())
 		if err != nil || plan == nil || !plan.Valid {
 			t.Fatalf("optimize: plan=%#v err=%v", plan, err)
 		}

@@ -26,7 +26,7 @@ func TestInternalWhatIfThreeTableJoinReordersAroundSelectiveDriver(t *testing.T)
 	if err != nil {
 		t.Fatalf("build logical query: %v", err)
 	}
-	baseline := cost.NewPhysicalDesign(infos)
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	ordersIndex, err := infos["orders"].BuildVirtualIndex("orders", []string{"customer_id"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -36,10 +36,10 @@ func TestInternalWhatIfThreeTableJoinReordersAroundSelectiveDriver(t *testing.T)
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, ordersIndex)
-	candidate.Tables["items"].AddedIndexes = append(candidate.Tables["items"].AddedIndexes, itemsIndex)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, ordersIndex)
+	candidate.Tables[tableKey("items")].AddedIndexes = append(candidate.Tables[tableKey("items")].AddedIndexes, itemsIndex)
 
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil {
 		t.Fatal(err)
@@ -92,10 +92,10 @@ func TestComputeWhatIfEvaluationNonCorrelatedInSubquery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"tenant_id"}, false)
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -129,10 +129,10 @@ func TestComputeWhatIfEvaluationCorrelatedExistsUsesLookupIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id"}, false)
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -157,10 +157,10 @@ func TestInternalWhatIfWhereExistsRunsBeforeOrderAndLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id", "created_at"}, false)
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -198,10 +198,10 @@ func TestComputeWhatIfEvaluationCorrelatedExistsSuffixFilterUsesLooseScan(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id", "status"}, false)
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, index)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, index)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -222,8 +222,8 @@ func TestComputeWhatIfEvaluationInSubquerySwitchesToLooseScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baselineDesign := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baselineDesign := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baselineDesign, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -234,7 +234,7 @@ func TestComputeWhatIfEvaluationInSubquerySwitchesToLooseScan(t *testing.T) {
 
 	candidateDesign := baselineDesign.Clone()
 	index, _ := infos["orders"].BuildVirtualIndex("orders", []string{"user_id"}, false)
-	candidateDesign.Tables["orders"].AddedIndexes = append(candidateDesign.Tables["orders"].AddedIndexes, index)
+	candidateDesign.Tables[tableKey("orders")].AddedIndexes = append(candidateDesign.Tables[tableKey("orders")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidateDesign, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -267,7 +267,7 @@ func TestInternalWhatIfScalarSubqueryExecutesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -288,7 +288,7 @@ func TestInternalWhatIfCompareSubqueryUsesMaterialization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -321,7 +321,7 @@ func TestComputeWhatIfEvaluationSimpleCTEUsesSameDesign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -359,7 +359,7 @@ func TestComputeWhatIfEvaluationSharedCTEMaterialization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -395,14 +395,14 @@ func TestInternalWhatIfSharedCTEInDependentSelectListMatchesMySQLRootCost(t *tes
 	if err != nil {
 		t.Fatalf("build shared CTE select-list query: %v", err)
 	}
-	baseline := cost.NewPhysicalDesign(infos)
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	candidate := baseline.Clone()
 	usersIndex, _ := infos["users"].BuildVirtualIndex("users", []string{"name"}, false)
 	ordersIndex, _ := infos["orders"].BuildVirtualIndex("orders", []string{"status", "user_id", "id"}, false)
-	candidate.Tables["users"].AddedIndexes = append(candidate.Tables["users"].AddedIndexes, usersIndex)
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, ordersIndex)
+	candidate.Tables[tableKey("users")].AddedIndexes = append(candidate.Tables[tableKey("users")].AddedIndexes, usersIndex)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, ordersIndex)
 
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -468,7 +468,7 @@ func optimizeMySQL8026ReportCase(t *testing.T, sql string, infos map[string]*db.
 	if err != nil {
 		t.Fatalf("build logical query: %v", err)
 	}
-	baseline := cost.NewPhysicalDesign(infos)
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	candidate := baseline.Clone()
 	for table, definitions := range indexes {
 		for _, columns := range definitions {
@@ -476,10 +476,10 @@ func optimizeMySQL8026ReportCase(t *testing.T, sql string, infos map[string]*db.
 			if err != nil {
 				t.Fatal(err)
 			}
-			candidate.Tables[table].AddedIndexes = append(candidate.Tables[table].AddedIndexes, index)
+			candidate.Tables[tableKey(table)].AddedIndexes = append(candidate.Tables[tableKey(table)].AddedIndexes, index)
 		}
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)

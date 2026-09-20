@@ -5,7 +5,14 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
+
+// RelationKey is the canonical lookup identity of one physical MySQL relation.
+type RelationKey = relation.Key
+
+// RelationIdentity retains canonical and display-preserving relation names.
+type RelationIdentity = relation.Identity
 
 // VirtualTableType 虚拟表类型
 type VirtualTableType uint8
@@ -88,12 +95,18 @@ type VirtualJoinInfo struct {
 type VirtualTable struct {
 	Schema parser.CIStr // 数据库名
 
+	relationKey      relation.Key
+	relationIdentity relation.Identity
+	// QueryBlockID identifies the AST query block containing this node.
+	QueryBlockID int
+
 	// 如：SELECT * FROM (SELECT * FROM users t) AS derived_alias
 	// 	物理表 users 的 RealName = "users"，Name = "t"（别名）
 	//  派生表，RealName = "derived_alias"
 
 	Name     parser.CIStr // 虚拟表名
 	RealName parser.CIStr // 真实表名（物理表为表名， 若是子查询则是别名）
+	Alias    parser.CIStr // SQL 中显式声明的别名；未声明时为空
 
 	Type VirtualTableType // 虚拟表类型
 
@@ -139,6 +152,11 @@ type VirtualTable struct {
 	Distinct bool
 
 	TableAccess *ExplainTableAccess
+	// ExplainBinding records the relation-granular native-plan mapping for a
+	// physical table. Non-physical nodes leave it nil.
+	ExplainBinding *ExplainRelationBinding
+	// ExplainBindings is populated on the root by MapToExplain.
+	ExplainBindings []ExplainRelationBinding
 
 	Expr parser.Node
 
@@ -146,6 +164,8 @@ type VirtualTable struct {
 	CTEDefs        []*VirtualTable // CTE 定义列表（仅含 WITH 子句的 VirtualTable 有值）
 	CTERef         *VirtualTable   // 指向 CTE 定义体（Type == VTableCTERef 时有值）
 	IsRecursiveCTE bool            // 是否递归 CTE
+
+	canonicalizer relation.Canonicalizer
 }
 
 func (vt *VirtualTable) addToSelectFields(fields *VirtualFieldSet) {
@@ -191,12 +211,58 @@ func (vt *VirtualTable) OrderGroupSameColumns() bool {
 	return match
 }
 
-func (vt *VirtualTable) MapToExplain(explainJson ExplainResult) {
-	virtualTableMappingExplain(vt, explainJson)
+// MapToExplain binds native plan accesses and returns relation-granular
+// mapping results. Existing callers may continue to ignore the return value.
+func (vt *VirtualTable) MapToExplain(explainJson ExplainResult) []ExplainRelationBinding {
+	bindings := virtualTableMappingExplain(vt, explainJson)
+	vt.ExplainBindings = append(vt.ExplainBindings[:0], bindings...)
+	return append([]ExplainRelationBinding(nil), bindings...)
 }
 
 func (vt *VirtualTable) GetSchemaL() string {
+	if vt != nil && vt.Type == VTablePhysical && vt.relationKey.Table != "" {
+		return vt.relationKey.Database
+	}
 	return vt.Schema.L
+}
+
+// RelationKey returns the canonical identity of a physical relation.
+func (vt *VirtualTable) RelationKey() relation.Key {
+	if vt == nil {
+		return relation.Key{}
+	}
+	return vt.relationKey
+}
+
+// RelationIdentity returns canonical and display-preserving physical identity.
+func (vt *VirtualTable) RelationIdentity() relation.Identity {
+	if vt == nil {
+		return relation.Identity{}
+	}
+	return vt.relationIdentity
+}
+
+// GetRelationKey is a compatibility alias for RelationKey.
+func (vt *VirtualTable) GetRelationKey() relation.Key {
+	return vt.RelationKey()
+}
+
+// GetRelationIdentity is a compatibility alias for RelationIdentity.
+func (vt *VirtualTable) GetRelationIdentity() relation.Identity {
+	return vt.RelationIdentity()
+}
+
+// Canonicalizer returns the frozen identifier semantics used to bind this node.
+func (vt *VirtualTable) Canonicalizer() relation.Canonicalizer {
+	if vt == nil {
+		return relation.MustCanonicalizer(1)
+	}
+	return vt.canonicalizer
+}
+
+// HasExplicitAlias reports whether SQL declared an alias for this node.
+func (vt *VirtualTable) HasExplicitAlias() bool {
+	return vt != nil && vt.Alias.O != ""
 }
 
 // GetCostInfo 获取 CostInfo，从 TableAccess.CostInfo 获取
@@ -213,6 +279,7 @@ func NewVirtualTable(name parser.CIStr, tableType VirtualTableType, expr parser.
 		Name:             name,
 		Type:             tableType,
 		Expr:             expr,
+		canonicalizer:    relation.MustCanonicalizer(1),
 		Children:         make([]*VirtualTable, 0),
 		SelectSubs:       make([]*VirtualTable, 0),
 		WhereSubs:        make([]*VirtualTable, 0),

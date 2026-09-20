@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "not_exists_hash_anti_join",
   "before": {
-    "plan_digest": "2596e94560a9f8c9",
+    "plan_digest": "87a406868b68dc5a",
     "startup_cost": 11750,
     "total_cost": 13275,
     "output_rows": 10000,
@@ -46,6 +46,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -65,6 +66,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "o",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -73,7 +75,7 @@
     }
   },
   "after": {
-    "plan_digest": "2596e94560a9f8c9",
+    "plan_digest": "87a406868b68dc5a",
     "startup_cost": 11750,
     "total_cost": 13275,
     "output_rows": 10000,
@@ -117,6 +119,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -136,6 +139,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "o",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }

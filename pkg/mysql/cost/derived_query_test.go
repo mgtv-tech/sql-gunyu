@@ -84,15 +84,15 @@ func TestDerivedQueriesBuildAndOptimizeAsMaterializedRelations(t *testing.T) {
 			if !logicalContainsDerivedRelation(logical) {
 				t.Fatal("logical query did not retain the derived relation")
 			}
-			baseline := NewPhysicalDesign(infos)
+			baseline := NewPhysicalDesign(keyedTableInfos(infos))
 			candidate := baseline.Clone()
 			for table, columns := range test.candidateFor {
 				index := db.NewVirtualIndex(table, "idx_derived_"+table, columns, &db.IndexStats{
 					Cardinality: 10000, PrefixCardinalities: []int64{5, 1000, 10000, 10000},
 				})
-				candidate.Tables[table].AddedIndexes = append(candidate.Tables[table].AddedIndexes, index)
+				candidate.Tables[tableKey(table)].AddedIndexes = append(candidate.Tables[tableKey(table)].AddedIndexes, index)
 			}
-			backend := NewInternalWhatIfBackend(nil, infos)
+			backend := NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
 			for name, design := range map[string]*PhysicalDesign{"before": baseline, "after": candidate} {
 				plan, err := backend.Optimize(context.Background(), logical, design, DefaultGlobalOptimizeOptions())
 				if err != nil || plan == nil || !plan.Valid || plan.Root == nil {

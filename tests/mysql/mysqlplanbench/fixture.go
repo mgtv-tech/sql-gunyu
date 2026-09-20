@@ -16,9 +16,101 @@ import (
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 const replayFixtureVersion = 2
+
+func tableRelationKey(schema, table string) relation.Key {
+	return relation.MustCanonicalizer(1).Key(strings.TrimSpace(schema), strings.TrimSpace(table))
+}
+
+func tableRelationKeyFromInfo(table string, info *gunyudb.TableInfo) relation.Key {
+	schema := ""
+	if info != nil && info.Meta != nil {
+		schema = info.Meta.Schema
+	}
+	if schema == "" && info != nil && info.Stats != nil {
+		schema = info.Stats.Database
+	}
+	if table == "" && info != nil && info.Meta != nil {
+		table = info.Meta.Name
+	}
+	return tableRelationKey(schema, table)
+}
+
+func relationTableInfosFromBare(bare map[string]*gunyudb.TableInfo) map[relation.Key]*gunyudb.TableInfo {
+	out := make(map[relation.Key]*gunyudb.TableInfo, len(bare))
+	for table, info := range bare {
+		out[tableRelationKeyFromInfo(table, info)] = info
+	}
+	return out
+}
+
+func uniqueInfosSchema(infos map[relation.Key]*gunyudb.TableInfo) string {
+	schema := ""
+	for key := range infos {
+		if schema == "" {
+			schema = key.Database
+			continue
+		}
+		if schema != key.Database {
+			return ""
+		}
+	}
+	return schema
+}
+
+func lookupTableInfo(infos map[relation.Key]*gunyudb.TableInfo, table string) *gunyudb.TableInfo {
+	table = strings.ToLower(strings.TrimSpace(table))
+	if schema := uniqueInfosSchema(infos); schema != "" {
+		return infos[tableRelationKey(schema, table)]
+	}
+	var match *gunyudb.TableInfo
+	matches := 0
+	for key, info := range infos {
+		if key.Table == table {
+			matches++
+			match = info
+		}
+	}
+	if matches == 1 {
+		return match
+	}
+	return nil
+}
+
+func lookupDesignTable(design *cost.PhysicalDesign, infos map[relation.Key]*gunyudb.TableInfo, table string) *cost.TablePhysicalDesign {
+	if design == nil {
+		return nil
+	}
+	table = strings.ToLower(strings.TrimSpace(table))
+	if schema := uniqueInfosSchema(infos); schema != "" {
+		return design.Tables[tableRelationKey(schema, table)]
+	}
+	var match *cost.TablePhysicalDesign
+	matches := 0
+	for key, td := range design.Tables {
+		if key.Table == table {
+			matches++
+			match = td
+		}
+	}
+	if matches == 1 {
+		return match
+	}
+	return nil
+}
+
+func bindVirtualTable(infos map[relation.Key]*gunyudb.TableInfo, stmt parser.StmtNode) (*explain.VirtualTable, error) {
+	builder := explain.NewVirtualTableBuilder().
+		WithColumnProvider(providerFromInfos(infos)).
+		WithCanonicalizer(relation.MustCanonicalizer(1))
+	if schema := uniqueInfosSchema(infos); schema != "" {
+		builder = builder.WithDefaultDatabase(schema)
+	}
+	return builder.BuildVirtualTable(stmt)
+}
 
 type replayFixture struct {
 	Version                   int                          `json:"version"`
@@ -77,9 +169,15 @@ type replayReport struct {
 	Errors []string
 }
 
-func captureReplayInputs(c benchCase, infos map[string]*gunyudb.TableInfo) (map[string]tableInfoSnapshot, []candidateIndexSnapshot, error) {
+func captureReplayInputs(c benchCase, infos map[relation.Key]*gunyudb.TableInfo) (map[string]tableInfoSnapshot, []candidateIndexSnapshot, error) {
 	tables := make(map[string]tableInfoSnapshot, len(infos))
-	for table, info := range infos {
+	seen := map[string]relation.Key{}
+	for key, info := range infos {
+		table := key.Table
+		if prev, ok := seen[table]; ok && prev.Database != key.Database {
+			return nil, nil, fmt.Errorf("refusing to flatten table %s across databases %q and %q", table, prev.Database, key.Database)
+		}
+		seen[table] = key
 		if info == nil || info.Meta == nil || info.Stats == nil {
 			return nil, nil, fmt.Errorf("table %s has incomplete metadata or statistics", table)
 		}
@@ -87,7 +185,7 @@ func captureReplayInputs(c benchCase, infos map[string]*gunyudb.TableInfo) (map[
 	}
 	candidates := make([]candidateIndexSnapshot, 0, len(c.CandidateIndexes))
 	for _, spec := range c.CandidateIndexes {
-		info := infos[strings.ToLower(spec.Table)]
+		info := lookupTableInfo(infos, spec.Table)
 		if info == nil {
 			return nil, nil, fmt.Errorf("missing table info for candidate %s.%s", spec.Table, spec.Name)
 		}
@@ -170,8 +268,8 @@ func snapshotTableInfo(info *gunyudb.TableInfo) tableInfoSnapshot {
 	}
 }
 
-func restoreTableInfos(snapshots map[string]tableInfoSnapshot) (map[string]*gunyudb.TableInfo, error) {
-	infos := make(map[string]*gunyudb.TableInfo, len(snapshots))
+func restoreTableInfos(snapshots map[string]tableInfoSnapshot) (map[relation.Key]*gunyudb.TableInfo, error) {
+	infos := make(map[relation.Key]*gunyudb.TableInfo, len(snapshots))
 	for table, snapshot := range snapshots {
 		if snapshot.Meta == nil || snapshot.Stats == nil {
 			return nil, fmt.Errorf("table %s snapshot is missing metadata or statistics", table)
@@ -196,9 +294,20 @@ func restoreTableInfos(snapshots map[string]tableInfoSnapshot) (map[string]*guny
 				}
 			}
 		}
-		infos[strings.ToLower(table)] = info
+		infos[tableRelationKeyFromSnapshot(table, snapshot)] = info
 	}
 	return infos, nil
+}
+
+func tableRelationKeyFromSnapshot(table string, snapshot tableInfoSnapshot) relation.Key {
+	schema := ""
+	if snapshot.Meta != nil {
+		schema = snapshot.Meta.Schema
+	}
+	if schema == "" && snapshot.Stats != nil {
+		schema = snapshot.Stats.Database
+	}
+	return tableRelationKey(schema, table)
 }
 
 func buildReplayFixture(ctx context.Context, env environment, result caseResult) (replayFixture, error) {
@@ -372,7 +481,7 @@ func optimizeReplayPlans(ctx context.Context, fixture replayFixture) (*cost.Quer
 		return nil, nil, fmt.Errorf("parse SQL: %w", err)
 	}
 	custom := parser.ConvertTiDBStmtToCustom(stmt)
-	virtualTable, err := explain.NewVirtualTableBuilder().WithColumnProvider(providerFromInfos(infos)).BuildVirtualTable(custom)
+	virtualTable, err := bindVirtualTable(infos, custom)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build virtual table: %w", err)
 	}
@@ -391,7 +500,7 @@ func optimizeReplayPlans(ctx context.Context, fixture replayFixture) (*cost.Quer
 		if snapshot.Stats == nil {
 			return nil, nil, fmt.Errorf("candidate %s.%s has no statistics", snapshot.Table, snapshot.Name)
 		}
-		tableDesign := candidate.Tables[strings.ToLower(snapshot.Table)]
+		tableDesign := lookupDesignTable(candidate, infos, snapshot.Table)
 		if tableDesign == nil {
 			return nil, nil, fmt.Errorf("candidate table %s is unavailable", snapshot.Table)
 		}

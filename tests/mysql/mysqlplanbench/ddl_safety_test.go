@@ -89,7 +89,7 @@ func TestExistingSupportingIndexesRejectsEquivalentBaselinePrefix(t *testing.T) 
 		}},
 	})
 	caseDef := benchCase{CandidateIndexes: []benchIndex{{Table: "gc_users", Name: "idx_gc_city", Columns: []string{"city"}}}}
-	got := existingSupportingIndexes(caseDef, map[string]*gunyudb.TableInfo{"gc_users": info})
+	got := existingSupportingIndexes(caseDef, relationTableInfosFromBare(map[string]*gunyudb.TableInfo{"gc_users": info}))
 	want := []string{"gc_users.legacy_city_status"}
 	if !equalStrings(got, want) {
 		t.Fatalf("supporting indexes=%v, want %v", got, want)

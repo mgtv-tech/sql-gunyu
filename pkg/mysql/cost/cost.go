@@ -9,36 +9,85 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 type TableInfoMap struct {
-	TableInfos map[string]*db.TableInfo
+	TableInfos map[relation.Key]*db.TableInfo
 }
 
 func (tim *TableInfoMap) Len() int {
+	if tim == nil {
+		return 0
+	}
 	return len(tim.TableInfos)
 }
 
-func (tim *TableInfoMap) GetTableStat(tableName string) *db.TableStats {
-	ti := tim.TableInfos[tableName]
-	return ti.GetStats()
-}
-
-func (tim *TableInfoMap) GetTableInfo(tableName string) *db.TableInfo {
-	ti := tim.TableInfos[tableName]
-	if ti != nil {
-		return ti
+func (tim *TableInfoMap) GetTableStat(key relation.Key) *db.TableStats {
+	if info := tim.GetTableInfo(key); info != nil {
+		return info.GetStats()
 	}
 	return nil
 }
 
-func (tim *TableInfoMap) GetTableInfoByName(tableNameO, tableNameL string) *db.TableInfo {
-	ti := tim.TableInfos[tableNameO]
-	if ti != nil {
-		return ti
+func (tim *TableInfoMap) GetTableInfo(key relation.Key) *db.TableInfo {
+	if tim == nil {
+		return nil
 	}
-	return tim.TableInfos[tableNameL]
+	return tim.TableInfos[key]
+}
+
+// GetTableInfoFor resolves a physical virtual table by its canonical relation
+// identity. The bare-name fallback exists only for unresolved legacy callers
+// and succeeds when that table name is globally unique in the request.
+func (tim *TableInfoMap) GetTableInfoFor(table *explain.VirtualTable) *db.TableInfo {
+	if tim == nil || table == nil {
+		return nil
+	}
+	key := physicalRelationKey(table)
+	if info := tim.TableInfos[key]; info != nil {
+		return info
+	}
+	if key.Database != "" {
+		return nil
+	}
+	return uniqueTableInfoByName(tim.TableInfos, key.Table, table.GetRealNameO(), table.GetRealNameL())
+}
+
+// GetTableInfoByName is a compatibility lookup for callers that do not have a
+// relation key. It returns nil when the bare name identifies more than one
+// database relation.
+func (tim *TableInfoMap) GetTableInfoByName(tableNames ...string) *db.TableInfo {
+	if tim == nil {
+		return nil
+	}
+	return uniqueTableInfoByName(tim.TableInfos, tableNames...)
+}
+
+func uniqueTableInfoByName(tableInfos map[relation.Key]*db.TableInfo, names ...string) *db.TableInfo {
+	wanted := make(map[string]bool, len(names))
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" {
+			wanted[strings.ToLower(name)] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	var match *db.TableInfo
+	matches := 0
+	for key, info := range tableInfos {
+		if info == nil || !wanted[strings.ToLower(key.Table)] {
+			continue
+		}
+		matches++
+		match = info
+		if matches > 1 {
+			return nil
+		}
+	}
+	return match
 }
 
 // IndexCandidate represents an index that can be used for a condition branch

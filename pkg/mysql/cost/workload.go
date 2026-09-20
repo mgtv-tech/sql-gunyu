@@ -81,12 +81,12 @@ func estimateAddedIndexStorage(design *PhysicalDesign) int64 {
 	}
 	var bytes int64
 	seen := make(map[string]bool)
-	for _, table := range design.Tables {
+	for relationKey, table := range design.Tables {
 		if table == nil {
 			continue
 		}
 		for _, index := range table.AddedIndexes {
-			key := indexFingerprint(index)
+			key := indexFingerprint(relationKey, index)
 			if index == nil || seen[key] {
 				continue
 			}

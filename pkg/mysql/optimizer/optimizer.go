@@ -12,6 +12,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // Optimizer SQL 优化分析器
@@ -24,14 +25,31 @@ type Optimizer struct {
 type AnalyzeOption func(*analyzeOptions)
 
 type analyzeOptions struct {
-	catalog    *sqli18n.Catalog
-	ruleSet    *RuleSet
-	ruleFilter *RuleFilter
+	catalog          *sqli18n.Catalog
+	ruleSet          *RuleSet
+	ruleFilter       *RuleFilter
+	defaultDatabase  string
+	canonicalizer    relation.Canonicalizer
+	canonicalizerSet bool
 }
 
 func WithAnalyzeRuleSet(rs *RuleSet) AnalyzeOption { return func(o *analyzeOptions) { o.ruleSet = rs } }
 func WithAnalyzeRuleFilter(f RuleFilter) AnalyzeOption {
 	return func(o *analyzeOptions) { o.ruleFilter = &f }
+}
+
+// WithAnalyzeDefaultDatabase supplies the frozen request default used to bind
+// unqualified physical relations during static or connected analysis.
+func WithAnalyzeDefaultDatabase(database string) AnalyzeOption {
+	return func(o *analyzeOptions) { o.defaultDatabase = strings.TrimSpace(database) }
+}
+
+// WithAnalyzeCanonicalizer supplies the request-frozen identifier semantics.
+func WithAnalyzeCanonicalizer(canonicalizer relation.Canonicalizer) AnalyzeOption {
+	return func(o *analyzeOptions) {
+		o.canonicalizer = canonicalizer
+		o.canonicalizerSet = true
+	}
 }
 
 // NewOptimizer 创建优化器
@@ -88,26 +106,52 @@ func (o *Optimizer) AnalyzeStatic(sql string, lang string, opts ...AnalyzeOption
 	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, analyzeOpts)
 }
 
-func (o *Optimizer) analyzeASTStmt(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
-	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, nil)
-}
 func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog, opts *analyzeOptions) (*OptimizeResult, error) {
 	if catalog == nil {
 		catalog = sqli18n.NewCatalog()
 	}
 
-	// 构建 VirtualTable（无需 DB 连接，用于 AST 规则提取索引提示等信息）
-	vtable, _ := explain.NewVirtualTableBuilder().BuildVirtualTable(stmt)
+	defaultDatabase := ""
+	canonicalizer := relation.MustCanonicalizer(1)
+	if opts != nil {
+		defaultDatabase = opts.defaultDatabase
+		if opts.canonicalizerSet {
+			canonicalizer = opts.canonicalizer
+		}
+	}
+	// 构建 VirtualTable，并在 builder 内为未限定物理表绑定请求默认 database。
+	vtable, err := explain.NewVirtualTableBuilder().
+		WithDefaultDatabase(defaultDatabase).
+		WithCanonicalizer(canonicalizer).
+		BuildVirtualTable(stmt)
+	if err != nil {
+		if supportsExplainAnalysis(stmt) {
+			return nil, fmt.Errorf("build virtual table failed: %w", err)
+		}
+		// DDL and other AST-only statements have no VirtualTable representation;
+		// schema-neutral static rules must still run.
+		vtable = nil
+	}
+	var allPhysical []*explain.VirtualTable
+	if vtable != nil {
+		allPhysical = vtable.AllPhysicalTables()
+	}
+	status, warnings, unsupported := relationBindingDiagnostics(allPhysical)
 
 	// 构建上下文（无 EXPLAIN 相关字段）
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     stmt,
-		Language: lang,
-		Catalog:  catalog,
-		VTable:   vtable,
-		CTE:      BuildCTESemantics(vtable, nil),
-		Config:   o.config,
+		SQL:          sql,
+		Stmt:         stmt,
+		Language:     lang,
+		Schema:       defaultDatabase,
+		Catalog:      catalog,
+		VTable:       vtable,
+		AllPhyTables: allPhysical,
+		CTE:          BuildCTESemantics(vtable, nil),
+		Status:       status,
+		Warnings:     warnings,
+		Unsupported:  unsupported,
+		Config:       o.config,
 	}
 	if opts != nil && opts.ruleSet != nil {
 		ctx.EnabledRules = map[string]bool{}
@@ -139,11 +183,17 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 
 	issues := flattenRuleResults(results)
 	populateIssueLocations(sql, issues)
+	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
 	result := &OptimizeResult{
-		SQL:      sql,
-		Language: lang,
-		Issues:   issues,
+		SQL:            sql,
+		Language:       lang,
+		Database:       defaultDatabase,
+		Status:         ctx.Status,
+		Warnings:       append([]Diagnostic(nil), ctx.Warnings...),
+		Unsupported:    append([]Diagnostic(nil), ctx.Unsupported...),
+		Issues:         issues,
+		TablesAnalyzed: extractRelationRefs(ctx),
 	}
 	result.RulesUsed = enabledRuleNames(ctx)
 	result.Sort()
@@ -180,12 +230,34 @@ func (o *Optimizer) analyzeWithOptions(dbCtx *db.DBContext, sql string, a *analy
 		return nil, fmt.Errorf("parse SQL failed: %w", err)
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a)
+}
+
+// AnalyzePreparedWithOptions analyzes an already parsed statement. It is used
+// by Agent so request options, database snapshots, and SQL parsing are resolved
+// once before entering the pinned-connection callback.
+func (o *Optimizer) AnalyzePreparedWithOptions(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, opts ...AnalyzeOption) (*OptimizeResult, error) {
+	a := &analyzeOptions{}
+	for _, option := range opts {
+		option(a)
+	}
+	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a)
+}
+
+func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions) (*OptimizeResult, error) {
+	if stmt == nil {
+		return nil, fmt.Errorf("analyze prepared SQL: statement is nil")
+	}
 	if !supportsExplainAnalysis(stmt) {
 		return o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a)
 	}
 
+	requestDefault := ""
+	if a != nil {
+		requestDefault = a.defaultDatabase
+	}
 	// 1. 准备完整上下文（包含 AST + EXPLAIN + TableInfo + Cost）
-	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt)
+	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt, requestDefault)
 	if err != nil {
 		return nil, err
 	}
@@ -224,17 +296,22 @@ func (o *Optimizer) analyzeWithOptions(dbCtx *db.DBContext, sql string, a *analy
 		issues = append(issues, pp.Process(ctx, results)...)
 	}
 
-	// 5. 补齐 AST Issue 位置并去重合并
+	// 5. 补齐 AST Issue 位置、relation identity 并去重合并
 	populateIssueLocations(sql, issues)
+	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
 
 	// 6. 组装结果
 	result := &OptimizeResult{
 		SQL:            sql,
 		Language:       ctx.Language,
+		Database:       ctx.Schema,
+		Status:         ctx.Status,
+		Warnings:       append([]Diagnostic(nil), ctx.Warnings...),
+		Unsupported:    append([]Diagnostic(nil), ctx.Unsupported...),
 		Issues:         issues,
 		NativeExplain:  buildNativeExplainBaseline(ctx),
-		TablesAnalyzed: extractTableNames(ctx),
+		TablesAnalyzed: extractRelationRefs(ctx),
 	}
 	result.RulesUsed = enabledRuleNames(ctx)
 
@@ -260,15 +337,20 @@ func enabledRuleNames(ctx *AnalyzeContext) []string {
 	return out
 }
 
-func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql string, stmt parser.StmtNode) (*AnalyzeContext, error) {
-	schema := dbCtx.Schema
+func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, requestDefault string) (*AnalyzeContext, error) {
+	schema := strings.TrimSpace(requestDefault)
+	if schema == "" {
+		schema = dbCtx.Schema
+	}
 
 	// 2. 创建 TableInfoProvider（用于 VirtualTableBuilder 的 SELECT * 展开）
 	provider := newDBTableInfoProvider(dbCtx, schema)
 
-	// 3. 构建 VirtualTable 树
+	// 3. 构建 VirtualTable 树并绑定每个物理 relation 的 database。
 	vtable, err := explain.NewVirtualTableBuilder().
 		WithColumnProvider(provider).
+		WithDefaultDatabase(schema).
+		WithCanonicalizer(dbCtx.Canonicalizer()).
 		BuildVirtualTable(stmt)
 	if err != nil {
 		return nil, fmt.Errorf("build virtual table failed: %w", err)
@@ -278,12 +360,40 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 	// provider 可能只为 SELECT * / PK 推导拿到了 base metadata，这里统一升级到
 	// 带 samples 的版本，供后续 cost / rule 分析复用。
 	allPhyTables := vtable.AllPhysicalTables()
-	tableInfos := make(map[string]*db.TableInfo, len(allPhyTables))
+	tableInfos := make(map[relation.Key]*db.TableInfo, len(allPhyTables))
+	metadataSeen := make(map[relation.Key]bool, len(allPhyTables))
+	var metadataWarnings []Diagnostic
 	for _, pt := range allPhyTables {
-		tableName := pt.GetRealNameL()
-		info, err := dbCtx.GetTableInfoWithSamples(schema, tableName)
-		if err == nil && info != nil {
-			tableInfos[tableName] = info
+		key := relationKeyOf(pt)
+		if key.Empty() || metadataSeen[key] {
+			continue
+		}
+		metadataSeen[key] = true
+		database := pt.Schema.O
+		if database == "" {
+			database = key.Database
+		}
+		tableName := pt.GetRealNameO()
+		if tableName == "" {
+			tableName = key.Table
+		}
+		info, sampleErr := dbCtx.GetTableInfoWithSamples(database, tableName)
+		if sampleErr != nil {
+			// Sampling is optional evidence. Preserve metadata/statistics when they
+			// remain readable and report the degraded relation explicitly.
+			info, _ = dbCtx.GetTableInfo(database, tableName)
+			metadataWarnings = append(metadataWarnings, Diagnostic{
+				Code: "METADATA_UNAVAILABLE", Message: "full relation statistics or samples are unavailable",
+				Database: database, Table: tableName,
+			})
+		}
+		if info != nil {
+			tableInfos[key] = info
+		} else if sampleErr == nil {
+			metadataWarnings = append(metadataWarnings, Diagnostic{
+				Code: "METADATA_UNAVAILABLE", Message: "relation metadata is unavailable",
+				Database: database, Table: tableName,
+			})
 		}
 	}
 
@@ -293,8 +403,19 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		return nil, fmt.Errorf("execute EXPLAIN failed: %w", err)
 	}
 
-	// 6. 将 EXPLAIN 映射到 VirtualTable
-	vtable.MapToExplain(*explainResult)
+	// 6. 将 EXPLAIN 按 query block 和唯一 relation identity 映射到 VirtualTable。
+	bindings := vtable.MapToExplain(*explainResult)
+	status, warnings, unsupported := relationBindingDiagnostics(allPhyTables)
+	if len(metadataWarnings) > 0 {
+		status = AnalysisStatusPartial
+		warnings = append(warnings, metadataWarnings...)
+	}
+	bindingStatus, bindingWarnings, bindingUnsupported := explainBindingDiagnostics(bindings)
+	if bindingStatus == AnalysisStatusPartial {
+		status = AnalysisStatusPartial
+	}
+	warnings = append(warnings, bindingWarnings...)
+	unsupported = append(unsupported, bindingUnsupported...)
 
 	return &AnalyzeContext{
 		SQL:          sql,
@@ -309,6 +430,9 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		NativeCost:   cost.ExplainResultToQueryCost(explainResult),
 		DBCtx:        dbCtx,
 		CTE:          BuildCTESemantics(vtable, explainResult),
+		Status:       status,
+		Warnings:     warnings,
+		Unsupported:  unsupported,
 		Config:       o.config,
 	}, nil
 }
@@ -378,21 +502,147 @@ func flattenRuleResults(results []*RuleResult) []*Issue {
 	return issues
 }
 
-// extractTableNames 提取分析涉及的表名
-func extractTableNames(ctx *AnalyzeContext) []string {
-	if ctx.VTable == nil {
+// extractRelationRefs returns deterministic structured physical relation identities.
+func extractRelationRefs(ctx *AnalyzeContext) []RelationRef {
+	if ctx == nil {
 		return nil
 	}
-	var tables []string
-	seen := make(map[string]bool)
-	for _, pt := range ctx.AllPhyTables {
-		name := pt.GetRealNameL()
-		if !seen[name] {
-			seen[name] = true
-			tables = append(tables, name)
+	seen := make(map[relation.Key]bool)
+	var relations []RelationRef
+	for _, table := range ctx.physicalTables() {
+		key := relationKeyOf(table)
+		if key.Table == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		database := table.Schema.O
+		if database == "" {
+			database = key.Database
+		}
+		tableName := table.GetRealNameO()
+		if tableName == "" {
+			tableName = key.Table
+		}
+		relations = append(relations, RelationRef{Database: database, Table: tableName})
+	}
+	sort.Slice(relations, func(i, j int) bool {
+		if relations[i].Database != relations[j].Database {
+			return relations[i].Database < relations[j].Database
+		}
+		return relations[i].Table < relations[j].Table
+	})
+	return relations
+}
+
+func relationBindingDiagnostics(tables []*explain.VirtualTable) (AnalysisStatus, []Diagnostic, []Diagnostic) {
+	status := AnalysisStatusComplete
+	var unsupported []Diagnostic
+	for _, table := range tables {
+		if table == nil || !table.IsPhysical() || table.GetSchemaL() != "" {
+			continue
+		}
+		status = AnalysisStatusPartial
+		unsupported = append(unsupported, Diagnostic{
+			Code: "DATABASE_UNRESOLVED", Message: "physical relation has no bound database",
+			Table: table.GetRealNameO(),
+		})
+	}
+	return status, nil, unsupported
+}
+
+func explainBindingDiagnostics(bindings []explain.ExplainRelationBinding) (AnalysisStatus, []Diagnostic, []Diagnostic) {
+	status := AnalysisStatusComplete
+	var warnings []Diagnostic
+	var unsupported []Diagnostic
+	for _, binding := range bindings {
+		if binding.Status == explain.ExplainRelationMapped {
+			continue
+		}
+		status = AnalysisStatusPartial
+		diagnostic := Diagnostic{Message: binding.Reason}
+		if binding.Relation != nil {
+			diagnostic.Database = binding.Relation.DisplayDatabase
+			diagnostic.Table = binding.Relation.DisplayTable
+		}
+		switch binding.Status {
+		case explain.ExplainRelationAmbiguous:
+			diagnostic.Code = "EXPLAIN_RELATION_AMBIGUOUS"
+			unsupported = append(unsupported, diagnostic)
+		case explain.ExplainRelationMissing:
+			diagnostic.Code = "EXPLAIN_RELATION_MISSING"
+			warnings = append(warnings, diagnostic)
 		}
 	}
-	return tables
+	return status, warnings, unsupported
+}
+
+func bindIssuesToVirtualTable(issues []*Issue, table *explain.VirtualTable) []*Issue {
+	key := relationKeyOf(table)
+	if key.Empty() {
+		return issues
+	}
+	identity := table.RelationIdentity()
+	database := identity.DisplayDatabase
+	if database == "" {
+		database = key.Database
+	}
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		issue.relationKey = key
+		if issue.Database == "" {
+			issue.Database = database
+		}
+		for _, suggestion := range issue.Suggestions {
+			if suggestion == nil {
+				continue
+			}
+			suggestion.relationKey = key
+			if suggestion.Database == "" {
+				suggestion.Database = database
+			}
+		}
+	}
+	return issues
+}
+
+func populateIssueRelations(ctx *AnalyzeContext, issues []*Issue) {
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		key := relation.Key{}
+		if issue.Database != "" {
+			key, _ = ctx.relationKeyForName(issue.Database, firstNonEmpty(issue.TableAlias, issue.Table))
+		} else {
+			for _, name := range []string{issue.TableAlias, issue.Table} {
+				if resolved, ok := ctx.relationKeyForName("", name); ok {
+					key = resolved
+					break
+				}
+			}
+		}
+		if !key.Empty() {
+			issue.relationKey = key
+			issue.Database = ctx.relationIdentity(key).DisplayDatabase
+		}
+		for _, suggestion := range issue.Suggestions {
+			if suggestion == nil {
+				continue
+			}
+			if !key.Empty() {
+				suggestion.relationKey = key
+			}
+			if suggestion.Database == "" {
+				suggestion.Database = issue.Database
+			}
+			if suggestion.Index != nil && suggestion.Index.Schema == "" {
+				suggestion.Index.Schema = suggestion.Database
+			}
+		}
+		issue.LocationKey = issue.LocationSignature()
+	}
 }
 
 // deduplicateIssues 去重合并相同位置签名 + Type 的 Issue
@@ -573,10 +823,16 @@ func suggestionMergeKey(s *Suggestion) string {
 	if s == nil {
 		return ""
 	}
-	if s.ID != "" {
-		return "id:" + s.ID
+	database := strings.ToLower(strings.TrimSpace(s.Database))
+	table := strings.ToLower(strings.TrimSpace(s.Table))
+	if !s.relationKey.Empty() {
+		database = s.relationKey.Database
+		table = s.relationKey.Table
 	}
-	return "table:" + s.Table + "|action:" + s.ActionTypesKey() + "|msg:" + s.Message
+	if s.ID != "" {
+		return "database:" + database + "|id:" + s.ID
+	}
+	return "database:" + database + "|table:" + table + "|action:" + s.ActionTypesKey() + "|msg:" + s.Message
 }
 
 // getSelectStmt 获取 SELECT 语句（安全转换）

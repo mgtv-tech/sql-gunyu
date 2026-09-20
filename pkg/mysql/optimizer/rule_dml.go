@@ -118,7 +118,11 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 
-	tableInfo := ctx.GetTableInfo(strings.ToLower(tableName))
+	key, ok := ctx.relationKeyForName("", tableName)
+	if !ok {
+		return nil
+	}
+	tableInfo := ctx.TableInfo(key)
 	if tableInfo == nil {
 		return nil
 	}
@@ -154,6 +158,7 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 			Type:        IssueInsertAutoIncrement,
 			Severity:    r.GetSeverity(IssueInsertAutoIncrement, SeverityWarning),
 			Clause:      clause,
+			Database:    key.Database,
 			Table:       tableName,
 			Columns:     []string{incrColName},
 			ExplainLine: -1,

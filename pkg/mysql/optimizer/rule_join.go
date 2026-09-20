@@ -56,14 +56,14 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 		var joinBufferIssues []*Issue
 		if ctx.IsEnabled("join.buffer") {
-			joinBufferIssues = r.checkJoinBuffer(ctx, pt, target.explainLine)
+			joinBufferIssues = bindIssuesToVirtualTable(r.checkJoinBuffer(ctx, pt, target.explainLine), pt)
 			result.Issues = append(result.Issues, joinBufferIssues...)
 		}
 
 		// checkJoinIndex + 内联索引建议
 		var joinIssues []*Issue
 		if ctx.IsEnabled("join.no_index") {
-			joinIssues = r.checkJoinIndex(ctx, pt, target.explainLine)
+			joinIssues = bindIssuesToVirtualTable(r.checkJoinIndex(ctx, pt, target.explainLine), pt)
 			result.Issues = append(result.Issues, joinIssues...)
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
@@ -76,13 +76,13 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			}
 		}
 		if ctx.IsEnabled("join.full_scan") && !shouldSuppressJoinFullScan(joinIssues, joinBufferIssues) {
-			result.Issues = append(result.Issues, r.checkJoinType(ctx, pt, target.explainLine)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkJoinType(ctx, pt, target.explainLine), pt)...)
 		}
 	}
 
 	// 检查驱动表选择
 	if ctx.IsEnabled("join.driver_table") && len(explainedTables) > 1 {
-		result.Issues = append(result.Issues, r.checkDriverTable(ctx, explainedTables)...)
+		result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkDriverTable(ctx, explainedTables), explainedTables[0])...)
 	}
 	return result
 }
@@ -213,7 +213,7 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 		}
 
 		innerTotalRows := int64(0)
-		if innerInfo := ctx.GetTableInfo(inner.GetRealNameL()); innerInfo != nil {
+		if innerInfo := ctx.TableInfoOf(inner); innerInfo != nil {
 			innerTotalRows = innerInfo.GetTableRows()
 		}
 		// CTE 由调用方显式处理：无物理表元信息时退化使用 EXPLAIN 估计行数。
@@ -526,7 +526,7 @@ func (r *JoinRule) resolveJoinTarget(ctx *AnalyzeContext, pt *explain.VirtualTab
 	if tableNameL == "" {
 		return nil
 	}
-	ti := ctx.GetTableInfo(tableNameL)
+	ti := ctx.TableInfoOf(pt)
 	if ti == nil {
 		return nil
 	}
@@ -556,9 +556,9 @@ func tableInfoName(ctx *AnalyzeContext, ti *db.TableInfo) (string, string) {
 		return ti.GetTableNameL(), tableName
 	}
 	if ctx != nil {
-		for name, tableInfo := range ctx.TableInfos {
+		for key, tableInfo := range ctx.TableInfos {
 			if tableInfo == ti {
-				return strings.ToLower(name), name
+				return key.Table, firstNonEmpty(ti.GetTableName(), key.Table)
 			}
 		}
 	}

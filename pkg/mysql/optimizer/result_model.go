@@ -36,8 +36,15 @@ type NativeExplainBaseline struct {
 // EXPLAIN plan. Multiple entries may refer to the same table in self joins or
 // separate query blocks.
 type NativeAccessSnapshot struct {
-	// Table is the relation name reported by MySQL.
+	// Table is the relation name or alias reported by MySQL.
 	Table string `json:"table"`
+	// Database and PhysicalTable identify a uniquely bound physical relation.
+	Database      string `json:"database,omitempty"`
+	PhysicalTable string `json:"physical_table,omitempty"`
+	Alias         string `json:"alias,omitempty"`
+	QueryBlockID  int    `json:"query_block_id,omitempty"`
+	PlanPath      string `json:"plan_path,omitempty"`
+	BindingStatus string `json:"binding_status,omitempty"`
 	// AccessMethod is the native access_type, such as ALL, range, ref, or eq_ref.
 	AccessMethod string `json:"access_method"`
 	// PossibleKeys lists indexes MySQL considered legal for this access.
@@ -149,6 +156,7 @@ type BaselineAlignment struct {
 // recommendation threshold so callers can explain what was compared.
 type WhatIfCandidateIndex struct {
 	SuggestionID string   `json:"suggestion_id,omitempty"`
+	Database     string   `json:"database,omitempty"`
 	Table        string   `json:"table"`
 	Name         string   `json:"name"`
 	Columns      []string `json:"columns"`
@@ -244,6 +252,14 @@ func buildNativeExplainBaseline(ctx *AnalyzeContext) *NativeExplainBaseline {
 		}
 	}
 
+	bindingsByAccess := make(map[*explain.ExplainTableAccess]explain.ExplainRelationBinding)
+	if ctx.VTable != nil {
+		for _, binding := range ctx.VTable.RelationBindings() {
+			if binding.TableAccess != nil {
+				bindingsByAccess[binding.TableAccess] = binding
+			}
+		}
+	}
 	for _, access := range explain.GetAllExplainTableAccesses(ctx.ExplainJSON) {
 		if access == nil {
 			continue
@@ -265,6 +281,19 @@ func buildNativeExplainBaseline(ctx *AnalyzeContext) *NativeExplainBaseline {
 			Filtered:            access.Filtered,
 			UsingFilesort:       access.UsingFilesort,
 			UsingTemporaryTable: access.UsingTemporaryTable,
+			BindingStatus:       "UNMAPPED",
+		}
+		if binding, ok := bindingsByAccess[access]; ok {
+			snapshot.QueryBlockID = binding.QueryBlockID
+			snapshot.PlanPath = binding.PlanPath
+			snapshot.BindingStatus = string(binding.Status)
+			if binding.Relation != nil {
+				snapshot.Database = binding.Relation.DisplayDatabase
+				snapshot.PhysicalTable = binding.Relation.DisplayTable
+				if !strings.EqualFold(access.TableName, binding.Relation.DisplayTable) {
+					snapshot.Alias = access.TableName
+				}
+			}
 		}
 		if access.CostInfo != nil {
 			snapshot.ReadCost = access.CostInfo.ReadCost

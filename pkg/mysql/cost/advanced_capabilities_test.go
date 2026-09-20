@@ -28,7 +28,7 @@ func TestApplyOptimizerSwitchesUsesServerBuffers(t *testing.T) {
 	info := advancedCostTableInfo(10000)
 	info.Stats.JoinBufferSize = 2 * 1024 * 1024
 	info.Stats.ReadRndBufferSize = 3 * 1024 * 1024
-	backend := NewInternalWhatIfBackend(nil, map[string]*db.TableInfo{"orders": info})
+	backend := NewInternalWhatIfBackend(nil, keyedTableInfos(map[string]*db.TableInfo{"orders": info}))
 	options := backend.applyOptimizerSwitches(DefaultGlobalOptimizeOptions())
 	if options.BKAJoinBufferBytes != info.Stats.JoinBufferSize || options.MRRBufferBytes != info.Stats.ReadRndBufferSize {
 		t.Fatalf("server buffers not applied: %#v", options)

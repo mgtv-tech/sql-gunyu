@@ -1,8 +1,12 @@
 {
   "issues": [],
   "sql": "SELECT id FROM orders PARTITION(missing) WHERE tenant_id = 42",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders"
+    {
+      "database": "test",
+      "table": "orders"
+    }
   ],
   "what_if": {
     "alignment": {

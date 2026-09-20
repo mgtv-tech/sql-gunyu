@@ -18,7 +18,7 @@ func TestEnumerateAccessPathsKeepsTableAndIndexCandidates(t *testing.T) {
 	})
 
 	paths := EnumerateAccessPaths(nil, []*db.VirtualIndex{index}, table,
-		TableInfoMap{TableInfos: map[string]*db.TableInfo{"users": info}}, nil)
+		TableInfoMap{TableInfos: keyedTableInfos(map[string]*db.TableInfo{"users": info})}, nil)
 	require.NotEmpty(t, paths)
 
 	methods := make(map[AccessMethod]bool)
@@ -40,7 +40,7 @@ func TestEnumerateAccessPathsDNFOverflowIsConservative(t *testing.T) {
 	})
 
 	paths := EnumerateAccessPaths(nil, []*db.VirtualIndex{index}, table,
-		TableInfoMap{TableInfos: map[string]*db.TableInfo{"users": info}}, nil)
+		TableInfoMap{TableInfos: keyedTableInfos(map[string]*db.TableInfo{"users": info})}, nil)
 	require.Len(t, paths, 1)
 	assert.Equal(t, AccessMethodTableScan, paths[0].AccessMethod)
 	assert.NotEmpty(t, paths[0].Warnings)

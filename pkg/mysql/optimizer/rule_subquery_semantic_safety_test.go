@@ -55,7 +55,7 @@ func newSubquerySemanticSafetyContext(t *testing.T, sql string, nullable bool) *
 		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
 		Language: "en",
 		Config:   DefaultOptimizeConfig(),
-		TableInfos: map[string]*db.TableInfo{
+		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"orders": {
 				Meta: &db.TableMeta{
 					Name: "orders",
@@ -64,6 +64,6 @@ func newSubquerySemanticSafetyContext(t *testing.T, sql string, nullable bool) *
 					},
 				},
 			},
-		},
+		}),
 	}
 }

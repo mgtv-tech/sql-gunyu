@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "left_join_preserves_outer_rows",
   "before": {
-    "plan_digest": "bccf71beb14aa772",
+    "plan_digest": "a39ec86d2d08fdc8",
     "startup_cost": 10250,
     "total_cost": 1010260.25,
     "output_rows": 1000,
@@ -51,6 +51,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -70,6 +71,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "o",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -78,7 +80,7 @@
     }
   },
   "after": {
-    "plan_digest": "3bc61cc94c15be40",
+    "plan_digest": "ffd5c59e31f72334",
     "startup_cost": 7.732892,
     "total_cost": 188.482892,
     "output_rows": 1000,
@@ -130,6 +132,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "u",
+            "database": "test",
             "index_used": "",
             "table": "users"
           }
@@ -157,6 +160,7 @@
             "batch_count": 1,
             "batch_rows": 100,
             "constant_keys": [],
+            "database": "test",
             "index_used": "idx_orders_user_id",
             "matched_prefix": 1,
             "mrr_page_cost_source": "engine_cost+buffer_pool",

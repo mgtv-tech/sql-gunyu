@@ -16,8 +16,8 @@ func TestInternalWhatIfUpdateBalancesLookupAndWriteCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -27,7 +27,7 @@ func TestInternalWhatIfUpdateBalancesLookupAndWriteCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -49,8 +49,8 @@ func TestInternalWhatIfInsertCandidateIndexAddsWriteAmplification(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -60,7 +60,7 @@ func TestInternalWhatIfInsertCandidateIndexAddsWriteAmplification(t *testing.T) 
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, index)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, index)
 	after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -86,9 +86,9 @@ func TestInternalWhatIfDeleteMaintainsAllSecondaryIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	design := cost.NewPhysicalDesign(infos)
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, existing)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, existing)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -120,13 +120,13 @@ func TestInternalWhatIfMultiTableUpdateDistributesWriteCost(t *testing.T) {
 		t.Fatalf("targets=%#v", logical.DML.Targets)
 	}
 
-	backend := cost.NewInternalWhatIfBackend(nil, infos)
-	baseline := cost.NewPhysicalDesign(infos)
+	backend := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos))
+	baseline := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	updatedIndex, err := infos["users"].BuildVirtualIndex("users", []string{"name"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline.Tables["users"].AddedIndexes = append(baseline.Tables["users"].AddedIndexes, updatedIndex)
+	baseline.Tables[tableKey("users")].AddedIndexes = append(baseline.Tables[tableKey("users")].AddedIndexes, updatedIndex)
 	before, err := backend.Optimize(context.Background(), logical, baseline, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || before == nil || !before.Valid {
 		t.Fatalf("before=%#v err=%v", before, err)
@@ -136,7 +136,7 @@ func TestInternalWhatIfMultiTableUpdateDistributesWriteCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := baseline.Clone()
-	candidate.Tables["orders"].AddedIndexes = append(candidate.Tables["orders"].AddedIndexes, lookup)
+	candidate.Tables[tableKey("orders")].AddedIndexes = append(candidate.Tables[tableKey("orders")].AddedIndexes, lookup)
 	after, err := backend.Optimize(context.Background(), logical, candidate, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || after == nil || !after.Valid {
 		t.Fatalf("after=%#v err=%v", after, err)
@@ -172,8 +172,8 @@ func TestInternalWhatIfMultiTableDeleteTracksEachTarget(t *testing.T) {
 	if logical.DML == nil || len(logical.DML.Targets) != 2 || logical.DML.Read == nil {
 		t.Fatalf("logical DML=%#v", logical.DML)
 	}
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(infos), cost.DefaultGlobalOptimizeOptions())
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
@@ -196,13 +196,13 @@ func TestInternalWhatIfInsertSelectCombinesSourceAndTargetWrite(t *testing.T) {
 	if logical.DML == nil || logical.DML.Source == nil {
 		t.Fatalf("logical DML source missing: %#v", logical.DML)
 	}
-	design := cost.NewPhysicalDesign(infos)
+	design := cost.NewPhysicalDesign(keyedTableInfos(infos))
 	targetIndex, err := infos["orders"].BuildVirtualIndex("orders", []string{"tenant_id"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	design.Tables["orders"].AddedIndexes = append(design.Tables["orders"].AddedIndexes, targetIndex)
-	plan, err := cost.NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
+	design.Tables[tableKey("orders")].AddedIndexes = append(design.Tables[tableKey("orders")].AddedIndexes, targetIndex)
+	plan, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, design, cost.DefaultGlobalOptimizeOptions())
 	if err != nil || plan == nil || !plan.Valid {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}

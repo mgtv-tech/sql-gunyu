@@ -10,6 +10,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type partitionPruningResult struct {
@@ -389,19 +390,28 @@ func addPartitionDetails(details map[string]any, result partitionPruningResult) 
 	details["partition_explicit"] = result.Explicit
 }
 
-func tableInfoMapWithScopedTable(all map[string]*db.TableInfo, original, scoped *db.TableInfo, names ...string) map[string]*db.TableInfo {
-	result := make(map[string]*db.TableInfo, len(all)+len(names))
-	for name, info := range all {
-		if info == original {
-			result[name] = scoped
-		} else {
-			result[name] = info
+func tableInfoMapWithScopedTable(all map[relation.Key]*db.TableInfo, key relation.Key,
+	original, scoped *db.TableInfo) map[relation.Key]*db.TableInfo {
+	result := make(map[relation.Key]*db.TableInfo, len(all)+1)
+	for candidate, info := range all {
+		result[candidate] = info
+	}
+	if _, ok := all[key]; ok {
+		result[key] = scoped
+		return result
+	}
+	var matched relation.Key
+	matches := 0
+	for candidate, info := range all {
+		if info == original && strings.EqualFold(candidate.Table, key.Table) {
+			matched = candidate
+			matches++
 		}
 	}
-	for _, name := range names {
-		if name != "" {
-			result[strings.ToLower(name)] = scoped
-		}
+	if matches == 1 {
+		result[matched] = scoped
+	} else if matches == 0 && key.Table != "" {
+		result[key] = scoped
 	}
 	return result
 }

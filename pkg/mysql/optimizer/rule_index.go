@@ -31,7 +31,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 		tableNameL := pt.GetRealNameL()
 		tableNameO := pt.GetRealNameO()
-		tableInfo := ctx.GetTableInfo(tableNameL)
+		tableInfo := ctx.TableInfoOf(pt)
 		if tableInfo == nil {
 			continue
 		}
@@ -68,7 +68,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					}),
 					Priority: 1,
 				})
-				result.Issues = append(result.Issues, issue)
+				result.Issues = append(result.Issues, bindIssuesToVirtualTable([]*Issue{issue}, pt)...)
 			}
 			continue
 		}
@@ -77,7 +77,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 		hints := collectIndexHintsFromVTable(ctx.VTable, tableNameL)
 		if len(hints) > 0 {
-			result.Issues = append(result.Issues, handleHintScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, hints, existingIndexes)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleHintScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, hints, existingIndexes), pt)...)
 			continue
 		}
 
@@ -92,13 +92,13 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		// 按现有索引将 WHERE 条件的 conjuncts 分为无覆盖和有覆盖两组
 		uncovered, covered := classifyCNFs(pt, tableInfo, existingIndexes, tableNameL)
 		if len(uncovered) > 0 {
-			result.Issues = append(result.Issues, handleMissingIndexByNew(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, uncovered, existingIndexes)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleMissingIndexByNew(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, uncovered, existingIndexes), pt)...)
 		} else if len(covered) > 0 {
-			result.Issues = append(result.Issues, handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes)...)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes), pt)...)
 		} else {
 			// 没有CNF，则检查是否有排序或者分组
 			if pt.OrderFields.Len() > 0 || pt.GroupFields.Len() > 0 {
-				result.Issues = append(result.Issues, handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes)...)
+				result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes), pt)...)
 			}
 		}
 	}

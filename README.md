@@ -201,7 +201,7 @@ The main response fields are:
 - `native_explain`: the native MySQL `EXPLAIN FORMAT=JSON` baseline, including root query cost and
   per-table access facts;
 - `what_if`: baseline and candidate predictions in one internal `WHOLE_QUERY` cost space;
-- `tables_analyzed`: physical tables included in the analysis.
+- `tables_analyzed`: physical relations as structured `{database, table}` values, preserving same-named tables across databases.
 
 `what_if.baseline` and `what_if.candidate` always use the same internal model and unit. Prefer the
 relative values in `what_if.change`: `cost_ratio`, `cost_reduction_percent`,
@@ -284,7 +284,7 @@ func (a *Agent) Close()
   common and MySQL catalogs; later files can override built-in messages.
 - `mysql.WithLocaleCatalog(cat *sqlgunyu.Catalog)`: injects a prebuilt catalog and fully controls the
   Agent's message source.
-- `mysql.WithSchema(schema string)`: explicitly sets the schema when the DSN has no database name.
+- `mysql.WithDefaultDatabase(database string)`: sets the Agent default database; `WithSchema` is a backward-compatible alias.
 - `mysql.WithCharset(charset string)`: overrides the character set.
 - `mysql.WithCollation(collation string)`: overrides the collation.
 - `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`: overrides optimizer thresholds and
@@ -293,8 +293,13 @@ func (a *Agent) Close()
   table statistics cache.
 - `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`: configures the process-wide
   what-if plan cache and optional persistence path.
+- `mysql.WithRequestDatabase(database string)`: overrides the default database for unqualified physical relations in one request.
 - `mysql.WithRequestLanguage(lang string)`: overrides the response language for one `Explain`,
   `Analyze`, or `AnalyzeStatic` call.
+
+`agent.UseDatabase(ctx, database)` validates the database on a pinned connection and atomically
+changes the default for later requests. Every connected request pins its own connection and runs
+`USE` explicitly, so pooled session state is never used as an implicit default.
 
 ## Custom Rules and Thresholds
 

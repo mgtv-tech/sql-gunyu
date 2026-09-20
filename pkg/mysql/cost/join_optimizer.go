@@ -246,7 +246,7 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 	if cached, ok := b.getJoinAccessPath(cacheKey); ok {
 		return cached, nil
 	}
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	info := b.tableInfoForLogical(table)
 	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
 		return nil, nil
 	}
@@ -255,7 +255,8 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 		return nil, err
 	}
 	info = scopedInfo
-	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, b.tableInfoFor(table.RealName, table.Alias), info, table.RealName, table.Alias)
+	tableKey := logicalRelationKey(table)
+	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, tableKey, b.tableInfoForLogical(table), info)
 	resolved, err := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
 	if err != nil {
 		return nil, err
@@ -265,7 +266,7 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 	if path == nil || path.TotalCost <= 0 {
 		return nil, nil
 	}
-	plan := path.PlanNode(table.RealName, table.Alias)
+	plan := path.PlanNode(tableKey, table.RealName, table.Alias)
 	addPartitionDetails(plan.Details, pruning)
 	confidence := 0.65
 	warnings := []string{fmt.Sprintf("table %s cardinality uses heuristic predicate estimates", table.Alias)}
@@ -335,13 +336,38 @@ func (b *InternalWhatIfBackend) wrapSharedCTEMaterialization(joinRoot *PlanNode,
 	}
 }
 
-func (b *InternalWhatIfBackend) tableInfoFor(names ...string) *db.TableInfo {
-	for _, name := range names {
-		if info := b.TableInfos[strings.ToLower(name)]; info != nil {
-			return info
-		}
+func (b *InternalWhatIfBackend) tableInfoForRelation(key explain.RelationKey, names ...string) *db.TableInfo {
+	if b == nil {
+		return nil
 	}
-	return nil
+	if info := b.TableInfos[key]; info != nil {
+		return info
+	}
+	if key.Database != "" {
+		return nil
+	}
+	return uniqueTableInfoByName(b.TableInfos, append([]string{key.Table}, names...)...)
+}
+
+func (b *InternalWhatIfBackend) tableInfoForLogical(table *LogicalTable) *db.TableInfo {
+	if table == nil {
+		return nil
+	}
+	return b.tableInfoForRelation(logicalRelationKey(table), table.RealName, table.Alias)
+}
+
+func (b *InternalWhatIfBackend) tableInfoForVirtual(table *explain.VirtualTable) *db.TableInfo {
+	if table == nil {
+		return nil
+	}
+	return b.tableInfoForRelation(physicalRelationKey(table), table.GetRealNameO(), table.GetRealNameL(), table.GetNameL())
+}
+
+func (b *InternalWhatIfBackend) tableInfoForName(name string) *db.TableInfo {
+	if b == nil {
+		return nil
+	}
+	return uniqueTableInfoByName(b.TableInfos, name)
 }
 
 func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, baseRows []int64) (map[int]int64, float64, []string) {
@@ -397,7 +423,7 @@ func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, base
 }
 
 func (b *InternalWhatIfBackend) columnNDV(table *LogicalTable, column string) (float64, float64, string) {
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	info := b.tableInfoForLogical(table)
 	if info == nil && table.SourceQuery != nil {
 		info, column = b.resolveCTEOutputColumn(table, column)
 	}
@@ -434,13 +460,13 @@ func (b *InternalWhatIfBackend) resolveCTEOutputColumn(table *LogicalTable, colu
 			field.Column.GetResolvedPhysicalTableNameL(),
 		)
 		physicalColumn := field.Column.GetColumnNameL()
-		if info := b.tableInfoFor(physicalTable); info != nil {
+		if info := b.tableInfoForName(physicalTable); info != nil {
 			return info, physicalColumn
 		}
 	}
 	if len(table.SourceQuery.Tables) == 1 {
 		source := table.SourceQuery.Tables[0]
-		if info := b.tableInfoFor(source.RealName, source.Alias); info != nil {
+		if info := b.tableInfoForLogical(source); info != nil {
 			return info, column
 		}
 	}
@@ -464,7 +490,8 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlan(table *LogicalTable, pre
 func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *LogicalTable, predicates []LogicalJoinPredicate,
 	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode,
 	options OptimizeOptions) (*PlanNode, float64, []string) {
-	info := b.tableInfoFor(table.RealName, table.Alias)
+	tableKey := logicalRelationKey(table)
+	info := b.tableInfoForLogical(table)
 	joinColumns := make(map[string]bool)
 	constantColumns := make(map[string]bool)
 	localColumns := make(map[string]bool)
@@ -548,8 +575,11 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 			RowsExamined: base.RowsExamined,
 			Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
 			UsedIndexes:  append([]IndexRef(nil), base.UsedIndexes...),
-			Details:      map[string]any{"table": table.RealName, "alias": table.Alias, "access_method": string(AccessMethodTableScan)},
-			Pipeline:     true,
+			Details: map[string]any{
+				"database": tableKey.Database, "table": table.RealName, "alias": table.Alias,
+				"access_method": string(AccessMethodTableScan),
+			},
+			Pipeline: true,
 		}, 0.55, []string{warning}
 	}
 	if rangeSelectivity, ok := parameterizedRangeSuffixSelectivity(table, bestIndex, bestPrefix, info); ok {
@@ -589,8 +619,9 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 		CostRows:     bestRows,
 		RowsExamined: bestRows,
 		Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
-		UsedIndexes:  []IndexRef{{Table: table.RealName, Name: bestIndex.Name}},
+		UsedIndexes:  []IndexRef{{Relation: tableKey, Table: table.RealName, Name: bestIndex.Name}},
 		Details: map[string]any{
+			"database":                 tableKey.Database,
 			"table":                    table.RealName,
 			"alias":                    table.Alias,
 			"access_method":            string(method),
@@ -831,12 +862,12 @@ func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNod
 	mrrPages := int64(0)
 	if !options.DisableMRR {
 		rowsPerPage := float64(1)
-		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil && info.GetRowsPerPage() > 0 {
+		if info := b.tableInfoForLogical(innerTable); info != nil && info.GetRowsPerPage() > 0 {
 			rowsPerPage = info.GetRowsPerPage()
 		}
 		rowsPerBatch := math.Max(float64(fetchedRows)/float64(batchCount), 1)
 		clusterFactor := 0.75
-		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil {
+		if info := b.tableInfoForLogical(innerTable); info != nil {
 			if stats := indexStatsByName(info, indexName); stats != nil && stats.ClusterFactorValid {
 				clusterFactor = stats.ClusterFactor
 			}
@@ -845,7 +876,7 @@ func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNod
 		// random secondary keys can require close to two page groups per batch.
 		pagesPerBatch := math.Max(math.Ceil(rowsPerBatch/rowsPerPage*(1+clusterFactor)), 1)
 		mrrPages = int64(math.Min(pagesPerBatch*float64(batchCount), float64(fetchedRows)))
-		if info := b.tableInfoFor(innerTable.RealName, innerTable.Alias); info != nil {
+		if info := b.tableInfoForLogical(innerTable); info != nil {
 			innerCost += pageReadCost(NewCostContext(b.DBCtx), float64(mrrPages), info.GetDataLength(), info.GetBufferPoolSize())
 		} else {
 			innerCost += float64(mrrPages) * model.IOBlockReadCost
@@ -866,7 +897,8 @@ func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNod
 		Properties:   lookup.Properties,
 		UsedIndexes:  append([]IndexRef(nil), lookup.UsedIndexes...),
 		Details: map[string]any{
-			"table": innerTable.RealName, "alias": innerTable.Alias,
+			"database": innerTable.Relation.Database,
+			"table":    innerTable.RealName, "alias": innerTable.Alias,
 			"index_used": indexName, "batch_count": batchCount,
 			"batch_rows": batchRows, "mrr_pages": mrrPages,
 			"mrr_page_cost_source": "engine_cost+buffer_pool",
@@ -1173,7 +1205,11 @@ func mergeIndexRefs(groups ...[]IndexRef) []IndexRef {
 	var result []IndexRef
 	for _, group := range groups {
 		for _, index := range group {
-			key := strings.ToLower(index.Table) + "|" + strings.ToLower(index.Name)
+			relationKey := index.Relation
+			if relationKey.Table == "" {
+				relationKey.Table = strings.ToLower(index.Table)
+			}
+			key := relationKey.Encode() + "|" + strings.ToLower(index.Name)
 			if seen[key] {
 				continue
 			}

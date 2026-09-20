@@ -2,7 +2,7 @@
   "format_version": 1,
   "case": "single_consumer_cte_inline",
   "before": {
-    "plan_digest": "d82253c57151631c",
+    "plan_digest": "84f7022a0b577f05",
     "startup_cost": 0,
     "total_cost": 10250,
     "output_rows": 10,
@@ -45,6 +45,7 @@
           "details": {
             "access_method": "ALL",
             "alias": "orders",
+            "database": "test",
             "index_used": "",
             "table": "orders"
           }
@@ -53,7 +54,7 @@
     }
   },
   "after": {
-    "plan_digest": "0a18e2049442cef0",
+    "plan_digest": "6164be6abdaf10fe",
     "startup_cost": 0.29375,
     "total_cost": 2.9375,
     "output_rows": 10,
@@ -110,6 +111,7 @@
           "details": {
             "access_method": "ref",
             "alias": "orders",
+            "database": "test",
             "index_used": "idx_orders_tenant_id",
             "table": "orders"
           }

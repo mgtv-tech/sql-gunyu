@@ -8,6 +8,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
@@ -22,13 +23,16 @@ type AnalyzeContext struct {
 	Catalog  *sqli18n.Catalog // 文案目录
 
 	// 以下字段仅动态分析时有值
-	VTable       *explain.VirtualTable    // 虚拟表树
-	ExplainJSON  *explain.ExplainResult   // JSON EXPLAIN 结果
-	TableInfos   map[string]*db.TableInfo // 表信息 (lowercase table name -> info)
-	AllPhyTables []*explain.VirtualTable  // 所有物理表
-	NativeCost   *cost.QueryCost          // MySQL EXPLAIN 原生代价摘要
-	DBCtx        *db.DBContext            // 数据库上下文
-	CTE          *CTESemantics            // CTE 归一化语义缓存
+	VTable       *explain.VirtualTable          // 虚拟表树
+	ExplainJSON  *explain.ExplainResult         // JSON EXPLAIN 结果
+	TableInfos   map[relation.Key]*db.TableInfo // 物理 relation 信息
+	AllPhyTables []*explain.VirtualTable        // 所有物理表
+	NativeCost   *cost.QueryCost                // MySQL EXPLAIN 原生代价摘要
+	DBCtx        *db.DBContext                  // 数据库上下文
+	CTE          *CTESemantics                  // CTE 归一化语义缓存
+	Status       AnalysisStatus                 // 分析完整性
+	Warnings     []Diagnostic                   // 非致命诊断
+	Unsupported  []Diagnostic                   // 不可评估能力
 
 	// 配置
 	Config       *OptimizeConfig
@@ -73,12 +77,140 @@ func (ctx *AnalyzeContext) HasDB() bool {
 	return ctx.DBCtx != nil
 }
 
-// GetTableInfo 获取表信息
-func (ctx *AnalyzeContext) GetTableInfo(tableNameL string) *db.TableInfo {
-	if ctx.TableInfos == nil {
+// TableInfo returns metadata for one fully bound physical relation.
+func (ctx *AnalyzeContext) TableInfo(key relation.Key) *db.TableInfo {
+	if ctx == nil || ctx.TableInfos == nil || key.Empty() {
 		return nil
 	}
-	return ctx.TableInfos[tableNameL]
+	return ctx.TableInfos[key]
+}
+
+// TableInfoOf returns metadata for a bound physical VirtualTable.
+func (ctx *AnalyzeContext) TableInfoOf(table *explain.VirtualTable) *db.TableInfo {
+	return ctx.TableInfo(relationKeyOf(table))
+}
+
+func relationKeyOf(table *explain.VirtualTable) relation.Key {
+	if table == nil || !table.IsPhysical() {
+		return relation.Key{}
+	}
+	if key := table.RelationKey(); !key.Empty() {
+		return key
+	}
+	return relation.Key{Database: table.GetSchemaL(), Table: table.GetRealNameL()}
+}
+
+// relationKeyForName resolves a database/table-or-alias reference only when it
+// identifies exactly one bound physical relation in this request.
+func (ctx *AnalyzeContext) relationKeyForName(database, name string) (relation.Key, bool) {
+	if ctx == nil || strings.TrimSpace(name) == "" {
+		return relation.Key{}, false
+	}
+	database = strings.TrimSpace(database)
+	name = strings.TrimSpace(name)
+	var resolved relation.Key
+	for _, table := range ctx.physicalTables() {
+		key := relationKeyOf(table)
+		if key.Empty() {
+			continue
+		}
+		equal := strings.EqualFold
+		if table.Canonicalizer().Mode() == relation.CaseSensitive {
+			equal = func(left, right string) bool { return left == right }
+		}
+		identity := table.RelationIdentity()
+		if database != "" && !equal(key.Database, database) && !equal(identity.DisplayDatabase, database) {
+			continue
+		}
+		matches := false
+		for _, candidate := range []string{key.Table, identity.DisplayTable, table.GetRealNameO(), table.GetNameO(), table.Alias.O} {
+			if candidate != "" && equal(candidate, name) {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		if !resolved.Empty() && resolved != key {
+			return relation.Key{}, false
+		}
+		resolved = key
+	}
+	if !resolved.Empty() {
+		return resolved, true
+	}
+
+	// Some rule-level callers provide an already bound metadata map without a
+	// VirtualTable tree. Resolve that representation only when the structured
+	// relation key is unique; duplicate bare names across databases stay unresolved.
+	var metadataResolved relation.Key
+	for key := range ctx.TableInfos {
+		if database != "" && !strings.EqualFold(key.Database, database) {
+			continue
+		}
+		if !strings.EqualFold(key.Table, name) {
+			continue
+		}
+		if !metadataResolved.Empty() && metadataResolved != key {
+			return relation.Key{}, false
+		}
+		metadataResolved = key
+	}
+	return metadataResolved, !metadataResolved.Empty()
+}
+
+func (ctx *AnalyzeContext) relationKeyForTableInfo(info *db.TableInfo) (relation.Key, bool) {
+	if ctx == nil || info == nil {
+		return relation.Key{}, false
+	}
+	var resolved relation.Key
+	for key, candidate := range ctx.TableInfos {
+		if candidate != info {
+			continue
+		}
+		if !resolved.Empty() && resolved != key {
+			return relation.Key{}, false
+		}
+		resolved = key
+	}
+	return resolved, !resolved.Empty()
+}
+
+func (ctx *AnalyzeContext) relationIdentity(key relation.Key) relation.Identity {
+	identity := relation.Identity{Key: key, DisplayDatabase: key.Database, DisplayTable: key.Table}
+	if ctx == nil || key.Empty() {
+		return identity
+	}
+	for _, table := range ctx.physicalTables() {
+		if relationKeyOf(table) != key {
+			continue
+		}
+		if bound := table.RelationIdentity(); bound.Key == key {
+			return bound
+		}
+		if table.Schema.O != "" {
+			identity.DisplayDatabase = table.Schema.O
+		}
+		if table.GetRealNameO() != "" {
+			identity.DisplayTable = table.GetRealNameO()
+		}
+		break
+	}
+	return identity
+}
+
+func (ctx *AnalyzeContext) physicalTables() []*explain.VirtualTable {
+	if ctx == nil {
+		return nil
+	}
+	if len(ctx.AllPhyTables) > 0 {
+		return ctx.AllPhyTables
+	}
+	if ctx.VTable != nil {
+		return ctx.VTable.AllPhysicalTables()
+	}
+	return nil
 }
 
 // ResolveCTEColumnToPhysical 解析 CTE 列引用到底层物理表及列名
@@ -90,7 +222,11 @@ func (ctx *AnalyzeContext) ResolveCTEColumnToPhysical(tableNameL, colNameL strin
 	if ctx.CTE != nil {
 		if entry := ctx.CTE.findByName(tableNameL); entry != nil {
 			if binding, ok := entry.OutputBind[colNameL]; ok && binding.Exact {
-				if ti := ctx.GetTableInfo(binding.TableL); ti != nil {
+				key := binding.Relation
+				if key.Empty() {
+					key, _ = ctx.relationKeyForName("", binding.TableL)
+				}
+				if ti := ctx.TableInfo(key); ti != nil {
 					return ti, binding.ColumnL
 				}
 			}
@@ -107,8 +243,10 @@ func (ctx *AnalyzeContext) ResolveCTEColumnToPhysical(tableNameL, colNameL strin
 			if bindingTableL == "" || bindingColL == "" {
 				continue
 			}
-			if ti := ctx.GetTableInfo(bindingTableL); ti != nil {
-				return ti, bindingColL
+			if key, ok := ctx.relationKeyForName(field.Column.GetSchemaNameL(), bindingTableL); ok {
+				if ti := ctx.TableInfo(key); ti != nil {
+					return ti, bindingColL
+				}
 			}
 		}
 	}
@@ -122,8 +260,10 @@ func (ctx *AnalyzeContext) ResolveTableColumnToPhysical(tableNameL, colNameL str
 	if tableNameL == "" || colNameL == "" {
 		return nil, ""
 	}
-	if ti := ctx.GetTableInfo(tableNameL); ti != nil {
-		return ti, colNameL
+	if key, ok := ctx.relationKeyForName("", tableNameL); ok {
+		if ti := ctx.TableInfo(key); ti != nil {
+			return ti, colNameL
+		}
 	}
 	return ctx.ResolveCTEColumnToPhysical(tableNameL, colNameL)
 }

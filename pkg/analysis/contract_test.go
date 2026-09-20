@@ -64,6 +64,7 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 					Type:    SuggestionRewrite,
 					Summary: "List the required columns explicitly.",
 					Reason:  "A narrower projection makes the query contract explicit.",
+					Target:  &RelationRef{Schema: "public", Relation: "accounts"},
 				}},
 			},
 		},
@@ -81,7 +82,7 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 				EstimatedRows: 42,
 			}},
 		},
-		TablesAnalyzed: []string{"public.accounts"},
+		TablesAnalyzed: []RelationRef{{Schema: "public", Relation: "accounts"}},
 		Warnings: []Diagnostic{{
 			Code:    DiagnosticCostEstimateOnly,
 			Stage:   StageCost,
@@ -131,7 +132,7 @@ func TestCanonicalizeProducesStableOrdering(t *testing.T) {
 	if !reflect.DeepEqual(leftJSON, rightJSON) {
 		t.Fatalf("canonical JSON differs:\n%s\n%s", leftJSON, rightJSON)
 	}
-	if got := left.TablesAnalyzed; !reflect.DeepEqual(got, []string{"audit.events", "public.accounts"}) {
+	if got := left.TablesAnalyzed; !reflect.DeepEqual(got, []RelationRef{{Schema: "audit", Relation: "events"}, {Schema: "public", Relation: "accounts"}}) {
 		t.Fatalf("tables not sorted/deduplicated: %#v", got)
 	}
 	if got := left.Capabilities; got[0].ID != CapabilityJSONExplain || got[1].ID != CapabilityParameterizedSQL {
@@ -215,8 +216,10 @@ func unorderedContractResult(reverse bool) AnalyzeResult {
 	return AnalyzeResult{
 		Capabilities: capabilities,
 		Issues:       issues,
-		TablesAnalyzed: []string{
-			"public.accounts", "audit.events", "public.accounts",
+		TablesAnalyzed: []RelationRef{
+			{Schema: "public", Relation: "accounts"},
+			{Schema: "audit", Relation: "events"},
+			{Schema: "public", Relation: "accounts"},
 		},
 		Warnings: diagnostics,
 	}

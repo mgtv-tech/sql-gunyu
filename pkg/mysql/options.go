@@ -29,6 +29,7 @@ type agentOptions struct {
 
 type requestOptions struct {
 	language   string
+	database   string
 	ruleSet    *optimizer.RuleSet
 	ruleFilter *optimizer.RuleFilter
 }
@@ -46,6 +47,7 @@ func defaultOptions() *agentOptions {
 	return &agentOptions{
 		language:          "en",
 		optimizeConfig:    optimizer.DefaultOptimizeConfig(),
+		tableCache:        db.DefaultTableInfoCacheConfig(),
 		optimizationCache: cost.DefaultOptimizationCacheConfig(),
 	}
 }
@@ -64,11 +66,17 @@ func WithCollation(collation string) Option {
 	}
 }
 
-// WithSchema sets the default schema
-func WithSchema(schema string) Option {
+// WithDefaultDatabase sets the Agent default database. An empty value leaves
+// DSN fallback enabled during construction.
+func WithDefaultDatabase(database string) Option {
 	return func(o *agentOptions) {
-		o.schema = schema
+		o.schema = database
 	}
+}
+
+// WithSchema is a backward-compatible alias for WithDefaultDatabase.
+func WithSchema(schema string) Option {
+	return WithDefaultDatabase(schema)
 }
 
 // WithDefaultLanguage sets the default language for messages.
@@ -97,6 +105,16 @@ func WithTranslationFiles(files ...string) Option {
 func WithLocaleCatalog(catalog *sqli18n.Catalog) Option {
 	return func(o *agentOptions) {
 		o.localeCatalog = catalog
+	}
+}
+
+// WithRequestDatabase overrides the default database for unqualified physical
+// relations in one request. Empty values do not clear the Agent default.
+func WithRequestDatabase(database string) RequestOption {
+	return func(o *requestOptions) {
+		if database != "" {
+			o.database = database
+		}
 	}
 }
 

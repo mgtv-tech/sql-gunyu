@@ -289,7 +289,9 @@ func applyIssueFromColumn(issue *Issue, col *parser.ColumnName, clause string) {
 	}
 
 	schema, baseTable, baseColumn := col.GetBaseTableInfo()
-	_ = schema
+	if issue.Database == "" {
+		issue.Database = firstNonEmpty(schema.O, col.Schema.O)
+	}
 
 	tableName := baseTable.O
 	if tableName == "" {

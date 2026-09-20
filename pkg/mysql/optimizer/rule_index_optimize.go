@@ -1034,9 +1034,19 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		return nil
 	}
 
-	indexName := generateIndexName(tableNameO, indexCols)
-	actionSQL := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
-		indexName, tableNameO, strings.Join(indexCols, ", "))
+	key, ok := ctx.relationKeyForTableInfo(tableInfo)
+	if !ok {
+		key, ok = ctx.relationKeyForName("", tableNameO)
+	}
+	if !ok {
+		return nil
+	}
+	identity := ctx.relationIdentity(key)
+	indexName := generateIndexName(identity.DisplayTable, indexCols)
+	actionSQL, err := renderCreateIndexSQL(identity, indexName, indexCols)
+	if err != nil {
+		return nil
+	}
 
 	// 构建理由
 	var reason string
@@ -1067,7 +1077,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	risk := ""
 	var riskRef *MessageRef
 	if tableInfo == nil {
-		tableInfo = ctx.GetTableInfo(strings.ToLower(tableNameO))
+		tableInfo = ctx.TableInfo(key)
 	}
 	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.Config.MaxIndexesPerTable {
 		riskArgs := map[string]interface{}{
@@ -1080,6 +1090,9 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	issueID := ""
 	if relatedIssue != nil {
 		issueID = relatedIssue.ID
+		if relatedIssue.Database == "" {
+			relatedIssue.Database = identity.DisplayDatabase
+		}
 	}
 
 	basis := ""
@@ -1087,12 +1100,13 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		basis = buildIndexBasis(ctx.AnalyzeContext, tableInfo, indexCols)
 	}
 	messageRef := NewMessageRef(OptSugCreateIndexMessage, nil)
-	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": tableNameO}
+	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": identity.DisplayDatabase + "." + identity.DisplayTable}
 
 	sug := &Suggestion{
 		ID:         nextSuggestionID(),
 		IssueID:    issueID,
-		Table:      tableNameO,
+		Database:   identity.DisplayDatabase,
+		Table:      identity.DisplayTable,
 		Message:    ctx.Localize(OptSugCreateIndexMessage, nil),
 		MessageRef: messageRef,
 		Basis:      basis,
@@ -1109,7 +1123,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		RiskRef:      riskRef,
 		Priority:     8,
 		IndexColumns: indexCols,
-		Index:        newIndexSpec(ctx.AnalyzeContext, tableNameO, indexName, indexCols, coveringCols),
+		Index:        newIndexSpec(identity, indexName, indexCols, coveringCols),
 		Evidence:     buildIndexEvidence(tableInfo, indexCols),
 	}
 

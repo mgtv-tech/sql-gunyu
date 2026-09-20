@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // CTEExecutionMode 描述 CTE 在当前上下文中的执行模式
@@ -19,9 +21,10 @@ const (
 // CTEColumnBinding 描述 CTE 输出列与底层物理列的映射关系
 // 仅当可唯一映射时 Exact 为 true
 type CTEColumnBinding struct {
-	TableL  string
-	ColumnL string
-	Exact   bool
+	Relation relation.Key
+	TableL   string
+	ColumnL  string
+	Exact    bool
 }
 
 // CTEEntry 表示一个 CTE 定义的归一化语义
@@ -141,8 +144,11 @@ func buildCTEOutputBindings(def *explain.VirtualTable) map[string]CTEColumnBindi
 		if outL == "" {
 			continue
 		}
-		if b, ok := resolveBindingFromField(f); ok {
-			bindings[outL] = b
+		if binding, ok := resolveBindingFromField(f); ok {
+			if key, resolved := resolveCTEBindingRelation(def, f); resolved {
+				binding.Relation = key
+			}
+			bindings[outL] = binding
 		}
 	}
 	return bindings
@@ -161,6 +167,38 @@ func cteOutputNameL(f *explain.VirtualField) string {
 	return ""
 }
 
+func resolveCTEBindingRelation(def *explain.VirtualTable, field *explain.VirtualField) (relation.Key, bool) {
+	if def == nil || field == nil {
+		return relation.Key{}, false
+	}
+	column := field.Column
+	if column == nil && len(field.Columns) == 1 {
+		column = field.Columns[0]
+	}
+	if column == nil {
+		return relation.Key{}, false
+	}
+	database := firstNonEmpty(column.ResolvedSchema.O, column.Schema.O)
+	tableName := firstNonEmpty(column.ResolvedTable.O, column.Table.O)
+	var resolved relation.Key
+	for _, table := range def.AllPhysicalTables() {
+		key := table.RelationKey()
+		canonicalizer := table.Canonicalizer()
+		if database != "" && canonicalizer.Identifier(database) != key.Database {
+			continue
+		}
+		if tableName != "" && canonicalizer.Identifier(tableName) != canonicalizer.Identifier(table.GetNameO()) &&
+			canonicalizer.Identifier(tableName) != key.Table {
+			continue
+		}
+		if !resolved.Empty() && resolved != key {
+			return relation.Key{}, false
+		}
+		resolved = key
+	}
+	return resolved, !resolved.Empty()
+}
+
 func resolveBindingFromField(f *explain.VirtualField) (CTEColumnBinding, bool) {
 	if f == nil {
 		return CTEColumnBinding{}, false
@@ -175,12 +213,7 @@ func resolveBindingFromField(f *explain.VirtualField) (CTEColumnBinding, bool) {
 	return resolveBindingFromColumnRef(f.Columns[0])
 }
 
-func resolveBindingFromColumnRef(col interface {
-	GetOriginalTableNameL() string
-	GetResolvedPhysicalTableNameL() string
-	GetTableNameL() string
-	GetColumnNameL() string
-}) (CTEColumnBinding, bool) {
+func resolveBindingFromColumnRef(col *parser.ColumnName) (CTEColumnBinding, bool) {
 	if col == nil {
 		return CTEColumnBinding{}, false
 	}
@@ -190,9 +223,10 @@ func resolveBindingFromColumnRef(col interface {
 		return CTEColumnBinding{}, false
 	}
 	return CTEColumnBinding{
-		TableL:  tableL,
-		ColumnL: colL,
-		Exact:   true,
+		Relation: relation.Key{Database: strings.ToLower(strings.TrimSpace(col.GetSchemaNameL())), Table: tableL},
+		TableL:   tableL,
+		ColumnL:  colL,
+		Exact:    true,
 	}, true
 }
 

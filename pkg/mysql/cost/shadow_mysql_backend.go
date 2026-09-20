@@ -19,6 +19,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 type ShadowMySQLBackendConfig struct {
@@ -160,7 +161,10 @@ func (b *ShadowMySQLWhatIfBackend) Optimize(ctx context.Context, query *LogicalQ
 				return err
 			}
 			created = append(created, shadowCreatedIndex{table: index.TableL, shadowName: shadowName, original: index.Name})
-			nameMap[strings.ToLower(shadowName)] = IndexRef{Table: index.TableL, Name: index.Name}
+			nameMap[strings.ToLower(shadowName)] = IndexRef{
+				Relation: relation.Key{Database: strings.ToLower(b.Config.ShadowSchema), Table: strings.ToLower(index.TableL)},
+				Table:    index.TableL, Name: index.Name,
+			}
 			touchedTables[index.TableL] = true
 		}
 		if b.Config.RefreshStatistics {
@@ -186,7 +190,7 @@ func (b *ShadowMySQLWhatIfBackend) Optimize(ctx context.Context, query *LogicalQ
 			return fmt.Errorf("parse shadow EXPLAIN JSON: %w", err)
 		}
 		result := &explain.ExplainResult{QueryBlock: explain.ConvertToQueryBlock(native.QueryBlock), RawJSON: []byte(rawJSON)}
-		estimate = shadowExplainToPlan(result, nameMap)
+		estimate = shadowExplainToPlan(result, nameMap, strings.ToLower(b.Config.ShadowSchema))
 		return nil
 	})
 	if err != nil {
@@ -238,14 +242,14 @@ func shadowAddedIndexes(design *PhysicalDesign) []*db.VirtualIndex {
 	if design == nil {
 		return nil
 	}
-	tables := make([]string, 0, len(design.Tables))
-	for table := range design.Tables {
-		tables = append(tables, table)
+	keys := make([]relation.Key, 0, len(design.Tables))
+	for key := range design.Tables {
+		keys = append(keys, key)
 	}
-	sort.Strings(tables)
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
 	var result []*db.VirtualIndex
-	for _, table := range tables {
-		td := design.Tables[table]
+	for _, key := range keys {
+		td := design.Tables[key]
 		if td == nil {
 			continue
 		}
@@ -260,8 +264,8 @@ func shadowAddedIndexes(design *PhysicalDesign) []*db.VirtualIndex {
 
 func (b *ShadowMySQLWhatIfBackend) shadowIndexName(index *db.VirtualIndex) string {
 	sequence := shadowIndexSequence.Add(1)
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%v:%d:%d", b.Config.ShadowSchema, index.TableL,
-		index.ColumnsL, time.Now().UnixNano(), sequence)))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s:%s:%v:%d:%d", b.Config.ShadowSchema, index.TableL,
+		index.ColumnsL, time.Now().UnixNano(), sequence))
 	suffix := hex.EncodeToString(sum[:5])
 	prefix := b.Config.IndexNamePrefix
 	maxPrefix := 63 - len(suffix)
@@ -312,7 +316,7 @@ func quoteMySQLIdentifier(identifier string) string {
 	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
 }
 
-func shadowExplainToPlan(result *explain.ExplainResult, nameMap map[string]IndexRef) *QueryPlanEstimate {
+func shadowExplainToPlan(result *explain.ExplainResult, nameMap map[string]IndexRef, shadowSchemas ...string) *QueryPlanEstimate {
 	if result == nil || result.QueryBlock == nil {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"shadow EXPLAIN result is empty"}}
 	}
@@ -328,9 +332,13 @@ func shadowExplainToPlan(result *explain.ExplainResult, nameMap map[string]Index
 		finalizePlanEstimate(estimate)
 		return estimate
 	}
+	shadowSchema := ""
+	if len(shadowSchemas) > 0 {
+		shadowSchema = strings.ToLower(shadowSchemas[0])
+	}
 	var root *PlanNode
 	for i, access := range accesses {
-		leaf := shadowAccessPlan(access, nameMap)
+		leaf := shadowAccessPlan(access, nameMap, shadowSchema)
 		if root == nil {
 			root = leaf
 			continue
@@ -368,7 +376,7 @@ func shadowExplainToPlan(result *explain.ExplainResult, nameMap map[string]Index
 	return estimate
 }
 
-func shadowAccessPlan(access *explain.ExplainTableAccess, nameMap map[string]IndexRef) *PlanNode {
+func shadowAccessPlan(access *explain.ExplainTableAccess, nameMap map[string]IndexRef, shadowSchemas ...string) *PlanNode {
 	operator := PlanTableScan
 	if !strings.EqualFold(access.AccessType, string(AccessMethodTableScan)) {
 		operator = PlanIndexScan
@@ -388,22 +396,28 @@ func shadowAccessPlan(access *explain.ExplainTableAccess, nameMap map[string]Ind
 	if outputRows <= 0 {
 		outputRows = rows
 	}
+	shadowSchema := ""
+	if len(shadowSchemas) > 0 {
+		shadowSchema = strings.ToLower(shadowSchemas[0])
+	}
 	indexes := make([]IndexRef, 0, len(access.Keys))
 	indexNames := make([]string, 0, len(access.Keys))
 	for _, name := range access.Keys {
 		tableName := strings.ToLower(access.TableName)
+		relationKey := relation.Key{Database: shadowSchema, Table: tableName}
 		if original := nameMap[strings.ToLower(name)]; original.Name != "" {
 			name = original.Name
 			tableName = original.Table
+			relationKey = original.Relation
 		}
-		indexes = append(indexes, IndexRef{Table: tableName, Name: name})
+		indexes = append(indexes, IndexRef{Relation: relationKey, Table: tableName, Name: name})
 		indexNames = append(indexNames, name)
 	}
 	return &PlanNode{
 		Operator: operator, TotalCost: total, RunCost: total, OutputRows: outputRows, RowsExamined: rows,
 		UsedIndexes: indexes, Pipeline: true,
 		Details: map[string]any{
-			"source": "SHADOW_MYSQL", "table": strings.ToLower(access.TableName),
+			"source": "SHADOW_MYSQL", "database": shadowSchema, "table": strings.ToLower(access.TableName),
 			"alias": strings.ToLower(access.TableName), "access_method": access.AccessType,
 			"index_used": strings.Join(indexNames, ","), "using_mrr": access.UsingMRR,
 		},

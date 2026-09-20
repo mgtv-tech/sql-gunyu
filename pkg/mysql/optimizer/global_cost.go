@@ -11,6 +11,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 // globalIndexCandidate is one structured physical-design mutation considered
@@ -19,6 +20,8 @@ import (
 type globalIndexCandidate struct {
 	SuggestionID string
 	IssueID      string
+	Relation     relation.Key
+	Database     string
 	Table        string
 	Columns      []string
 	Index        *db.VirtualIndex
@@ -50,6 +53,11 @@ type globalSearchResult struct {
 func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvaluation {
 	if ctx == nil || ctx.VTable == nil || ctx.Stmt == nil {
 		return nil
+	}
+	for _, diagnostic := range ctx.Unsupported {
+		if diagnostic.Code == "EXPLAIN_RELATION_AMBIGUOUS" {
+			return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableRelationAmbiguous, nil, []string{diagnostic.Message})
+		}
 	}
 	// Treat optimizer hints from the current statement as part of the
 	// baseline contract. Candidate hint removals are modeled by changing these
@@ -180,15 +188,21 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 			if !supported || (!hasIndexAction && !hasHintAction) {
 				continue
 			}
-			tableL := strings.ToLower(strings.TrimSpace(suggestion.Table))
+			relationKey, ok := ctx.relationKeyForName(suggestion.Database, suggestion.Table)
+			if !ok {
+				warnings = append(warnings, fmt.Sprintf("candidate %s skipped: relation %s.%s is unresolved or ambiguous", suggestion.ID, suggestion.Database, suggestion.Table))
+				continue
+			}
+			tableL := relationKey.Table
 			// A suggestion may combine a physical index addition and a hint
 			// removal. Keep them together because the suggestion semantics are
 			// "apply all actions" rather than independent alternatives.
 			candidate := &globalIndexCandidate{
-				SuggestionID: suggestion.ID, IssueID: issue.ID, Table: tableL,
+				SuggestionID: suggestion.ID, IssueID: issue.ID, Relation: relationKey,
+				Database: relationKey.Database, Table: tableL,
 			}
 			if hasIndexAction {
-				info := ctx.TableInfos[tableL]
+				info := ctx.TableInfo(relationKey)
 				if info == nil {
 					warnings = append(warnings, fmt.Sprintf("candidate %s skipped: metadata for table %s is unavailable", suggestion.ID, suggestion.Table))
 					continue
@@ -224,7 +238,7 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 					continue
 				}
 			}
-			keyParts := []string{tableL, strings.Join(candidate.Columns, ",")}
+			keyParts := []string{relationKey.Encode(), strings.Join(candidate.Columns, ",")}
 			for _, change := range candidate.HintChanges {
 				keyParts = append(keyParts, change.HintID+":"+string(change.Operation))
 			}
@@ -387,15 +401,16 @@ func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, que
 		// before concrete candidates, making baseline the natural incumbent.
 		visit(groupIndex+1, selected, perTable)
 		for _, candidate := range groups[groupIndex].Candidates {
-			if candidate.Index != nil && perTable[candidate.Table] >= maxPerTable {
+			relationID := candidate.Relation.Encode()
+			if candidate.Index != nil && perTable[relationID] >= maxPerTable {
 				continue
 			}
 			if candidate.Index != nil {
-				perTable[candidate.Table]++
+				perTable[relationID]++
 			}
 			visit(groupIndex+1, append(selected, candidate), perTable)
 			if candidate.Index != nil {
-				perTable[candidate.Table]--
+				perTable[relationID]--
 			}
 		}
 	}
@@ -436,7 +451,8 @@ func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, q
 				continue
 			}
 			for _, candidate := range group.Candidates {
-				if candidate.Index != nil && perTable[candidate.Table] >= maxPerTable {
+				relationID := candidate.Relation.Encode()
+				if candidate.Index != nil && perTable[relationID] >= maxPerTable {
 					continue
 				}
 				// Evaluate one-step extensions of the current selected set. Greedy
@@ -467,7 +483,7 @@ func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, q
 		result.BestPlan = bestPlan
 		selectedGroups[bestCandidate.IssueID] = true
 		if bestCandidate.Index != nil {
-			perTable[bestCandidate.Table]++
+			perTable[bestCandidate.Relation.Encode()]++
 		}
 	}
 	return retainUsedCandidates(result)
@@ -481,10 +497,10 @@ func designWithCandidates(baseline *cost.PhysicalDesign, candidates []*globalInd
 		if candidate == nil || candidate.Index == nil {
 			continue
 		}
-		td := design.Tables[candidate.Table]
+		td := design.Tables[candidate.Relation]
 		if td == nil {
 			td = &cost.TablePhysicalDesign{RemovedIndexes: make(map[string]bool)}
-			design.Tables[candidate.Table] = td
+			design.Tables[candidate.Relation] = td
 		}
 		td.AddedIndexes = append(td.AddedIndexes, candidate.Index)
 	}
@@ -660,9 +676,10 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 			continue
 		}
 		if candidate.Index != nil {
-			usedNames = append(usedNames, candidate.Table+"."+candidate.Index.Name)
+			usedNames = append(usedNames, candidate.Database+"."+candidate.Table+"."+candidate.Index.Name)
 			candidateIndexes = append(candidateIndexes, WhatIfCandidateIndex{
 				SuggestionID: candidate.SuggestionID,
+				Database:     candidate.Database,
 				Table:        candidate.Table,
 				Name:         candidate.Index.Name,
 				Columns:      append([]string(nil), candidate.Index.ColumnsO...),
@@ -679,6 +696,9 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	sort.Strings(selectedIDs)
 	sort.Strings(usedNames)
 	sort.SliceStable(candidateIndexes, func(i, j int) bool {
+		if candidateIndexes[i].Database != candidateIndexes[j].Database {
+			return candidateIndexes[i].Database < candidateIndexes[j].Database
+		}
 		if candidateIndexes[i].Table != candidateIndexes[j].Table {
 			return candidateIndexes[i].Table < candidateIndexes[j].Table
 		}
@@ -777,16 +797,21 @@ func planTraceFromEstimate(plan *cost.QueryPlanEstimate) PlanTrace {
 // collectGlobalStatsTrace summarizes the available statistics tier per table so
 // users can judge whether a cost comparison is based on weak metadata or richer
 // histograms/samples.
-func collectGlobalStatsTrace(tableInfos map[string]*db.TableInfo) []StatsTrace {
-	tables := make([]string, 0, len(tableInfos))
-	for table := range tableInfos {
-		tables = append(tables, table)
+func collectGlobalStatsTrace(tableInfos map[relation.Key]*db.TableInfo) []StatsTrace {
+	keys := make([]relation.Key, 0, len(tableInfos))
+	for key := range tableInfos {
+		keys = append(keys, key)
 	}
-	sort.Strings(tables)
-	result := make([]StatsTrace, 0, len(tables))
-	for _, table := range tables {
-		info := tableInfos[table]
-		trace := StatsTrace{Table: table, Source: "UNAVAILABLE", Confidence: 0.3}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].Database != keys[j].Database {
+			return keys[i].Database < keys[j].Database
+		}
+		return keys[i].Table < keys[j].Table
+	})
+	result := make([]StatsTrace, 0, len(keys))
+	for _, key := range keys {
+		info := tableInfos[key]
+		trace := StatsTrace{Database: key.Database, Table: key.Table, Source: "UNAVAILABLE", Confidence: 0.3}
 		if info != nil && info.HasStats() {
 			trace.Source, trace.Confidence = "TABLE_STATISTICS", 0.65
 			if len(info.GetIndexStats()) > 0 {
@@ -798,7 +823,7 @@ func collectGlobalStatsTrace(tableInfos map[string]*db.TableInfo) []StatsTrace {
 			if info.HasPageSamples() {
 				trace.Source, trace.Confidence = "PAGE_SAMPLES", 0.85
 			}
-			trace.Version = cost.TableStatsVersion(map[string]*db.TableInfo{table: info})
+			trace.Version = cost.TableStatsVersion(map[relation.Key]*db.TableInfo{key: info})
 		}
 		result = append(result, trace)
 	}

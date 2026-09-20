@@ -1,9 +1,16 @@
 {
   "issues": [],
   "sql": "SELECT u.id FROM users u JOIN orders o ON 1 = 1",
+  "status": "COMPLETE",
   "tables_analyzed": [
-    "orders",
-    "users"
+    {
+      "database": "test",
+      "table": "orders"
+    },
+    {
+      "database": "test",
+      "table": "users"
+    }
   ],
   "what_if": {
     "alignment": {

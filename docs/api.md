@@ -230,7 +230,9 @@ performs whole-query what-if comparison when modelable candidates exist.
 | `issues` | `Issue[]` | Stable semantic diagnostics and suggestions. |
 | `native_explain` | `NativeExplainBaseline` | Current MySQL/MariaDB native plan facts; omitted when unavailable. |
 | `what_if` | `WhatIfEvaluation` | Internal whole-query candidate comparison; omitted when unavailable. |
-| `tables_analyzed` | `string[]` | Physical tables involved in the analysis. |
+| `database` | string | Frozen request default database; explicitly qualified relations may use another database. |
+| `status` | string | `COMPLETE`, `PARTIAL`, or `UNSUPPORTED`. |
+| `tables_analyzed` | `RelationRef[]` | Physical relations as `{database, table}`; same table names in different databases remain distinct. |
 
 Important constraints:
 
@@ -262,6 +264,11 @@ Use these relative fields when presenting predicted benefit:
 The complete field list, enumerations, and required-field rules are defined by
 the [OpenAPI data contract](openapi.yaml).
 
+Use `mysql.ToAnalysisResult(result)` when an engine-neutral `analysis.AnalyzeResult`
+is required. The adapter preserves MySQL database/table identity in
+`RelationRef`, issues, suggestion targets, native accesses, and what-if model
+identity.
+
 ### AnalyzeStatic
 
 ```go
@@ -286,11 +293,17 @@ still pass their request context for forward compatibility.
 
 ```go
 func WithRequestLanguage(lang string) RequestOption
+func WithRequestDatabase(database string) RequestOption
 ```
 
 `WithRequestLanguage` applies to `Explain`, `Analyze`, and `AnalyzeStatic`. It
 overrides the response language for a single call. When omitted, the agent
 default language is used, then English.
+
+`WithRequestDatabase` supplies the default database only for unqualified physical
+relations in that request. SQL-qualified relations keep their own database. An
+empty value does not clear the Agent default, and the last non-empty request
+option wins.
 
 ## Agent Options
 
@@ -298,7 +311,8 @@ default language is used, then English.
 |---|---|
 | `WithCharset(string)` | Overrides the charset; when unset, the schema default is used when available. |
 | `WithCollation(string)` | Overrides the collation; when unset, the schema default is used when available. |
-| `WithSchema(string)` | Sets the default schema. |
+| `WithDefaultDatabase(string)` | Sets the mutable Agent default database; an empty value falls back to the DSN database during construction. |
+| `WithSchema(string)` | Backward-compatible alias for `WithDefaultDatabase`. |
 | `WithDefaultLanguage(string)` | Sets the default response language. |
 | `WithLanguage(string)` | Deprecated compatibility alias for `WithDefaultLanguage`. |
 | `WithTranslationFiles(...string)` | Loads agent-level translation files after the built-in common/mysql messages. |
@@ -311,6 +325,23 @@ When `WithOptimizationCacheConfig` sets `PersistencePath`, the agent reads and
 writes cache files locally. The path should not point to an untrusted shared
 location, and cached internal estimates are not a substitute for native database
 EXPLAIN or real validation.
+
+## Database Selection
+
+```go
+func (a *Agent) UseDatabase(ctx context.Context, database string) error
+```
+
+`UseDatabase` validates access with a safely quoted `USE` statement on one
+pinned connection, then atomically changes the default for requests that start
+after it succeeds. Every connected request still pins its own connection and
+executes `USE sessionDatabase`; it never relies on pooled session residue.
+Changing the default does not invalidate relation-keyed metadata caches.
+
+A connected request without a default returns `ErrDatabaseRequired` when it has
+an unqualified relation, multiple explicit databases, or no physical relation.
+A single explicit database can supply only the session database; it does not
+become the request default reported in the result.
 
 ## Cache Invalidation
 
