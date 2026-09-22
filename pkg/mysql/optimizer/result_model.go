@@ -231,13 +231,13 @@ type WhatIfEvaluation struct {
 }
 
 func buildNativeExplainBaseline(ctx *AnalyzeContext) *NativeExplainBaseline {
-	if ctx == nil || ctx.ExplainJSON == nil {
+	if ctx == nil || ctx.PeekExplainJSON() == nil {
 		return nil
 	}
 
 	baseline := &NativeExplainBaseline{Engine: "MYSQL"}
-	if ctx.ExplainJSON.QueryBlock != nil && ctx.ExplainJSON.QueryBlock.CostInfo != nil {
-		baseline.QueryCost = ctx.ExplainJSON.QueryBlock.CostInfo.QueryCost
+	if ctx.PeekExplainJSON().QueryBlock != nil && ctx.PeekExplainJSON().QueryBlock.CostInfo != nil {
+		baseline.QueryCost = ctx.PeekExplainJSON().QueryBlock.CostInfo.QueryCost
 	}
 	if baseline.QueryCost <= 0 && ctx.NativeCost != nil {
 		baseline.QueryCost = ctx.NativeCost.TotalCost
@@ -260,7 +260,7 @@ func buildNativeExplainBaseline(ctx *AnalyzeContext) *NativeExplainBaseline {
 			}
 		}
 	}
-	for _, access := range explain.GetAllExplainTableAccesses(ctx.ExplainJSON) {
+	for _, access := range explain.GetAllExplainTableAccesses(ctx.EnsureExplainJSON()) {
 		if access == nil {
 			continue
 		}

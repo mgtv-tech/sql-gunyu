@@ -337,7 +337,7 @@ func evalStringFromExpr(expr parser.ExprNode) string {
 
 // getTableInfoForColumn finds the TableInfo for a column expression
 func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.TableInfo {
-	if ctx == nil || ctx.TableInfos == nil || col == nil || col.Name == nil {
+	if ctx == nil || ctx.EnsureTableInfos() == nil || col == nil || col.Name == nil {
 		return nil
 	}
 	database := col.Name.GetSchemaNameL()
@@ -353,7 +353,7 @@ func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.
 
 	// An unqualified column is usable only when exactly one relation contains it.
 	var resolvedKey relation.Key
-	for key, tableInfo := range ctx.TableInfos {
+	for key, tableInfo := range ctx.EnsureTableInfos() {
 		if tableInfo == nil || tableInfo.GetColumn(col.Name.Name.L) == nil {
 			continue
 		}

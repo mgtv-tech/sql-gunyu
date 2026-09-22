@@ -40,9 +40,9 @@ func DefaultTableInfoCacheConfig() *TableInfoCacheConfig {
 		BaseTTL:                30 * time.Minute,
 		MaxBaseEntries:         128,
 		EnableSampleLayer:      true,
-		SampleTTL:              5 * time.Minute,
-		MaxSampleEntries:       16,
-		MaxSampleBytes:         64 * 1024 * 1024,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       64,
+		MaxSampleBytes:         256 * 1024 * 1024,
 		MaxSampledRowsPerEntry: 20000,
 		SweepInterval:          30 * time.Second,
 	}

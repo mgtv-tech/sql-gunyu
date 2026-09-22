@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"strings"
+	"sync"
 
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -24,8 +25,6 @@ type AnalyzeContext struct {
 
 	// 以下字段仅动态分析时有值
 	VTable       *explain.VirtualTable          // 虚拟表树
-	ExplainJSON  *explain.ExplainResult         // JSON EXPLAIN 结果
-	TableInfos   map[relation.Key]*db.TableInfo // 物理 relation 信息
 	AllPhyTables []*explain.VirtualTable        // 所有物理表
 	NativeCost   *cost.QueryCost                // MySQL EXPLAIN 原生代价摘要
 	DBCtx        *db.DBContext                  // 数据库上下文
@@ -37,6 +36,18 @@ type AnalyzeContext struct {
 	// 配置
 	Config       *OptimizeConfig
 	EnabledRules map[string]bool
+	// 懒加载控制
+	ExplainJSON *explain.ExplainResult
+	TableInfos  map[relation.Key]*db.TableInfo
+
+	fetchExplainOnce sync.Once
+	fetchExplainErr  error
+	fetchExplainFn   func() (*explain.ExplainResult, error)
+
+	fetchTableOnce sync.Once
+	fetchTableErr  error
+	fetchTableFn   func() (map[relation.Key]*db.TableInfo, error)
+
 }
 
 // IsEnabled 检查指定检查项是否启用
@@ -67,9 +78,47 @@ func (ctx *AnalyzeContext) IsEnabled(name string) bool {
 	return false
 }
 
-// HasExplain 是否有 EXPLAIN 数据（判断是否为动态分析模式）
+
+// EnsureTableInfos 按需获取带有 Samples 的 TableInfo
+func (ctx *AnalyzeContext) EnsureTableInfos() map[relation.Key]*db.TableInfo {
+	if ctx.TableInfos != nil {
+		return ctx.TableInfos
+	}
+	if ctx.fetchTableFn != nil {
+		ctx.fetchTableOnce.Do(func() {
+			ctx.TableInfos, ctx.fetchTableErr = ctx.fetchTableFn()
+		})
+	}
+	return ctx.TableInfos
+}
+
+// EnsureExplainJSON 按需获取 EXPLAIN
+func (ctx *AnalyzeContext) EnsureExplainJSON() *explain.ExplainResult {
+	if ctx.ExplainJSON != nil {
+		return ctx.ExplainJSON
+	}
+	if ctx.fetchExplainFn != nil {
+		ctx.fetchExplainOnce.Do(func() {
+			ctx.ExplainJSON, ctx.fetchExplainErr = ctx.fetchExplainFn()
+		})
+	}
+	return ctx.ExplainJSON
+}
+
+
+// PeekExplainJSON 返回可能已加载的 EXPLAIN 结果，但不主动触发获取
+func (ctx *AnalyzeContext) PeekExplainJSON() *explain.ExplainResult {
+	return ctx.ExplainJSON
+}
+
+// PeekTableInfos 返回可能已加载的物理表统计信息，但不主动触发获取
+func (ctx *AnalyzeContext) PeekTableInfos() map[relation.Key]*db.TableInfo {
+	return ctx.TableInfos
+}
+
+// HasExplain 是否有 EXPLAIN 数据
 func (ctx *AnalyzeContext) HasExplain() bool {
-	return ctx.VTable != nil && ctx.ExplainJSON != nil
+	return ctx.VTable != nil && ctx.EnsureExplainJSON() != nil
 }
 
 // HasDB 是否有数据库连接
@@ -79,10 +128,14 @@ func (ctx *AnalyzeContext) HasDB() bool {
 
 // TableInfo returns metadata for one fully bound physical relation.
 func (ctx *AnalyzeContext) TableInfo(key relation.Key) *db.TableInfo {
-	if ctx == nil || ctx.TableInfos == nil || key.Empty() {
+	if ctx == nil || key.Empty() {
 		return nil
 	}
-	return ctx.TableInfos[key]
+	tableInfos := ctx.EnsureTableInfos()
+	if tableInfos == nil {
+		return nil
+	}
+	return tableInfos[key]
 }
 
 // TableInfoOf returns metadata for a bound physical VirtualTable.
@@ -145,7 +198,8 @@ func (ctx *AnalyzeContext) relationKeyForName(database, name string) (relation.K
 	// VirtualTable tree. Resolve that representation only when the structured
 	// relation key is unique; duplicate bare names across databases stay unresolved.
 	var metadataResolved relation.Key
-	for key := range ctx.TableInfos {
+	tableInfos := ctx.EnsureTableInfos()
+	for key := range tableInfos {
 		if database != "" && !strings.EqualFold(key.Database, database) {
 			continue
 		}
@@ -165,7 +219,8 @@ func (ctx *AnalyzeContext) relationKeyForTableInfo(info *db.TableInfo) (relation
 		return relation.Key{}, false
 	}
 	var resolved relation.Key
-	for key, candidate := range ctx.TableInfos {
+	tableInfos := ctx.EnsureTableInfos()
+	for key, candidate := range tableInfos {
 		if candidate != info {
 			continue
 		}

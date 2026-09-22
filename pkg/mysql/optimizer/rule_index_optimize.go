@@ -722,7 +722,7 @@ func evaluateCostWithIndexes(ctx *AdvisorContext, indexes []*db.VirtualIndex,
 	pt *explain.VirtualTable, tableInfo *db.TableInfo,
 	priorVirtual bool) *cost.QueryCost {
 
-	tim := &cost.TableInfoMap{TableInfos: ctx.TableInfos}
+	tim := &cost.TableInfoMap{TableInfos: ctx.EnsureTableInfos()}
 	return cost.EstimateBestAccessPathCost(ctx.DBCtx, indexes, pt, *tim,
 		&cost.AccessPathOptions{RequireIndex: priorVirtual})
 }

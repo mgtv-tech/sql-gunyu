@@ -531,7 +531,7 @@ func TestBaselineAlignmentStructurallyMatchesJoinPlan(t *testing.T) {
 		t.Fatalf("plan=%#v err=%v", plan, err)
 	}
 	ctx.ExplainJSON = explainResultForStructuredPlan(plan.Root, plan.TotalCost*2)
-	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.ExplainJSON)
+	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.EnsureExplainJSON())
 	alignment := validateBaselineAlignment(ctx, plan)
 	if !alignment.Matched || len(alignment.Reasons) != 0 {
 		t.Fatalf("alignment=%#v", alignment)
@@ -555,7 +555,7 @@ func TestComputeWhatIfEvaluationKeepsRawCostsWhenBaselineMatchesNative(t *testin
 	}
 	nativeCost := baseline.TotalCost * 3
 	ctx.ExplainJSON = explainResultForStructuredPlan(baseline.Root, nativeCost)
-	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.ExplainJSON)
+	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.EnsureExplainJSON())
 	issues := []*Issue{{ID: "IDX_JOIN", Suggestions: []*Suggestion{{
 		ID: "SUG_JOIN", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
@@ -588,8 +588,8 @@ func TestBaselineAlignmentRejectsJoinOrderAndAlgorithmMismatch(t *testing.T) {
 	}
 
 	ctx.ExplainJSON = explainResultForStructuredPlan(plan.Root, plan.TotalCost)
-	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.ExplainJSON)
-	nested := ctx.ExplainJSON.QueryBlock.NestedLoop
+	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.EnsureExplainJSON())
+	nested := ctx.EnsureExplainJSON().QueryBlock.NestedLoop
 	nested[0].Table.TableName, nested[1].Table.TableName = nested[1].Table.TableName, nested[0].Table.TableName
 	alignment := validateBaselineAlignment(ctx, plan)
 	if alignment.Matched || len(alignment.Reasons) == 0 || !strings.Contains(alignment.Reasons[0], "join order") {
@@ -597,8 +597,8 @@ func TestBaselineAlignmentRejectsJoinOrderAndAlgorithmMismatch(t *testing.T) {
 	}
 
 	ctx.ExplainJSON = explainResultForStructuredPlan(plan.Root, plan.TotalCost)
-	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.ExplainJSON)
-	ctx.ExplainJSON.QueryBlock.NestedLoop[1].Table.UsingJoinBuffer = ""
+	ctx.NativeCost = cost.ExplainResultToQueryCost(ctx.EnsureExplainJSON())
+	ctx.EnsureExplainJSON().QueryBlock.NestedLoop[1].Table.UsingJoinBuffer = ""
 	alignment = validateBaselineAlignment(ctx, plan)
 	if alignment.Matched || len(alignment.Reasons) == 0 || !strings.Contains(alignment.Reasons[0], "algorithms") {
 		t.Fatalf("algorithm alignment=%#v", alignment)

@@ -72,6 +72,8 @@ func TestMetadataSampleFailureKeepsStatsAndMarksPartial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepareExplainContextWithStmt: %v", err)
 	}
+	ctx.EnsureTableInfos()
+	ctx.EnsureExplainJSON()
 	if ctx.Status != AnalysisStatusPartial {
 		t.Fatalf("Status = %s, want PARTIAL", ctx.Status)
 	}

@@ -196,6 +196,13 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 		TablesAnalyzed: extractRelationRefs(ctx),
 	}
 	result.RulesUsed = enabledRuleNames(ctx)
+		if ctx.fetchExplainErr != nil {
+		return nil, ctx.fetchExplainErr
+	}
+	if ctx.fetchTableErr != nil {
+		return nil, ctx.fetchTableErr
+	}
+
 	result.Sort()
 	return result, nil
 }
@@ -319,6 +326,13 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	result.WhatIf = computeWhatIfEvaluation(ctx, issues)
 	retainWhatIfSelectedIndexSuggestions(result.Issues, result.WhatIf)
 
+		if ctx.fetchExplainErr != nil {
+		return nil, ctx.fetchExplainErr
+	}
+	if ctx.fetchTableErr != nil {
+		return nil, ctx.fetchTableErr
+	}
+
 	result.Sort()
 	return result, nil
 }
@@ -356,68 +370,9 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		return nil, fmt.Errorf("build virtual table failed: %w", err)
 	}
 
-	// 4. 收集所有物理表的 TableInfo。
-	// provider 可能只为 SELECT * / PK 推导拿到了 base metadata，这里统一升级到
-	// 带 samples 的版本，供后续 cost / rule 分析复用。
+	// 4. 准备上下文，按需收集统计信息和 EXPLAIN
 	allPhyTables := vtable.AllPhysicalTables()
-	tableInfos := make(map[relation.Key]*db.TableInfo, len(allPhyTables))
-	metadataSeen := make(map[relation.Key]bool, len(allPhyTables))
-	var metadataWarnings []Diagnostic
-	for _, pt := range allPhyTables {
-		key := relationKeyOf(pt)
-		if key.Empty() || metadataSeen[key] {
-			continue
-		}
-		metadataSeen[key] = true
-		database := pt.Schema.O
-		if database == "" {
-			database = key.Database
-		}
-		tableName := pt.GetRealNameO()
-		if tableName == "" {
-			tableName = key.Table
-		}
-		info, sampleErr := dbCtx.GetTableInfoWithSamples(database, tableName)
-		if sampleErr != nil {
-			// Sampling is optional evidence. Preserve metadata/statistics when they
-			// remain readable and report the degraded relation explicitly.
-			info, _ = dbCtx.GetTableInfo(database, tableName)
-			metadataWarnings = append(metadataWarnings, Diagnostic{
-				Code: "METADATA_UNAVAILABLE", Message: "full relation statistics or samples are unavailable",
-				Database: database, Table: tableName,
-			})
-		}
-		if info != nil {
-			tableInfos[key] = info
-		} else if sampleErr == nil {
-			metadataWarnings = append(metadataWarnings, Diagnostic{
-				Code: "METADATA_UNAVAILABLE", Message: "relation metadata is unavailable",
-				Database: database, Table: tableName,
-			})
-		}
-	}
-
-	// 5. 执行 EXPLAIN FORMAT=JSON
-	explainResult, err := executeExplainJSON(dbCtx, sql)
-	if err != nil {
-		return nil, fmt.Errorf("execute EXPLAIN failed: %w", err)
-	}
-
-	// 6. 将 EXPLAIN 按 query block 和唯一 relation identity 映射到 VirtualTable。
-	bindings := vtable.MapToExplain(*explainResult)
-	status, warnings, unsupported := relationBindingDiagnostics(allPhyTables)
-	if len(metadataWarnings) > 0 {
-		status = AnalysisStatusPartial
-		warnings = append(warnings, metadataWarnings...)
-	}
-	bindingStatus, bindingWarnings, bindingUnsupported := explainBindingDiagnostics(bindings)
-	if bindingStatus == AnalysisStatusPartial {
-		status = AnalysisStatusPartial
-	}
-	warnings = append(warnings, bindingWarnings...)
-	unsupported = append(unsupported, bindingUnsupported...)
-
-	return &AnalyzeContext{
+	ctx := &AnalyzeContext{
 		SQL:          sql,
 		Stmt:         stmt,
 		Language:     dbCtx.GetLanguage(),
@@ -425,16 +380,83 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		Catalog:      dbCtx.GetLocaleCatalog(),
 		VTable:       vtable,
 		AllPhyTables: allPhyTables,
-		ExplainJSON:  explainResult,
-		TableInfos:   tableInfos,
-		NativeCost:   cost.ExplainResultToQueryCost(explainResult),
 		DBCtx:        dbCtx,
-		CTE:          BuildCTESemantics(vtable, explainResult),
-		Status:       status,
-		Warnings:     warnings,
-		Unsupported:  unsupported,
+		Status:       AnalysisStatusComplete,
 		Config:       o.config,
-	}, nil
+	}
+
+	ctx.fetchTableFn = func() (map[relation.Key]*db.TableInfo, error) {
+		tableInfos := make(map[relation.Key]*db.TableInfo, len(allPhyTables))
+		metadataSeen := make(map[relation.Key]bool, len(allPhyTables))
+		var metadataWarnings []Diagnostic
+		for _, pt := range allPhyTables {
+			key := relationKeyOf(pt)
+			if key.Empty() || metadataSeen[key] {
+				continue
+			}
+			metadataSeen[key] = true
+			database := pt.Schema.O
+			if database == "" {
+				database = key.Database
+			}
+			tableName := pt.GetRealNameO()
+			if tableName == "" {
+				tableName = key.Table
+			}
+			info, sampleErr := dbCtx.GetTableInfoWithSamples(database, tableName)
+			if sampleErr != nil {
+				info, _ = dbCtx.GetTableInfo(database, tableName)
+				metadataWarnings = append(metadataWarnings, Diagnostic{
+					Code: "METADATA_UNAVAILABLE", Message: "full relation statistics or samples are unavailable",
+					Database: database, Table: tableName,
+				})
+			}
+			if info != nil {
+				tableInfos[key] = info
+			} else if sampleErr == nil {
+				metadataWarnings = append(metadataWarnings, Diagnostic{
+					Code: "METADATA_UNAVAILABLE", Message: "relation metadata is unavailable",
+					Database: database, Table: tableName,
+				})
+			}
+		}
+
+		if len(metadataWarnings) > 0 {
+			ctx.Status = AnalysisStatusPartial
+			ctx.Warnings = append(ctx.Warnings, metadataWarnings...)
+		}
+		
+		status, warnings, unsupported := relationBindingDiagnostics(allPhyTables)
+		if status == AnalysisStatusPartial {
+			ctx.Status = AnalysisStatusPartial
+		}
+		ctx.Warnings = append(ctx.Warnings, warnings...)
+		ctx.Unsupported = append(ctx.Unsupported, unsupported...)
+		
+		return tableInfos, nil
+	}
+
+	ctx.fetchExplainFn = func() (*explain.ExplainResult, error) {
+		explainResult, err := executeExplainJSON(dbCtx, sql)
+		if err != nil {
+			return nil, fmt.Errorf("execute EXPLAIN failed: %w", err)
+		}
+
+		bindings := vtable.MapToExplain(*explainResult)
+		bindingStatus, bindingWarnings, bindingUnsupported := explainBindingDiagnostics(bindings)
+		if bindingStatus == AnalysisStatusPartial {
+			ctx.Status = AnalysisStatusPartial
+		}
+		ctx.Warnings = append(ctx.Warnings, bindingWarnings...)
+		ctx.Unsupported = append(ctx.Unsupported, bindingUnsupported...)
+
+		ctx.NativeCost = cost.ExplainResultToQueryCost(explainResult)
+		ctx.CTE = BuildCTESemantics(vtable, explainResult)
+
+		return explainResult, nil
+	}
+
+	return ctx, nil
 }
 
 func supportsExplainAnalysis(stmt parser.StmtNode) bool {

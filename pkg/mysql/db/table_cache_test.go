@@ -53,6 +53,19 @@ func buildTestTableInfoWithSamples(recordCount int) *TableInfo {
 	return info
 }
 
+func TestDefaultTableInfoCacheConfig(t *testing.T) {
+	cfg := DefaultTableInfoCacheConfig()
+	require.NotNil(t, cfg)
+	assert.Equal(t, 30*time.Minute, cfg.BaseTTL)
+	assert.Equal(t, 128, cfg.MaxBaseEntries)
+	assert.True(t, cfg.EnableSampleLayer)
+	assert.Equal(t, 10*time.Minute, cfg.SampleTTL)
+	assert.Equal(t, 64, cfg.MaxSampleEntries)
+	assert.Equal(t, int64(256*1024*1024), cfg.MaxSampleBytes)
+	assert.Equal(t, 20000, cfg.MaxSampledRowsPerEntry)
+	assert.Equal(t, 30*time.Second, cfg.SweepInterval)
+}
+
 func TestTableInfoLayeredCache_BaseAndSampleHit(t *testing.T) {
 	cfg := &TableInfoCacheConfig{
 		BaseTTL:                time.Minute,

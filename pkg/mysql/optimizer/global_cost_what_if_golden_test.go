@@ -140,7 +140,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 				Status:         AnalysisStatusComplete,
 				Issues:         []*Issue{},
 				WhatIf:         evaluation,
-				TablesAnalyzed: sortedGlobalCostGoldenTableNames(ctx.TableInfos),
+				TablesAnalyzed: sortedGlobalCostGoldenTableNames(ctx.EnsureTableInfos()),
 			}
 			got := marshalGlobalCostGoldenPublicResult(t, result)
 

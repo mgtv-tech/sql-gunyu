@@ -36,6 +36,13 @@ type explainHeaderCacheKey struct {
 var explainRowHeadersMap sync.Map
 var explainMessageJoin = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: ", "}
 
+// ExplainRowIssue represents an issue found on a single explain row.
+type ExplainRowIssue struct {
+	Severity   Severity    `json:"severity"`
+	Message    string      `json:"message"`
+	MessageRef *MessageRef `json:"message_ref,omitempty"`
+}
+
 // ExplainRow single explain row
 type ExplainRow struct {
 	ID           int           `json:"id"`
@@ -46,12 +53,13 @@ type ExplainRow struct {
 	PossibleKeys []string      `json:"possibleKeys"`
 	Key          string        `json:"key"`
 	keys         []string
-	KeyLen       string        `json:"keyLen"`
-	Ref          []string      `json:"ref"`
-	Rows         ExplainInt64  `json:"rows"`
-	Filtered     float64       `json:"filtered"`
-	Scalability  string        `json:"scalability"`
-	Extra        ExplainString `json:"extra"`
+	KeyLen       string             `json:"keyLen"`
+	Ref          []string           `json:"ref"`
+	Rows         ExplainInt64       `json:"rows"`
+	Filtered     float64            `json:"filtered"`
+	Scalability  string             `json:"scalability"`
+	Extra        ExplainString      `json:"extra"`
+	Issues       []*ExplainRowIssue `json:"issues,omitempty"`
 }
 
 func (er *ExplainRow) hasKeys() bool {
@@ -334,6 +342,11 @@ func executeExplainPlain(dbCtx *db.DBContext, sql string, config *OptimizeConfig
 	if err != nil {
 		return nil, fmt.Errorf("parse EXPLAIN rows failed: %w", err)
 	}
+
+	for i := range rows {
+		analyzeIndexUsage(dbCtx, &rows[i])
+	}
+
 	return rows, nil
 }
 
@@ -624,4 +637,116 @@ func nullFloat(buf []byte) float64 {
 	}
 	f, _ := strconv.ParseFloat(string(buf), 64)
 	return f
+}
+
+var explainIssueFullTableScan = &i18n.Message{ID: "ExplainIssueFullTableScan", Other: "Full table scan occurred (type=ALL, key=NULL)! No index was used."}
+var explainIssueIndexScanCovering = &i18n.Message{ID: "ExplainIssueIndexScanCovering", Other: "Full index scan (type=index), but it is a covering index (Using index), so no table lookup is needed."}
+var explainIssueIndexScanNoCovering = &i18n.Message{ID: "ExplainIssueIndexScanNoCovering", Other: "Full index scan (type=index) and requires table lookup, which performs poorly similar to a full table scan."}
+var explainIssueGoodIndexHit = &i18n.Message{ID: "ExplainIssueGoodIndexHit", Other: "Successfully hit index! Index used: {{.Key}}, Access type: {{.AccessType}}"}
+var explainIssueUsingFilesort = &i18n.Message{ID: "ExplainIssueUsingFilesort", Other: "Hit index, but cannot be used for sorting, causing Using filesort."}
+var explainIssueCoveringIndex = &i18n.Message{ID: "ExplainIssueCoveringIndex", Other: "Covering index! No table lookup needed, excellent performance."}
+var explainIssueIndexConditionPushdown = &i18n.Message{ID: "ExplainIssueIndexConditionPushdown", Other: "Triggered Index Condition Pushdown (ICP), reducing table lookups."}
+
+func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
+	if row.TableName == "" || row.TableName == "NULL" {
+		return
+	}
+	if strings.HasPrefix(row.TableName, "<") && strings.HasSuffix(row.TableName, ">") {
+		return
+	}
+
+	accessType := row.AccessType.RawValue
+	usedKey := row.Key
+	extraInfo := row.Extra.RawValue
+
+	if usedKey == "" || usedKey == "NULL" || accessType == "ALL" {
+		row.Issues = append(row.Issues, &ExplainRowIssue{
+			Severity: SeverityError,
+			Message:  ctx.Localize(explainIssueFullTableScan, nil),
+			MessageRef: &MessageRef{
+				ID:      explainIssueFullTableScan.ID,
+				Default: explainIssueFullTableScan.Other,
+			},
+		})
+		return
+	}
+
+	if accessType == "index" {
+		if strings.Contains(extraInfo, "Using index") {
+			row.Issues = append(row.Issues, &ExplainRowIssue{
+				Severity: SeverityWarning,
+				Message:  ctx.Localize(explainIssueIndexScanCovering, nil),
+				MessageRef: &MessageRef{
+					ID:      explainIssueIndexScanCovering.ID,
+					Default: explainIssueIndexScanCovering.Other,
+				},
+			})
+		} else {
+			row.Issues = append(row.Issues, &ExplainRowIssue{
+				Severity: SeverityError,
+				Message:  ctx.Localize(explainIssueIndexScanNoCovering, nil),
+				MessageRef: &MessageRef{
+					ID:      explainIssueIndexScanNoCovering.ID,
+					Default: explainIssueIndexScanNoCovering.Other,
+				},
+			})
+		}
+		return
+	}
+
+	goodTypes := map[string]bool{
+		"range":       true,
+		"ref":         true,
+		"eq_ref":      true,
+		"const":       true,
+		"system":      true,
+		"index_merge": true,
+	}
+
+	if goodTypes[accessType] && usedKey != "" && usedKey != "NULL" {
+		args := map[string]interface{}{"Key": usedKey, "AccessType": accessType}
+		msg := ctx.Localize(explainIssueGoodIndexHit, args)
+		row.Issues = append(row.Issues, &ExplainRowIssue{
+			Severity: SeverityInfo,
+			Message:  msg,
+			MessageRef: &MessageRef{
+				ID:      explainIssueGoodIndexHit.ID,
+				Args:    args,
+				Default: explainIssueGoodIndexHit.Other,
+			},
+		})
+
+		if strings.Contains(extraInfo, "Using filesort") {
+			row.Issues = append(row.Issues, &ExplainRowIssue{
+				Severity: SeverityWarning,
+				Message:  ctx.Localize(explainIssueUsingFilesort, nil),
+				MessageRef: &MessageRef{
+					ID:      explainIssueUsingFilesort.ID,
+					Default: explainIssueUsingFilesort.Other,
+				},
+			})
+		}
+
+		if strings.Contains(extraInfo, "Using index") {
+			row.Issues = append(row.Issues, &ExplainRowIssue{
+				Severity: SeverityInfo,
+				Message:  ctx.Localize(explainIssueCoveringIndex, nil),
+				MessageRef: &MessageRef{
+					ID:      explainIssueCoveringIndex.ID,
+					Default: explainIssueCoveringIndex.Other,
+				},
+			})
+		}
+
+		if strings.Contains(extraInfo, "Using index condition") {
+			row.Issues = append(row.Issues, &ExplainRowIssue{
+				Severity: SeverityInfo,
+				Message:  ctx.Localize(explainIssueIndexConditionPushdown, nil),
+				MessageRef: &MessageRef{
+					ID:      explainIssueIndexConditionPushdown.ID,
+					Default: explainIssueIndexConditionPushdown.Other,
+				},
+			})
+		}
+	}
 }

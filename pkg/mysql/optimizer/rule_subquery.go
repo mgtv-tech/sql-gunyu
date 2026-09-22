@@ -41,14 +41,14 @@ func (r *SubqueryRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		result.Issues = append(result.Issues, r.checkNotInNull(ctx)...)
 	}
 
-	if ctx.VTable == nil || ctx.ExplainJSON == nil {
+	if ctx.VTable == nil || ctx.EnsureExplainJSON() == nil {
 		return result
 	}
 
 	// 检查 EXPLAIN 结果中的子查询（dependent + materialize）
-	if ctx.ExplainJSON.QueryBlock != nil {
+	if ctx.EnsureExplainJSON().QueryBlock != nil {
 		if ctx.IsEnabled("subquery.dependent") || ctx.IsEnabled("subquery.materialize") {
-			result.Issues = append(result.Issues, r.checkAttachedSubqueries(ctx, ctx.ExplainJSON.QueryBlock)...)
+			result.Issues = append(result.Issues, r.checkAttachedSubqueries(ctx, ctx.EnsureExplainJSON().QueryBlock)...)
 		}
 	}
 
@@ -874,7 +874,7 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 
 // checkNotInNull NOT IN 子查询列可能为 NULL
 func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
-	if ctx.Stmt == nil || ctx.TableInfos == nil {
+	if ctx.Stmt == nil || ctx.EnsureTableInfos() == nil {
 		return nil
 	}
 	var issues []*Issue

@@ -75,7 +75,7 @@ func TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabl
 			},
 		}),
 	}
-	ctx.TableInfos[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
+	ctx.EnsureTableInfos()[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
 
 	whereExprs := collectWhereExprs(ctx.Stmt)
 	issues := (&WhereAuditRule{}).checkWhereIndex(ctx, whereExprs)
@@ -115,7 +115,7 @@ func TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled(t *test
 			},
 		}),
 	}
-	ctx.TableInfos[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
+	ctx.EnsureTableInfos()[tableKey("users")].Meta.ColumnMap.Set("age", &db.TableColumnMeta{Name: "age", NameL: "age"})
 
 	whereExprs := collectWhereExprs(ctx.Stmt)
 	issues := (&WhereAuditRule{}).checkWhereIndex(ctx, whereExprs)

@@ -156,7 +156,7 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 				severity := r.GetSeverity(IssueWhereNoWhere, SeverityWarning)
 				detail, detailRef := localized(ctx, OptWhereNoWhereDetail, nil)
 
-				if ctx.TableInfos != nil {
+				if ctx.EnsureTableInfos() != nil {
 					key, _ := ctx.relationKeyForName("", tableName)
 					if ti := ctx.TableInfo(key); ti != nil {
 						rows := ti.GetTableRows()
@@ -539,7 +539,7 @@ func (r *WhereAuditRule) checkIndexInvalidNot(ctx *AnalyzeContext, whereExprs []
 
 // checkIndexInvalidOp 索引列上函数/运算导致索引失效（需要 DB）
 func (r *WhereAuditRule) checkIndexInvalidOp(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	if ctx.Stmt == nil || ctx.TableInfos == nil {
+	if ctx.Stmt == nil || ctx.EnsureTableInfos() == nil {
 		return nil
 	}
 
@@ -609,7 +609,7 @@ func (r *WhereAuditRule) checkIndexInvalidOp(ctx *AnalyzeContext, whereExprs []p
 
 // checkWhereIndex WHERE 条件是否命中索引 + 索引列值类型不匹配（需要 DB）
 func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	if ctx.Stmt == nil || ctx.TableInfos == nil {
+	if ctx.Stmt == nil || ctx.EnsureTableInfos() == nil {
 		return nil
 	}
 
@@ -923,7 +923,7 @@ func (r *WhereAuditRule) checkWhereIndex(ctx *AnalyzeContext, whereExprs []parse
 
 // checkCombineIndexLeftmost 联合索引最左前缀检查（需要 DB）
 func (r *WhereAuditRule) checkCombineIndexLeftmost(ctx *AnalyzeContext, whereExprs []parser.ExprNode) []*Issue {
-	if ctx.Stmt == nil || ctx.TableInfos == nil {
+	if ctx.Stmt == nil || ctx.EnsureTableInfos() == nil {
 		return nil
 	}
 	tableName := ""

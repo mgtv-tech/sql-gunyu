@@ -26,7 +26,7 @@ func (r *JoinRule) SubRules() []string {
 func (r *JoinRule) Requires() AnalyzerRequires { return RequiresExplain }
 
 func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
-	if ctx.VTable == nil || ctx.ExplainJSON == nil || ctx.ExplainJSON.QueryBlock == nil {
+	if ctx.VTable == nil || ctx.EnsureExplainJSON() == nil || ctx.EnsureExplainJSON().QueryBlock == nil {
 		return &RuleResult{Rule: r.Name()}
 	}
 
@@ -35,7 +35,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		return &RuleResult{Rule: r.Name()}
 	}
 
-	targets, explainedTables := orderJoinAnalysisTargets(allTables, explain.GetExplainJoinOrder(ctx.ExplainJSON))
+	targets, explainedTables := orderJoinAnalysisTargets(allTables, explain.GetExplainJoinOrder(ctx.EnsureExplainJSON()))
 	if len(targets) == 0 {
 		return &RuleResult{Rule: r.Name()}
 	}
@@ -556,7 +556,7 @@ func tableInfoName(ctx *AnalyzeContext, ti *db.TableInfo) (string, string) {
 		return ti.GetTableNameL(), tableName
 	}
 	if ctx != nil {
-		for key, tableInfo := range ctx.TableInfos {
+		for key, tableInfo := range ctx.EnsureTableInfos() {
 			if tableInfo == ti {
 				return key.Table, firstNonEmpty(ti.GetTableName(), key.Table)
 			}

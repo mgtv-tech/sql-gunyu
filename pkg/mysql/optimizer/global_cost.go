@@ -74,12 +74,12 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	if err != nil {
 		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{err.Error()})
 	}
-	baselineDesign := cost.NewPhysicalDesign(ctx.TableInfos)
+	baselineDesign := cost.NewPhysicalDesign(ctx.EnsureTableInfos())
 	var sharedCache *cost.SharedOptimizationCache
 	if ctx.DBCtx != nil {
 		sharedCache, _ = ctx.DBCtx.GetContextValue(cost.OptimizationCacheContextKey).(*cost.SharedOptimizationCache)
 	}
-	backend := cost.NewInternalWhatIfBackendWithCache(ctx.DBCtx, ctx.TableInfos, sharedCache)
+	backend := cost.NewInternalWhatIfBackendWithCache(ctx.DBCtx, ctx.EnsureTableInfos(), sharedCache)
 	goCtx := context.Background()
 	if ctx.DBCtx != nil && ctx.DBCtx.Context != nil {
 		goCtx = ctx.DBCtx.Context
@@ -767,7 +767,7 @@ func buildOptimizationTrace(ctx *AnalyzeContext, backend *cost.InternalWhatIfBac
 		RejectedPlans:    append([]RejectedPlan(nil), search.RejectedPlans...),
 		BaselinePlan:     planTraceFromEstimate(before),
 		SelectedPlan:     planTraceFromEstimate(after),
-		StatsSources:     collectGlobalStatsTrace(ctx.TableInfos),
+		StatsSources:     collectGlobalStatsTrace(ctx.EnsureTableInfos()),
 		Cache: CacheTrace{
 			Hits: stats.Hits, Misses: stats.Misses, Entries: stats.Entries,
 			PlanHits: stats.PlanHits, PlanMisses: stats.PlanMisses,
@@ -861,14 +861,14 @@ func validateBaselineAlignment(ctx *AnalyzeContext, model *cost.QueryPlanEstimat
 		alignment.Reasons = []string{"native MySQL baseline is unavailable; costs are reported in internal model units"}
 		return alignment
 	}
-	if ctx.ExplainJSON != nil {
+	if ctx.EnsureExplainJSON() != nil {
 		// JSON EXPLAIN gives enough structure to compare multi-table and
 		// multi-block plans without relying on native cost numbers.
 		if warnings, ok := validateDMLStatementShape(model.Root, ctx.Stmt); !ok {
 			alignment.Reasons = warnings
 			return alignment
 		}
-		if warnings, ok := validateStructuredBaseline(model.Root, ctx.ExplainJSON); !ok {
+		if warnings, ok := validateStructuredBaseline(model.Root, ctx.EnsureExplainJSON()); !ok {
 			alignment.Reasons = warnings
 			return alignment
 		}
@@ -1492,7 +1492,7 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 	}
 	if ctx != nil && ctx.Config != nil && ctx.Config.EnableOptimizationTrace {
 		evaluation.Trace = &OptimizationTrace{
-			StatsSources: collectGlobalStatsTrace(ctx.TableInfos),
+			StatsSources: collectGlobalStatsTrace(ctx.EnsureTableInfos()),
 			Validation: ValidationTrace{
 				Attempted: false, Matched: false, Reasons: reasons,
 			},

@@ -76,7 +76,7 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 	// 需要 DB 连接来获取表元数据
 	if !ctx.HasDB() {
 		// 无 DB 连接时，尝试从 TableInfos 获取（Analyze 模式下已预加载）
-		if ctx.TableInfos == nil {
+		if ctx.EnsureTableInfos() == nil {
 			return nil
 		}
 	}
