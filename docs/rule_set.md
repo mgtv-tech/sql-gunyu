@@ -308,6 +308,7 @@ type RuleSet struct {
 |---|---|---|
 | `all` | 空 Filter | 当前全部已实现子规则 |
 | `static` | `Sources=[AST]` | 仅静态规则，可用于无库分析 |
+| `dynamic` | `Sources=[EXPLAIN]` | 仅动态规则；与 `plan` 成员相同 |
 | `plan` | `Tags=[plan]` 或 `Sources=[EXPLAIN]` | 依赖执行计划的规则 |
 | `index` | `Tags=[index]` | 索引专项 |
 | `join` | `Tags=[join]` | 连接专项 |
@@ -340,6 +341,14 @@ Agent / 请求级入口：
 mysql.WithRuleSet(rs)                 // Agent 默认
 mysql.WithRequestRuleSet(rs)          // 单次覆盖
 mysql.WithRequestRuleFilter(f)        // 单次按当前目录即时展开，不存模板
+```
+
+常用静态 / 动态 / 全部选用不必重建 Registry：
+
+```go
+mysql.WithBuiltinRuleSet("static")            // Agent 默认：仅 AST 规则
+mysql.WithRequestBuiltinRuleSet("dynamic")    // 单次：仅 EXPLAIN 规则
+mysql.WithRequestBuiltinRuleSet("all")        // 单次：全部已实现规则
 ```
 
 优先级：
@@ -461,6 +470,8 @@ func (a *Agent) ListRules() []optimizer.RuleDescriptor
 func WithRuleSet(rs *optimizer.RuleSet) Option
 func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption
 func WithRequestRuleFilter(f optimizer.RuleFilter) RequestOption
+func WithBuiltinRuleSet(name string) Option
+func WithRequestBuiltinRuleSet(name string) RequestOption
 ```
 
 `ListRules` 返回当前默认目录的拷贝，供 UI 使用。语言若需展示描述，第一版可用 `Name` + 既有 Issue 文案；目录描述 i18n 可后续加，不阻塞本功能。`NewRuleSet` 和 `NewRuleSetFromFilter` 也使用同一份默认目录，因此未知名字会在创建阶段报错。

@@ -297,6 +297,13 @@ func (a *Agent) Close()
 - `mysql.WithRequestLanguage(lang string)`: overrides the response language for one `Explain`,
   `Analyze`, or `AnalyzeStatic` call.
 
+Rule selection keeps the default registry complete. Choose a subset with a rule set, not a partial registry:
+
+- `mysql.WithBuiltinRuleSet("all"|"static"|"dynamic")`: Agent default named profile. `static` is AST-only; `dynamic` is EXPLAIN-backed; `all` is every implemented rule.
+- `mysql.WithRequestBuiltinRuleSet(...)`: same profiles for one `Analyze` / `AnalyzeStatic` call.
+- `mysql.WithRuleSet(*optimizer.RuleSet)` / `mysql.WithRequestRuleSet(...)`: pass `optimizer.BuiltinRuleSet` or a custom set.
+- `mysql.WithRequestRuleFilter(optimizer.RuleFilter)`: expand a catalog filter for one request.
+
 `agent.UseDatabase(ctx, database)` validates the database on a pinned connection and atomically
 changes the default for later requests. Every connected request pins its own connection and runs
 `USE` explicitly, so pooled session state is never used as an implicit default.

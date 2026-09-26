@@ -24,14 +24,14 @@ type AnalyzeContext struct {
 	Catalog  *sqli18n.Catalog // 文案目录
 
 	// 以下字段仅动态分析时有值
-	VTable       *explain.VirtualTable          // 虚拟表树
-	AllPhyTables []*explain.VirtualTable        // 所有物理表
-	NativeCost   *cost.QueryCost                // MySQL EXPLAIN 原生代价摘要
-	DBCtx        *db.DBContext                  // 数据库上下文
-	CTE          *CTESemantics                  // CTE 归一化语义缓存
-	Status       AnalysisStatus                 // 分析完整性
-	Warnings     []Diagnostic                   // 非致命诊断
-	Unsupported  []Diagnostic                   // 不可评估能力
+	VTable       *explain.VirtualTable   // 虚拟表树
+	AllPhyTables []*explain.VirtualTable // 所有物理表
+	NativeCost   *cost.QueryCost         // MySQL EXPLAIN 原生代价摘要
+	DBCtx        *db.DBContext           // 数据库上下文
+	CTE          *CTESemantics           // CTE 归一化语义缓存
+	Status       AnalysisStatus          // 分析完整性
+	Warnings     []Diagnostic            // 非致命诊断
+	Unsupported  []Diagnostic            // 不可评估能力
 
 	// 配置
 	Config       *OptimizeConfig
@@ -47,7 +47,6 @@ type AnalyzeContext struct {
 	fetchTableOnce sync.Once
 	fetchTableErr  error
 	fetchTableFn   func() (map[relation.Key]*db.TableInfo, error)
-
 }
 
 // IsEnabled 检查指定检查项是否启用
@@ -78,7 +77,6 @@ func (ctx *AnalyzeContext) IsEnabled(name string) bool {
 	return false
 }
 
-
 // EnsureTableInfos 按需获取带有 Samples 的 TableInfo
 func (ctx *AnalyzeContext) EnsureTableInfos() map[relation.Key]*db.TableInfo {
 	if ctx.TableInfos != nil {
@@ -104,7 +102,6 @@ func (ctx *AnalyzeContext) EnsureExplainJSON() *explain.ExplainResult {
 	}
 	return ctx.ExplainJSON
 }
-
 
 // PeekExplainJSON 返回可能已加载的 EXPLAIN 结果，但不主动触发获取
 func (ctx *AnalyzeContext) PeekExplainJSON() *explain.ExplainResult {

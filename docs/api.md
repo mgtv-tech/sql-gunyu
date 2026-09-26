@@ -294,7 +294,16 @@ still pass their request context for forward compatibility.
 ```go
 func WithRequestLanguage(lang string) RequestOption
 func WithRequestDatabase(database string) RequestOption
+func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption
+func WithRequestRuleFilter(f optimizer.RuleFilter) RequestOption
+func WithRequestBuiltinRuleSet(name string) RequestOption
 ```
+
+`WithRequestBuiltinRuleSet(name)` selects a named builtin rule set for one
+`Analyze` or `AnalyzeStatic` call. Common names are `all`, `static`, and
+`dynamic`. `WithRequestRuleSet` and `WithRequestRuleFilter` remain available
+for custom subsets. The default registry always contains every implemented
+rule; these options only choose which rules run.
 
 `WithRequestLanguage` applies to `Explain`, `Analyze`, and `AnalyzeStatic`. It
 overrides the response language for a single call. When omitted, the agent
@@ -318,6 +327,8 @@ option wins.
 | `WithTranslationFiles(...string)` | Loads agent-level translation files after the built-in common/mysql messages. |
 | `WithLocaleCatalog(*sqlgunyu.Catalog)` | Injects and fully owns the agent localization catalog. |
 | `WithOptimizeConfig(*optimizer.OptimizeConfig)` | Sets rule thresholds, disabled rules, search budgets, and trace behavior. |
+| `WithRuleSet(*optimizer.RuleSet)` | Sets the Agent default rule whitelist. |
+| `WithBuiltinRuleSet(string)` | Sets the Agent default to a named builtin profile such as `all`, `static`, or `dynamic`. |
 | `WithTableInfoCacheConfig(*db.TableInfoCacheConfig)` | Configures the layered table metadata/statistics cache. |
 | `WithOptimizationCacheConfig(*cost.OptimizationCacheConfig)` | Configures the shared what-if plan cache and optional persistence path. |
 

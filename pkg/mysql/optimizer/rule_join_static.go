@@ -50,12 +50,16 @@ func (r *JoinStaticRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			result.Issues = append(result.Issues, r.checkFieldWildcard(ctx, sel)...)
 		}
 		if ctx.IsEnabled("join_static.on_op_col") {
-			result.Issues = append(result.Issues, r.checkOnOpCol(ctx, sel)...)
+			opIssues, opFacts := r.checkOnOpCol(ctx, sel)
+			result.Issues = append(result.Issues, opIssues...)
+			result.joinOnFacts = append(result.joinOnFacts, opFacts...)
 		}
 
 		// DB 依赖检查
 		if ctx.HasDB() {
-			result.Issues = append(result.Issues, r.checkJoinOnAndUsing(ctx, sel)...)
+			onIssues := r.checkJoinOnAndUsing(ctx, sel)
+			result.Issues = append(result.Issues, onIssues...)
+			result.joinOnFacts = append(result.joinOnFacts, joinTypeCharsetFacts(onIssues)...)
 		}
 	}
 
@@ -367,32 +371,135 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 }
 
 // checkOnOpCol 检查 JOIN ON 条件列上是否有运算/函数
-func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
-	if sel.From.TableRefs.On == nil {
-		return nil
+func (r *JoinStaticRule) checkOnOpCol(ctx *AnalyzeContext, sel *parser.SelectStmt) ([]*Issue, []joinOnFact) {
+	if sel == nil || sel.From == nil || sel.From.TableRefs == nil {
+		return nil, nil
 	}
-	tableName := extractFirstTableName(sel)
-
-	visitor := &columnOpVisitor{}
-	sel.From.TableRefs.On.Accept(visitor)
-
-	if len(visitor.cols) > 0 {
-		return []*Issue{{
-			ID:          nextIssueID("AST"),
-			Source:      SourceAST,
-			Category:    IssueCategoryJoin,
-			Type:        IssueJoinOnOpCol,
-			Severity:    r.GetSeverity(IssueJoinOnOpCol, SeverityWarning),
-			Clause:      "JOIN_ON",
-			Table:       tableName,
-			ExplainLine: -1,
-			Message:     ctx.Localize(OptJoinOnOpColMessage, nil),
-			MessageRef:  NewMessageRef(OptJoinOnOpColMessage, nil),
-			Detail:      ctx.Localize(OptJoinOnOpColDetail, nil),
-			DetailRef:   NewMessageRef(OptJoinOnOpColDetail, nil),
-		}}
+	builder := newJoinScopeBuilder(ctx)
+	clauses := collectJoinCheckClauses(sel.From.TableRefs, builder)
+	if len(clauses) == 0 && sel.From.TableRefs.On != nil {
+		clauses = []*joinCheckClause{{join: sel.From.TableRefs}}
 	}
-	return nil
+	fallbackTable := extractFirstTableName(sel)
+	var issues []*Issue
+	var facts []joinOnFact
+	seen := map[string]bool{}
+	for _, clause := range clauses {
+		if clause == nil || clause.join == nil || clause.join.On == nil {
+			continue
+		}
+		visitor := &joinOnOpVisitor{}
+		clause.join.On.Accept(visitor)
+		for _, hit := range visitor.hits {
+			if hit.col == nil {
+				continue
+			}
+			issue, fact := r.newJoinOnOpIssue(ctx, builder, clause, hit, fallbackTable)
+			key := fact.RelationKey.Encode() + "|" + strings.ToLower(fact.Column) + "|" + fact.Expression + "|" + strings.ToLower(issue.Table)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			issues = append(issues, issue)
+			facts = append(facts, fact)
+		}
+	}
+	return issues, facts
+}
+
+type joinOnOpHit struct {
+	col  *parser.ColumnName
+	expr parser.ExprNode
+}
+
+type joinOnOpVisitor struct {
+	hits []joinOnOpHit
+}
+
+func (v *joinOnOpVisitor) Enter(node parser.Node) (parser.Node, bool) {
+	switch stmt := node.(type) {
+	case *parser.FuncCallExpr:
+		for _, arg := range stmt.Args {
+			if col, ok := arg.(*parser.ColumnNameExpr); ok && col.Name != nil {
+				v.hits = append(v.hits, joinOnOpHit{col: col.Name, expr: stmt})
+			}
+		}
+	case *parser.BinaryOperationExpr:
+		if isFuncOrOp(stmt) {
+			if col, ok := stmt.L.(*parser.ColumnNameExpr); ok && col.Name != nil {
+				v.hits = append(v.hits, joinOnOpHit{col: col.Name, expr: stmt})
+			}
+			if col, ok := stmt.R.(*parser.ColumnNameExpr); ok && col.Name != nil {
+				v.hits = append(v.hits, joinOnOpHit{col: col.Name, expr: stmt})
+			}
+		}
+	case *parser.UnaryOperationExpr:
+		if col, ok := stmt.V.(*parser.ColumnNameExpr); ok && col.Name != nil {
+			v.hits = append(v.hits, joinOnOpHit{col: col.Name, expr: stmt})
+		}
+	}
+	return node, false
+}
+
+func (v *joinOnOpVisitor) Leave(node parser.Node) (parser.Node, bool) {
+	return node, true
+}
+
+func (r *JoinStaticRule) newJoinOnOpIssue(ctx *AnalyzeContext, builder *joinScopeBuilder, clause *joinCheckClause, hit joinOnOpHit, fallbackTable string) (*Issue, joinOnFact) {
+	columnO := hit.col.GetColumnNameO()
+	if columnO == "" {
+		columnO = hit.col.GetColumnNameL()
+	}
+	tableName := fallbackTable
+	alias := hit.col.Table.O
+	if alias == "" {
+		alias = hit.col.GetOriginalTableNameL()
+	}
+	schema := hit.col.GetSchemaNameL()
+	if target := builder.resolveColumnForClause(clause, hit.col); target != nil {
+		tableName = firstNonEmpty(target.tableNameO, tableName)
+		schema = firstNonEmpty(target.schemaL, schema)
+	} else if alias != "" {
+		tableName = firstNonEmpty(tableName, alias)
+	}
+	expr := expressionText(hit.expr)
+	issue := &Issue{
+		ID:          nextIssueID("AST"),
+		Source:      SourceAST,
+		Category:    IssueCategoryJoin,
+		Type:        IssueJoinOnOpCol,
+		Severity:    r.GetSeverity(IssueJoinOnOpCol, SeverityWarning),
+		Clause:      "JOIN_ON",
+		Table:       tableName,
+		TableAlias:  alias,
+		Columns:     []string{columnO},
+		ExprSQL:     expr,
+		ExplainLine: -1,
+		Message:     ctx.Localize(OptJoinOnOpColMessage, nil),
+		MessageRef:  NewMessageRef(OptJoinOnOpColMessage, nil),
+		Detail:      ctx.Localize(OptJoinOnOpColDetail, nil),
+		DetailRef:   NewMessageRef(OptJoinOnOpColDetail, nil),
+	}
+	fact := joinOnFact{
+		Issue:           issue,
+		Kind:            joinOnFactKindFromExpr(hit.expr),
+		Expression:      expr,
+		InitialSeverity: issue.Severity,
+	}
+	bindJoinOnFact(ctx, &fact, schema, tableName, alias, columnO)
+	if fact.Table != "" {
+		issue.Table = fact.Table
+	}
+	if fact.Alias != "" {
+		issue.TableAlias = fact.Alias
+	}
+	if fact.QueryBlockID > 0 {
+		issue.QueryBlockID = fact.QueryBlockID
+	}
+	if !fact.RelationKey.Empty() {
+		issue.relationKey = fact.RelationKey
+	}
+	return issue, fact
 }
 
 // ==================== DB 依赖检查 ====================
@@ -1288,41 +1395,6 @@ func (v *columnNameVisitor) Enter(node parser.Node) (parser.Node, bool) {
 }
 
 func (v *columnNameVisitor) Leave(node parser.Node) (parser.Node, bool) {
-	return node, true
-}
-
-// columnOpVisitor 检测列上的运算/函数
-type columnOpVisitor struct {
-	cols []*parser.ColumnNameExpr
-}
-
-func (v *columnOpVisitor) Enter(node parser.Node) (parser.Node, bool) {
-	switch stmt := node.(type) {
-	case *parser.FuncCallExpr:
-		for _, arg := range stmt.Args {
-			col, ok := arg.(*parser.ColumnNameExpr)
-			if ok {
-				v.cols = append(v.cols, col)
-			}
-		}
-	case *parser.BinaryOperationExpr:
-		if isFuncOrOp(stmt) {
-			if col, ok := stmt.L.(*parser.ColumnNameExpr); ok {
-				v.cols = append(v.cols, col)
-			}
-			if col, ok := stmt.R.(*parser.ColumnNameExpr); ok {
-				v.cols = append(v.cols, col)
-			}
-		}
-	case *parser.UnaryOperationExpr:
-		if col, ok := stmt.V.(*parser.ColumnNameExpr); ok {
-			v.cols = append(v.cols, col)
-		}
-	}
-	return node, false
-}
-
-func (v *columnOpVisitor) Leave(node parser.Node) (parser.Node, bool) {
 	return node, true
 }
 

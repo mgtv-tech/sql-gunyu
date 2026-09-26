@@ -629,6 +629,16 @@ func isIndexActionType(t SuggestionType) bool {
 type RuleResult struct {
 	Rule   string   // 来源 Rule 名称
 	Issues []*Issue // 诊断出的问题
+
+	// Internal coordination evidence is not serialized and does not change the
+	// public issue contract.
+	conditionFacts       []conditionFact
+	accessAssessments    []accessAssessment
+	joinOnFacts          []joinOnFact
+	joinAssessments      []joinAccessAssessment
+	orderingFacts        []orderingFact
+	sortGroupAssessments []sortGroupAssessment
+	subqueryFacts        []subqueryFact
 }
 
 // OptimizeResult is the complete SQL analysis report. NativeExplain describes

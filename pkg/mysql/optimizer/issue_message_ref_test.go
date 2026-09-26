@@ -9,6 +9,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 )
@@ -178,8 +179,9 @@ func TestAnalyzeStaticPersistedUpdateIssueRerendersChinese(t *testing.T) {
 }
 
 func TestWhereCheckIndexValTypeIssueCarriesMessageRef(t *testing.T) {
-	// Integer vs datetime columns is a proven AST-only mismatch; literal values lose
-	// FieldType after TiDB conversion so value-vs-column checks cannot fire offline.
+	// Integer vs datetime columns is a proven column-to-column mismatch; literal
+	// values lose FieldType after TiDB conversion so value-vs-column checks cannot
+	// fire offline.
 	sql := "SELECT * FROM users WHERE id = created_at"
 	tidbStmt, err := parser.ParseOneStmt(sql)
 	if err != nil {
@@ -216,6 +218,15 @@ func TestWhereCheckIndexValTypeIssueCarriesMessageRef(t *testing.T) {
 			"users": {Meta: meta},
 		}),
 	}
+	vtable, err := explain.NewVirtualTableBuilder().
+		WithColumnProvider(&mockWhereProvider{cols: []string{"id", "created_at"}}).
+		WithDefaultDatabase("test").
+		BuildVirtualTable(ctx.Stmt)
+	if err != nil {
+		t.Fatalf("build virtual table: %v", err)
+	}
+	ctx.VTable = vtable
+	ctx.AllPhyTables = vtable.AllPhysicalTables()
 
 	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
 	issue := findIssueInSlice(issues, IssueWhereCheckIndexValType)

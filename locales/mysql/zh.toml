@@ -524,6 +524,9 @@ other = "JOIN ON 列上存在函数或算术运算会导致索引失效，建议
 [OptJoinOnOpColMessage]
 other = "JOIN ON 条件对列使用了函数或算术运算，可能无法使用索引"
 
+[OptJoinBlockedExistingIndexDetail]
+other = "`{{.Expression}}` 阻止现有索引 `{{.Index}}` 服务这一侧 JOIN"
+
 [OptJoinWhereColNoAliasDetail]
 other = "JOIN 查询中 ON 条件列建议带表别名前缀，避免歧义"
 
@@ -922,6 +925,12 @@ other = "WHERE 条件使用了 NOT 操作符，可能无法使用索引"
 
 [OptWhereIndexInvalidOpDetail]
 other = "列 {{.Column}} 已有索引，但其上的函数或算术运算阻止了索引使用"
+
+[OptWhereBlockedExistingIndexDetail]
+other = "`{{.Expression}}` 阻止现有索引 `{{.Index}}` 服务这个条件"
+
+[OptWhereServedIndexDetail]
+other = "现有索引 `{{.Index}}` 已经能服务这个条件，该表达式只作为残留过滤"
 
 [OptWhereIndexInvalidOpMessage]
 other = "索引列 {{.Column}} 上的函数或运算会导致索引失效"

@@ -196,7 +196,7 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 		TablesAnalyzed: extractRelationRefs(ctx),
 	}
 	result.RulesUsed = enabledRuleNames(ctx)
-		if ctx.fetchExplainErr != nil {
+	if ctx.fetchExplainErr != nil {
 		return nil, ctx.fetchExplainErr
 	}
 	if ctx.fetchTableErr != nil {
@@ -298,9 +298,9 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	// 3. 展开结果
 	issues := flattenRuleResults(results)
 
-	// 4. 运行后处理器
+	// 4. 运行后处理器。每个处理器返回替换后的完整集合。
 	for _, pp := range o.registry.PostProcessors() {
-		issues = append(issues, pp.Process(ctx, results)...)
+		issues = pp.Process(ctx, results)
 	}
 
 	// 5. 补齐 AST Issue 位置、relation identity 并去重合并
@@ -326,7 +326,7 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	result.WhatIf = computeWhatIfEvaluation(ctx, issues)
 	retainWhatIfSelectedIndexSuggestions(result.Issues, result.WhatIf)
 
-		if ctx.fetchExplainErr != nil {
+	if ctx.fetchExplainErr != nil {
 		return nil, ctx.fetchExplainErr
 	}
 	if ctx.fetchTableErr != nil {
@@ -425,14 +425,14 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 			ctx.Status = AnalysisStatusPartial
 			ctx.Warnings = append(ctx.Warnings, metadataWarnings...)
 		}
-		
+
 		status, warnings, unsupported := relationBindingDiagnostics(allPhyTables)
 		if status == AnalysisStatusPartial {
 			ctx.Status = AnalysisStatusPartial
 		}
 		ctx.Warnings = append(ctx.Warnings, warnings...)
 		ctx.Unsupported = append(ctx.Unsupported, unsupported...)
-		
+
 		return tableInfos, nil
 	}
 

@@ -24,10 +24,20 @@ func (r *SortGroupRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 		if ctx.IsEnabled("sort_group.filesort") {
-			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkFilesort(ctx, pt, i), pt)...)
+			issues := bindIssuesToVirtualTable(r.checkFilesort(ctx, pt, i), pt)
+			annotatePlanIssueIdentity(pt, issues)
+			result.Issues = append(result.Issues, issues...)
+			for _, issue := range issues {
+				result.sortGroupAssessments = append(result.sortGroupAssessments, sortGroupAssessmentFromIssue(pt, issue))
+			}
 		}
 		if ctx.IsEnabled("sort_group.temp_table") {
-			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkTempTable(ctx, pt, i), pt)...)
+			issues := bindIssuesToVirtualTable(r.checkTempTable(ctx, pt, i), pt)
+			annotatePlanIssueIdentity(pt, issues)
+			result.Issues = append(result.Issues, issues...)
+			for _, issue := range issues {
+				result.sortGroupAssessments = append(result.sortGroupAssessments, sortGroupAssessmentFromIssue(pt, issue))
+			}
 		}
 	}
 
@@ -48,14 +58,16 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 	}
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
-		ID:          nextIssueID("EXP"),
-		Source:      SourceExplain,
-		Category:    IssueCategorySortGrp,
-		Type:        IssueFilesort,
-		Severity:    r.GetSeverity(IssueFilesort, severity),
-		Clause:      "PLAN",
-		Table:       tableName,
-		ExplainLine: idx,
+		ID:           nextIssueID("EXP"),
+		Source:       SourceExplain,
+		Category:     IssueCategorySortGrp,
+		Type:         IssueFilesort,
+		Severity:     r.GetSeverity(IssueFilesort, severity),
+		Clause:       "PLAN",
+		Table:        tableName,
+		TableAlias:   relationAlias(pt),
+		QueryBlockID: queryBlockID(pt),
+		ExplainLine:  idx,
 		Message: ctx.Localize(OptFilesortMessage, map[string]any{
 			"Table": tableName, "Rows": rows,
 		}),
@@ -79,14 +91,16 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 	}
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
-		ID:          nextIssueID("EXP"),
-		Source:      SourceExplain,
-		Category:    IssueCategorySortGrp,
-		Type:        IssueTempTable,
-		Severity:    r.GetSeverity(IssueTempTable, SeverityError),
-		Clause:      "PLAN",
-		Table:       tableName,
-		ExplainLine: idx,
+		ID:           nextIssueID("EXP"),
+		Source:       SourceExplain,
+		Category:     IssueCategorySortGrp,
+		Type:         IssueTempTable,
+		Severity:     r.GetSeverity(IssueTempTable, SeverityError),
+		Clause:       "PLAN",
+		Table:        tableName,
+		TableAlias:   relationAlias(pt),
+		QueryBlockID: queryBlockID(pt),
+		ExplainLine:  idx,
 		Message: ctx.Localize(OptTempTableMessage, map[string]any{
 			"Table": tableName,
 		}),

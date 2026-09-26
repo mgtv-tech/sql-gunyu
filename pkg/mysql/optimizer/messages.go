@@ -229,6 +229,10 @@ var (
 		ID:    "OptJoinOnOpColDetail",
 		Other: "Function or arithmetic on JOIN ON column invalidates the index, recommend moving operations to the value side",
 	}
+	OptJoinBlockedExistingIndexDetail = &i18n.Message{
+		ID:    "OptJoinBlockedExistingIndexDetail",
+		Other: "`{{.Expression}}` prevents `{{.Index}}` from serving this JOIN side",
+	}
 	OptJoinOnNotIndexASTMessage = &i18n.Message{
 		ID:    "OptJoinOnNotIndexASTMessage",
 		Other: "JOIN ON column {{.Table}}.{{.Column}} lacks an index",
@@ -1027,6 +1031,14 @@ var (
 	OptWhereIndexInvalidOpDetail = &i18n.Message{
 		ID:    "OptWhereIndexInvalidOpDetail",
 		Other: "Column {{.Column}} has index, but function or arithmetic operation on it prevents index usage",
+	}
+	OptWhereBlockedExistingIndexDetail = &i18n.Message{
+		ID:    "OptWhereBlockedExistingIndexDetail",
+		Other: "`{{.Expression}}` prevents `{{.Index}}` from serving this condition",
+	}
+	OptWhereServedIndexDetail = &i18n.Message{
+		ID:    "OptWhereServedIndexDetail",
+		Other: "Existing index `{{.Index}}` already serves this condition; the expression remains a residual filter",
 	}
 	OptWhereCheckHasIndexMessage = &i18n.Message{
 		ID:    "OptWhereCheckHasIndexMessage",

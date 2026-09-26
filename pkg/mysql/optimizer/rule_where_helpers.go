@@ -2,7 +2,6 @@ package optimizer
 
 import (
 	"strconv"
-	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -363,95 +362,6 @@ func getTableInfoForColumn(ctx *AnalyzeContext, col *parser.ColumnNameExpr) *db.
 		resolvedKey = key
 	}
 	return ctx.TableInfo(resolvedKey)
-}
-
-// PhyTableWhere 含有 WHERE 条件的物理表
-type PhyTableWhere struct {
-	DatabaseL  string          // database 名 (lowercase，空表示使用已绑定默认值)
-	TableNameL string          // 物理表名 (lowercase)
-	Where      parser.ExprNode // 该语句的 WHERE 表达式
-}
-
-// collectPhyTablesWithWhere 收集含有 WHERE 条件的物理表
-// 对每个 DML 语句，提取 FROM 中的物理表名，并关联其 WHERE 表达式
-func collectPhyTablesWithWhere(stmt parser.StmtNode) []PhyTableWhere {
-	collector := &phyTableWhereCollector{}
-	stmt.Accept(collector)
-	return collector.results
-}
-
-// phyTableWhereCollector 收集含有 WHERE 条件的物理表
-type phyTableWhereCollector struct {
-	results []PhyTableWhere
-}
-
-func (v *phyTableWhereCollector) Enter(node parser.Node) (parser.Node, bool) {
-	appendRelations := func(from parser.ResultSetNode, where parser.ExprNode) {
-		for _, key := range extractAllRelationKeysFromNode(from) {
-			v.results = append(v.results, PhyTableWhere{
-				DatabaseL:  key.Database,
-				TableNameL: key.Table,
-				Where:      where,
-			})
-		}
-	}
-	switch stmt := node.(type) {
-	case *parser.SelectStmt:
-		if stmt.From != nil && stmt.Where != nil && stmt.From.TableRefs != nil {
-			appendRelations(stmt.From.TableRefs, stmt.Where)
-		}
-	case *parser.UpdateStmt:
-		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-			appendRelations(stmt.TableRefs.TableRefs, stmt.Where)
-		}
-	case *parser.DeleteStmt:
-		if stmt.Where != nil && stmt.TableRefs != nil && stmt.TableRefs.TableRefs != nil {
-			appendRelations(stmt.TableRefs.TableRefs, stmt.Where)
-		}
-	}
-	return node, false
-}
-
-func (v *phyTableWhereCollector) Leave(node parser.Node) (parser.Node, bool) {
-	return node, true
-}
-
-// extractAllRelationKeysFromNode recursively extracts physical relation names.
-// An empty Database is intentional and is resolved against the bound request
-// context by the caller.
-func extractAllRelationKeysFromNode(node parser.ResultSetNode) []relation.Key {
-	if node == nil {
-		return nil
-	}
-	switch n := node.(type) {
-	case *parser.TableSource:
-		switch src := n.Source.(type) {
-		case *parser.TableName:
-			if name := src.GetNameL(); name != "" {
-				return []relation.Key{{Database: src.Schema.L, Table: name}}
-			}
-		case *parser.Join:
-			return extractAllRelationKeysFromNode(src)
-		}
-	case *parser.Join:
-		var keys []relation.Key
-		keys = append(keys, extractAllRelationKeysFromNode(n.Left)...)
-		keys = append(keys, extractAllRelationKeysFromNode(n.Right)...)
-		return keys
-	}
-	return nil
-}
-
-// columnBelongsToTable 判断列是否属于指定物理表
-func columnBelongsToTable(ctx *AnalyzeContext, col *parser.ColumnNameExpr, tableNameL string) bool {
-	if col == nil || col.Name == nil {
-		return false
-	}
-	ti := getTableInfoForColumn(ctx, col)
-	if ti == nil {
-		return false
-	}
-	return strings.EqualFold(ti.GetTableName(), tableNameL)
 }
 
 // isIndexColumn checks if a column is an index column in the given table

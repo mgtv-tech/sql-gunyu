@@ -39,8 +39,15 @@ func TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinBufferUsed(t *testing.T) {
 	if !hasIssue(result.Issues, IssueJoinBufferUsed) {
 		t.Fatalf("expected issue type %s", IssueJoinBufferUsed)
 	}
-	if hasIssue(result.Issues, IssueJoinFullScan) {
+	if !hasIssue(result.Issues, IssueJoinFullScan) {
+		t.Fatalf("expected join rule to emit %s so the coordinator can suppress it", IssueJoinFullScan)
+	}
+	got := (&diagnosticCoordinator{}).Process(ctx, []*RuleResult{result})
+	if hasIssue(got, IssueJoinFullScan) {
 		t.Fatalf("did not expect issue type %s when join buffer issue exists", IssueJoinFullScan)
+	}
+	if !hasIssue(got, IssueJoinBufferUsed) {
+		t.Fatalf("expected issue type %s after coordination", IssueJoinBufferUsed)
 	}
 }
 
@@ -62,8 +69,15 @@ func TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinNoIndexExists(t *testing.T
 	if !hasIssue(result.Issues, IssueJoinNoIndex) {
 		t.Fatalf("expected issue type %s", IssueJoinNoIndex)
 	}
-	if hasIssue(result.Issues, IssueJoinFullScan) {
+	if !hasIssue(result.Issues, IssueJoinFullScan) {
+		t.Fatalf("expected join rule to emit %s so the coordinator can suppress it", IssueJoinFullScan)
+	}
+	got := (&diagnosticCoordinator{}).Process(ctx, []*RuleResult{result})
+	if hasIssue(got, IssueJoinFullScan) {
 		t.Fatalf("did not expect issue type %s when no-index issue exists", IssueJoinFullScan)
+	}
+	if !hasIssue(got, IssueJoinNoIndex) {
+		t.Fatalf("expected issue type %s after coordination", IssueJoinNoIndex)
 	}
 }
 

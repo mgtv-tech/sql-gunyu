@@ -25,7 +25,8 @@ type PostProcessor interface {
 	// Name 返回后处理器名称
 	Name() string
 
-	// Process 基于所有 Rule 的结果进行全局优化
+	// Process 基于所有 Rule 的结果进行全局优化。
+	// 返回替换后的完整 Issue 集合。没有协调动作时必须返回原集合。
 	Process(ctx *AnalyzeContext, results []*RuleResult) []*Issue
 }
 
@@ -97,28 +98,38 @@ func (r *Registry) AllRuleNames() []string {
 	return names
 }
 
-// DefaultRegistry 返回包含所有内置规则和后处理器的注册表
+// DefaultRegistry 返回包含全部已实现规则和后处理器的注册表。
+// 规则选用（静态 / 动态 / 全部）由 RuleSet / RuleFilter 在分析时完成，不在此裁剪。
 func DefaultRegistry() *Registry {
 	return DefaultRegistryWithConfig(nil)
 }
 
-// DefaultRegistryWithConfig 返回包含所有内置规则和后处理器的注册表，支持 RuleConfig 覆盖
+// DefaultRegistryWithConfig 返回包含全部已实现规则和后处理器的注册表，并注入 RuleConfig。
+// 调用方若只要静态或动态子集，应使用 BuiltinRuleSet / RuleFilter，而不是构建不完整的 Registry。
 func DefaultRegistryWithConfig(rc *RuleConfig) *Registry {
 	r := NewRegistry()
-
-	// 静态规则
-	r.RegisterRule(&SQLStyleRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&DMLRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&GroupByOrderByRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&JoinStaticRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&WhereAuditRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&CTERule{BaseRule{ruleConfig: rc}})
-
-	// 动态规则
-	r.RegisterRule(&TableIndexRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&JoinRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&SortGroupRule{BaseRule{ruleConfig: rc}})
-	r.RegisterRule(&SubqueryRule{BaseRule{ruleConfig: rc}})
-
+	for _, rule := range builtinMySQLRules(rc) {
+		r.RegisterRule(rule)
+	}
+	r.RegisterPostProcessor(&diagnosticCoordinator{})
 	return r
+}
+
+func builtinMySQLRules(rc *RuleConfig) []Rule {
+	base := BaseRule{ruleConfig: rc}
+	return []Rule{
+		// AST-only rules. AnalyzeStatic runs these; BuiltinRuleSet("static") selects them.
+		&SQLStyleRule{base},
+		&DMLRule{base},
+		&GroupByOrderByRule{base},
+		&JoinStaticRule{base},
+		&WhereAuditRule{base},
+		&CTERule{base},
+
+		// EXPLAIN-backed rules. BuiltinRuleSet("dynamic") selects them.
+		&TableIndexRule{base},
+		&JoinRule{base},
+		&SortGroupRule{base},
+		&SubqueryRule{base},
+	}
 }

@@ -48,7 +48,9 @@ func (r *SubqueryRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 	// 检查 EXPLAIN 结果中的子查询（dependent + materialize）
 	if ctx.EnsureExplainJSON().QueryBlock != nil {
 		if ctx.IsEnabled("subquery.dependent") || ctx.IsEnabled("subquery.materialize") {
-			result.Issues = append(result.Issues, r.checkAttachedSubqueries(ctx, ctx.EnsureExplainJSON().QueryBlock)...)
+			issues, facts := r.checkAttachedSubqueries(ctx, ctx.EnsureExplainJSON().QueryBlock)
+			result.Issues = append(result.Issues, issues...)
+			result.subqueryFacts = append(result.subqueryFacts, facts...)
 		}
 	}
 
@@ -77,8 +79,13 @@ func (r *SubqueryRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 }
 
 // checkAttachedSubqueries 检查附属子查询（依赖子查询、物化子查询）
-func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.ExplainQueryBlock) []*Issue {
+func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.ExplainQueryBlock) ([]*Issue, []subqueryFact) {
 	var issues []*Issue
+	var facts []subqueryFact
+	outerID := 0
+	if qb != nil {
+		outerID = qb.SelectID
+	}
 
 	// 检查 attached_subqueries（相关子查询等）
 	for _, sub := range qb.AttachedSubqueries {
@@ -89,7 +96,7 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 		// 依赖子查询检测
 		if ctx.IsEnabled("subquery.dependent") && isDependentSubquery(sub) {
 			tableName := explainDependentIssueTableName(qb, sub.Explain)
-			issues = append(issues, &Issue{
+			issue := &Issue{
 				ID:           nextIssueID("EXP"),
 				Source:       SourceExplain,
 				Category:     IssueCategorySubquery,
@@ -103,14 +110,16 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				MessageRef:   NewMessageRef(OptDependentSubqueryMessage, nil),
 				Detail:       ctx.Localize(OptDependentSubqueryDetail, nil),
 				DetailRef:    NewMessageRef(OptDependentSubqueryDetail, nil),
-			})
+			}
+			issues = append(issues, issue)
+			facts = append(facts, newSubqueryFact(issue, subqueryFactDependent, sub.Explain.SelectID, outerID, issue.PlanPath))
 		}
 
 		// 物化子查询代价检测
 		if ctx.IsEnabled("subquery.materialize") && isMaterializedSubquery(sub) {
 			if sub.Explain.CostInfo != nil && sub.Explain.CostInfo.QueryCost > 1000 {
 				tableName := explainPrimaryTableName(sub.Explain)
-				issues = append(issues, &Issue{
+				issue := &Issue{
 					ID:           nextIssueID("EXP"),
 					Source:       SourceExplain,
 					Category:     IssueCategorySubquery,
@@ -128,7 +137,9 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 					}),
 					Detail:    ctx.Localize(OptExpensiveMaterializeDetail, nil),
 					DetailRef: NewMessageRef(OptExpensiveMaterializeDetail, nil),
-				})
+				}
+				issues = append(issues, issue)
+				facts = append(facts, newSubqueryFact(issue, subqueryFactMaterialize, sub.Explain.SelectID, outerID, issue.PlanPath))
 			}
 		}
 	}
@@ -140,7 +151,7 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 		}
 		if ctx.IsEnabled("subquery.dependent") && isDependentSubquery(sub) {
 			tableName := explainDependentIssueTableName(qb, sub.Explain)
-			issues = append(issues, &Issue{
+			issue := &Issue{
 				ID:           nextIssueID("EXP"),
 				Source:       SourceExplain,
 				Category:     IssueCategorySubquery,
@@ -154,11 +165,13 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				MessageRef:   NewMessageRef(OptSelectListDependentSubqueryMessage, nil),
 				Detail:       ctx.Localize(OptSelectListDependentSubqueryDetail, nil),
 				DetailRef:    NewMessageRef(OptSelectListDependentSubqueryDetail, nil),
-			})
+			}
+			issues = append(issues, issue)
+			facts = append(facts, newSubqueryFact(issue, subqueryFactDependent, sub.Explain.SelectID, outerID, issue.PlanPath))
 		}
 	}
 
-	return issues
+	return issues, facts
 }
 
 // checkSubqueryToJoin 检查可转为 JOIN 的 IN 子查询

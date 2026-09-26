@@ -128,14 +128,7 @@ func DefaultRuleCatalog() []RuleDescriptor {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
-func cloneDesc(in []RuleDescriptor) []RuleDescriptor {
-	out := append([]RuleDescriptor(nil), in...)
-	for i := range out {
-		out[i].Tags = append([]string(nil), out[i].Tags...)
-		out[i].StatementClasses = append([]StatementClass(nil), out[i].StatementClasses...)
-	}
-	return out
-}
+
 func FilterRules(c []RuleDescriptor, f RuleFilter) ([]RuleDescriptor, error) {
 	if f.MinSeverity != nil && len(f.Severities) > 0 {
 		return nil, fmt.Errorf("severities and min severity are mutually exclusive")
@@ -207,6 +200,7 @@ func FilterRules(c []RuleDescriptor, f RuleFilter) ([]RuleDescriptor, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
+
 func hasCat(a []IssueCategory, v IssueCategory) bool {
 	for _, x := range a {
 		if x == v {
@@ -215,6 +209,7 @@ func hasCat(a []IssueCategory, v IssueCategory) bool {
 	}
 	return false
 }
+
 func hasSource(a []AnalysisSource, v AnalysisSource) bool {
 	for _, x := range a {
 		if x == v {
@@ -223,6 +218,7 @@ func hasSource(a []AnalysisSource, v AnalysisSource) bool {
 	}
 	return false
 }
+
 func hasSeverity(a []Severity, v Severity) bool {
 	for _, x := range a {
 		if x == v {
@@ -231,6 +227,7 @@ func hasSeverity(a []Severity, v Severity) bool {
 	}
 	return false
 }
+
 func intersect(a, b []string) bool {
 	for _, x := range a {
 		for _, y := range b {
@@ -241,6 +238,7 @@ func intersect(a, b []string) bool {
 	}
 	return false
 }
+
 func intersectAny(a, b []StatementClass) bool {
 	for _, x := range a {
 		for _, y := range b {
@@ -251,6 +249,7 @@ func intersectAny(a, b []StatementClass) bool {
 	}
 	return false
 }
+
 func NewRuleSet(name string, rules ...string) (*RuleSet, error) {
 	c := DefaultRuleCatalog()
 	valid := map[string]bool{}
@@ -275,6 +274,7 @@ func NewRuleSet(name string, rules ...string) (*RuleSet, error) {
 	sort.Strings(out)
 	return &RuleSet{Name: name, Rules: out}, nil
 }
+
 func NewRuleSetFromFilter(name string, f RuleFilter) (*RuleSet, error) {
 	ds, e := FilterRules(DefaultRuleCatalog(), f)
 	if e != nil {
@@ -286,12 +286,20 @@ func NewRuleSetFromFilter(name string, f RuleFilter) (*RuleSet, error) {
 	}
 	return &RuleSet{Name: name, Rules: ns}, nil
 }
+
+// BuiltinRuleSet returns a named subset of DefaultRuleCatalog.
+// Registry stays complete; these names only choose what Analyze runs:
+//   - "all": every implemented sub-rule
+//   - "static": SourceAST rules, suitable for AnalyzeStatic
+//   - "dynamic": SourceExplain rules; "plan" is a tag-based alias with the same members
 func BuiltinRuleSet(name string) (*RuleSet, error) {
 	switch name {
 	case "all":
 		return NewRuleSetFromFilter(name, RuleFilter{})
 	case "static":
 		return NewRuleSetFromFilter(name, RuleFilter{Sources: []AnalysisSource{SourceAST}})
+	case "dynamic":
+		return NewRuleSetFromFilter(name, RuleFilter{Sources: []AnalysisSource{SourceExplain}})
 	case "plan":
 		return NewRuleSetFromFilter(name, RuleFilter{Tags: []string{"plan"}})
 	case "index", "join", "style", "dql", "warning-plus":

@@ -186,7 +186,9 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			SQL:           "SELECT id FROM users WHERE (age = 20 OR age = 21) AND YEAR(created_at) = 2024",
 			ExpectIssue: []*optimizer.Issue{
 				{
-					Type: optimizer.IssueWhereIndexInvalidOp,
+					// With multiple OR branches the coordinator cannot prove a single fact
+					// explains the whole scan, so the fact stays at its static Notice level.
+					Type: optimizer.IssueWhereOpOnColumn,
 				},
 				{
 					Type: optimizer.IssueFullTableScan,
@@ -278,9 +280,14 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			},
 			TouchedTables: []string{"users"},
 			SQL:           "SELECT id FROM users WHERE YEAR(created_at) = 2024",
+			// After the coordinator redesign, a function on an indexed column is
+			// reported as IssueWhereOpOnColumn (upgraded from Notice to Warning once
+			// metadata and EXPLAIN confirm the index is blocked). The old
+			// IssueWhereIndexInvalidOp type is no longer emitted.
 			ExpectIssue: []*optimizer.Issue{{
-				Type:    optimizer.IssueWhereIndexInvalidOp,
-				Message: "Function or operation on indexed column created_at will invalidate the index"}},
+				Type:     optimizer.IssueWhereOpOnColumn,
+				Severity: optimizer.SeverityWarning,
+			}},
 		}
 		runMySQLAuditCase(t, env, c)
 	})
@@ -290,8 +297,10 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 		c := auditCase{
 			Name: "where function on indexed column should be reported",
 			SQL:  "SELECT id FROM users WHERE YEAR(created_at) = 2024",
+			// After the coordinator redesign, a function on an indexed column emits
+			// IssueWhereOpOnColumn (upgraded to Warning by the coordinator).
 			ExpectIssue: []*optimizer.Issue{
-				{Type: optimizer.IssueWhereIndexInvalidOp},
+				{Type: optimizer.IssueWhereOpOnColumn, Severity: optimizer.SeverityWarning},
 			},
 		}
 		runMySQLAuditCase(t, env, c)

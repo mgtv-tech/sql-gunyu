@@ -510,6 +510,12 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 	return explainRows
 }
 
+// explainRowsToIssues converts raw EXPLAIN rows into Issues. It is currently
+// used only in tests and is NOT called from the main analysis path.
+// Before wiring it into the main path, it must be refactored to produce
+// coordinated evidence (DiagnosticFact / ImpactAssessment) rather than raw
+// Issues, so that it does not form a second independent Issue source that
+// bypasses the diagnostic coordinator. See diagnostic_causality_design.md §11.
 func explainRowsToIssues(rows []ExplainRow) []*Issue {
 	issues := make([]*Issue, 0, len(rows))
 	for i := range rows {

@@ -652,6 +652,11 @@ func (t *TableMeta) GetIndex(name string) *TableIndexMeta {
 func (t *TableMeta) GetIndexByCol(colNameL string) []*TableIndexMeta {
 	var result []*TableIndexMeta
 	t.Indexes.Each(func(key string, value *TableIndexMeta) {
+		// A metadata row can describe an index without columns (for example a
+		// partially loaded catalog). Skip it rather than indexing Columns[0].
+		if value == nil || len(value.Columns) == 0 {
+			return
+		}
 		if value.Columns[0].ColumnNameL == colNameL || value.Columns[0].ColumnName == colNameL {
 			result = append(result, value)
 		}

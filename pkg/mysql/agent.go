@@ -46,6 +46,10 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 		opt(options)
 	}
 
+	if options.ruleSetErr != nil {
+		return nil, options.ruleSetErr
+	}
+
 	// An empty explicit option keeps the DSN database as the initial default.
 	if options.schema == "" {
 		options.schema = getSchemaFromDSN(dsn)
@@ -160,6 +164,9 @@ func (a *Agent) prepareRequest(opts ...RequestOption) (analysisRequest, error) {
 		if opt != nil {
 			opt(&req.options)
 		}
+	}
+	if req.options.ruleSetErr != nil {
+		return analysisRequest{}, req.options.ruleSetErr
 	}
 	req.requestDefault = a.defaultDatabaseSnapshot()
 	if req.options.database != "" {

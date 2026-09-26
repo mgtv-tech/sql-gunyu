@@ -57,6 +57,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		var joinBufferIssues []*Issue
 		if ctx.IsEnabled("join.buffer") {
 			joinBufferIssues = bindIssuesToVirtualTable(r.checkJoinBuffer(ctx, pt, target.explainLine), pt)
+			annotateJoinIssueIdentity(pt, joinBufferIssues)
 			result.Issues = append(result.Issues, joinBufferIssues...)
 		}
 
@@ -64,6 +65,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		var joinIssues []*Issue
 		if ctx.IsEnabled("join.no_index") {
 			joinIssues = bindIssuesToVirtualTable(r.checkJoinIndex(ctx, pt, target.explainLine), pt)
+			annotateJoinIssueIdentity(pt, joinIssues)
 			result.Issues = append(result.Issues, joinIssues...)
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
@@ -75,14 +77,19 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 				}
 			}
 		}
-		if ctx.IsEnabled("join.full_scan") && !shouldSuppressJoinFullScan(joinIssues, joinBufferIssues) {
-			result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkJoinType(ctx, pt, target.explainLine), pt)...)
+		if ctx.IsEnabled("join.full_scan") {
+			fullScanIssues := bindIssuesToVirtualTable(r.checkJoinType(ctx, pt, target.explainLine), pt)
+			annotateJoinIssueIdentity(pt, fullScanIssues)
+			result.Issues = append(result.Issues, fullScanIssues...)
 		}
+		result.joinAssessments = append(result.joinAssessments, assessJoinInput(ctx, pt, joinIssues))
 	}
 
 	// 检查驱动表选择
 	if ctx.IsEnabled("join.driver_table") && len(explainedTables) > 1 {
-		result.Issues = append(result.Issues, bindIssuesToVirtualTable(r.checkDriverTable(ctx, explainedTables), explainedTables[0])...)
+		driverIssues := bindIssuesToVirtualTable(r.checkDriverTable(ctx, explainedTables), explainedTables[0])
+		annotateJoinIssueIdentity(explainedTables[0], driverIssues)
+		result.Issues = append(result.Issues, driverIssues...)
 	}
 	return result
 }
@@ -138,24 +145,6 @@ func findJoinTableByExplainName(allTables []*explain.VirtualTable, used []bool, 
 		}
 	}
 	return -1
-}
-
-func shouldSuppressJoinFullScan(indexIssues, bufferIssues []*Issue) bool {
-	for _, issue := range indexIssues {
-		if issue == nil {
-			continue
-		}
-		switch issue.Type {
-		case IssueJoinNoIndex, IssueJoinCTEFullScan:
-			return true
-		}
-	}
-	for _, issue := range bufferIssues {
-		if issue != nil && issue.Type == IssueJoinBufferUsed {
-			return true
-		}
-	}
-	return false
 }
 
 // checkJoinType JOIN 类型检查

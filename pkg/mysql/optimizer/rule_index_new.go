@@ -1135,11 +1135,35 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 		Table:      tableNameO,
 		Columns:    missingCols,
 		ExprSQL:    colsText,
+		AccessType: accessTypeOf(pt),
+		Rows:       rowsOf(pt),
+		Filtered:   filteredOf(pt),
 		Message:    message,
 		MessageRef: messageRef,
 		Detail:     detail,
 		DetailRef:  detailRef,
 	}
+}
+
+func accessTypeOf(pt *explain.VirtualTable) string {
+	if pt == nil || pt.TableAccess == nil {
+		return ""
+	}
+	return pt.TableAccess.AccessType
+}
+
+func rowsOf(pt *explain.VirtualTable) int64 {
+	if pt == nil || pt.TableAccess == nil {
+		return 0
+	}
+	return pt.TableAccess.RowsExaminedPerScan
+}
+
+func filteredOf(pt *explain.VirtualTable) float64 {
+	if pt == nil || pt.TableAccess == nil {
+		return 0
+	}
+	return pt.TableAccess.Filtered
 }
 
 func blockedReasonsWithWarnings(warnings []*Issue, fallback string) []string {

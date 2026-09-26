@@ -43,7 +43,9 @@ func (r *GroupByOrderByRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			result.Issues = append(result.Issues, r.checkGroupByTooManyItems(ctx, sel)...)
 		}
 		if ctx.IsEnabled("groupby_orderby.groupby_op_on_item") {
-			result.Issues = append(result.Issues, r.checkGroupByOpOnItem(ctx, sel)...)
+			issues, facts := r.checkGroupByOpOnItem(ctx, sel)
+			result.Issues = append(result.Issues, issues...)
+			result.orderingFacts = append(result.orderingFacts, facts...)
 		}
 		if ctx.IsEnabled("groupby_orderby.groupby_diff_table") {
 			result.Issues = append(result.Issues, r.checkGroupByDiffTable(ctx, sel)...)
@@ -64,7 +66,9 @@ func (r *GroupByOrderByRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			result.Issues = append(result.Issues, r.checkOrderByTooManyItems(ctx, sel)...)
 		}
 		if ctx.IsEnabled("groupby_orderby.orderby_op_on_item") {
-			result.Issues = append(result.Issues, r.checkOrderByOpOnItem(ctx, sel)...)
+			issues, facts := r.checkOrderByOpOnItem(ctx, sel)
+			result.Issues = append(result.Issues, issues...)
+			result.orderingFacts = append(result.orderingFacts, facts...)
 		}
 		if ctx.IsEnabled("groupby_orderby.orderby_const_item") {
 			result.Issues = append(result.Issues, r.checkOrderByConstItem(ctx, sel)...)
@@ -130,35 +134,21 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 }
 
 // checkGroupByOpOnItem GROUP BY 项使用了函数/运算
-func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
+func (r *GroupByOrderByRule) checkGroupByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) ([]*Issue, []orderingFact) {
 	var issues []*Issue
-	tableName := extractFirstTableName(sel)
+	var facts []orderingFact
+	fallbackTable := extractFirstTableName(sel)
 
 	for _, item := range sel.GroupBy.Items {
-		if item.Expr == nil {
+		if item.Expr == nil || !isFuncOrOp(item.Expr) {
 			continue
 		}
-		if isFuncOrOp(item.Expr) {
-			issue := &Issue{
-				ID:          nextIssueID("AST"),
-				Source:      SourceAST,
-				Category:    IssueCategorySortGrp,
-				Type:        IssueGroupByOpOnItem,
-				Severity:    r.GetSeverity(IssueGroupByOpOnItem, SeverityWarning),
-				Clause:      "GROUP_BY",
-				Table:       tableName,
-				ExplainLine: -1,
-				Message:     ctx.Localize(OptGroupByOpOnItemMessage, nil),
-				MessageRef:  NewMessageRef(OptGroupByOpOnItemMessage, nil),
-				Detail:      ctx.Localize(OptGroupByOpOnItemDetail, nil),
-				DetailRef:   NewMessageRef(OptGroupByOpOnItemDetail, nil),
-			}
-			applyIssueFromExpr(issue, item.Expr, "GROUP_BY")
-			issues = append(issues, issue)
-		}
+		issue, fact := r.newOrderingOpIssue(ctx, sel, item.Expr, IssueGroupByOpOnItem, "GROUP_BY", fallbackTable)
+		issues = append(issues, issue)
+		facts = append(facts, fact)
 		// @TODO 当order by的列来自alias，而alias又做了函数或者op操作
 	}
-	return issues
+	return issues, facts
 }
 
 // checkGroupByDiffTable GROUP BY 列来自不同表
@@ -296,34 +286,70 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 }
 
 // checkOrderByOpOnItem ORDER BY 项使用了函数/运算
-func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
+func (r *GroupByOrderByRule) checkOrderByOpOnItem(ctx *AnalyzeContext, sel *parser.SelectStmt) ([]*Issue, []orderingFact) {
 	var issues []*Issue
-	tableName := extractFirstTableName(sel)
+	var facts []orderingFact
+	fallbackTable := extractFirstTableName(sel)
 
 	for _, item := range sel.OrderBy.Items {
-		if item.Expr == nil {
+		if item.Expr == nil || !isFuncOrOp(item.Expr) {
 			continue
 		}
-		if isFuncOrOp(item.Expr) {
-			issue := &Issue{
-				ID:          nextIssueID("AST"),
-				Source:      SourceAST,
-				Category:    IssueCategorySortGrp,
-				Type:        IssueOrderByOpOnItem,
-				Severity:    r.GetSeverity(IssueOrderByOpOnItem, SeverityWarning),
-				Clause:      "ORDER_BY",
-				Table:       tableName,
-				ExplainLine: -1,
-				Message:     ctx.Localize(OptOrderByOpOnItemMessage, nil),
-				MessageRef:  NewMessageRef(OptOrderByOpOnItemMessage, nil),
-				Detail:      ctx.Localize(OptOrderByOpOnItemDetail, nil),
-				DetailRef:   NewMessageRef(OptOrderByOpOnItemDetail, nil),
-			}
-			applyIssueFromExpr(issue, item.Expr, "ORDER_BY")
-			issues = append(issues, issue)
-		}
+		issue, fact := r.newOrderingOpIssue(ctx, sel, item.Expr, IssueOrderByOpOnItem, "ORDER_BY", fallbackTable)
+		issues = append(issues, issue)
+		facts = append(facts, fact)
 	}
-	return issues
+	return issues, facts
+}
+
+func (r *GroupByOrderByRule) newOrderingOpIssue(ctx *AnalyzeContext, sel *parser.SelectStmt, expr parser.ExprNode, issueType IssueType, clause, fallbackTable string) (*Issue, orderingFact) {
+	exprSQL := expressionText(expr)
+	if exprSQL == "" && expr != nil {
+		exprSQL = strings.TrimSpace(expr.OriginalText())
+	}
+	message := OptGroupByOpOnItemMessage
+	detail := OptGroupByOpOnItemDetail
+	if issueType == IssueOrderByOpOnItem {
+		message = OptOrderByOpOnItemMessage
+		detail = OptOrderByOpOnItemDetail
+	}
+	issue := &Issue{
+		ID:           nextIssueID("AST"),
+		Source:       SourceAST,
+		Category:     IssueCategorySortGrp,
+		Type:         issueType,
+		Severity:     r.GetSeverity(issueType, SeverityWarning),
+		Clause:       clause,
+		Table:        fallbackTable,
+		ExplainLine:  -1,
+		ExprSQL:      exprSQL,
+		QueryBlockID: selectQueryBlockID(sel),
+		Message:      ctx.Localize(message, nil),
+		MessageRef:   NewMessageRef(message, nil),
+		Detail:       ctx.Localize(detail, nil),
+		DetailRef:    NewMessageRef(detail, nil),
+	}
+	applyIssueFromExpr(issue, expr, clause)
+	col := firstColumnName(expr)
+	if col != nil {
+		applyIssueFromColumn(issue, col, clause)
+	}
+	if exprSQL != "" {
+		issue.ExprSQL = exprSQL
+	}
+	_, column := classifyConditionFact(expr)
+	fact := orderingFact{
+		Issue:           issue,
+		QueryBlockID:    selectQueryBlockID(sel),
+		Expression:      firstNonEmpty(exprSQL, issue.ExprSQL),
+		Clause:          clause,
+		Kind:            orderingFactKindFromExpr(expr),
+		Column:          column,
+		InitialSeverity: issue.Severity,
+	}
+	bindOrderingFact(ctx, &fact, col, fallbackTable)
+	applyOrderingIdentity(issue, fact)
+	return issue, fact
 }
 
 // checkOrderByConstItem ORDER BY 项使用了常量

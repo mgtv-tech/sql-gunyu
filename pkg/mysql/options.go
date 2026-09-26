@@ -25,6 +25,7 @@ type agentOptions struct {
 	tableCache        *db.TableInfoCacheConfig
 	optimizationCache *cost.OptimizationCacheConfig
 	ruleSet           *optimizer.RuleSet
+	ruleSetErr        error
 }
 
 type requestOptions struct {
@@ -32,14 +33,50 @@ type requestOptions struct {
 	database   string
 	ruleSet    *optimizer.RuleSet
 	ruleFilter *optimizer.RuleFilter
+	ruleSetErr error
 }
 
-func WithRuleSet(rs *optimizer.RuleSet) Option { return func(o *agentOptions) { o.ruleSet = rs } }
-func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption {
-	return func(o *requestOptions) { o.ruleSet = rs }
+// WithRuleSet sets the Agent default rule set. Pass optimizer.BuiltinRuleSet
+// or a custom NewRuleSet result; nil restores running every registered rule.
+func WithRuleSet(rs *optimizer.RuleSet) Option {
+	return func(o *agentOptions) {
+		o.ruleSet = rs
+		o.ruleSetErr = nil
+	}
 }
+
+// WithRequestRuleSet overrides the Agent default rule set for one request.
+func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption {
+	return func(o *requestOptions) {
+		o.ruleSet = rs
+		o.ruleSetErr = nil
+	}
+}
+
+// WithRequestRuleFilter expands a filter against the current catalog for one request.
 func WithRequestRuleFilter(f optimizer.RuleFilter) RequestOption {
 	return func(o *requestOptions) { o.ruleFilter = &f }
+}
+
+// WithBuiltinRuleSet sets the Agent default rule set to a named builtin
+// profile. Common names are "all", "static", and "dynamic"; see
+// optimizer.BuiltinRuleSet for the full list. Unknown names fail in NewAgent.
+func WithBuiltinRuleSet(name string) Option {
+	return func(o *agentOptions) {
+		rs, err := optimizer.BuiltinRuleSet(name)
+		o.ruleSet = rs
+		o.ruleSetErr = err
+	}
+}
+
+// WithRequestBuiltinRuleSet selects a named builtin rule set for one Analyze
+// or AnalyzeStatic call. Unknown names fail before analysis starts.
+func WithRequestBuiltinRuleSet(name string) RequestOption {
+	return func(o *requestOptions) {
+		rs, err := optimizer.BuiltinRuleSet(name)
+		o.ruleSet = rs
+		o.ruleSetErr = err
+	}
 }
 
 // defaultOptions returns the default options
