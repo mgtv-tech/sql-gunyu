@@ -38,18 +38,18 @@ func (cteMaterializedSingleRefRule) Analyze(ctx *AnalyzeContext) []*analysis.Iss
 		if definition.Kind != parser.StatementSelect || definition.Materialization != "MATERIALIZED" || selfReferences[index] || counts[index] != 1 {
 			continue
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.CTE_MATERIALIZED_SINGLE_REF", Source: analysis.IssueSourceAST,
 			Category: "PERFORMANCE", Type: "CTE_MATERIALIZED_SINGLE_REF",
 			Severity: analysis.SeverityInfo, Clause: "WITH",
-			Location:    analysisLocation(definition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, cteMaterializedSingleRefDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.CTE_MATERIALIZED_SINGLE_REF.REVIEW", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, cteMaterializedSingleRefSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, cteMaterializedSingleRefReasonMessage, nil),
-			}},
-		})
+			Location: analysisLocation(definition.Location),
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.CTE_MATERIALIZED_SINGLE_REF.REVIEW", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				cteMaterializedSingleRefSummaryMessage, nil, cteMaterializedSingleRefReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, cteMaterializedSingleRefDescriptionMessage, nil))
 	}
 	return issues
 }

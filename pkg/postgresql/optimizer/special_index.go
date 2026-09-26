@@ -178,8 +178,12 @@ func (r specialIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 				continue
 			}
 			seen[name] = true
-			reason := localize(ctx.Catalog, ctx.Language, specialIndexValidationMessage, nil)
-			issue.Suggestions = append(issue.Suggestions, &analysis.Suggestion{ID: "PG.INDEX." + name, Type: analysis.SuggestionIndex, Summary: issue.Description, Reason: reason, Action: &analysis.Action{Type: analysis.ActionSQL, SQL: ddl, Explanation: reason}})
+			suggestion := localizedSuggestion("PG.INDEX."+name, analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
+				nil, nil, specialIndexValidationMessage, nil)
+			// The summary reuses the issue description text, so it shares the same template ref.
+			suggestion.Summary, suggestion.SummaryRef = issue.Description, issue.DescriptionRef
+			suggestion.Action = localizedAction(analysis.ActionSQL, ddl, ctx.Catalog, ctx.Language, specialIndexValidationMessage, nil)
+			issue.Suggestions = append(issue.Suggestions, suggestion)
 		}
 		// JSON tuple identity avoids collisions from slashes in quoted names.
 		keyBytes, _ := json.Marshal([]string{r.Name(), design.Schema, design.Table, design.Column, design.NullOperator})
@@ -191,7 +195,10 @@ func (r specialIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		if len(issue.Suggestions) == 0 {
-			issue.Suggestions = []*analysis.Suggestion{{ID: r.Name() + ".REVIEW", Type: analysis.SuggestionIndex, Summary: issue.Description, Reason: localize(ctx.Catalog, ctx.Language, specialIndexMissingProofMessage, nil)}}
+			suggestion := localizedSuggestion(r.Name()+".REVIEW", analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
+				nil, nil, specialIndexMissingProofMessage, nil)
+			suggestion.Summary, suggestion.SummaryRef = issue.Description, issue.DescriptionRef
+			issue.Suggestions = []*analysis.Suggestion{suggestion}
 		}
 		issuePositions[key] = len(issues)
 		issues = append(issues, issue)

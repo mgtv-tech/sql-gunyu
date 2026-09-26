@@ -1,0 +1,113 @@
+package optimizer_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+)
+
+// TestAnalyzeStaticIssuesCarryCompleteMessageRefs asserts that every message the
+// rule layer materializes is accompanied by a persisted template reference, so
+// a stored result can be re-rendered without re-running analysis.
+func TestAnalyzeStaticIssuesCarryCompleteMessageRefs(t *testing.T) {
+	agent, err := postgresql.NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+
+	result, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM accounts", analysis.WithLanguage("en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Language != "en" {
+		t.Fatalf("result language=%q", result.Language)
+	}
+	if len(result.Issues) == 0 {
+		t.Fatal("expected at least one issue for SELECT *")
+	}
+	for _, issue := range result.Issues {
+		if issue.Description == "" {
+			t.Fatalf("issue %s has an empty description", issue.Rule)
+		}
+		ref := issue.DescriptionRef
+		if ref == nil {
+			t.Fatalf("issue %s is missing DescriptionRef", issue.Rule)
+		}
+		if ref.ID == "" || ref.Default == "" {
+			t.Fatalf("issue %s ref is incomplete: %#v", issue.Rule, ref)
+		}
+		for _, suggestion := range issue.Suggestions {
+			if suggestion.Summary != "" && suggestion.SummaryRef == nil {
+				t.Fatalf("suggestion %s is missing SummaryRef", suggestion.ID)
+			}
+			if suggestion.Reason != "" && suggestion.ReasonRef == nil {
+				t.Fatalf("suggestion %s is missing ReasonRef", suggestion.ID)
+			}
+			if suggestion.Action != nil && suggestion.Action.Explanation != "" && suggestion.Action.ExplanationRef == nil {
+				t.Fatalf("action of suggestion %s is missing ExplanationRef", suggestion.ID)
+			}
+		}
+	}
+}
+
+// TestPersistedResultRerendersOffline covers the reported requirement end to
+// end: a result produced in English is serialized, restored, and then switched
+// to Chinese through the public agent API without re-running the analysis.
+func TestPersistedResultRerendersOffline(t *testing.T) {
+	agent, err := postgresql.NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+
+	english, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM accounts", analysis.WithLanguage("en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(english.Issues) == 0 {
+		t.Fatal("expected at least one issue for SELECT *")
+	}
+	englishText := english.Issues[0].Description
+	if englishText != "Avoid selecting every column when only a subset is needed." {
+		t.Fatalf("unexpected English description=%q", englishText)
+	}
+
+	payload, err := json.Marshal(english)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	var persisted analysis.AnalyzeResult
+	if err := json.Unmarshal(payload, &persisted); err != nil {
+		t.Fatalf("unmarshal result: %v", err)
+	}
+	if persisted.Issues[0].DescriptionRef == nil {
+		t.Fatalf("DescriptionRef did not survive persistence: %#v", persisted.Issues[0])
+	}
+
+	chinese := agent.RenderResult(&persisted, "zh-CN")
+	if chinese == &persisted {
+		t.Fatal("RenderResult must not return the input pointer")
+	}
+	if chinese.Language != "zh-CN" {
+		t.Fatalf("rendered language=%q", chinese.Language)
+	}
+	if chinese.Issues[0].Description != "仅需要部分列时应避免选择所有列。" {
+		t.Fatalf("re-rendered description=%q", chinese.Issues[0].Description)
+	}
+	// Re-rendering must not disturb the persisted artifact or its own language.
+	if persisted.Issues[0].Description != englishText || persisted.Language != "en" {
+		t.Fatalf("persisted result mutated: description=%q language=%q", persisted.Issues[0].Description, persisted.Language)
+	}
+
+	// A single persisted reference can also be rendered on its own.
+	if got := agent.RenderMessage(persisted.Issues[0].DescriptionRef, "zh-CN"); got != chinese.Issues[0].Description {
+		t.Fatalf("RenderMessage=%q want %q", got, chinese.Issues[0].Description)
+	}
+	if got := agent.RenderMessage(nil, "zh-CN"); got != "" {
+		t.Fatalf("nil ref must render empty, got %q", got)
+	}
+}

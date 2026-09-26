@@ -215,7 +215,7 @@ func enrichPredicateIndexIssue(ctx *AnalyzeContext, fact parser.Condition, issue
 			}
 			issue.Source = analysis.IssueSourceCombined
 			issue.Schema, issue.Table = column.relation.Schema, column.relation.Name
-			issue.Description = localize(ctx.Catalog, ctx.Language, predicateExistingBTreeMessage, map[string]any{"Column": column.column.Name})
+			describe(issue, ctx.Catalog, ctx.Language, predicateExistingBTreeMessage, map[string]any{"Column": column.column.Name})
 			return
 		}
 	}

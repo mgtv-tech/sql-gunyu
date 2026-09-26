@@ -17,18 +17,18 @@ func (nullComparisonRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.NULL_COMPARISON", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "NULL_COMPARISON", Severity: analysis.SeverityCritical, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value,
-			Location:    analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, nullComparisonDescriptionMessage, map[string]any{"Operator": condition.Operator}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.NULL_COMPARISON.REVIEW_SEMANTICS", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, nullComparisonSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, nullComparisonReasonMessage, nil),
-			}},
-		})
+			Location: analysisLocation(condition.Location),
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.NULL_COMPARISON.REVIEW_SEMANTICS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				nullComparisonSummaryMessage, nil, nullComparisonReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, nullComparisonDescriptionMessage, map[string]any{"Operator": condition.Operator}))
 	}
 	return issues
 }
@@ -45,17 +45,17 @@ func (limitWithoutOrderRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LIMIT_WITHOUT_ORDER", Source: analysis.IssueSourceAST, Category: "DETERMINISM",
 			Type: "LIMIT_WITHOUT_ORDER", Severity: analysis.SeverityWarning, Clause: "LIMIT",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
-			Description: localize(ctx.Catalog, ctx.Language, limitWithoutOrderDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.LIMIT_WITHOUT_ORDER.ADD_ORDER", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, limitWithoutOrderSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, limitWithoutOrderReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.LIMIT_WITHOUT_ORDER.ADD_ORDER", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				limitWithoutOrderSummaryMessage, nil, limitWithoutOrderReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, limitWithoutOrderDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -75,19 +75,19 @@ func (rule limitExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LIMIT_EXCEEDS", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "LIMIT_EXCEEDS", Severity: analysis.SeverityWarning, Clause: "LIMIT",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
-			Description: localize(ctx.Catalog, ctx.Language, limitExceedsDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.LIMIT_EXCEEDS.REDUCE_BOUND", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				limitExceedsSummaryMessage, nil, limitExceedsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, limitExceedsDescriptionMessage, map[string]any{
 				"Count": limit.Count, "Maximum": rule.maximumCount,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.LIMIT_EXCEEDS.REDUCE_BOUND", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, limitExceedsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, limitExceedsReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }
@@ -114,19 +114,19 @@ func (rule largeOffsetRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			severity, threshold = analysis.SeverityCritical, rule.criticalThreshold
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_OFFSET", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "LARGE_OFFSET", Severity: severity, Clause: "OFFSET",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
-			Description: localize(ctx.Catalog, ctx.Language, largeOffsetDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.LARGE_OFFSET.KEYSET_PAGINATION", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				largeOffsetSummaryMessage, nil, largeOffsetReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, largeOffsetDescriptionMessage, map[string]any{
 				"Offset": limit.Offset, "Threshold": threshold,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.LARGE_OFFSET.KEYSET_PAGINATION", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, largeOffsetSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, largeOffsetReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }
@@ -144,17 +144,17 @@ func (rowLockingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if lock.WaitPolicy != "" {
 			strength += " " + lock.WaitPolicy
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.ROW_LOCKING", Source: analysis.IssueSourceAST, Category: "CONCURRENCY",
 			Type: "ROW_LOCKING", Severity: analysis.SeverityWarning, Clause: "LOCKING",
 			Schema: schema, Table: table, Location: analysisLocation(ctx.Statement.Location),
-			Description: localize(ctx.Catalog, ctx.Language, rowLockingDescriptionMessage, map[string]any{"Strength": strength}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.ROW_LOCKING.REVIEW_SCOPE", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, rowLockingSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, rowLockingReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.ROW_LOCKING.REVIEW_SCOPE", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				rowLockingSummaryMessage, nil, rowLockingReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, rowLockingDescriptionMessage, map[string]any{"Strength": strength}))
 	}
 	return issues
 }
@@ -172,17 +172,15 @@ func (insertWithoutColumnsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.INSERT_WITHOUT_COLUMNS", Source: analysis.IssueSourceAST, Category: "DML",
 		Type: "INSERT_WITHOUT_COLUMNS", Severity: analysis.SeverityWarning, Clause: "INSERT",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, insertWithoutColumnsDescriptionMessage, nil),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.INSERT_WITHOUT_COLUMNS.EXPLICIT_COLUMNS", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, insertWithoutColumnsSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, insertWithoutColumnsReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.INSERT_WITHOUT_COLUMNS.EXPLICIT_COLUMNS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			insertWithoutColumnsSummaryMessage, nil, insertWithoutColumnsReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, insertWithoutColumnsDescriptionMessage, nil)}
 }
 
 func relationForQueryBlock(statement *parser.Statement, queryBlockID int) (string, string) {

@@ -300,15 +300,14 @@ func (rule partitionKeyNotFilteredRule) Analyze(ctx *AnalyzeContext) []*analysis
 			if len(evidence.keys) == 1 {
 				column = evidence.keys[0]
 			}
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: rule.Name(), Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
 				Type: "PARTITION_KEY_NOT_FILTERED", Severity: analysis.SeverityWarning, Clause: "WHERE",
 				Schema: relation.Schema, Table: relation.Name, Column: column,
 				Location: analysisLocation(evidence.binding.Reference.Location),
-				Description: localize(ctx.Catalog, ctx.Language, message, map[string]any{
-					"Keys": strings.Join(evidence.keys, ", "), "Table": relation.Schema + "." + relation.Name, "Total": evidence.total,
-				}),
-			})
+			}, ctx.Catalog, ctx.Language, message, map[string]any{
+				"Keys": strings.Join(evidence.keys, ", "), "Table": relation.Schema + "." + relation.Name, "Total": evidence.total,
+			}))
 		}
 	})
 	return issues

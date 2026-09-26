@@ -14,15 +14,16 @@ func analyzeAssessment(ctx *AnalyzeContext, kind, category string) []*analysis.I
 			continue
 		}
 		// An unbound, unqualified column must not be attributed to the first table.
-		issue := &analysis.Issue{
+		issue := describe(&analysis.Issue{
 			Rule: "PG." + kind, Source: analysis.IssueSourceAST, Category: category,
 			Type: kind, Severity: analysis.SeverityInfo, Clause: fact.Clause,
 			Schema: fact.Column.Schema.Value, Table: fact.Column.Relation.Value,
 			Column: fact.Column.Column.Value, Location: analysisLocation(fact.Location),
-			Description: localize(ctx.Catalog, ctx.Language, messages[0], map[string]any{"Operator": fact.Operator}),
-			Suggestions: []*analysis.Suggestion{{ID: assessmentSubRules(kind)[0], Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, messages[1], nil), Reason: localize(ctx.Catalog, ctx.Language, messages[2], nil)}},
-		}
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				assessmentSubRules(kind)[0], analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				messages[1], nil, messages[2], nil,
+			)},
+		}, ctx.Catalog, ctx.Language, messages[0], map[string]any{"Operator": fact.Operator})
 		issues = append(issues, issue)
 	}
 	return issues

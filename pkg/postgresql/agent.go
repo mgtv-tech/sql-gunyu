@@ -269,7 +269,7 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 	result := &analysis.AnalyzeResult{
 		Engine: analysis.EnginePostgreSQL, EngineVersion: serverVersion,
 		Profile: runtimePlanProfile(agent, serverVersion), Capabilities: agent.Capabilities(),
-		Status: analysis.AnalysisStatusComplete,
+		Status: analysis.AnalysisStatusComplete, Language: language,
 		Issues: pgoptimizer.NewDefaultRegistry().Analyze(&pgoptimizer.AnalyzeContext{
 			Plan: plan, Language: language, Catalog: agent.catalog,
 		}),
@@ -385,7 +385,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	})
 	warnings := statisticsDiagnostics(statement, bound, relations, agent.catalog, language)
 	candidateGroups := pgoptimizer.GenerateStatementIndexCandidates(statement, bound, relations)
-	issues = attachIndexRecommendations(issues, &warnings, plan, candidateGroups)
+	issues = attachIndexRecommendations(issues, &warnings, plan, candidateGroups, agent.catalog, language)
 	var whatIf *analysis.WhatIfEvaluation
 	if len(candidateGroups) > 0 {
 		whatIf, err = agent.evaluateWhatIf(ctx, sqlText, planningBefore, requestIdentity, plan, relations, candidateGroups)
@@ -397,7 +397,8 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	result := &analysis.AnalyzeResult{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
 		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(), Status: analysis.AnalysisStatusComplete,
-		Issues: issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
+		Language: language,
+		Issues:   issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
 	}
 	for _, relation := range relations {
 		result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
@@ -500,6 +501,7 @@ func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, optio
 		Profile:       agent.VersionProfile(),
 		Capabilities:  agent.Capabilities(),
 		Status:        analysis.AnalysisStatusComplete,
+		Language:      language,
 		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndConfig(statement, language, agent.catalog, pgoptimizer.RegistryConfig{ForbiddenFunctions: agent.options.forbiddenFunctions}),
 	}
 	result.Canonicalize()
@@ -563,7 +565,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 		}
 	}
 	result := &analysis.AnalyzeResult{
-		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete,
+		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
 		Issues: pgoptimizer.AnalyzeCriticalDDL(statement, ddlCatalog, language, messageCatalog),
 	}
 	if metadataDiagnostic != nil {
@@ -648,7 +650,7 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 		}
 	}
 	result := &analysis.AnalyzeResult{
-		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete,
+		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
 		Issues: pgoptimizer.AnalyzeCriticalDDLBatch(batch, ddlCatalog, language, messageCatalog),
 	}
 	if metadataDiagnostic != nil {
@@ -686,6 +688,30 @@ func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) s
 	return "en"
 }
 
+// RenderResult re-renders every message-backed field of a previously produced
+// result in the requested language without re-running parsing, metadata
+// collection, or EXPLAIN. It renders from the persisted MessageRef values and
+// therefore works on a result restored from storage. The input result is not
+// mutated; a shallow copy with re-rendered text is returned.
+func (agent *AnalysisAgent) RenderResult(result *analysis.AnalyzeResult, lang string) *analysis.AnalyzeResult {
+	var catalog *sqli18n.Catalog
+	if agent != nil {
+		catalog = agent.catalog
+	}
+	return pgoptimizer.RenderResult(result, catalog, lang)
+}
+
+// RenderMessage re-renders one persisted message reference in the requested
+// language, falling back to the persisted default text when the template is
+// unknown or has no translation for that language.
+func (agent *AnalysisAgent) RenderMessage(ref *analysis.MessageRef, lang string) string {
+	var catalog *sqli18n.Catalog
+	if agent != nil {
+		catalog = agent.catalog
+	}
+	return pgoptimizer.RenderMessage(catalog, lang, ref)
+}
+
 func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
 	if statement == nil {
 		return nil
@@ -703,7 +729,7 @@ func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
 	return requests
 }
 
-func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.Diagnostic, plan *pgexplain.NativePlan, groups []pgoptimizer.RelationCandidates) []*analysis.Issue {
+func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.Diagnostic, plan *pgexplain.NativePlan, groups []pgoptimizer.RelationCandidates, catalog *sqli18n.Catalog, language string) []*analysis.Issue {
 	sequential := make(map[string]struct{})
 	var visit func(*pgexplain.PlanNode)
 	visit = func(node *pgexplain.PlanNode) {
@@ -735,16 +761,16 @@ func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.D
 			}
 		}
 		if target == nil {
-			target = &analysis.Issue{
+			target = pgoptimizer.DescribeIndexRecommendationIssue(&analysis.Issue{
 				Rule: "PG.INDEX_RECOMMENDATION", Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
 				Type: "INDEX_RECOMMENDATION", Severity: analysis.SeverityInfo, Clause: "WHERE",
 				Schema: group.Relation.Schema, Table: group.Relation.Name,
-				Description: "A structured PostgreSQL index candidate matches the query shape and current sequential access.",
-			}
+			}, catalog, language)
 			issues = append(issues, target)
 		}
 		for _, candidate := range group.Candidates {
 			if candidate.Suggestion != nil {
+				candidate.SuggestionLanguage(catalog, language)
 				target.Suggestions = append(target.Suggestions, candidate.Suggestion)
 			}
 			if !candidate.Safe {

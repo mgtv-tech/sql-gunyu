@@ -20,17 +20,17 @@ func (crossJoinRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, join.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.CROSS_JOIN", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "CROSS_JOIN", Severity: analysis.SeverityWarning, Clause: "JOIN",
 			Schema: schema, Table: table, Location: analysisLocation(join.Location),
-			Description: localize(ctx.Catalog, ctx.Language, crossJoinDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.CROSS_JOIN.REVIEW_PRODUCT", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, crossJoinSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, crossJoinReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.CROSS_JOIN.REVIEW_PRODUCT", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				crossJoinSummaryMessage, nil, crossJoinReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, crossJoinDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -47,17 +47,17 @@ func (unqualifiedJoinColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 	for _, join := range ctx.Statement.JoinClauses {
 		for _, column := range join.UnqualifiedColumns {
 			schema, table := relationForQueryBlock(ctx.Statement, join.QueryBlockID)
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.UNQUALIFIED_JOIN_COLUMN", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 				Type: "UNQUALIFIED_JOIN_COLUMN", Severity: analysis.SeverityWarning, Clause: "JOIN_ON",
 				Schema: schema, Table: table, Column: column.Column.Value, Location: analysisLocation(column.Location),
-				Description: localize(ctx.Catalog, ctx.Language, unqualifiedJoinColumnDescriptionMessage, map[string]any{"Column": column.Column.Value}),
-				Suggestions: []*analysis.Suggestion{{
-					ID: "PG.UNQUALIFIED_JOIN_COLUMN.QUALIFY_COLUMN", Type: analysis.SuggestionRewrite,
-					Summary: localize(ctx.Catalog, ctx.Language, unqualifiedJoinColumnSummaryMessage, nil),
-					Reason:  localize(ctx.Catalog, ctx.Language, unqualifiedJoinColumnReasonMessage, nil),
-				}},
-			})
+
+				Suggestions: []*analysis.Suggestion{localizedSuggestion(
+					"PG.UNQUALIFIED_JOIN_COLUMN.QUALIFY_COLUMN", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+					unqualifiedJoinColumnSummaryMessage, nil, unqualifiedJoinColumnReasonMessage, nil,
+				)},
+			},
+				ctx.Catalog, ctx.Language, unqualifiedJoinColumnDescriptionMessage, map[string]any{"Column": column.Column.Value}))
 		}
 	}
 	return issues
@@ -97,17 +97,17 @@ func (groupByDifferentRelationsRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 		}
 		sort.Strings(relations)
 		schema, table := relationForQueryBlock(ctx.Statement, blockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.GROUP_BY_DIFFERENT_RELATIONS", Source: analysis.IssueSourceAST, Category: "SORT_GROUP",
 			Type: "GROUP_BY_DIFFERENT_RELATIONS", Severity: analysis.SeverityWarning, Clause: "GROUP_BY",
 			Schema: schema, Table: table, Location: analysisLocation(byBlock[blockID][0].Location),
-			Description: localize(ctx.Catalog, ctx.Language, groupByDifferentRelationsDescriptionMessage, map[string]any{"Relations": strings.Join(relations, ", ")}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.GROUP_BY_DIFFERENT_RELATIONS.REVIEW_PLAN", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, groupByDifferentRelationsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, groupByDifferentRelationsReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.GROUP_BY_DIFFERENT_RELATIONS.REVIEW_PLAN", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				groupByDifferentRelationsSummaryMessage, nil, groupByDifferentRelationsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, groupByDifferentRelationsDescriptionMessage, map[string]any{"Relations": strings.Join(relations, ", ")}))
 	}
 	return issues
 }
@@ -124,17 +124,17 @@ func (orderByConstantRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.ORDER_BY_CONSTANT", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 			Type: "ORDER_BY_CONSTANT", Severity: analysis.SeverityWarning, Clause: "ORDER_BY",
 			Schema: schema, Table: table, Location: analysisLocation(term.Location),
-			Description: localize(ctx.Catalog, ctx.Language, orderByConstantDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.ORDER_BY_CONSTANT.REVIEW_TERM", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, orderByConstantSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, orderByConstantReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.ORDER_BY_CONSTANT.REVIEW_TERM", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				orderByConstantSummaryMessage, nil, orderByConstantReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, orderByConstantDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -167,17 +167,17 @@ func (mixedOrderDirectionsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, blockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.MIXED_ORDER_DIRECTIONS", Source: analysis.IssueSourceAST, Category: "SORT_GROUP",
 			Type: "MIXED_ORDER_DIRECTIONS", Severity: analysis.SeverityInfo, Clause: "ORDER_BY",
 			Schema: schema, Table: table, Location: analysisLocation(byBlock[blockID][0].Location),
-			Description: localize(ctx.Catalog, ctx.Language, mixedOrderDirectionsDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.MIXED_ORDER_DIRECTIONS.REVIEW_ORDER", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, mixedOrderDirectionsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, mixedOrderDirectionsReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.MIXED_ORDER_DIRECTIONS.REVIEW_ORDER", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				mixedOrderDirectionsSummaryMessage, nil, mixedOrderDirectionsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, mixedOrderDirectionsDescriptionMessage, nil))
 	}
 	return issues
 }

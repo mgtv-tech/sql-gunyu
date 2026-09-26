@@ -48,16 +48,14 @@ func catalogWarningIssue(ctx *AnalyzeContext, name, category, clause, schema, ta
 	if _, ok := identifierWarningMessages[strings.TrimPrefix(name, "PG.")]; ok {
 		messages = identifierWarningMessages[strings.TrimPrefix(name, "PG.")]
 	}
-	issue := &analysis.Issue{
+	issue := describe(&analysis.Issue{
 		Rule: name, Source: source, Category: category, Type: strings.TrimPrefix(name, "PG."),
 		Severity: analysis.SeverityWarning, Clause: clause, Schema: schema, Table: table, Column: column,
-		Description: localize(ctx.Catalog, ctx.Language, messages[0], data),
-		Suggestions: []*analysis.Suggestion{{
-			ID: name + ".REVIEW", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, messages[1], data),
-			Reason:  localize(ctx.Catalog, ctx.Language, messages[2], data),
-		}},
-	}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			name+".REVIEW", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			messages[1], data, messages[2], data,
+		)},
+	}, ctx.Catalog, ctx.Language, messages[0], data)
 	if location.EndOffset > location.StartOffset {
 		issue.Location = analysisLocation(location)
 	}

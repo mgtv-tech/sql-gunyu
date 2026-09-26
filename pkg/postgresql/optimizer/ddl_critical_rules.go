@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
@@ -40,11 +42,10 @@ func AnalyzeCriticalDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog
 	issues = append(issues, analyzeWarningDDL(statement, catalog, language, messages)...)
 	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
 	for _, issue := range issues {
-		issue.Suggestions = []*analysis.Suggestion{{
-			ID: issue.Rule + ".REVIEW", Type: analysis.SuggestionConfiguration,
-			Summary: localize(messages, language, criticalDDLReviewSummaryMessage, nil),
-			Reason:  localize(messages, language, criticalDDLReviewReasonMessage, nil),
-		}}
+		issue.Suggestions = []*analysis.Suggestion{localizedSuggestion(
+			issue.Rule+".REVIEW", analysis.SuggestionConfiguration, messages, language,
+			criticalDDLReviewSummaryMessage, nil, criticalDDLReviewReasonMessage, nil,
+		)}
 	}
 	return issues
 }
@@ -61,9 +62,9 @@ func analyzeTruncateDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog
 			catalogDetail = localize(messages, language, ddlTruncateCatalogMessage, map[string]any{"Rows": fmt.Sprintf("%.0f", relation.Tuples)})
 		}
 		issues = append(issues, ddlIssue("PG.TRUNCATE_STATEMENT", source, "TRUNCATE", schema, table, "", reference.Location,
-			localize(messages, language, truncateStatementDescriptionMessage, map[string]any{
+			messages, language, truncateStatementDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Cascade": ddlCascade(statement.Cascade, messages, language), "Catalog": catalogDetail,
-			})))
+			}))
 	}
 	return issues
 }
@@ -80,10 +81,10 @@ func analyzeDropTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalo
 			detail = dependencyDetail(messages, language, relation.Dependencies, relation.DependentObjects)
 		}
 		issues = append(issues, ddlIssue("PG.DROP_TABLE", source, "DROP TABLE", schema, table, "", reference.Location,
-			localize(messages, language, dropTableDescriptionMessage, map[string]any{
+			messages, language, dropTableDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "IfExists": ddlIfExists(statement.MissingOK, messages, language),
 				"Cascade": ddlCascade(statement.Cascade, messages, language), "Catalog": detail,
-			})))
+			}))
 	}
 	return issues
 }
@@ -96,9 +97,9 @@ func analyzeDropDatabaseDDL(statement *parser.DDLStatement, language string, mes
 			location = statement.ObjectLocations[index]
 		}
 		issues = append(issues, ddlIssue("PG.DROP_DATABASE", analysis.IssueSourceAST, "DROP DATABASE", "", object.Value, "", location,
-			localize(messages, language, dropDatabaseDescriptionMessage, map[string]any{
+			messages, language, dropDatabaseDescriptionMessage, map[string]any{
 				"Database": displayIdentifier(object), "IfExists": ddlIfExists(statement.MissingOK, messages, language),
-			})))
+			}))
 	}
 	return issues
 }
@@ -124,10 +125,10 @@ func analyzeAlterTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatal
 				detail = dependencyDetail(messages, language, column.Dependencies, column.DependentObjects)
 			}
 			issues = append(issues, ddlIssue("PG.DROP_COLUMN", source, "ALTER TABLE", schema, table, command.Column.Value, command.Location,
-				localize(messages, language, dropColumnDescriptionMessage, map[string]any{
+				messages, language, dropColumnDescriptionMessage, map[string]any{
 					"Table": ddlRelationDisplay(reference, relation), "Column": displayIdentifier(command.Column),
 					"Cascade": ddlCascade(command.Cascade, messages, language), "Catalog": detail,
-				})))
+				}))
 		case parser.DDLAlterColumnType:
 			issues = append(issues, analyzeAlterColumnType(command, reference, relation, catalog, language, messages))
 		case parser.DDLDropConstraint:
@@ -173,10 +174,10 @@ func analyzeAlterColumnType(command parser.DDLCommand, reference parser.Relation
 		using = localize(messages, language, ddlUsingMessage, nil)
 	}
 	return ddlIssue("PG.ALTER_COLUMN_TYPE", source, "ALTER TABLE", schema, table, command.Column.Value, command.Location,
-		localize(messages, language, alterColumnTypeDescriptionMessage, map[string]any{
+		messages, language, alterColumnTypeDescriptionMessage, map[string]any{
 			"Table": ddlRelationDisplay(reference, relation), "Column": displayIdentifier(command.Column), "OldType": oldType,
 			"NewType": command.NewType, "Typmod": typmod, "Using": using, "Coercion": coercion,
-		}))
+		})
 }
 
 func analyzeDropConstraint(command parser.DDLCommand, reference parser.RelationRef, relation *pgdb.DDLRelation, language string, messages *sqli18n.Catalog) *analysis.Issue {
@@ -212,10 +213,10 @@ func analyzeDropConstraint(command parser.DDLCommand, reference parser.RelationR
 		kind = localize(messages, language, ddlConstraintNamedMessage, map[string]any{"Kind": kind, "Name": displayIdentifier(command.Constraint)})
 	}
 	return ddlIssue("PG.DROP_CONSTRAINT", source, "ALTER TABLE", schema, table, column, command.Location,
-		localize(messages, language, dropConstraintDescriptionMessage, map[string]any{
+		messages, language, dropConstraintDescriptionMessage, map[string]any{
 			"ConstraintKind": kind, "Table": ddlRelationDisplay(reference, relation), "Backing": backing,
 			"Cascade": ddlCascade(command.Cascade, messages, language), "Catalog": detail,
-		}))
+		})
 }
 
 // CriticalDDLUnsupportedDescription localizes the explicit degradation for an
@@ -332,10 +333,11 @@ func displayIdentifier(identifier parser.Identifier) string {
 	return identifier.Value
 }
 
-func ddlIssue(rule string, source analysis.IssueSource, clause, schema, table, column string, location parser.Location, description string) *analysis.Issue {
-	return &analysis.Issue{
+func ddlIssue(rule string, source analysis.IssueSource, clause, schema, table, column string, location parser.Location,
+	messages *sqli18n.Catalog, language string, description *goi18n.Message, data map[string]any) *analysis.Issue {
+	return describe(&analysis.Issue{
 		Rule: rule, Source: source, Category: "SAFETY", Type: strings.TrimPrefix(rule, "PG."),
 		Severity: analysis.SeverityCritical, Clause: clause, Schema: schema, Table: table, Column: column,
-		Location: analysisLocation(location), Description: description,
-	}
+		Location: analysisLocation(location),
+	}, messages, language, description, data)
 }

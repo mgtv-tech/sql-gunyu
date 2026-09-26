@@ -27,18 +27,18 @@ func (invalidIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			if index.Valid {
 				continue
 			}
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.INVALID_INDEX", Source: analysis.IssueSourceCombined, Category: "SAFETY",
 				Type: "INVALID_INDEX", Severity: analysis.SeverityCritical, Clause: "INDEX",
 				Schema: relation.Schema, Table: relation.Name, Column: index.Name,
-				Location:    analysisLocation(location),
-				Description: localize(ctx.Catalog, ctx.Language, invalidIndexDescriptionMessage, map[string]any{"Index": quotePGIdentifier(index.Name), "Table": quotePGIdentifier(relation.Name)}),
-				Suggestions: []*analysis.Suggestion{{
-					ID: "PG.INVALID_INDEX.REVIEW", Type: analysis.SuggestionConfiguration,
-					Summary: localize(ctx.Catalog, ctx.Language, invalidIndexSummaryMessage, nil),
-					Reason:  localize(ctx.Catalog, ctx.Language, invalidIndexReasonMessage, nil),
-				}},
-			})
+				Location: analysisLocation(location),
+
+				Suggestions: []*analysis.Suggestion{localizedSuggestion(
+					"PG.INVALID_INDEX.REVIEW", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+					invalidIndexSummaryMessage, nil, invalidIndexReasonMessage, nil,
+				)},
+			},
+				ctx.Catalog, ctx.Language, invalidIndexDescriptionMessage, map[string]any{"Index": quotePGIdentifier(index.Name), "Table": quotePGIdentifier(relation.Name)}))
 		}
 	}
 	return issues

@@ -212,6 +212,17 @@ type Action struct {
 	Type        ActionType `json:"type"`
 	SQL         string     `json:"sql,omitempty"`
 	Explanation string     `json:"explanation,omitempty"`
+	// ExplanationRef identifies the message template that produced Explanation.
+	ExplanationRef *MessageRef `json:"explanation_ref,omitempty"`
+}
+
+// MessageRef identifies one sql-gunyu-owned message template and its
+// language-neutral template arguments. Default is persisted so artifacts can
+// still render a useful fallback after catalog or version changes.
+type MessageRef struct {
+	ID      string         `json:"id"`
+	Args    map[string]any `json:"args,omitempty"`
+	Default string         `json:"default,omitempty"`
 }
 
 // SuggestionType identifies a recommendation family.
@@ -240,23 +251,29 @@ type Suggestion struct {
 	Reason  string         `json:"reason,omitempty"`
 	Target  *RelationRef   `json:"target,omitempty"`
 	Action  *Action        `json:"action,omitempty"`
+	// SummaryRef identifies the message template that produced Summary.
+	SummaryRef *MessageRef `json:"summary_ref,omitempty"`
+	// ReasonRef identifies the message template that produced Reason.
+	ReasonRef *MessageRef `json:"reason_ref,omitempty"`
 }
 
 // Issue is an engine-neutral diagnostic summary. Rule evidence and triggering
 // logic remain engine-specific.
 type Issue struct {
-	Rule        string        `json:"rule"`
-	Source      IssueSource   `json:"source"`
-	Category    string        `json:"category"`
-	Type        string        `json:"type"`
-	Severity    Severity      `json:"severity"`
-	Clause      string        `json:"clause,omitempty"`
-	Schema      string        `json:"schema,omitempty"`
-	Table       string        `json:"table,omitempty"`
-	Column      string        `json:"column,omitempty"`
-	Location    *Location     `json:"location,omitempty"`
-	Description string        `json:"description"`
-	Suggestions []*Suggestion `json:"suggestions,omitempty"`
+	Rule        string      `json:"rule"`
+	Source      IssueSource `json:"source"`
+	Category    string      `json:"category"`
+	Type        string      `json:"type"`
+	Severity    Severity    `json:"severity"`
+	Clause      string      `json:"clause,omitempty"`
+	Schema      string      `json:"schema,omitempty"`
+	Table       string      `json:"table,omitempty"`
+	Column      string      `json:"column,omitempty"`
+	Location    *Location   `json:"location,omitempty"`
+	Description string      `json:"description"`
+	// DescriptionRef identifies the message template that produced Description.
+	DescriptionRef *MessageRef   `json:"description_ref,omitempty"`
+	Suggestions    []*Suggestion `json:"suggestions,omitempty"`
 }
 
 // NativeRelationAccess summarizes access to one relation in a native plan.
@@ -382,9 +399,11 @@ type WhatIfEvaluation struct {
 
 // AnalyzeResult is the stable public summary returned by Agent analysis.
 type AnalyzeResult struct {
-	SQL            string                `json:"sql"`
-	Engine         Engine                `json:"engine"`
-	EngineVersion  string                `json:"engine_version,omitempty"`
+	SQL           string `json:"sql"`
+	Engine        Engine `json:"engine"`
+	EngineVersion string `json:"engine_version,omitempty"`
+	// Language records the language used to materialize the message text.
+	Language       string                `json:"language,omitempty"`
 	Database       string                `json:"database,omitempty"`
 	Profile        VersionProfile        `json:"profile"`
 	Capabilities   []CapabilityStatus    `json:"capabilities,omitempty"`

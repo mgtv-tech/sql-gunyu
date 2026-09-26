@@ -29,19 +29,17 @@ func (rule subqueryCountExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 	if count <= rule.maximumCount {
 		return nil
 	}
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.SUBQUERY_COUNT_EXCEEDS", Source: analysis.IssueSourceAST, Category: "COMPLEXITY",
 		Type: "SUBQUERY_COUNT_EXCEEDS", Severity: analysis.SeverityWarning, Clause: "STATEMENT",
 		Location: analysisLocation(ctx.Statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, subqueryCountDescriptionMessage, map[string]any{
-			"Count": count, "Maximum": rule.maximumCount,
-		}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.SUBQUERY_COUNT_EXCEEDS.REVIEW_STRUCTURE", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, subqueryCountSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, subqueryCountReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.SUBQUERY_COUNT_EXCEEDS.REVIEW_STRUCTURE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			subqueryCountSummaryMessage, nil, subqueryCountReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, subqueryCountDescriptionMessage, map[string]any{
+		"Count": count, "Maximum": rule.maximumCount,
+	})}
 }
 
 type subqueryDepthExceedsRule struct{ maximumDepth int }
@@ -69,19 +67,17 @@ func (rule subqueryDepthExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 	if maximum <= rule.maximumDepth {
 		return nil
 	}
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.SUBQUERY_DEPTH_EXCEEDS", Source: analysis.IssueSourceAST, Category: "COMPLEXITY",
 		Type: "SUBQUERY_DEPTH_EXCEEDS", Severity: analysis.SeverityWarning, Clause: "SUBQUERY",
 		Location: analysisLocation(ctx.Statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, subqueryDepthDescriptionMessage, map[string]any{
-			"Depth": maximum, "Maximum": rule.maximumDepth,
-		}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.SUBQUERY_DEPTH_EXCEEDS.REVIEW_NESTING", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, subqueryDepthSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, subqueryDepthReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.SUBQUERY_DEPTH_EXCEEDS.REVIEW_NESTING", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			subqueryDepthSummaryMessage, nil, subqueryDepthReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, subqueryDepthDescriptionMessage, map[string]any{
+		"Depth": maximum, "Maximum": rule.maximumDepth,
+	})}
 }
 
 func auditedSubqueryOrigin(origin parser.QueryBlockOrigin) bool {
@@ -129,17 +125,17 @@ func (scalarSubqueryPredicateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issu
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, condition.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SCALAR_SUBQUERY_PREDICATE", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "SCALAR_SUBQUERY_PREDICATE", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, scalarSubqueryDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.SCALAR_SUBQUERY_PREDICATE.REVIEW_PLAN", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, scalarSubquerySummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, scalarSubqueryReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.SCALAR_SUBQUERY_PREDICATE.REVIEW_PLAN", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				scalarSubquerySummaryMessage, nil, scalarSubqueryReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, scalarSubqueryDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -161,17 +157,17 @@ func (notInSubqueryNullSemanticsRule) Analyze(ctx *AnalyzeContext) []*analysis.I
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.NOT_IN_SUBQUERY_NULL_SEMANTICS", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "NOT_IN_SUBQUERY_NULL_SEMANTICS", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, notInSubqueryDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.NOT_IN_SUBQUERY_NULL_SEMANTICS.VERIFY_NULLABILITY", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, notInSubquerySummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, notInSubqueryReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.NOT_IN_SUBQUERY_NULL_SEMANTICS.VERIFY_NULLABILITY", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				notInSubquerySummaryMessage, nil, notInSubqueryReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, notInSubqueryDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -196,19 +192,19 @@ func (rule tooManyRelationsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			continue
 		}
 		first := relations[0]
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.TOO_MANY_RELATIONS", Source: analysis.IssueSourceAST, Category: "COMPLEXITY",
 			Type: "TOO_MANY_RELATIONS", Severity: analysis.SeverityWarning, Clause: "FROM",
 			Schema: first.Schema.Value, Table: first.Name.Value, Location: analysisLocation(first.Location),
-			Description: localize(ctx.Catalog, ctx.Language, tooManyRelationsDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.TOO_MANY_RELATIONS.REVIEW_JOIN_GRAPH", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				tooManyRelationsSummaryMessage, nil, tooManyRelationsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, tooManyRelationsDescriptionMessage, map[string]any{
 				"Count": len(relations), "Maximum": rule.maximumRelations,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.TOO_MANY_RELATIONS.REVIEW_JOIN_GRAPH", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, tooManyRelationsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, tooManyRelationsReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }
@@ -234,17 +230,17 @@ func (repeatedRelationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 				seen[key] = struct{}{}
 				continue
 			}
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.REPEATED_RELATION", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 				Type: "REPEATED_RELATION", Severity: analysis.SeverityInfo, Clause: "FROM",
 				Schema: relation.Schema.Value, Table: relation.Name.Value, Location: analysisLocation(relation.Location),
-				Description: localize(ctx.Catalog, ctx.Language, repeatedRelationDescriptionMessage, map[string]any{"Table": relation.Name.Value}),
-				Suggestions: []*analysis.Suggestion{{
-					ID: "PG.REPEATED_RELATION.REVIEW_SELF_JOIN", Type: analysis.SuggestionRewrite,
-					Summary: localize(ctx.Catalog, ctx.Language, repeatedRelationSummaryMessage, nil),
-					Reason:  localize(ctx.Catalog, ctx.Language, repeatedRelationReasonMessage, nil),
-				}},
-			})
+
+				Suggestions: []*analysis.Suggestion{localizedSuggestion(
+					"PG.REPEATED_RELATION.REVIEW_SELF_JOIN", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+					repeatedRelationSummaryMessage, nil, repeatedRelationReasonMessage, nil,
+				)},
+			},
+				ctx.Catalog, ctx.Language, repeatedRelationDescriptionMessage, map[string]any{"Table": relation.Name.Value}))
 		}
 	}
 	return issues
@@ -266,17 +262,15 @@ func (multiRelationDMLRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.MULTI_RELATION_DML", Source: analysis.IssueSourceAST, Category: "DML",
 		Type: "MULTI_RELATION_DML", Severity: analysis.SeverityWarning, Clause: "DML_FROM",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, multiRelationDMLDescriptionMessage, map[string]any{"Kind": string(statement.Kind)}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.MULTI_RELATION_DML.REVIEW_SCOPE", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, multiRelationDMLSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, multiRelationDMLReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.MULTI_RELATION_DML.REVIEW_SCOPE", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			multiRelationDMLSummaryMessage, nil, multiRelationDMLReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, multiRelationDMLDescriptionMessage, map[string]any{"Kind": string(statement.Kind)})}
 }
 
 func relationsByQueryBlock(relations []parser.RelationRef) map[int][]parser.RelationRef {

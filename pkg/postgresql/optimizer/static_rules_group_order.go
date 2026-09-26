@@ -19,19 +19,17 @@ func (rule sqlTooLongRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if rule.maximumBytes <= 0 || len(ctx.Statement.SQL) <= rule.maximumBytes {
 		return nil
 	}
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.SQL_TOO_LONG", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 		Type: "SQL_TOO_LONG", Severity: analysis.SeverityWarning, Clause: "STATEMENT",
 		Location: analysisLocation(ctx.Statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, sqlTooLongDescriptionMessage, map[string]any{
-			"Length": len(ctx.Statement.SQL), "Maximum": rule.maximumBytes,
-		}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.SQL_TOO_LONG.REVIEW_GENERATION", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, sqlTooLongSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, sqlTooLongReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.SQL_TOO_LONG.REVIEW_GENERATION", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			sqlTooLongSummaryMessage, nil, sqlTooLongReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, sqlTooLongDescriptionMessage, map[string]any{
+		"Length": len(ctx.Statement.SQL), "Maximum": rule.maximumBytes,
+	})}
 }
 
 type groupByTooManyRule struct {
@@ -96,19 +94,19 @@ func tooManyClauseIssues(
 			threshold = warningThreshold
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, blockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: ruleName, Source: analysis.IssueSourceAST, Category: "SORT_GROUP",
 			Type: issueType, Severity: severity, Clause: blockTerms[0].Clause,
 			Schema: schema, Table: table, Location: analysisLocation(blockTerms[0].Location),
-			Description: localize(ctx.Catalog, ctx.Language, descriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				suggestionID, analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				summaryMessage, nil, reasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, descriptionMessage, map[string]any{
 				"Count": len(blockTerms), "Threshold": threshold,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: suggestionID, Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, summaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, reasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }
@@ -158,17 +156,17 @@ func expressionClauseIssues(
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: ruleName, Source: analysis.IssueSourceAST, Category: "SORT_GROUP",
 			Type: issueType, Severity: analysis.SeverityWarning, Clause: term.Clause,
 			Schema: schema, Table: table, Column: term.Column.Column.Value, Location: analysisLocation(term.Location),
-			Description: localize(ctx.Catalog, ctx.Language, descriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: suggestionID, Type: analysis.SuggestionIndex,
-				Summary: localize(ctx.Catalog, ctx.Language, summaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, reasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				suggestionID, analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
+				summaryMessage, nil, reasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, descriptionMessage, nil))
 	}
 	return issues
 }
@@ -185,17 +183,17 @@ func (orderByRandomRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.ORDER_BY_RANDOM", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "ORDER_BY_RANDOM", Severity: analysis.SeverityWarning, Clause: "ORDER_BY",
 			Schema: schema, Table: table, Location: analysisLocation(term.Location),
-			Description: localize(ctx.Catalog, ctx.Language, orderByRandomDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.ORDER_BY_RANDOM.REVIEW_SAMPLING", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, orderByRandomSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, orderByRandomReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.ORDER_BY_RANDOM.REVIEW_SAMPLING", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				orderByRandomSummaryMessage, nil, orderByRandomReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, orderByRandomDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -214,17 +212,17 @@ func (groupByConstantOrOrdinalRule) Analyze(ctx *AnalyzeContext) []*analysis.Iss
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.GROUP_BY_CONSTANT_OR_ORDINAL", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 			Type: "GROUP_BY_CONSTANT_OR_ORDINAL", Severity: analysis.SeverityWarning, Clause: "GROUP_BY",
 			Schema: schema, Table: table, Location: analysisLocation(term.Location),
-			Description: localize(ctx.Catalog, ctx.Language, groupByConstantDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.GROUP_BY_CONSTANT_OR_ORDINAL.EXPLICIT_EXPRESSION", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, groupByConstantSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, groupByConstantReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.GROUP_BY_CONSTANT_OR_ORDINAL.EXPLICIT_EXPRESSION", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				groupByConstantSummaryMessage, nil, groupByConstantReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, groupByConstantDescriptionMessage, nil))
 	}
 	return issues
 }

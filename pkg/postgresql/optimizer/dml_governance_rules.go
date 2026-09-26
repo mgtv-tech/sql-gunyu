@@ -38,20 +38,20 @@ func (rule dmlAffectedRowsExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.
 		if !ok || rows <= rule.maximumRows {
 			continue
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.DML_AFFECTED_ROWS_EXCEEDS", Source: analysis.IssueSourceCombined,
 			Category: "SAFETY", Type: "DML_AFFECTED_ROWS_EXCEEDS", Severity: analysis.SeverityCritical,
 			Clause: scope.operation, Schema: target.Schema, Table: target.Name,
 			Location: analysisLocation(binding.Reference.Location),
-			Description: localize(ctx.Catalog, ctx.Language, dmlAffectedRowsExceedsDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.DML_AFFECTED_ROWS_EXCEEDS.REVIEW_TARGET_SCOPE", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				dmlAffectedRowsExceedsSummaryMessage, nil, dmlAffectedRowsExceedsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, dmlAffectedRowsExceedsDescriptionMessage, map[string]any{
 				"Operation": scope.operation, "Rows": rows, "Maximum": rule.maximumRows,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.DML_AFFECTED_ROWS_EXCEEDS.REVIEW_TARGET_SCOPE", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, dmlAffectedRowsExceedsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, dmlAffectedRowsExceedsReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }

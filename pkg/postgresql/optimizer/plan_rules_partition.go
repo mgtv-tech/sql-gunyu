@@ -47,12 +47,11 @@ func (rule partitionPruningIneffectiveRule) Analyze(ctx *AnalyzeContext) []*anal
 			if precisePartitionKeyNotFilteredMatch(ctx, relation, node) {
 				continue
 			}
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: rule.Name(), Source: analysis.IssueSourceCombined,
 				Category: "PERFORMANCE", Type: "PARTITION_PRUNING_INEFFECTIVE",
 				Severity: analysis.SeverityWarning, Clause: "PLAN", Schema: relation.Schema, Table: relation.Name,
-				Description: localize(ctx.Catalog, ctx.Language, partitionPruningIneffectiveDescriptionMessage, map[string]any{"Scanned": scanned, "Total": len(leaves)}),
-			})
+			}, ctx.Catalog, ctx.Language, partitionPruningIneffectiveDescriptionMessage, map[string]any{"Scanned": scanned, "Total": len(leaves)}))
 		}
 	})
 	return issues

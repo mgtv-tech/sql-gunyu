@@ -19,17 +19,17 @@ func (notInListContainsNullRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.NOT_IN_LIST_CONTAINS_NULL", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "NOT_IN_LIST_CONTAINS_NULL", Severity: analysis.SeverityCritical, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, notInListNullDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.NOT_IN_LIST_CONTAINS_NULL.REVIEW_SEMANTICS", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, notInListNullSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, notInListNullReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.NOT_IN_LIST_CONTAINS_NULL.REVIEW_SEMANTICS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				notInListNullSummaryMessage, nil, notInListNullReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, notInListNullDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -57,19 +57,17 @@ func (insertValueCountMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Iss
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.INSERT_VALUE_COUNT_MISMATCH", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 		Type: "INSERT_VALUE_COUNT_MISMATCH", Severity: analysis.SeverityCritical, Clause: "VALUES",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, insertValueCountDescriptionMessage, map[string]any{
-			"Columns": statement.InsertTargetColumnCount, "Values": actual,
-		}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.INSERT_VALUE_COUNT_MISMATCH.CORRECT_ROW_WIDTH", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, insertValueCountSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, insertValueCountReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.INSERT_VALUE_COUNT_MISMATCH.CORRECT_ROW_WIDTH", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			insertValueCountSummaryMessage, nil, insertValueCountReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, insertValueCountDescriptionMessage, map[string]any{
+		"Columns": statement.InsertTargetColumnCount, "Values": actual,
+	})}
 }
 
 type insertTooManyRowsRule struct{ maximumRows int }
@@ -86,19 +84,17 @@ func (rule insertTooManyRowsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.INSERT_TOO_MANY_ROWS", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 		Type: "INSERT_TOO_MANY_ROWS", Severity: analysis.SeverityWarning, Clause: "VALUES",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, insertTooManyRowsDescriptionMessage, map[string]any{
-			"Rows": count, "Maximum": rule.maximumRows,
-		}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.INSERT_TOO_MANY_ROWS.REVIEW_BATCH", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, insertTooManyRowsSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, insertTooManyRowsReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.INSERT_TOO_MANY_ROWS.REVIEW_BATCH", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			insertTooManyRowsSummaryMessage, nil, insertTooManyRowsReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, insertTooManyRowsDescriptionMessage, map[string]any{
+		"Rows": count, "Maximum": rule.maximumRows,
+	})}
 }
 
 type onConflictUpdateRule struct{}
@@ -114,17 +110,15 @@ func (onConflictUpdateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.ON_CONFLICT_UPDATE", Source: analysis.IssueSourceAST, Category: "CONCURRENCY",
 		Type: "ON_CONFLICT_UPDATE", Severity: analysis.SeverityWarning, Clause: "ON_CONFLICT",
 		Schema: schema, Table: table, Location: analysisLocation(statement.OnConflictLocation),
-		Description: localize(ctx.Catalog, ctx.Language, onConflictUpdateDescriptionMessage, nil),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.ON_CONFLICT_UPDATE.REVIEW_CONCURRENCY", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, onConflictUpdateSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, onConflictUpdateReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.ON_CONFLICT_UPDATE.REVIEW_CONCURRENCY", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			onConflictUpdateSummaryMessage, nil, onConflictUpdateReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, onConflictUpdateDescriptionMessage, nil)}
 }
 
 type mergeStatementRule struct{}
@@ -138,17 +132,15 @@ func (mergeStatementRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.MERGE_STATEMENT", Source: analysis.IssueSourceAST, Category: "DML",
 		Type: "MERGE_STATEMENT", Severity: analysis.SeverityWarning, Clause: "MERGE",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, mergeStatementDescriptionMessage, nil),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.MERGE_STATEMENT.REVIEW_ACTIONS", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, mergeStatementSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, mergeStatementReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.MERGE_STATEMENT.REVIEW_ACTIONS", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			mergeStatementSummaryMessage, nil, mergeStatementReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, mergeStatementDescriptionMessage, nil)}
 }
 
 type setOperationDeduplicationRule struct{}
@@ -169,15 +161,13 @@ func (setOperationDeduplicationRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 	if operation == "" {
 		return nil
 	}
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.SET_OPERATION_DEDUPLICATION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 		Type: "SET_OPERATION_DEDUPLICATION", Severity: analysis.SeverityWarning, Clause: "SET_OPERATION",
-		Location:    analysisLocation(ctx.Statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, setOperationDedupDescriptionMessage, map[string]any{"Operation": operation}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.SET_OPERATION_DEDUPLICATION.REVIEW_DUPLICATES", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, setOperationDedupSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, setOperationDedupReasonMessage, nil),
-		}},
-	}}
+		Location: analysisLocation(ctx.Statement.Location),
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.SET_OPERATION_DEDUPLICATION.REVIEW_DUPLICATES", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			setOperationDedupSummaryMessage, nil, setOperationDedupReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, setOperationDedupDescriptionMessage, map[string]any{"Operation": operation})}
 }

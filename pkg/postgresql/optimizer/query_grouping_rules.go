@@ -206,16 +206,15 @@ func groupingCatalogOperator(operator string) bool {
 
 func queryGroupingIssue(ctx *AnalyzeContext, ruleName, clause string, column catalogColumn, location parser.Location,
 	description, summary, reason *goi18n.Message, suggestionSuffix string) *analysis.Issue {
-	return &analysis.Issue{
+	data := map[string]any{"Column": column.column.Name}
+	return describe(&analysis.Issue{
 		Rule: ruleName, Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
 		Type: strings.TrimPrefix(ruleName, "PG."), Severity: analysis.SeverityInfo, Clause: clause,
 		Schema: column.relation.Schema, Table: column.relation.Name, Column: column.column.Name,
-		Location:    analysisLocation(location),
-		Description: localize(ctx.Catalog, ctx.Language, description, map[string]any{"Column": column.column.Name}),
-		Suggestions: []*analysis.Suggestion{{
-			ID: ruleName + "." + suggestionSuffix, Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, summary, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, reason, nil),
-		}},
-	}
+		Location: analysisLocation(location),
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			ruleName+"."+suggestionSuffix, analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			summary, nil, reason, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, description, data)
 }

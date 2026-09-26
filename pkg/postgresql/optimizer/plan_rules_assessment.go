@@ -22,12 +22,11 @@ func (rule largeWindowSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if sortNode == nil || sortNode.PlanRows < rule.minimumInputRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_WINDOW_SORT", Source: analysis.IssueSourceExplain,
 			Category: "PERFORMANCE", Type: "LARGE_WINDOW_SORT",
 			Severity: analysis.SeverityWarning, Clause: "WINDOW",
-			Description: localize(ctx.Catalog, ctx.Language, largeWindowSortDescriptionMessage, map[string]any{"Rows": sortNode.PlanRows}),
-		})
+		}, ctx.Catalog, ctx.Language, largeWindowSortDescriptionMessage, map[string]any{"Rows": sortNode.PlanRows}))
 	})
 	return issues
 }
@@ -66,15 +65,14 @@ func (rule hashJoinBuildSideLargeRule) Analyze(ctx *AnalyzeContext) []*analysis.
 		if rows < rule.minimumRows && bytes < rule.minimumBytes {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HASH_JOIN_BUILD_SIDE_LARGE", Source: analysis.IssueSourceExplain,
 			Category: "PERFORMANCE", Type: "HASH_JOIN_BUILD_SIDE_LARGE",
 			Severity: analysis.SeverityWarning, Clause: "JOIN",
 			Schema: build.Schema, Table: build.Relation,
-			Description: localize(ctx.Catalog, ctx.Language, hashJoinBuildSideLargeDescriptionMessage, map[string]any{
-				"Rows": rows, "Bytes": bytes,
-			}),
-		})
+		}, ctx.Catalog, ctx.Language, hashJoinBuildSideLargeDescriptionMessage, map[string]any{
+			"Rows": rows, "Bytes": bytes,
+		}))
 	})
 	return issues
 }

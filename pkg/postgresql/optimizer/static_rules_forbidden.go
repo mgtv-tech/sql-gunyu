@@ -22,18 +22,18 @@ func (rule forbiddenFunctionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		if _, forbidden := rule.names[call.CanonicalName()]; !forbidden {
 			continue
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.FORBIDDEN_FUNCTION", Source: analysis.IssueSourceAST,
 			Category: "GOVERNANCE", Type: "FORBIDDEN_FUNCTION",
 			Severity: analysis.SeverityWarning, Clause: "EXPRESSION",
-			Location:    analysisLocation(call.Location),
-			Description: localize(ctx.Catalog, ctx.Language, forbiddenFunctionDescriptionMessage, map[string]any{"Function": call.Name}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.FORBIDDEN_FUNCTION.REVIEW", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, forbiddenFunctionSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, forbiddenFunctionReasonMessage, nil),
-			}},
-		})
+			Location: analysisLocation(call.Location),
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.FORBIDDEN_FUNCTION.REVIEW", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				forbiddenFunctionSummaryMessage, nil, forbiddenFunctionReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, forbiddenFunctionDescriptionMessage, map[string]any{"Function": call.Name}))
 	}
 	return issues
 }

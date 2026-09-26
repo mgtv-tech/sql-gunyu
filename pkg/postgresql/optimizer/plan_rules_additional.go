@@ -31,19 +31,17 @@ func (rule largeAggregationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			if inputRows < rule.minimumInputRows && payload < 64<<20 {
 				return
 			}
-			issues = append(issues, &analysis.Issue{Rule: rule.Name(), Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "LARGE_AGGREGATION", Severity: analysis.SeverityInfo, Clause: "PLAN",
-				Description: localize(ctx.Catalog, ctx.Language, hashAggregateEstimateMessage, map[string]any{"Strategy": stats.Strategy.Value, "Path": node.Path, "Rows": inputRows, "Groups": node.PlanRows, "Width": node.PlanWidth, "Bytes": payload}),
-			})
+			issues = append(issues, describe(&analysis.Issue{Rule: rule.Name(), Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "LARGE_AGGREGATION", Severity: analysis.SeverityInfo, Clause: "PLAN"},
+				ctx.Catalog, ctx.Language, hashAggregateEstimateMessage, map[string]any{"Strategy": stats.Strategy.Value, "Path": node.Path, "Rows": inputRows, "Groups": node.PlanRows, "Width": node.PlanWidth, "Bytes": payload}))
 			return
 		}
 		if inputRows < rule.minimumInputRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_AGGREGATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "LARGE_AGGREGATION", Severity: analysis.SeverityWarning, Clause: "PLAN",
-			Description: localize(ctx.Catalog, ctx.Language, largeAggregationDescriptionMessage, map[string]any{"Rows": inputRows}),
-		})
+		}, ctx.Catalog, ctx.Language, largeAggregationDescriptionMessage, map[string]any{"Rows": inputRows}))
 	})
 	return issues
 }
@@ -72,11 +70,10 @@ func (rule largeMaterializationRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 		if node.NodeType != "Materialize" || node.PlanRows < rule.minimumRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_MATERIALIZATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "LARGE_MATERIALIZATION", Severity: analysis.SeverityWarning, Clause: "PLAN",
-			Description: localize(ctx.Catalog, ctx.Language, largeMaterializationDescriptionMessage, map[string]any{"Rows": node.PlanRows}),
-		})
+		}, ctx.Catalog, ctx.Language, largeMaterializationDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues
 }
@@ -92,12 +89,11 @@ func (rule highCostSubplanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if (node.ParentRelationship != "SubPlan" && node.ParentRelationship != "InitPlan") || node.TotalCost <= rule.minimumCost {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HIGH_COST_SUBPLAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "HIGH_COST_SUBPLAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
 			Schema: node.Schema, Table: node.Relation,
-			Description: localize(ctx.Catalog, ctx.Language, highCostSubplanDescriptionMessage, map[string]any{"Cost": node.TotalCost}),
-		})
+		}, ctx.Catalog, ctx.Language, highCostSubplanDescriptionMessage, map[string]any{"Cost": node.TotalCost}))
 	})
 	return issues
 }
@@ -113,11 +109,10 @@ func (rule largeCTEScanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if node.NodeType != "CTE Scan" || node.PlanRows < rule.minimumRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_CTE_SCAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "LARGE_CTE_SCAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
-			Description: localize(ctx.Catalog, ctx.Language, largeCTEScanDescriptionMessage, map[string]any{"Rows": node.PlanRows}),
-		})
+		}, ctx.Catalog, ctx.Language, largeCTEScanDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues
 }

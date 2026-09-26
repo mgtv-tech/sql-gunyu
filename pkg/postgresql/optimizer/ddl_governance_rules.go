@@ -40,10 +40,10 @@ func analyzeCopyDDL(statement *parser.DDLStatement, language string, messages *s
 	schema, table := ddlFirstRelationNames(statement, nil)
 	if statement.CopyProgram {
 		return []*analysis.Issue{ddlIssue("PG.COPY_PROGRAM", analysis.IssueSourceAST, "COPY", schema, table, "", statement.Location,
-			localize(messages, language, copyProgramDescriptionMessage, nil))}
+			messages, language, copyProgramDescriptionMessage, nil)}
 	}
 	return []*analysis.Issue{ddlIssue("PG.COPY_SERVER_FILE", analysis.IssueSourceAST, "COPY", schema, table, "", statement.Location,
-		localize(messages, language, copyServerFileDescriptionMessage, nil))}
+		messages, language, copyServerFileDescriptionMessage, nil)}
 }
 
 func analyzeVacuumFullDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
@@ -52,9 +52,9 @@ func analyzeVacuumFullDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatal
 	}
 	if len(statement.Relations) == 0 {
 		return []*analysis.Issue{ddlIssue("PG.VACUUM_FULL_LOCK", analysis.IssueSourceAST, "VACUUM", "", "", "", statement.Location,
-			localize(messages, language, vacuumFullLockDescriptionMessage, map[string]any{
+			messages, language, vacuumFullLockDescriptionMessage, map[string]any{
 				"Table": localize(messages, language, vacuumTargetUnknownMessage, nil), "Catalog": "",
-			}))}
+			})}
 	}
 	issues := make([]*analysis.Issue, 0, len(statement.Relations))
 	for ordinal, reference := range statement.Relations {
@@ -67,9 +67,9 @@ func analyzeVacuumFullDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatal
 			catalogDetail = localize(messages, language, ddlTruncateCatalogMessage, map[string]any{"Rows": formatRows(relation.Tuples)})
 		}
 		issues = append(issues, ddlIssue("PG.VACUUM_FULL_LOCK", source, "VACUUM", schema, table, "", reference.Location,
-			localize(messages, language, vacuumFullLockDescriptionMessage, map[string]any{
+			messages, language, vacuumFullLockDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Catalog": catalogDetail,
-			})))
+			}))
 	}
 	return issues
 }
@@ -84,27 +84,27 @@ func analyzeCreateIndexDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCata
 	table, schema := ddlRelationName(reference, relation)
 	if len(statement.VolatileFunctionNames) > 0 {
 		issues = append(issues, ddlIssue("PG.EXPRESSION_INDEX_VOLATILITY", analysis.IssueSourceAST, "CREATE INDEX", schema, table, "", statement.Location,
-			localize(messages, language, expressionIndexVolatilityDescriptionMessage, map[string]any{
+			messages, language, expressionIndexVolatilityDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Functions": strings.Join(statement.VolatileFunctionNames, ", "),
-			})))
+			}))
 	}
 	if relation != nil && relation.Kind == "p" && statement.Concurrent {
 		issues = append(issues, ddlIssue("PG.PARTITIONED_INDEX_CONCURRENTLY", analysis.IssueSourceCombined, "CREATE INDEX", schema, table, "", statement.Location,
-			localize(messages, language, partitionedIndexConcurrentlyDescriptionMessage, map[string]any{
+			messages, language, partitionedIndexConcurrentlyDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation),
-			})))
+			}))
 	}
 	if indexTupleTooWide(statement, relation) {
 		issues = append(issues, ddlIssue("PG.INDEX_TUPLE_TOO_WIDE", analysis.IssueSourceCombined, "CREATE INDEX", schema, table, "", statement.Location,
-			localize(messages, language, indexTupleTooWideDescriptionMessage, map[string]any{
+			messages, language, indexTupleTooWideDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation),
-			})))
+			}))
 	}
 	if uniqueMissingPartitionKey(statement, relation) {
 		issues = append(issues, ddlIssue("PG.PARTITION_KEY_MISSING_FROM_UNIQUE", analysis.IssueSourceCombined, "CREATE INDEX", schema, table, "", statement.Location,
-			localize(messages, language, partitionKeyMissingFromUniqueDescriptionMessage, map[string]any{
+			messages, language, partitionKeyMissingFromUniqueDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation),
-			})))
+			}))
 	}
 	return issues
 }
@@ -129,9 +129,9 @@ func analyzeRefreshMatViewDDL(statement *parser.DDLStatement, catalog *pgdb.DDLC
 		detail = localize(messages, language, refreshMatViewUniqueMissingMessage, nil)
 	}
 	return []*analysis.Issue{ddlIssue("PG.REFRESH_MATVIEW_CONCURRENTLY_INVALID", source, "REFRESH MATERIALIZED VIEW", schema, table, "", statement.Location,
-		localize(messages, language, refreshMatViewConcurrentlyInvalidDescriptionMessage, map[string]any{
+		messages, language, refreshMatViewConcurrentlyInvalidDescriptionMessage, map[string]any{
 			"Table": ddlRelationDisplay(reference, relation), "Catalog": detail,
-		}))}
+		})}
 }
 
 func analyzeUnloggedTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
@@ -148,9 +148,9 @@ func analyzeUnloggedTableDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCa
 			source = analysis.IssueSourceCombined
 		}
 		issues = append(issues, ddlIssue("PG.UNLOGGED_DURABILITY", source, "CREATE TABLE", schema, table, "", reference.Location,
-			localize(messages, language, unloggedDurabilityDescriptionMessage, map[string]any{
+			messages, language, unloggedDurabilityDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Catalog": catalogDetail,
-			})))
+			}))
 	}
 	return issues
 }
@@ -160,9 +160,9 @@ func analyzeSecurityDefinerDDL(statement *parser.DDLStatement, language string, 
 		return nil
 	}
 	return []*analysis.Issue{ddlIssue("PG.SECURITY_DEFINER_UNSAFE_SEARCH_PATH", analysis.IssueSourceAST, "CREATE FUNCTION", "", "", statement.FunctionName.Value, statement.Location,
-		localize(messages, language, securityDefinerUnsafeSearchPathDescriptionMessage, map[string]any{
+		messages, language, securityDefinerUnsafeSearchPathDescriptionMessage, map[string]any{
 			"Function": displayIdentifier(statement.FunctionName),
-		}))}
+		})}
 }
 
 func analyzeCreateExtensionDDL(statement *parser.DDLStatement, language string, messages *sqli18n.Catalog) []*analysis.Issue {
@@ -175,9 +175,9 @@ func analyzeCreateExtensionDDL(statement *parser.DDLStatement, language string, 
 		schema = localize(messages, language, extensionSchemaMessage, map[string]any{"Schema": displayIdentifier(statement.ExtensionSchema)})
 	}
 	return []*analysis.Issue{ddlIssue("PG.CREATE_EXTENSION_TRUST_BOUNDARY", analysis.IssueSourceAST, "CREATE EXTENSION", statement.ExtensionSchema.Value, "", extension, statement.Location,
-		localize(messages, language, createExtensionTrustBoundaryDescriptionMessage, map[string]any{
+		messages, language, createExtensionTrustBoundaryDescriptionMessage, map[string]any{
 			"Extension": extension, "Schema": schema,
-		}))}
+		})}
 }
 
 func analyzeDropCascadeDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
@@ -186,10 +186,10 @@ func analyzeDropCascadeDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCata
 	}
 	if len(statement.Relations) == 0 {
 		return []*analysis.Issue{ddlIssue("PG.DROP_CASCADE", analysis.IssueSourceAST, "DROP", "", "", "", statement.Location,
-			localize(messages, language, dropCascadeDescriptionMessage, map[string]any{
+			messages, language, dropCascadeDescriptionMessage, map[string]any{
 				"Table":   displayIdentifier(parser.Identifier{Value: "object", Original: "object"}),
 				"Catalog": localize(messages, language, ddlCatalogUnavailableMessage, nil),
-			}))}
+			})}
 	}
 	issues := make([]*analysis.Issue, 0, len(statement.Relations))
 	for ordinal, reference := range statement.Relations {
@@ -202,9 +202,9 @@ func analyzeDropCascadeDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCata
 			detail = dependencyDetail(messages, language, relation.Dependencies, relation.DependentObjects)
 		}
 		issues = append(issues, ddlIssue("PG.DROP_CASCADE", source, "DROP", schema, table, "", reference.Location,
-			localize(messages, language, dropCascadeDescriptionMessage, map[string]any{
+			messages, language, dropCascadeDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Catalog": detail,
-			})))
+			}))
 	}
 	return issues
 }
@@ -230,21 +230,21 @@ func analyzeLoggedUnloggedCommands(statement *parser.DDLStatement, catalog *pgdb
 				label = localize(messages, language, unloggedLabelMessage, nil)
 			}
 			issues = append(issues, ddlIssue("PG.SET_LOGGED_UNLOGGED_REWRITE", source, "ALTER TABLE", schema, table, "", command.Location,
-				localize(messages, language, setLoggedUnloggedRewriteDescriptionMessage, map[string]any{
+				messages, language, setLoggedUnloggedRewriteDescriptionMessage, map[string]any{
 					"Logged": label, "Table": ddlRelationDisplay(reference, relation), "Catalog": catalogDetail,
-				})))
+				}))
 			if command.Kind == parser.DDLSetUnlogged {
 				issues = append(issues, ddlIssue("PG.UNLOGGED_DURABILITY", source, "ALTER TABLE", schema, table, "", command.Location,
-					localize(messages, language, unloggedDurabilityDescriptionMessage, map[string]any{
+					messages, language, unloggedDurabilityDescriptionMessage, map[string]any{
 						"Table": ddlRelationDisplay(reference, relation), "Catalog": catalogDetail,
-					})))
+					}))
 			}
 		case parser.DDLAddUniqueConstraint:
 			if uniqueMissingPartitionKey(statement, relation) {
 				issues = append(issues, ddlIssue("PG.PARTITION_KEY_MISSING_FROM_UNIQUE", analysis.IssueSourceCombined, "ALTER TABLE", schema, table, "", command.Location,
-					localize(messages, language, partitionKeyMissingFromUniqueDescriptionMessage, map[string]any{
+					messages, language, partitionKeyMissingFromUniqueDescriptionMessage, map[string]any{
 						"Table": ddlRelationDisplay(reference, relation),
-					})))
+					}))
 			}
 		}
 	}
@@ -266,9 +266,9 @@ func analyzeTruncateCascade(statement *parser.DDLStatement, catalog *pgdb.DDLCat
 			detail = dependencyDetail(messages, language, relation.Dependencies, relation.DependentObjects)
 		}
 		issues = append(issues, ddlIssue("PG.TRUNCATE_CASCADE", source, "TRUNCATE", schema, table, "", reference.Location,
-			localize(messages, language, truncateCascadeDescriptionMessage, map[string]any{
+			messages, language, truncateCascadeDescriptionMessage, map[string]any{
 				"Table": ddlRelationDisplay(reference, relation), "Catalog": detail,
-			})))
+			}))
 	}
 	return issues
 }

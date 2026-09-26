@@ -492,4 +492,22 @@ var (
 	largeCTEScanDescriptionMessage = &goi18n.Message{
 		ID: "PGLargeCTEScanDescription", Other: "The PostgreSQL plan estimates scanning approximately {{.Rows}} rows from a CTE result.",
 	}
+	btreeIndexSummaryMessage = &goi18n.Message{
+		ID: "PGBtreeIndexSummary", Other: "Consider the structured PostgreSQL B-tree index.",
+	}
+	btreeIndexReasonMessage = &goi18n.Message{
+		ID: "PGBtreeIndexReason", Other: "Equality keys precede range/order keys; projected non-key columns use INCLUDE. Validate read benefit against index storage and write-maintenance cost.",
+	}
+	btreeIndexActionMessage = &goi18n.Message{
+		ID: "PGBtreeIndexAction", Other: "Create only after native EXPLAIN and workload validation.",
+	}
+	unsafeIndexSummaryMessage = &goi18n.Message{
+		ID: "PGUnsafeIndexSummary", Other: "Index design requires additional PostgreSQL semantic evidence.",
+	}
+	unsafeIndexReasonMessage = &goi18n.Message{
+		ID: "PGUnsafeIndexReason", Other: "{{.Reason}}",
+	}
+	indexRecommendationDescriptionMessage = &goi18n.Message{
+		ID: "PGIndexRecommendationDescription", Other: "A structured PostgreSQL index candidate matches the query shape and current sequential access.",
+	}
 )

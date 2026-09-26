@@ -37,15 +37,14 @@ func (rule poorIndexScanSelectivityRule) Analyze(ctx *AnalyzeContext) []*analysi
 		if fraction < rule.minimumFraction {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: rule.Name(), Source: analysis.IssueSourceCombined,
 			Category: "PERFORMANCE", Type: "POOR_INDEX_SCAN_SELECTIVITY",
 			Severity: analysis.SeverityWarning, Clause: "PLAN",
 			Schema: relation.Schema, Table: relation.Name,
-			Description: localize(ctx.Catalog, ctx.Language, poorIndexScanSelectivityDescriptionMessage, map[string]any{
-				"Rows": node.PlanRows, "TableRows": int64(relation.Tuples), "Percent": int64(fraction * 100),
-			}),
-		})
+		}, ctx.Catalog, ctx.Language, poorIndexScanSelectivityDescriptionMessage, map[string]any{
+			"Rows": node.PlanRows, "TableRows": int64(relation.Tuples), "Percent": int64(fraction * 100),
+		}))
 	})
 	return issues
 }

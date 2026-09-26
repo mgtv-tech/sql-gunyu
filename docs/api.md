@@ -81,6 +81,49 @@ The analyzer never executes or EXPLAINs the submitted DDL and never produces exe
 
 `analysis.AnalyzeResult` contains `engine`, `profile`, effective `capabilities`, semantic `issues`, `native_explain`, optional whole-query `what_if`, and structured `warnings`/`unsupported` diagnostics. `analysis.ExplainResult` returns only the stable native summary. PostgreSQL also exposes `NativeExplain` as its engine-specific full-plan extension; full native nodes are not part of the common contract.
 
+`analysis.AnalyzeResult.language` records the language used to materialize the
+message text of that result. It is omitted for results produced before this
+field existed.
+
+#### Message references and offline re-rendering
+
+Every message the PostgreSQL rule layer materializes is accompanied by a
+`analysis.MessageRef` that persists the stable template ID, the language-neutral
+template arguments, and the English fallback text:
+
+| Field | Reference |
+|---|---|
+| `Issue.description` | `Issue.description_ref` |
+| `Suggestion.summary` | `Suggestion.summary_ref` |
+| `Suggestion.reason` | `Suggestion.reason_ref` |
+| `Action.explanation` | `Action.explanation_ref` |
+
+The reference fields use `omitempty`, so issues and suggestions that carry plain
+text only serialize exactly as before. Artifacts written before `MessageRef`
+existed still decode; their reference fields stay absent and their text is
+preserved verbatim by a re-render.
+
+A persisted result can therefore be switched to another language without
+re-running parsing, metadata collection, or EXPLAIN:
+
+```go
+func (agent *AnalysisAgent) RenderResult(result *analysis.AnalyzeResult, lang string) *analysis.AnalyzeResult
+func (agent *AnalysisAgent) RenderMessage(ref *analysis.MessageRef, lang string) string
+```
+
+`RenderResult` returns a copy with re-rendered text and `language` set to `lang`;
+the input result, its issues, suggestions, and actions are treated as
+concurrently readable shared data and are never mutated. Fields without a
+reference keep their existing text. `RenderMessage` re-renders one reference and
+falls back to the persisted `default` text when the template ID is unknown to the
+current build or the language has no translation, so a stored artifact never
+loses its message. Re-rendering is a pure in-memory operation: it performs no
+database access and does not re-derive any rule conclusion.
+
+The rule conclusions themselves remain language-neutral. Re-rendering only
+refreshes the presentation text; it does not change rules, severities, index
+designs, or suggested SQL.
+
 PostgreSQL additionally exposes:
 
 ```go

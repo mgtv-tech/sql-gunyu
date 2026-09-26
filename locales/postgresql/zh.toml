@@ -1270,3 +1270,21 @@ other = "迁移脚本在已有事务未结束时再次开启事务。"
 other = "迁移批次未设置 lock_timeout 或 statement_timeout。"
 [PGValidateConstraintRequiredDescription]
 other = "约束 {{.Constraint}} 以 NOT VALID 添加后没有后续 VALIDATE CONSTRAINT。"
+
+[PGBtreeIndexSummary]
+other = "可考虑结构化的 PostgreSQL B-tree 索引。"
+
+[PGBtreeIndexReason]
+other = "等值键排在范围/排序列之前；投影的非键列使用 INCLUDE。请结合索引存储与写维护成本验证读收益。"
+
+[PGBtreeIndexAction]
+other = "只有在原生 EXPLAIN 与工作负载验证通过后才创建。"
+
+[PGUnsafeIndexSummary]
+other = "索引设计需要补充 PostgreSQL 语义证据。"
+
+[PGUnsafeIndexReason]
+other = "{{.Reason}}"
+
+[PGIndexRecommendationDescription]
+other = "存在与查询形态及当前顺序访问相匹配的结构化 PostgreSQL 索引候选。"

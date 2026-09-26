@@ -21,17 +21,17 @@ func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issue := &analysis.Issue{
+		issue := describe(&analysis.Issue{
 			Rule: "PG.PREDICATE_EXPRESSION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "PREDICATE_EXPRESSION", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, predicateExpressionDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.PREDICATE_EXPRESSION.REVIEW_ACCESS_PATH", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, predicateExpressionSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, predicateExpressionReasonMessage, nil),
-			}},
-		}
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.PREDICATE_EXPRESSION.REVIEW_ACCESS_PATH", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				predicateExpressionSummaryMessage, nil, predicateExpressionReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, predicateExpressionDescriptionMessage, nil)
 		enrichPredicateIndexIssue(ctx, condition, issue)
 		issues = append(issues, issue)
 	}
@@ -52,19 +52,19 @@ func (orDifferentRelationsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, condition.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.OR_DIFFERENT_RELATIONS", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "OR_DIFFERENT_RELATIONS", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, orDifferentRelationsDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.OR_DIFFERENT_RELATIONS.REVIEW_PLAN", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				orDifferentRelationsSummaryMessage, nil, orDifferentRelationsReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, orDifferentRelationsDescriptionMessage, map[string]any{
 				"Relations": strings.Join(condition.Relations, ", "),
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.OR_DIFFERENT_RELATIONS.REVIEW_PLAN", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, orDifferentRelationsSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, orDifferentRelationsReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }
@@ -90,17 +90,17 @@ func (duplicateRelationAliasRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 				seen[alias] = struct{}{}
 				continue
 			}
-			issues = append(issues, &analysis.Issue{
+			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.DUPLICATE_RELATION_ALIAS", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 				Type: "DUPLICATE_RELATION_ALIAS", Severity: analysis.SeverityCritical, Clause: "FROM",
 				Schema: relation.Schema.Value, Table: relation.Name.Value, Location: analysisLocation(relation.Location),
-				Description: localize(ctx.Catalog, ctx.Language, duplicateRelationAliasDescriptionMessage, map[string]any{"Alias": alias}),
-				Suggestions: []*analysis.Suggestion{{
-					ID: "PG.DUPLICATE_RELATION_ALIAS.USE_UNIQUE_ALIAS", Type: analysis.SuggestionRewrite,
-					Summary: localize(ctx.Catalog, ctx.Language, duplicateRelationAliasSummaryMessage, nil),
-					Reason:  localize(ctx.Catalog, ctx.Language, duplicateRelationAliasReasonMessage, nil),
-				}},
-			})
+
+				Suggestions: []*analysis.Suggestion{localizedSuggestion(
+					"PG.DUPLICATE_RELATION_ALIAS.USE_UNIQUE_ALIAS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+					duplicateRelationAliasSummaryMessage, nil, duplicateRelationAliasReasonMessage, nil,
+				)},
+			},
+				ctx.Catalog, ctx.Language, duplicateRelationAliasDescriptionMessage, map[string]any{"Alias": alias}))
 		}
 	}
 	return issues
@@ -119,17 +119,17 @@ func (redundantRelationAliasRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		if relation.Alias.Value == "" || relation.Alias.Value != relation.Name.Value {
 			continue
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.REDUNDANT_RELATION_ALIAS", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
 			Type: "REDUNDANT_RELATION_ALIAS", Severity: analysis.SeverityInfo, Clause: "FROM",
 			Schema: relation.Schema.Value, Table: relation.Name.Value, Location: analysisLocation(relation.Location),
-			Description: localize(ctx.Catalog, ctx.Language, redundantRelationAliasDescriptionMessage, map[string]any{"Alias": relation.Alias.Value}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.REDUNDANT_RELATION_ALIAS.REMOVE_REDUNDANCY", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, redundantRelationAliasSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, redundantRelationAliasReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.REDUNDANT_RELATION_ALIAS.REMOVE_REDUNDANCY", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				redundantRelationAliasSummaryMessage, nil, redundantRelationAliasReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, redundantRelationAliasDescriptionMessage, map[string]any{"Alias": relation.Alias.Value}))
 	}
 	return issues
 }
@@ -148,17 +148,17 @@ func (rule offsetPaginationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.OFFSET_PAGINATION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "OFFSET_PAGINATION", Severity: analysis.SeverityInfo, Clause: "OFFSET",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
-			Description: localize(ctx.Catalog, ctx.Language, offsetPaginationDescriptionMessage, map[string]any{"Offset": limit.Offset}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.OFFSET_PAGINATION.REVIEW_PAGINATION", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, offsetPaginationSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, offsetPaginationReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.OFFSET_PAGINATION.REVIEW_PAGINATION", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				offsetPaginationSummaryMessage, nil, offsetPaginationReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, offsetPaginationDescriptionMessage, map[string]any{"Offset": limit.Offset}))
 	}
 	return issues
 }

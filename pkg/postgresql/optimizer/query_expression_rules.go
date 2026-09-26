@@ -119,17 +119,15 @@ func analyzeASTQueryExpression(ctx *AnalyzeContext, ruleName string, kind parser
 			continue
 		}
 		data := map[string]any{"Alias": fact.Alias.Value}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: ruleName, Source: analysis.IssueSourceAST, Category: category,
 			Type: strings.TrimPrefix(ruleName, "PG."), Severity: analysis.SeverityWarning,
 			Clause: fact.Clause, Location: analysisLocation(fact.Location),
-			Description: localize(ctx.Catalog, ctx.Language, messages[0], data),
-			Suggestions: []*analysis.Suggestion{{
-				ID: queryExpressionSubRules(strings.TrimPrefix(ruleName, "PG."))[0], Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, messages[1], data),
-				Reason:  localize(ctx.Catalog, ctx.Language, messages[2], data),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				queryExpressionSubRules(strings.TrimPrefix(ruleName, "PG."))[0], analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				messages[1], data, messages[2], data,
+			)},
+		}, ctx.Catalog, ctx.Language, messages[0], data))
 	}
 	return issues
 }
@@ -164,18 +162,16 @@ func analyzeCatalogQueryExpression(ctx *AnalyzeContext, ruleName string, kind pa
 			continue
 		}
 		data := map[string]any{"Column": column.column.Name, "Type": temporalTypeName(column.column.TypeOID)}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: ruleName, Source: analysis.IssueSourceCombined, Category: category,
 			Type: strings.TrimPrefix(ruleName, "PG."), Severity: severity,
 			Clause: fact.Clause, Schema: column.relation.Schema, Table: column.relation.Name,
 			Column: column.column.Name, Location: analysisLocation(fact.Location),
-			Description: localize(ctx.Catalog, ctx.Language, messages[0], data),
-			Suggestions: []*analysis.Suggestion{{
-				ID: queryExpressionSubRules(strings.TrimPrefix(ruleName, "PG."))[0], Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, messages[1], data),
-				Reason:  localize(ctx.Catalog, ctx.Language, messages[2], data),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				queryExpressionSubRules(strings.TrimPrefix(ruleName, "PG."))[0], analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				messages[1], data, messages[2], data,
+			)},
+		}, ctx.Catalog, ctx.Language, messages[0], data))
 	}
 	return issues
 }

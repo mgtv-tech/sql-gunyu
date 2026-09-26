@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 
+	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
@@ -123,16 +125,17 @@ func queryJoinReferenceMatchesBinding(ref parser.RelationRef, binding *parser.Re
 	return binding != nil && queryJoinSameReference(ref, binding.Reference)
 }
 
-func queryJoinFactIssue(ctx *AnalyzeContext, fact parser.QueryJoinFact, ruleName, category string, severity analysis.Severity, relation *pgdb.Relation, column string, description string, summary, reason string) *analysis.Issue {
-	issue := &analysis.Issue{
+func queryJoinFactIssue(ctx *AnalyzeContext, fact parser.QueryJoinFact, ruleName, category string, severity analysis.Severity, relation *pgdb.Relation, column string,
+	description *goi18n.Message, descriptionData map[string]any, summary, reason *goi18n.Message) *analysis.Issue {
+	issue := describe(&analysis.Issue{
 		Rule: ruleName, Source: analysis.IssueSourceCombined, Category: category,
 		Type: strings.TrimPrefix(ruleName, "PG."), Severity: severity, Clause: fact.Clause,
-		Column: column, Location: analysisLocation(fact.Location), Description: description,
-		Suggestions: []*analysis.Suggestion{{
-			ID: ruleName + ".REVIEW", Type: analysis.SuggestionRewrite,
-			Summary: summary, Reason: reason,
-		}},
-	}
+		Column: column, Location: analysisLocation(fact.Location),
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			ruleName+".REVIEW", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			summary, nil, reason, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, description, descriptionData)
 	if relation != nil {
 		issue.Schema, issue.Table = relation.Schema, relation.Name
 	}
@@ -163,12 +166,11 @@ func (rule outerJoinFilterRejectsNullsRule) Analyze(ctx *AnalyzeContext) []*anal
 			}
 			issueFact := fact
 			issueFact.Location = predicate.Location
-			description := localize(ctx.Catalog, ctx.Language, outerJoinFilterRejectsNullsDescriptionMessage, map[string]any{
-				"Column": column.column.Name, "JoinType": fact.JoinType,
-			})
-			issues = append(issues, queryJoinFactIssue(ctx, issueFact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, column.relation, column.column.Name, description,
-				localize(ctx.Catalog, ctx.Language, outerJoinFilterRejectsNullsSummaryMessage, nil),
-				localize(ctx.Catalog, ctx.Language, outerJoinFilterRejectsNullsReasonMessage, nil)))
+			issues = append(issues, queryJoinFactIssue(ctx, issueFact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, column.relation, column.column.Name,
+				outerJoinFilterRejectsNullsDescriptionMessage, map[string]any{
+					"Column": column.column.Name, "JoinType": fact.JoinType,
+				},
+				outerJoinFilterRejectsNullsSummaryMessage, outerJoinFilterRejectsNullsReasonMessage))
 		}
 	}
 	return issues
@@ -330,10 +332,9 @@ func (rule naturalJoinSchemaCouplingRule) Analyze(ctx *AnalyzeContext) []*analys
 		if keyText == "" {
 			keyText = "(none)"
 		}
-		description := localize(ctx.Catalog, ctx.Language, naturalJoinSchemaCouplingDescriptionMessage, map[string]any{"JoinType": fact.JoinType, "Keys": keyText})
-		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityWarning, right, strings.Join(keys, ", "), description,
-			localize(ctx.Catalog, ctx.Language, naturalJoinSchemaCouplingSummaryMessage, nil),
-			localize(ctx.Catalog, ctx.Language, naturalJoinSchemaCouplingReasonMessage, nil)))
+		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityWarning, right, strings.Join(keys, ", "),
+			naturalJoinSchemaCouplingDescriptionMessage, map[string]any{"JoinType": fact.JoinType, "Keys": keyText},
+			naturalJoinSchemaCouplingSummaryMessage, naturalJoinSchemaCouplingReasonMessage))
 	}
 	return issues
 }
@@ -364,10 +365,9 @@ func (rule unusedOuterJoinRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if proven {
 			message = unusedOuterJoinProvenDescriptionMessage
 		}
-		description := localize(ctx.Catalog, ctx.Language, message, map[string]any{"Table": relation.Name})
-		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityInfo, relation, "", description,
-			localize(ctx.Catalog, ctx.Language, unusedOuterJoinSummaryMessage, nil),
-			localize(ctx.Catalog, ctx.Language, unusedOuterJoinReasonMessage, nil)))
+		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityInfo, relation, "",
+			message, map[string]any{"Table": relation.Name},
+			unusedOuterJoinSummaryMessage, unusedOuterJoinReasonMessage))
 	}
 	return issues
 }
@@ -458,19 +458,17 @@ func (rule limitOrderNotUniqueRule) Analyze(ctx *AnalyzeContext) []*analysis.Iss
 			if unique {
 				continue
 			}
-			description := localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueDescriptionMessage, nil)
-			issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, relation, queryJoinColumnNames(fact.Columns), description,
-				localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueSummaryMessage, nil),
-				localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueReasonMessage, nil)))
+			issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, relation, queryJoinColumnNames(fact.Columns),
+				limitOrderNotUniqueDescriptionMessage, nil,
+				limitOrderNotUniqueSummaryMessage, limitOrderNotUniqueReasonMessage))
 			continue
 		}
 		if queryJoinMultiRelationColumnsUnique(ctx, fact) {
 			continue
 		}
-		description := localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueDescriptionMessage, nil)
-		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, nil, queryJoinColumnNames(fact.Columns), description,
-			localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueSummaryMessage, nil),
-			localize(ctx.Catalog, ctx.Language, limitOrderNotUniqueReasonMessage, nil)))
+		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "CORRECTNESS", analysis.SeverityWarning, nil, queryJoinColumnNames(fact.Columns),
+			limitOrderNotUniqueDescriptionMessage, nil,
+			limitOrderNotUniqueSummaryMessage, limitOrderNotUniqueReasonMessage))
 	}
 	return issues
 }
@@ -498,10 +496,9 @@ func (rule redundantDistinctRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		if len(keys) == 0 {
 			continue
 		}
-		description := localize(ctx.Catalog, ctx.Language, redundantDistinctDescriptionMessage, map[string]any{"Keys": strings.Join(keys, ", "), "Table": relation.Name})
-		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "PERFORMANCE", analysis.SeverityInfo, relation, strings.Join(keys, ", "), description,
-			localize(ctx.Catalog, ctx.Language, redundantDistinctSummaryMessage, nil),
-			localize(ctx.Catalog, ctx.Language, redundantDistinctReasonMessage, nil)))
+		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "PERFORMANCE", analysis.SeverityInfo, relation, strings.Join(keys, ", "),
+			redundantDistinctDescriptionMessage, map[string]any{"Keys": strings.Join(keys, ", "), "Table": relation.Name},
+			redundantDistinctSummaryMessage, redundantDistinctReasonMessage))
 	}
 	return issues
 }

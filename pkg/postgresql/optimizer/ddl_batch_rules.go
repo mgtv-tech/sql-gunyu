@@ -42,7 +42,7 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 			if depth > 0 {
 				issues = append(issues, ddlIssue("PG.TRANSACTION_NESTING", analysis.IssueSourceAST, "BEGIN",
 					"", "", "", statement.Location,
-					localize(messages, language, transactionNestingDescriptionMessage, nil)))
+					messages, language, transactionNestingDescriptionMessage, nil))
 			}
 			if depth == 0 {
 				openBegin = statement
@@ -60,7 +60,7 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 		if concurrentIndexInTransaction(statement) && depth > 0 {
 			issues = append(issues, ddlIssue("PG.CONCURRENT_INDEX_IN_TRANSACTION", analysis.IssueSourceAST, concurrentClause(statement),
 				"", firstRelationTable(statement), "", statement.Location,
-				localize(messages, language, concurrentIndexInTransactionDescriptionMessage, map[string]any{"Operation": concurrentOperation(statement)})))
+				messages, language, concurrentIndexInTransactionDescriptionMessage, map[string]any{"Operation": concurrentOperation(statement)}))
 		}
 		if statement.Kind == parser.DDLAlterEnum && statement.EnumValue != "" && depth > 0 {
 			pendingEnums = append(pendingEnums, enumAdd{typeName: statement.EnumType.Value, value: statement.EnumValue})
@@ -69,9 +69,9 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 				if enumUsedInStatement(statement, added.typeName, added.value) {
 					issues = append(issues, ddlIssue("PG.ENUM_VALUE_USED_BEFORE_COMMIT", analysis.IssueSourceAST, "ALTER TYPE",
 						"", added.typeName, "", statement.Location,
-						localize(messages, language, enumValueUsedBeforeCommitDescriptionMessage, map[string]any{
+						messages, language, enumValueUsedBeforeCommitDescriptionMessage, map[string]any{
 							"Type": displayIdentifier(parser.Identifier{Value: added.typeName, Original: added.typeName}), "Value": added.value,
-						})))
+						}))
 				}
 			}
 		}
@@ -96,17 +96,17 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 	if !timeoutSet {
 		issues = append(issues, ddlIssue("PG.MIGRATION_TIMEOUT_MISSING", analysis.IssueSourceAST, "SET",
 			"", "", "", batch.Statements[0].Location,
-			localize(messages, language, migrationTimeoutMissingDescriptionMessage, nil)))
+			messages, language, migrationTimeoutMissingDescriptionMessage, nil))
 	}
 	for name, statement := range pendingNotValid {
 		issues = append(issues, ddlIssue("PG.VALIDATE_CONSTRAINT_REQUIRED", analysis.IssueSourceAST, "ALTER TABLE",
 			"", firstRelationTable(statement), name, statement.Location,
-			localize(messages, language, validateConstraintRequiredDescriptionMessage, map[string]any{"Constraint": name})))
+			messages, language, validateConstraintRequiredDescriptionMessage, map[string]any{"Constraint": name}))
 	}
 	if depth > 0 && openBegin != nil {
 		issues = append(issues, ddlIssue("PG.TRANSACTION_LEFT_OPEN", analysis.IssueSourceAST, "BEGIN",
 			"", "", "", openBegin.Location,
-			localize(messages, language, transactionLeftOpenDescriptionMessage, nil)))
+			messages, language, transactionLeftOpenDescriptionMessage, nil))
 	}
 	for key, statement := range enabledRLS {
 		if policyTables[key] {
@@ -119,11 +119,10 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 		if issue == nil || len(issue.Suggestions) > 0 {
 			continue
 		}
-		issue.Suggestions = []*analysis.Suggestion{{
-			ID: issue.Rule + ".REVIEW", Type: analysis.SuggestionConfiguration,
-			Summary: localize(messages, language, criticalDDLReviewSummaryMessage, nil),
-			Reason:  localize(messages, language, criticalDDLReviewReasonMessage, nil),
-		}}
+		issue.Suggestions = []*analysis.Suggestion{localizedSuggestion(
+			issue.Rule+".REVIEW", analysis.SuggestionConfiguration, messages, language,
+			criticalDDLReviewSummaryMessage, nil, criticalDDLReviewReasonMessage, nil,
+		)}
 	}
 	return issues
 }
@@ -199,9 +198,9 @@ func analyzeRLSEnabledWithoutPolicy(statement *parser.DDLStatement, catalog *pgd
 		catalogDetail = localize(messages, language, rlsCatalogNoPolicyMessage, nil)
 	}
 	return []*analysis.Issue{ddlIssue("PG.RLS_ENABLED_WITHOUT_POLICY", source, "ALTER TABLE", schema, table, "", statement.Location,
-		localize(messages, language, rlsEnabledWithoutPolicyDescriptionMessage, map[string]any{
+		messages, language, rlsEnabledWithoutPolicyDescriptionMessage, map[string]any{
 			"Table": ddlRelationDisplay(reference, relation), "Catalog": catalogDetail,
-		}))}
+		})}
 }
 
 func relationKey(statement *parser.DDLStatement) string {

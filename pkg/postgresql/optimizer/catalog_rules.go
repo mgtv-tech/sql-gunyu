@@ -240,12 +240,12 @@ func catalogSubtreeMatches(ctx *AnalyzeContext, node *explain.PlanNode, column c
 }
 
 func catalogIssue(ctx *AnalyzeContext, ruleName, clause, category string, column catalogColumn, location parser.Location, message *goi18n.Message, data map[string]any) *analysis.Issue {
-	return &analysis.Issue{
+	return describe(&analysis.Issue{
 		Rule: ruleName, Source: analysis.IssueSourceCombined, Category: category,
 		Type: strings.TrimPrefix(ruleName, "PG."), Severity: analysis.SeverityWarning, Clause: clause,
 		Schema: column.relation.Schema, Table: column.relation.Name, Column: column.column.Name,
-		Location: analysisLocation(location), Description: localize(ctx.Catalog, ctx.Language, message, data),
-	}
+		Location: analysisLocation(location),
+	}, ctx.Catalog, ctx.Language, message, data)
 }
 
 type orderByWideValueRule struct {

@@ -20,20 +20,20 @@ func (selectStarRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if expression.Kind != parser.ExpressionStar {
 			continue
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SELECT_STAR", Source: analysis.IssueSourceAST, Category: "READABILITY",
 			Type: "SELECT_STAR", Severity: analysis.SeverityWarning, Clause: expression.Clause,
 			Location: &analysis.Location{
 				StartOffset: expression.Location.StartOffset, EndOffset: expression.Location.EndOffset,
 				Line: expression.Location.Line, Column: expression.Location.Column,
 			},
-			Description: localize(ctx.Catalog, ctx.Language, selectStarDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.SELECT_STAR.EXPLICIT_COLUMNS", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, selectStarSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, selectStarReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.SELECT_STAR.EXPLICIT_COLUMNS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				selectStarSummaryMessage, nil, selectStarReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, selectStarDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -53,7 +53,7 @@ func (dmlWithoutWhereRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		table = statement.Relations[0].Name.Value
 		schema = statement.Relations[0].Schema.Value
 	}
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.DML_WITHOUT_WHERE", Source: analysis.IssueSourceAST, Category: "SAFETY",
 		Type: "DML_WITHOUT_WHERE", Severity: analysis.SeverityCritical, Clause: "WHERE",
 		Schema: schema, Table: table,
@@ -61,13 +61,11 @@ func (dmlWithoutWhereRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			StartOffset: statement.Location.StartOffset, EndOffset: statement.Location.EndOffset,
 			Line: statement.Location.Line, Column: statement.Location.Column,
 		},
-		Description: localize(ctx.Catalog, ctx.Language, dmlWithoutWhereDescriptionMessage, nil),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.DML_WITHOUT_WHERE.ADD_PREDICATE", Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, dmlWithoutWhereSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, dmlWithoutWhereReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.DML_WITHOUT_WHERE.ADD_PREDICATE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			dmlWithoutWhereSummaryMessage, nil, dmlWithoutWhereReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, dmlWithoutWhereDescriptionMessage, nil)}
 }
 
 type sequentialScanRule struct{ minimumRows int64 }
@@ -84,14 +82,14 @@ func (rule sequentialScanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if node.PlanRows < rule.minimumRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SEQUENTIAL_SCAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "SEQUENTIAL_SCAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
 			Schema: node.Schema, Table: node.Relation,
-			Description: localize(ctx.Catalog, ctx.Language, sequentialScanDescriptionMessage, map[string]any{
+		},
+			ctx.Catalog, ctx.Language, sequentialScanDescriptionMessage, map[string]any{
 				"Rows": node.PlanRows, "Table": normalizedTable(node),
-			}),
-		})
+			}))
 	})
 	return issues
 }
@@ -107,11 +105,11 @@ func (rule explicitSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if (node.NodeType != "Sort" && node.NodeType != "Incremental Sort") || node.PlanRows < rule.minimumRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.EXPLICIT_SORT", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "EXPLICIT_SORT", Severity: analysis.SeverityWarning, Clause: "ORDER BY",
-			Description: localize(ctx.Catalog, ctx.Language, explicitSortDescriptionMessage, map[string]any{"Rows": node.PlanRows}),
-		})
+		},
+			ctx.Catalog, ctx.Language, explicitSortDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues
 }
@@ -127,11 +125,11 @@ func (rule highNestedLoopRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if node.NodeType != "Nested Loop" || node.PlanRows < rule.minimumRows {
 			return
 		}
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HIGH_NESTED_LOOP", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: "HIGH_NESTED_LOOP", Severity: analysis.SeverityWarning, Clause: "JOIN",
-			Description: localize(ctx.Catalog, ctx.Language, highNestedLoopDescriptionMessage, nil),
-		})
+		},
+			ctx.Catalog, ctx.Language, highNestedLoopDescriptionMessage, nil))
 	})
 	return issues
 }

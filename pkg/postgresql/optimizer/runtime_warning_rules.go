@@ -43,17 +43,15 @@ func extraRuntimeIssue(ctx *AnalyzeContext, name string, node *explain.PlanNode,
 	if node != nil {
 		schema, table, path = node.Schema, node.Relation, node.Path
 	}
-	return &analysis.Issue{
+	return describe(&analysis.Issue{
 		Rule: name, Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 		Type: strings.TrimPrefix(name, "PG."), Severity: analysis.SeverityWarning, Clause: "PLAN:" + path,
 		Schema: schema, Table: table,
-		Description: localize(ctx.Catalog, ctx.Language, messages[0], data),
-		Suggestions: []*analysis.Suggestion{{
-			ID: name + ".REVIEW", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, messages[1], data),
-			Reason:  localize(ctx.Catalog, ctx.Language, messages[2], data),
-		}},
-	}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			name+".REVIEW", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			messages[1], data, messages[2], data,
+		)},
+	}, ctx.Catalog, ctx.Language, messages[0], data)
 }
 
 func NewRowsRemovedByFilterRule() Rule {

@@ -38,16 +38,14 @@ func queryDMLSubRules(kind string) []string { return []string{"PG." + kind + ".R
 func queryDMLIssue(ctx *AnalyzeContext, ruleName, category, clause string, severity analysis.Severity, source analysis.IssueSource, schema, table, column string, location parser.Location, data map[string]any) *analysis.Issue {
 	kind := strings.TrimPrefix(ruleName, "PG.")
 	messages := queryDMLMessages[kind]
-	issue := &analysis.Issue{
+	issue := describe(&analysis.Issue{
 		Rule: ruleName, Source: source, Category: category, Type: kind, Severity: severity, Clause: clause,
 		Schema: schema, Table: table, Column: column,
-		Description: localize(ctx.Catalog, ctx.Language, messages[0], data),
-		Suggestions: []*analysis.Suggestion{{
-			ID: queryDMLSubRules(kind)[0], Type: analysis.SuggestionRewrite,
-			Summary: localize(ctx.Catalog, ctx.Language, messages[1], data),
-			Reason:  localize(ctx.Catalog, ctx.Language, messages[2], data),
-		}},
-	}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			queryDMLSubRules(kind)[0], analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+			messages[1], data, messages[2], data,
+		)},
+	}, ctx.Catalog, ctx.Language, messages[0], data)
 	if location.EndOffset > location.StartOffset {
 		issue.Location = analysisLocation(location)
 	}

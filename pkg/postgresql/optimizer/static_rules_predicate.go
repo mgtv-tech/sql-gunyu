@@ -22,19 +22,17 @@ func (rule inListTooLargeRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.IN_LIST_TOO_LARGE", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "IN_LIST_TOO_LARGE", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, inListTooLargeDescriptionMessage, map[string]any{
-				"Count": condition.ValueCount, "Maximum": rule.maximumItems,
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.IN_LIST_TOO_LARGE.REDUCE_ITEMS", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, inListTooLargeSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, inListTooLargeReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.IN_LIST_TOO_LARGE.REDUCE_ITEMS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				inListTooLargeSummaryMessage, nil, inListTooLargeReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, inListTooLargeDescriptionMessage, map[string]any{
+			"Count": condition.ValueCount, "Maximum": rule.maximumItems,
+		}))
 	}
 	return issues
 }
@@ -53,17 +51,15 @@ func (inSubqueryWithoutWhereRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.IN_SUBQUERY_WITHOUT_WHERE", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "IN_SUBQUERY_WITHOUT_WHERE", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, inSubqueryWithoutWhereDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.IN_SUBQUERY_WITHOUT_WHERE.REVIEW_SCOPE", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, inSubqueryWithoutWhereSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, inSubqueryWithoutWhereReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.IN_SUBQUERY_WITHOUT_WHERE.REVIEW_SCOPE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				inSubqueryWithoutWhereSummaryMessage, nil, inSubqueryWithoutWhereReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, inSubqueryWithoutWhereDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -83,17 +79,15 @@ func (leadingWildcardLikeRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LEADING_WILDCARD_LIKE", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "LEADING_WILDCARD_LIKE", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, leadingWildcardLikeDescriptionMessage, map[string]any{"Operator": condition.Operator}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.LEADING_WILDCARD_LIKE.REVIEW_SEARCH", Type: analysis.SuggestionIndex,
-				Summary: localize(ctx.Catalog, ctx.Language, leadingWildcardLikeSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, leadingWildcardLikeReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.LEADING_WILDCARD_LIKE.REVIEW_SEARCH", analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
+				leadingWildcardLikeSummaryMessage, nil, leadingWildcardLikeReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, leadingWildcardLikeDescriptionMessage, map[string]any{"Operator": condition.Operator}))
 	}
 	return issues
 }
@@ -112,17 +106,15 @@ func (likeWithoutWildcardRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LIKE_WITHOUT_WILDCARD", Source: analysis.IssueSourceAST, Category: "SQL_STYLE",
 			Type: "LIKE_WITHOUT_WILDCARD", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, likeWithoutWildcardDescriptionMessage, map[string]any{"Operator": condition.Operator}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.LIKE_WITHOUT_WILDCARD.REVIEW_EQUALITY", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, likeWithoutWildcardSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, likeWithoutWildcardReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.LIKE_WITHOUT_WILDCARD.REVIEW_EQUALITY", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				likeWithoutWildcardSummaryMessage, nil, likeWithoutWildcardReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, likeWithoutWildcardDescriptionMessage, map[string]any{"Operator": condition.Operator}))
 	}
 	return issues
 }
@@ -149,17 +141,15 @@ func (constantPredicateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			truth = "TRUE"
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.CONSTANT_PREDICATE", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "CONSTANT_PREDICATE", Severity: severity, Clause: condition.Clause,
 			Schema: schema, Table: table, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, constantPredicateDescriptionMessage, map[string]any{"Truth": truth}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.CONSTANT_PREDICATE.REVIEW_INTENT", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, constantPredicateSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, constantPredicateReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.CONSTANT_PREDICATE.REVIEW_INTENT", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				constantPredicateSummaryMessage, nil, constantPredicateReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, constantPredicateDescriptionMessage, map[string]any{"Truth": truth}))
 	}
 	return issues
 }
@@ -178,17 +168,15 @@ func (stringLiteralPaddingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.STRING_LITERAL_PADDING", Source: analysis.IssueSourceAST, Category: "SQL_STYLE",
 			Type: "STRING_LITERAL_PADDING", Severity: analysis.SeverityInfo, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, stringLiteralPaddingDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.STRING_LITERAL_PADDING.REVIEW_VALUE", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, stringLiteralPaddingSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, stringLiteralPaddingReasonMessage, nil),
-			}},
-		})
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.STRING_LITERAL_PADDING.REVIEW_VALUE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				stringLiteralPaddingSummaryMessage, nil, stringLiteralPaddingReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, stringLiteralPaddingDescriptionMessage, nil))
 	}
 	return issues
 }

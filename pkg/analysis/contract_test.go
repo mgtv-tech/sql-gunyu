@@ -152,6 +152,86 @@ func TestCanonicalizeKeepsIssuesFromDistinctClauses(t *testing.T) {
 	}
 }
 
+func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
+	bare := AnalyzeResult{SQL: "SELECT 1", Engine: EnginePostgreSQL, Status: AnalysisStatusComplete}
+	bare.Issues = []*Issue{{
+		Rule: "PG.TEST", Source: IssueSourceAST, Category: "READABILITY", Type: "TEST",
+		Severity: SeverityWarning, Description: "plain description",
+		Suggestions: []*Suggestion{{
+			Type: SuggestionRewrite, Summary: "plain summary",
+			Action: &Action{Type: ActionOperational},
+		}},
+	}}
+	payload, err := json.Marshal(bare)
+	if err != nil {
+		t.Fatalf("marshal bare result: %v", err)
+	}
+	for _, forbidden := range []string{`"description_ref"`, `"summary_ref"`, `"reason_ref"`, `"explanation_ref"`, `"language"`, `"args":null`} {
+		if jsonContainsLiteral(payload, forbidden) {
+			t.Fatalf("omitempty contract emitted %s in %s", forbidden, payload)
+		}
+	}
+
+	withRefs := AnalyzeResult{SQL: "SELECT 1", Engine: EnginePostgreSQL, Status: AnalysisStatusComplete, Language: "zh-CN"}
+	withRefs.Issues = []*Issue{{
+		Rule: "PG.TEST", Source: IssueSourceAST, Category: "READABILITY", Type: "TEST",
+		Severity: SeverityWarning, Description: "描述",
+		DescriptionRef: &MessageRef{ID: "PGTestDescription", Args: map[string]any{"Column": "id", "Count": 3}, Default: "default description"},
+		Suggestions: []*Suggestion{{
+			Type: SuggestionIndex, Summary: "摘要", Reason: "原因",
+			SummaryRef: &MessageRef{ID: "PGTestSummary"},
+			ReasonRef:  &MessageRef{ID: "PGTestReason"},
+			Action: &Action{
+				Type: ActionSQL, SQL: "CREATE INDEX idx ON accounts (id)", Explanation: "说明",
+				ExplanationRef: &MessageRef{ID: "PGTestAction", Default: "create only after validation"},
+			},
+		}},
+	}}
+	encoded, err := json.Marshal(withRefs)
+	if err != nil {
+		t.Fatalf("marshal result with refs: %v", err)
+	}
+	var decoded AnalyzeResult
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal result with refs: %v", err)
+	}
+	if decoded.Language != "zh-CN" {
+		t.Fatalf("language round trip=%q", decoded.Language)
+	}
+	if len(decoded.Issues) != 1 || decoded.Issues[0].DescriptionRef == nil {
+		t.Fatalf("description ref round trip=%#v", decoded.Issues)
+	}
+	if got := decoded.Issues[0].DescriptionRef; got.ID != "PGTestDescription" || got.Default != "default description" || got.Args["Column"] != "id" {
+		t.Fatalf("description ref=%#v", got)
+	}
+	suggestion := decoded.Issues[0].Suggestions[0]
+	if suggestion.SummaryRef == nil || suggestion.SummaryRef.ID != "PGTestSummary" || suggestion.ReasonRef == nil || suggestion.ReasonRef.ID != "PGTestReason" {
+		t.Fatalf("suggestion refs=%#v", suggestion)
+	}
+	if suggestion.Action == nil || suggestion.Action.ExplanationRef == nil || suggestion.Action.ExplanationRef.ID != "PGTestAction" {
+		t.Fatalf("action ref=%#v", suggestion.Action)
+	}
+	// JSON numbers decode as float64; refs must survive that representation.
+	if count, ok := suggestion.Action.ExplanationRef.Args["Count"]; ok {
+		t.Fatalf("empty args must stay empty: %#v", count)
+	}
+	if count, ok := decoded.Issues[0].DescriptionRef.Args["Count"].(float64); !ok || count != 3 {
+		t.Fatalf("numeric arg round trip=%#v", decoded.Issues[0].DescriptionRef.Args)
+	}
+}
+
+func TestMessageRefKeepsOldPayloadsValid(t *testing.T) {
+	// Persisted artifacts created before MessageRef existed must still decode.
+	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":"WARNING","description":"legacy"}]}`)
+	var decoded AnalyzeResult
+	if err := json.Unmarshal(legacy, &decoded); err != nil {
+		t.Fatalf("legacy payload must decode: %v", err)
+	}
+	if len(decoded.Issues) != 1 || decoded.Issues[0].DescriptionRef != nil || decoded.Language != "" {
+		t.Fatalf("legacy payload decoded with refs=%#v language=%q", decoded.Issues, decoded.Language)
+	}
+}
+
 func TestRequestOptionsResolveWithLastValueWinning(t *testing.T) {
 	got := ResolveRequestOptions(
 		WithLanguage("en"),

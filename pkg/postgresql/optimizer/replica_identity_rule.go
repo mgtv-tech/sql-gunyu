@@ -27,20 +27,20 @@ func (replicaIdentityMissingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 			continue
 		}
 		publication := firstUpdateDeletePublication(relation)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.REPLICA_IDENTITY_MISSING", Source: analysis.IssueSourceCombined, Category: "SAFETY",
 			Type: "REPLICA_IDENTITY_MISSING", Severity: analysis.SeverityCritical, Clause: "REPLICA IDENTITY",
 			Schema: relation.Schema, Table: relation.Name,
 			Location: analysisLocation(location),
-			Description: localize(ctx.Catalog, ctx.Language, replicaIdentityMissingDescriptionMessage, map[string]any{
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.REPLICA_IDENTITY_MISSING.REVIEW", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				criticalDDLReviewSummaryMessage, nil, criticalDDLReviewReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, replicaIdentityMissingDescriptionMessage, map[string]any{
 				"Table": quotePGIdentifier(relation.Name), "Publication": quotePGIdentifier(publication), "Identity": replicaIdentityLabel(relation.ReplicaIdentity),
-			}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.REPLICA_IDENTITY_MISSING.REVIEW", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, criticalDDLReviewSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, criticalDDLReviewReasonMessage, nil),
-			}},
-		})
+			}))
 	}
 	return issues
 }

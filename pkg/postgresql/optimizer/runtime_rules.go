@@ -47,16 +47,15 @@ func (rule runtimePlanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		removed, _ := runtimeTotal(stats.RowsRemovedByFilter.Value, stats.ActualLoops.Value)
 		rechecked, _ := runtimeTotal(stats.RowsRemovedByIndexRecheck.Value, stats.ActualLoops.Value)
 		duration, _ := runtimeTotal(stats.ActualTotalTime.Value, stats.ActualLoops.Value)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: rule.name, Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
 			Type: strings.TrimPrefix(rule.name, "PG."), Severity: analysis.SeverityWarning, Clause: "PLAN:" + node.Path,
 			Schema: node.Schema, Table: node.Relation,
-			Description: localize(ctx.Catalog, ctx.Language, rule.message, map[string]any{
-				"Node": node.NodeType, "Path": node.Path, "Loops": stats.ActualLoops.Value,
-				"Rows": stats.ActualRows.Value, "EstimatedRows": stats.PlanRows.Value,
-				"Removed": removed, "Rechecked": rechecked, "TimeMS": duration,
-			}),
-		})
+		}, ctx.Catalog, ctx.Language, rule.message, map[string]any{
+			"Node": node.NodeType, "Path": node.Path, "Loops": stats.ActualLoops.Value,
+			"Rows": stats.ActualRows.Value, "EstimatedRows": stats.PlanRows.Value,
+			"Removed": removed, "Rechecked": rechecked, "TimeMS": duration,
+		}))
 	})
 	return issues
 }

@@ -21,17 +21,17 @@ func (subqueryLimitRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SUBQUERY_LIMIT", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "SUBQUERY_LIMIT", Severity: analysis.SeverityWarning, Clause: "SUBQUERY_LIMIT",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
-			Description: localize(ctx.Catalog, ctx.Language, subqueryLimitDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.SUBQUERY_LIMIT.REVIEW_SEMANTICS", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, subqueryLimitSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, subqueryLimitReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.SUBQUERY_LIMIT.REVIEW_SEMANTICS", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				subqueryLimitSummaryMessage, nil, subqueryLimitReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, subqueryLimitDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -51,17 +51,15 @@ func (dmlSubqueryRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(statement, 0)
-		return []*analysis.Issue{{
+		return []*analysis.Issue{describe(&analysis.Issue{
 			Rule: "PG.DML_SUBQUERY", Source: analysis.IssueSourceAST, Category: "DML",
 			Type: "DML_SUBQUERY", Severity: analysis.SeverityWarning, Clause: "DML_SUBQUERY",
 			Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-			Description: localize(ctx.Catalog, ctx.Language, dmlSubqueryDescriptionMessage, map[string]any{"Kind": string(statement.Kind)}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.DML_SUBQUERY.REVIEW_PLAN", Type: analysis.SuggestionConfiguration,
-				Summary: localize(ctx.Catalog, ctx.Language, dmlSubquerySummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, dmlSubqueryReasonMessage, nil),
-			}},
-		}}
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.DML_SUBQUERY.REVIEW_PLAN", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+				dmlSubquerySummaryMessage, nil, dmlSubqueryReasonMessage, nil,
+			)},
+		}, ctx.Catalog, ctx.Language, dmlSubqueryDescriptionMessage, map[string]any{"Kind": string(statement.Kind)})}
 	}
 	return nil
 }
@@ -77,17 +75,15 @@ func (insertSelectRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		return nil
 	}
 	schema, table := relationForQueryBlock(statement, 0)
-	return []*analysis.Issue{{
+	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.INSERT_SELECT", Source: analysis.IssueSourceAST, Category: "DML",
 		Type: "INSERT_SELECT", Severity: analysis.SeverityWarning, Clause: "INSERT_SELECT",
 		Schema: schema, Table: table, Location: analysisLocation(statement.Location),
-		Description: localize(ctx.Catalog, ctx.Language, insertSelectDescriptionMessage, nil),
-		Suggestions: []*analysis.Suggestion{{
-			ID: "PG.INSERT_SELECT.REVIEW_WRITE", Type: analysis.SuggestionConfiguration,
-			Summary: localize(ctx.Catalog, ctx.Language, insertSelectSummaryMessage, nil),
-			Reason:  localize(ctx.Catalog, ctx.Language, insertSelectReasonMessage, nil),
-		}},
-	}}
+		Suggestions: []*analysis.Suggestion{localizedSuggestion(
+			"PG.INSERT_SELECT.REVIEW_WRITE", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,
+			insertSelectSummaryMessage, nil, insertSelectReasonMessage, nil,
+		)},
+	}, ctx.Catalog, ctx.Language, insertSelectDescriptionMessage, nil)}
 }
 
 type selectDistinctRule struct{}
@@ -104,17 +100,17 @@ func (selectDistinctRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, clause.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SELECT_DISTINCT", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "SELECT_DISTINCT", Severity: analysis.SeverityInfo, Clause: "DISTINCT",
 			Schema: schema, Table: table, Location: analysisLocation(ctx.Statement.Location),
-			Description: localize(ctx.Catalog, ctx.Language, selectDistinctDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.SELECT_DISTINCT.REVIEW_DUPLICATES", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, selectDistinctSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, selectDistinctReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.SELECT_DISTINCT.REVIEW_DUPLICATES", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				selectDistinctSummaryMessage, nil, selectDistinctReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, selectDistinctDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -133,17 +129,17 @@ func (distinctOnWithoutOrderRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, clause.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.DISTINCT_ON_WITHOUT_ORDER", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "DISTINCT_ON_WITHOUT_ORDER", Severity: analysis.SeverityWarning, Clause: "DISTINCT_ON",
 			Schema: schema, Table: table, Location: analysisLocation(ctx.Statement.Location),
-			Description: localize(ctx.Catalog, ctx.Language, distinctOnWithoutOrderDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.DISTINCT_ON_WITHOUT_ORDER.ADD_DETERMINISTIC_ORDER", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, distinctOnWithoutOrderSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, distinctOnWithoutOrderReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.DISTINCT_ON_WITHOUT_ORDER.ADD_DETERMINISTIC_ORDER", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				distinctOnWithoutOrderSummaryMessage, nil, distinctOnWithoutOrderReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, distinctOnWithoutOrderDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -168,17 +164,17 @@ func (distinctOnOrderMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issu
 			continue
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, clause.QueryBlockID)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.DISTINCT_ON_ORDER_MISMATCH", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "DISTINCT_ON_ORDER_MISMATCH", Severity: analysis.SeverityCritical, Clause: "DISTINCT_ON",
 			Schema: schema, Table: table, Location: analysisLocation(ctx.Statement.Location),
-			Description: localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchDescriptionMessage, nil),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.DISTINCT_ON_ORDER_MISMATCH.ALIGN_ORDER", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, distinctOnOrderMismatchReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.DISTINCT_ON_ORDER_MISMATCH.ALIGN_ORDER", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				distinctOnOrderMismatchSummaryMessage, nil, distinctOnOrderMismatchReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, distinctOnOrderMismatchDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -209,17 +205,17 @@ func (sameColumnComparisonRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		schema, table := conditionRelation(ctx.Statement, condition)
-		issues = append(issues, &analysis.Issue{
+		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SAME_COLUMN_COMPARISON", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
 			Type: "SAME_COLUMN_COMPARISON", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
-			Description: localize(ctx.Catalog, ctx.Language, sameColumnComparisonDescriptionMessage, map[string]any{"Operator": condition.Operator}),
-			Suggestions: []*analysis.Suggestion{{
-				ID: "PG.SAME_COLUMN_COMPARISON.REVIEW_PREDICATE", Type: analysis.SuggestionRewrite,
-				Summary: localize(ctx.Catalog, ctx.Language, sameColumnComparisonSummaryMessage, nil),
-				Reason:  localize(ctx.Catalog, ctx.Language, sameColumnComparisonReasonMessage, nil),
-			}},
-		})
+
+			Suggestions: []*analysis.Suggestion{localizedSuggestion(
+				"PG.SAME_COLUMN_COMPARISON.REVIEW_PREDICATE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
+				sameColumnComparisonSummaryMessage, nil, sameColumnComparisonReasonMessage, nil,
+			)},
+		},
+			ctx.Catalog, ctx.Language, sameColumnComparisonDescriptionMessage, map[string]any{"Operator": condition.Operator}))
 	}
 	return issues
 }

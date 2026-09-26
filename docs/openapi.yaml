@@ -818,6 +818,9 @@ components:
             $ref: "#/components/schemas/AnalysisCapabilityStatus"
         status:
           $ref: "#/components/schemas/AnalysisStatus"
+        language:
+          type: string
+          description: Language used to materialize the message text of this result. Persisted so a stored artifact records which language its text is in.
         issues:
           type: array
           items:
@@ -950,6 +953,8 @@ components:
           type: string
         explanation:
           type: string
+        explanation_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
 
     AnalysisSuggestion:
       type: object
@@ -964,10 +969,36 @@ components:
           type: string
         reason:
           type: string
+        summary_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
+        reason_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
         target:
           $ref: "#/components/schemas/AnalysisRelationRef"
         action:
           $ref: "#/components/schemas/AnalysisAction"
+
+    AnalysisMessageRef:
+      type: object
+      description: |
+        Identifies one sql-gunyu-owned message template and its language-neutral
+        arguments, so a persisted result can be re-rendered in another language
+        without re-running parsing, metadata collection, or EXPLAIN. Omitted for
+        issues and suggestions that carry plain text only. `default` is the
+        English fallback text and is used when the template ID is unknown or has
+        no translation for the requested language.
+      required: [id]
+      properties:
+        id:
+          type: string
+          description: Stable template identifier, for example `PGSelectStarDescription`.
+        args:
+          type: object
+          additionalProperties: true
+          description: Language-neutral template arguments used to render the message.
+        default:
+          type: string
+          description: Persisted English fallback text for this template.
 
     AnalysisIssue:
       type: object
@@ -997,6 +1028,8 @@ components:
           $ref: "#/components/schemas/AnalysisLocation"
         description:
           type: string
+        description_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
         suggestions:
           type: array
           items:

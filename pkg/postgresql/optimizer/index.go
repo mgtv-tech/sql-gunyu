@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 )
 
 // AccessMethod identifies a PostgreSQL index access method.
@@ -119,6 +120,26 @@ type CandidateDesign struct {
 	Expression   string
 }
 
+// SuggestionLanguage materializes the summary, reason, and DDL explanation of
+// a candidate with the requested language while keeping the stable template
+// references. A nil language keeps the English template text, which is the
+// language-neutral default for catalog-free index candidate generation.
+func (c *IndexCandidate) SuggestionLanguage(catalog *sqli18n.Catalog, language string) {
+	if c == nil || c.Suggestion == nil {
+		return
+	}
+	if c.Safe {
+		c.Suggestion.Summary, c.Suggestion.SummaryRef = localized(catalog, language, btreeIndexSummaryMessage, nil)
+		c.Suggestion.Reason, c.Suggestion.ReasonRef = localized(catalog, language, btreeIndexReasonMessage, nil)
+		if c.Suggestion.Action != nil {
+			c.Suggestion.Action.Explanation, c.Suggestion.Action.ExplanationRef = localized(catalog, language, btreeIndexActionMessage, nil)
+		}
+		return
+	}
+	c.Suggestion.Summary, c.Suggestion.SummaryRef = localized(catalog, language, unsafeIndexSummaryMessage, nil)
+	c.Suggestion.Reason, c.Suggestion.ReasonRef = localized(catalog, language, unsafeIndexReasonMessage, map[string]any{"Reason": c.Reason})
+}
+
 // IndexCandidate pairs a design with safety and public recommendation output.
 type IndexCandidate struct {
 	Design     CandidateDesign
@@ -184,11 +205,11 @@ func GenerateIndexCandidates(input RecommendationInput) []IndexCandidate {
 	if err != nil {
 		return []IndexCandidate{unsafeCandidate(input, method, keys, include, err.Error())}
 	}
-	reason := "Equality keys precede range/order keys; projected non-key columns use INCLUDE. Validate read benefit against index storage and write-maintenance cost."
+	reason := btreeIndexReasonMessage.Other
 	suggestion := &analysis.Suggestion{
 		ID: "PG.INDEX." + design.Name, Type: analysis.SuggestionIndex,
-		Summary: "Consider the structured PostgreSQL B-tree index.", Reason: reason,
-		Action: &analysis.Action{Type: analysis.ActionSQL, SQL: rendered, Explanation: "Create only after native EXPLAIN and workload validation."},
+		Summary: btreeIndexSummaryMessage.Other, Reason: reason,
+		Action: &analysis.Action{Type: analysis.ActionSQL, SQL: rendered, Explanation: btreeIndexActionMessage.Other},
 	}
 	return []IndexCandidate{{Design: design, Safe: true, Reason: reason, Suggestion: suggestion}}
 }
@@ -228,7 +249,7 @@ func unsafeCandidate(input RecommendationInput, method AccessMethod, keys []Inde
 		Design: design, Safe: false, Reason: reason,
 		Suggestion: &analysis.Suggestion{
 			ID: "PG.INDEX." + design.Name, Type: analysis.SuggestionIndex,
-			Summary: "Index design requires additional PostgreSQL semantic evidence.", Reason: reason,
+			Summary: unsafeIndexSummaryMessage.Other, Reason: reason,
 		},
 		Diagnostic: analysis.Diagnostic{
 			Code: analysis.DiagnosticUnsafeRecommendation, Stage: analysis.StageRule,
