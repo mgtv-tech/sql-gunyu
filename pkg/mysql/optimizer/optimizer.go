@@ -286,14 +286,8 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	}
 
 	// 2. 运行所有规则（AST + EXPLAIN）
-	// AST 规则在 ctx.HasExplain() 为 true 时可以用 EXPLAIN 数据验证其发现
-	var results []*RuleResult
-	for _, rule := range o.registry.Rules() {
-		if !ctx.IsEnabled(rule.Name()) {
-			continue
-		}
-		results = append(results, rule.Analyze(ctx))
-	}
+	// 调度器负责兑现规则声明的依赖，避免 EXPLAIN 懒加载结果取决于规则顺序。
+	results := runConnectedRules(ctx, o.registry.Rules())
 
 	// 3. 展开结果
 	issues := flattenRuleResults(results)
@@ -335,6 +329,20 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 
 	result.Sort()
 	return result, nil
+}
+
+func runConnectedRules(ctx *AnalyzeContext, rules []Rule) []*RuleResult {
+	var results []*RuleResult
+	for _, rule := range rules {
+		if !ctx.IsEnabled(rule.Name()) {
+			continue
+		}
+		if rule.Requires()&RequiresExplain != 0 {
+			ctx.EnsureExplainJSON()
+		}
+		results = append(results, rule.Analyze(ctx))
+	}
+	return results
 }
 
 func enabledRuleNames(ctx *AnalyzeContext) []string {
