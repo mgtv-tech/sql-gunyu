@@ -29,6 +29,17 @@
       "rows_examined": 100000,
       "total_cost": 10250
     },
+    "candidate_indexes": [
+      {
+        "columns": [
+          "status"
+        ],
+        "database": "test",
+        "name": "idx_orders_status",
+        "suggestion_id": "SUG_STATUS",
+        "table": "orders"
+      }
+    ],
     "change": {
       "cost_ratio": 1,
       "predicted_speedup_ratio": 1

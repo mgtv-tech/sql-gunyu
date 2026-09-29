@@ -103,8 +103,35 @@ func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *t
 		}
 	}
 	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, comparison)
-	if len(issue.Suggestions) != 0 {
-		t.Fatalf("below-threshold executable suggestion was retained: %#v", issue.Suggestions)
+	if len(issue.Suggestions) != 1 || issue.Suggestions[0].ID != "SUG001" {
+		t.Fatalf("evaluated below-threshold suggestion was lost: %#v", issue.Suggestions)
+	}
+}
+
+func TestComputeWhatIfEvaluationPreservesBaselineBestCandidateEvidence(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"status": 1})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
+	issue := &Issue{ID: "IDX001", Suggestions: []*Suggestion{{
+		ID: "SUG001", IssueID: "IDX001", Table: "orders",
+		IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
+	}}}
+
+	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	if comparison == nil || comparison.Status != StatusEvaluatedBaselineBest {
+		t.Fatalf("comparison = %#v, want baseline-best evaluation", comparison)
+	}
+	if len(comparison.SelectedSuggestions) != 0 || len(comparison.UsedSuggestedIndexes) != 0 {
+		t.Fatalf("baseline-best candidate became actionable: selected=%v used=%v",
+			comparison.SelectedSuggestions, comparison.UsedSuggestedIndexes)
+	}
+	if len(comparison.CandidateIndexes) != 1 || comparison.CandidateIndexes[0].SuggestionID != "SUG001" ||
+		!slices.Equal(comparison.CandidateIndexes[0].Columns, []string{"status"}) {
+		t.Fatalf("candidate evidence = %#v, want evaluated orders(status)", comparison.CandidateIndexes)
+	}
+
+	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, comparison)
+	if len(issue.Suggestions) != 1 || issue.Suggestions[0].ID != "SUG001" {
+		t.Fatalf("baseline-best evaluated DDL was lost: %#v", issue.Suggestions)
 	}
 }
 

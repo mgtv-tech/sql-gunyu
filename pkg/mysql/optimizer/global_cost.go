@@ -41,6 +41,7 @@ type globalSearchResult struct {
 	Valid         bool
 	BestPlan      *cost.QueryPlanEstimate
 	Selected      []*globalIndexCandidate
+	Evaluated     []*globalIndexCandidate
 	Warnings      []string
 	Unsupported   []string
 	DesignTraces  []DesignTrace
@@ -125,15 +126,15 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	if ctx.Config != nil {
 		minImprovement = ctx.Config.MinImprovementPercent
 	}
-	evaluatedCandidates := search.Selected
-	recommendedCandidates := evaluatedCandidates
+	evaluatedDesign := search.Selected
+	recommendedCandidates := evaluatedDesign
 	lowImprovement := false
 	if len(search.Selected) > 0 && improvementPercent(beforeModel.TotalCost, afterModel.TotalCost) < minImprovement {
 		recommendedCandidates = nil
 		lowImprovement = true
 	}
-	afterConstraints := constraintsWithCandidates(baselineConstraints, evaluatedCandidates)
-	evaluation := buildWhatIfEvaluation(ctx, beforeModel, afterModel, evaluatedCandidates, recommendedCandidates,
+	afterConstraints := constraintsWithCandidates(baselineConstraints, evaluatedDesign)
+	evaluation := buildWhatIfEvaluation(ctx, beforeModel, afterModel, search.Evaluated, evaluatedDesign, recommendedCandidates,
 		minImprovement, lowImprovement, trace,
 		baselineConstraints, afterConstraints)
 	evaluation.Warnings = uniqueGlobalStrings(append(append(evaluation.Warnings, candidateWarnings...), search.Warnings...))
@@ -141,10 +142,10 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	return evaluation
 }
 
-// retainWhatIfSelectedIndexSuggestions keeps executable index actions aligned
-// with the winning whole-query design. The diagnostic issue remains visible
-// when no candidate wins, but rejected or unevaluable index DDL is not exposed
-// as an actionable recommendation.
+// retainWhatIfSelectedIndexSuggestions keeps executable index actions that
+// were actually costed. SelectedSuggestions remains the actionable subset;
+// CandidateIndexes preserves evaluated DDL evidence for baseline-best and
+// below-threshold results so callers can explain what was compared.
 func retainWhatIfSelectedIndexSuggestions(issues []*Issue, evaluation *WhatIfEvaluation) {
 	if evaluation == nil {
 		return
@@ -152,6 +153,11 @@ func retainWhatIfSelectedIndexSuggestions(issues []*Issue, evaluation *WhatIfEva
 	selected := make(map[string]bool, len(evaluation.SelectedSuggestions))
 	for _, id := range evaluation.SelectedSuggestions {
 		selected[id] = true
+	}
+	for _, candidate := range evaluation.CandidateIndexes {
+		if candidate.SuggestionID != "" {
+			selected[candidate.SuggestionID] = true
+		}
 	}
 	for _, issue := range issues {
 		if issue == nil {
@@ -295,6 +301,23 @@ func normalizeColumns(columns []string) []string {
 	return result
 }
 
+func appendGlobalEvaluatedCandidates(existing []*globalIndexCandidate, candidates ...*globalIndexCandidate) []*globalIndexCandidate {
+	seen := make(map[*globalIndexCandidate]bool, len(existing)+len(candidates))
+	for _, candidate := range existing {
+		if candidate != nil {
+			seen[candidate] = true
+		}
+	}
+	for _, candidate := range candidates {
+		if candidate == nil || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		existing = append(existing, candidate)
+	}
+	return existing
+}
+
 // existingIndexCovers reports whether an existing index already has the
 // candidate columns as its leftmost prefix.
 func existingIndexCovers(indexes []*db.VirtualIndex, columns []string) bool {
@@ -384,6 +407,9 @@ func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, que
 				}
 				memo[fingerprint] = plan
 			}
+			if len(selected) > 0 {
+				best.Evaluated = appendGlobalEvaluatedCandidates(best.Evaluated, selected...)
+			}
 			if traceEnabled && len(best.DesignTraces) < maxTraceEntries {
 				best.DesignTraces = append(best.DesignTraces, designTraceForPlan(fingerprint, selected, plan, true, ""))
 			}
@@ -467,6 +493,7 @@ func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, q
 				if err != nil || plan == nil || !plan.Valid {
 					continue
 				}
+				result.Evaluated = appendGlobalEvaluatedCandidates(result.Evaluated, candidate)
 				if traceEnabled && len(result.DesignTraces) < maxTraceEntries {
 					result.DesignTraces = append(result.DesignTraces,
 						designTraceForPlan(globalScenarioFingerprint(design, constraints), selected, plan, true, ""))
@@ -635,7 +662,7 @@ func finalizeGlobalSearchTrace(result globalSearchResult) globalSearchResult {
 // buildWhatIfEvaluation assembles one public comparison without rewriting or
 // calibrating the internal baseline and candidate costs.
 func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.QueryPlanEstimate,
-	evaluated, selected []*globalIndexCandidate, recommendationThreshold float64, lowImprovement bool,
+	evaluatedCandidates, evaluatedDesign, selected []*globalIndexCandidate, recommendationThreshold float64, lowImprovement bool,
 	trace *OptimizationTrace,
 	beforeConstraints, afterConstraints *cost.PlanConstraints) *WhatIfEvaluation {
 
@@ -668,15 +695,14 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 			selectedIDs = append(selectedIDs, candidate.SuggestionID)
 		}
 	}
-	usedNames := make([]string, 0, len(evaluated))
-	candidateIndexes := make([]WhatIfCandidateIndex, 0, len(evaluated))
+	usedNames := make([]string, 0, len(evaluatedDesign))
+	candidateIndexes := make([]WhatIfCandidateIndex, 0, len(evaluatedCandidates))
 	var constraintChanges []ConstraintChangeTrace
-	for _, candidate := range evaluated {
+	for _, candidate := range evaluatedCandidates {
 		if candidate == nil {
 			continue
 		}
 		if candidate.Index != nil {
-			usedNames = append(usedNames, candidate.Database+"."+candidate.Table+"."+candidate.Index.Name)
 			candidateIndexes = append(candidateIndexes, WhatIfCandidateIndex{
 				SuggestionID: candidate.SuggestionID,
 				Database:     candidate.Database,
@@ -684,6 +710,14 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 				Name:         candidate.Index.Name,
 				Columns:      append([]string(nil), candidate.Index.ColumnsO...),
 			})
+		}
+	}
+	for _, candidate := range evaluatedDesign {
+		if candidate == nil {
+			continue
+		}
+		if candidate.Index != nil {
+			usedNames = append(usedNames, candidate.Database+"."+candidate.Table+"."+candidate.Index.Name)
 		}
 		for _, change := range candidate.HintChanges {
 			constraintChanges = append(constraintChanges, ConstraintChangeTrace{
