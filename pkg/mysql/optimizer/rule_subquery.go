@@ -297,7 +297,7 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 			}
 			subs := collectSubqueries(field.Expr)
 			for _, sub := range subs {
-				subText := truncateText(sub.OriginalText(), 80)
+				subText := subquerySQLText(sub)
 				args := map[string]any{
 					"Subquery": subText,
 				}
@@ -1082,13 +1082,13 @@ func (v *scalarSubqueryCollector) Enter(node parser.Node) (parser.Node, bool) {
 			opLit := n.Op.Literal()
 			if sub, ok := n.L.(*parser.SubqueryExpr); ok {
 				v.items = append(v.items, scalarSubqueryInfo{
-					subqueryText: truncateText(sub.OriginalText(), 80),
+					subqueryText: subquerySQLText(sub),
 					op:           opLit,
 				})
 			}
 			if sub, ok := n.R.(*parser.SubqueryExpr); ok {
 				v.items = append(v.items, scalarSubqueryInfo{
-					subqueryText: truncateText(sub.OriginalText(), 80),
+					subqueryText: subquerySQLText(sub),
 					op:           opLit,
 				})
 			}
@@ -1102,6 +1102,19 @@ func (v *scalarSubqueryCollector) Enter(node parser.Node) (parser.Node, bool) {
 
 func (v *scalarSubqueryCollector) Leave(node parser.Node) (parser.Node, bool) {
 	return node, true
+}
+
+// subquerySQLText returns the complete SQL body without the expression wrapper.
+// Message templates add their own parentheses around the subquery.
+func subquerySQLText(subquery *parser.SubqueryExpr) string {
+	if subquery == nil {
+		return ""
+	}
+	text := strings.TrimSpace(subquery.OriginalText())
+	if len(text) >= 2 && text[0] == '(' && text[len(text)-1] == ')' {
+		return strings.TrimSpace(text[1 : len(text)-1])
+	}
+	return text
 }
 
 // truncateText 截取文本，超过 maxLen 时追加 "..."

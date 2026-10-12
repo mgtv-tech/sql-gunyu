@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"reflect"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -719,7 +720,7 @@ func TestPushdownChecker_WhereDNFPushdown_NestedLeftJoinToPhysical(t *testing.T)
 	}
 }
 
-func TestBuildVirtualTable_JoinFieldsDedupInSameOnExpr(t *testing.T) {
+func TestBuildVirtualTable_JoinFieldsSeparateLookupKeysFromResidualPredicates(t *testing.T) {
 	sql := `SELECT *
 FROM users u
 JOIN orders o
@@ -739,14 +740,68 @@ JOIN orders o
 		t.Fatalf("expected VTableJoin, got %v", vt.Type)
 	}
 
-	countCreatedAt := 0
+	var joinColumns []string
 	for _, f := range vt.JoinFields.All() {
-		if f.Column != nil && f.Column.GetColumnNameL() == "created_at" {
-			countCreatedAt++
+		if f.Column != nil {
+			joinColumns = append(joinColumns, f.Column.GetTableNameL()+"."+f.Column.GetColumnNameL())
 		}
 	}
-	if countCreatedAt != 1 {
-		t.Fatalf("expected created_at appears once in root JoinFields, got %d", countCreatedAt)
+	if !reflect.DeepEqual(joinColumns, []string{"users.id", "orders.user_id", "orders.created_at"}) {
+		t.Fatalf("join fields = %v, want complete ON references", joinColumns)
+	}
+
+	var lookupColumns []string
+	for _, f := range vt.JoinLookupFields.All() {
+		if f.Column != nil {
+			lookupColumns = append(lookupColumns, f.Column.GetTableNameL()+"."+f.Column.GetColumnNameL())
+		}
+	}
+	if !reflect.DeepEqual(lookupColumns, []string{"users.id", "orders.user_id"}) {
+		t.Fatalf("lookup fields = %v, want only cross-relation equality columns", lookupColumns)
+	}
+}
+
+func TestBuildVirtualTable_JoinLookupFieldsRejectNonLookupComparisons(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		sql  string
+	}{
+		{name: "same relation equality", sql: "SELECT * FROM users u JOIN orders o ON o.amount = o.tax"},
+		{name: "column and constant", sql: "SELECT * FROM users u JOIN orders o ON o.status = 1"},
+		{name: "cross relation inequality", sql: "SELECT * FROM users u JOIN orders o ON u.id > o.user_id"},
+		{name: "disjunction", sql: "SELECT * FROM users u JOIN orders o ON u.id = o.user_id OR u.id = o.owner_id"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stmt := parseSQLForTest(t, test.sql)
+			vt, err := NewVirtualTableBuilder().WithColumnProvider(newMockColumnProvider()).BuildVirtualTable(stmt)
+			if err != nil {
+				t.Fatalf("build failed: %v", err)
+			}
+			if vt.JoinFields.IsEmpty() {
+				t.Fatal("expected complete JOIN evidence to retain non-lookup references")
+			}
+			if vt.JoinLookupFields == nil || !vt.JoinLookupFields.IsEmpty() {
+				t.Fatalf("lookup fields = %v, want no lookup keys", vt.JoinLookupFields.GetColumnNames())
+			}
+		})
+	}
+}
+
+func TestBuildVirtualTable_JoinLookupFieldsKeepBothSidesOfFunctionalEquality(t *testing.T) {
+	stmt := parseSQLForTest(t, "SELECT * FROM users u JOIN orders o ON DATE(o.created_at) = u.created_at")
+	vt, err := NewVirtualTableBuilder().WithColumnProvider(newMockColumnProvider()).BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	var lookupColumns []string
+	for _, field := range vt.JoinLookupFields.All() {
+		if field.Column != nil {
+			lookupColumns = append(lookupColumns, field.Column.GetTableNameL()+"."+field.Column.GetColumnNameL())
+		}
+	}
+	if !reflect.DeepEqual(lookupColumns, []string{"orders.created_at", "users.created_at"}) {
+		t.Fatalf("lookup fields = %v, want both cross-relation equality dependencies", lookupColumns)
 	}
 }
 
@@ -815,5 +870,10 @@ func TestBuildVirtualTable_UsingFieldsDistributedToBothChildren(t *testing.T) {
 	rightCnt := countUsingA(vt.Children[1].JoinFields)
 	if leftCnt != 1 || rightCnt != 1 {
 		t.Fatalf("expected USING(id) distributed once to each child, got left=%d right=%d", leftCnt, rightCnt)
+	}
+	leftLookupCnt := countUsingA(vt.Children[0].JoinLookupFields)
+	rightLookupCnt := countUsingA(vt.Children[1].JoinLookupFields)
+	if leftLookupCnt != 1 || rightLookupCnt != 1 {
+		t.Fatalf("expected USING(id) classified once for each child, got left=%d right=%d", leftLookupCnt, rightLookupCnt)
 	}
 }

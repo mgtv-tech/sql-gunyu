@@ -106,15 +106,27 @@ type ModelPlanEstimate struct {
 	// RootOperator names the root physical operator selected by the internal
 	// planner, such as LIMIT, SORT, or NESTED_LOOP_JOIN.
 	RootOperator string `json:"root_operator,omitempty"`
-	// AccessMethod summarizes the first modeled leaf access for compact clients.
-	// Multi-table callers must inspect Trace for the complete set of accesses.
+	// AccessMethod summarizes the modeled access only for a single-access plan.
+	// Multi-access plans expose ownership through Accesses instead.
 	AccessMethod string `json:"access_method,omitempty"`
-	// IndexUsed is the index used by that summarized first leaf. It is not the
-	// complete set of indexes used by a multi-table plan.
+	// IndexUsed is the index used by the single summarized access.
 	IndexUsed string `json:"index_used,omitempty"`
-	// NeedsSorting reports whether the modeled path to the summarized access
-	// contains a required sort operator.
+	// Accesses preserves relation ownership for every modeled table access.
+	Accesses []ModelAccessSnapshot `json:"accesses,omitempty"`
+	// NeedsSorting reports whether the modeled query contains a sort operator.
 	NeedsSorting bool `json:"needs_sorting,omitempty"`
+}
+
+// ModelAccessSnapshot describes one relation access in an internal modeled plan.
+type ModelAccessSnapshot struct {
+	Database      string `json:"database,omitempty"`
+	PhysicalTable string `json:"physical_table"`
+	Alias         string `json:"alias,omitempty"`
+	QueryBlockID  int    `json:"query_block_id,omitempty"`
+	PlanPath      string `json:"plan_path,omitempty"`
+	AccessMethod  string `json:"access_method"`
+	IndexUsed     string `json:"index_used,omitempty"`
+	RowsExamined  int64  `json:"rows_examined"`
 }
 
 // PredictedChange contains scale-independent changes between the internal
@@ -309,21 +321,53 @@ func modelPlanEstimateFromPlan(plan *cost.QueryPlanEstimate) ModelPlanEstimate {
 	if plan == nil {
 		return ModelPlanEstimate{}
 	}
-	accessMethod, indexUsed, needsSorting := planAccessSummary(plan.Root)
 	estimate := ModelPlanEstimate{
 		TotalCost:    plan.TotalCost,
 		StartupCost:  plan.StartupCost,
 		OutputRows:   plan.OutputRows,
 		RowsExamined: plan.RowsExamined,
 		PlanDigest:   plan.PlanDigest,
-		AccessMethod: accessMethod,
-		IndexUsed:    indexUsed,
-		NeedsSorting: needsSorting,
+		NeedsSorting: modelPlanRequiresSorting(plan.Root),
+	}
+	for _, access := range collectStructuredPlanAccesses(plan.Root) {
+		indexUsed := ""
+		if len(access.Indexes) > 0 {
+			indexUsed = strings.Join(access.Indexes, ",")
+		}
+		estimate.Accesses = append(estimate.Accesses, ModelAccessSnapshot{
+			Database:      access.Database,
+			PhysicalTable: access.Table,
+			Alias:         access.Alias,
+			QueryBlockID:  access.QueryBlockID,
+			PlanPath:      access.PlanPath,
+			AccessMethod:  access.Method,
+			IndexUsed:     indexUsed,
+			RowsExamined:  access.Rows,
+		})
+	}
+	if len(estimate.Accesses) == 1 {
+		estimate.AccessMethod = estimate.Accesses[0].AccessMethod
+		estimate.IndexUsed = estimate.Accesses[0].IndexUsed
 	}
 	if plan.Root != nil {
 		estimate.RootOperator = string(plan.Root.Operator)
 	}
 	return estimate
+}
+
+func modelPlanRequiresSorting(root *cost.PlanNode) bool {
+	if root == nil {
+		return false
+	}
+	if root.Operator == cost.PlanSort {
+		return true
+	}
+	for _, child := range root.Children {
+		if modelPlanRequiresSorting(child) {
+			return true
+		}
+	}
+	return false
 }
 
 func predictedChange(baseline, candidate ModelPlanEstimate) PredictedChange {

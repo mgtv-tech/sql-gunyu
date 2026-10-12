@@ -981,8 +981,11 @@ func planRequiresMultiBlockValidation(root *cost.PlanNode) bool {
 // structuredPlanAccess is the model-side access signature used to align one
 // baseline leaf with its native EXPLAIN counterpart.
 type structuredPlanAccess struct {
+	Database     string
 	Table        string
 	Alias        string
+	QueryBlockID int
+	PlanPath     string
 	Method       string
 	Indexes      []string
 	Rows         int64
@@ -1328,14 +1331,15 @@ func validateDMLStatementShape(root *cost.PlanNode, stmt parser.StmtNode) ([]str
 // table-level signature used for native EXPLAIN alignment.
 func collectStructuredPlanAccesses(root *cost.PlanNode) []structuredPlanAccess {
 	var result []structuredPlanAccess
-	var visit func(*cost.PlanNode)
-	visit = func(node *cost.PlanNode) {
+	var visit func(*cost.PlanNode, string)
+	visit = func(node *cost.PlanNode, path string) {
 		if node == nil {
 			return
 		}
 		switch node.Operator {
 		case cost.PlanCTEMaterialize, cost.PlanRecursiveCTE, cost.PlanSubqueryMaterialize:
-			access := structuredPlanAccess{Method: string(cost.AccessMethodTableScan), Rows: node.OutputRows, Materialized: true}
+			access := structuredPlanAccess{Method: string(cost.AccessMethodTableScan), Rows: node.OutputRows, Materialized: true, PlanPath: path}
+			access.Database, _ = node.Details["database"].(string)
 			access.Table, _ = node.Details["cte"].(string)
 			if access.Table == "" {
 				access.Table, _ = node.Details["location"].(string)
@@ -1345,12 +1349,19 @@ func collectStructuredPlanAccesses(root *cost.PlanNode) []structuredPlanAccess {
 			} else if rows, ok := globalDetailInt64(node.Details["total_rows"]); ok {
 				access.Rows = rows
 			}
+			if queryBlockID, ok := globalDetailInt64(node.Details["query_block_id"]); ok {
+				access.QueryBlockID = int(queryBlockID)
+			}
 			result = append(result, access)
 		case cost.PlanTableScan, cost.PlanIndexScan, cost.PlanParameterizedLookup, cost.PlanMultiRangeRead, cost.PlanDerivedScan:
-			access := structuredPlanAccess{Rows: node.RowsExamined}
+			access := structuredPlanAccess{Rows: node.RowsExamined, PlanPath: path}
+			access.Database, _ = node.Details["database"].(string)
 			access.Table, _ = node.Details["table"].(string)
 			access.Alias, _ = node.Details["alias"].(string)
 			access.Method, _ = node.Details["access_method"].(string)
+			if queryBlockID, ok := globalDetailInt64(node.Details["query_block_id"]); ok {
+				access.QueryBlockID = int(queryBlockID)
+			}
 			if node.Operator == cost.PlanMultiRangeRead && access.Method == "" {
 				access.Method = string(cost.AccessMethodIndexRef)
 			}
@@ -1363,6 +1374,11 @@ func collectStructuredPlanAccesses(root *cost.PlanNode) []structuredPlanAccess {
 					access.Indexes = append(access.Indexes, index.Name)
 				}
 			}
+			if len(access.Indexes) == 0 {
+				if index, ok := node.Details["index_used"].(string); ok && strings.TrimSpace(index) != "" {
+					access.Indexes = append(access.Indexes, index)
+				}
+			}
 			if rows, ok := globalDetailInt64(node.Details["rows_per_lookup"]); ok && rows > 0 {
 				access.Rows = rows
 			}
@@ -1371,11 +1387,11 @@ func collectStructuredPlanAccesses(root *cost.PlanNode) []structuredPlanAccess {
 				return
 			}
 		}
-		for _, child := range node.Children {
-			visit(child)
+		for i, child := range node.Children {
+			visit(child, fmt.Sprintf("%s.children[%d]", path, i))
 		}
 	}
-	visit(root)
+	visit(root, "root")
 	return result
 }
 

@@ -1491,6 +1491,7 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 
 	// 创建 JOIN 虚拟表
 	joinVt := NewVirtualTable(parser.NewCIStr(b.generateName("join")), VTableJoin, join)
+	joinVt.JoinLookupFields = NewVirtualFieldSet()
 	joinVt.JoinInfo = &VirtualJoinInfo{
 		JoinType:    join.Tp,
 		OnCondition: join.On,
@@ -1509,17 +1510,7 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 			vf := NewVirtualField(col, VFieldUsing)
 			vf.JoinID = joinID
 			joinVt.JoinFields.Add(vf)
-		}
-	}
-
-	// 提取 JOIN ON 字段
-	if join.On != nil {
-		cols := extractColumnsFromExprCustom(join.On.Expr)
-		join.OnCols = cols
-		for _, col := range cols {
-			vf := NewVirtualField(col, VFieldJoinOn)
-			vf.JoinID = joinID
-			joinVt.JoinFields.Add(vf)
+			joinVt.JoinLookupFields.Add(vf.Clone())
 		}
 	}
 
@@ -1547,6 +1538,23 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 		joinVt.AddChild(rightVt)
 	}
 
+	// Keep every ON reference for diagnostics, but classify only cross-relation
+	// equality predicates as lookup keys for JOIN_NO_INDEX.
+	if join.On != nil {
+		cols := extractColumnsFromExprCustom(join.On.Expr)
+		join.OnCols = cols
+		for _, col := range cols {
+			vf := NewVirtualField(col, VFieldJoinOn)
+			vf.JoinID = joinID
+			joinVt.JoinFields.Add(vf)
+		}
+		for _, col := range extractJoinLookupColumns(join.On.Expr, leftVt, rightVt) {
+			vf := NewVirtualField(col, VFieldJoinOn)
+			vf.JoinID = joinID
+			joinVt.JoinLookupFields.Add(vf)
+		}
+	}
+
 	// 合并子表的 AvailableColumns 到 JOIN 表（用于 SELECT * 展开）
 	for _, child := range joinVt.Children {
 		if !child.AvailableColumns.IsEmpty() {
@@ -1558,6 +1566,7 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 
 	// 解析 JoinFields 中列的别名为真实表名（设置 ResolvedTable）
 	resolveFieldSetRealTable(joinVt, joinVt.JoinFields)
+	resolveFieldSetRealTable(joinVt, joinVt.JoinLookupFields)
 
 	// 如果父表是空的，直接使用 JOIN 表
 	if parent.Type == VTableSubquery && parent.GetRealNameL() == "" &&
@@ -1567,10 +1576,51 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 		parent.JoinInfo = joinVt.JoinInfo
 		parent.Children = joinVt.Children
 		parent.JoinFields = joinVt.JoinFields
+		parent.JoinLookupFields = joinVt.JoinLookupFields
 		parent.SelectFields = joinVt.SelectFields
 	} else {
 		parent.AddChild(joinVt)
 	}
+}
+
+func extractJoinLookupColumns(expr parser.ExprNode, left, right *VirtualTable) []*parser.ColumnName {
+	if expr == nil {
+		return nil
+	}
+	if parentheses, ok := expr.(*parser.ParenthesesExpr); ok {
+		return extractJoinLookupColumns(parentheses.Expr, left, right)
+	}
+	binary, ok := expr.(*parser.BinaryOperationExpr)
+	if !ok {
+		return nil
+	}
+	if binary.Op == parser.OpLogicAnd {
+		cols := extractJoinLookupColumns(binary.L, left, right)
+		return append(cols, extractJoinLookupColumns(binary.R, left, right)...)
+	}
+	if binary.Op != parser.OpEQ && binary.Op != parser.OpNullEQ {
+		return nil
+	}
+
+	leftCols := extractColumnsFromExprCustom(binary.L)
+	rightCols := extractColumnsFromExprCustom(binary.R)
+	if expressionColumnsBelongToSide(leftCols, left, right) && expressionColumnsBelongToSide(rightCols, right, left) ||
+		expressionColumnsBelongToSide(leftCols, right, left) && expressionColumnsBelongToSide(rightCols, left, right) {
+		return append(leftCols, rightCols...)
+	}
+	return nil
+}
+
+func expressionColumnsBelongToSide(cols []*parser.ColumnName, own, opposite *VirtualTable) bool {
+	if len(cols) == 0 {
+		return false
+	}
+	for _, col := range cols {
+		if !fieldBelongsToVirtualTable(col, own) || fieldBelongsToVirtualTable(col, opposite) {
+			return false
+		}
+	}
+	return true
 }
 
 // bindPhysicalRelation applies explicit database > request default exactly once
@@ -1708,6 +1758,7 @@ func (b *VirtualTableBuilder) extractSelectFields(fields *parser.FieldList, vt *
 				// *
 				vf.SelectAlias = "*"
 			}
+			vt.selectWildcards = append(vt.selectWildcards, vf.SelectAlias)
 			vt.SelectFields.Add(vf)
 		} else {
 			// 普通字段，没有处理表达式
@@ -1822,6 +1873,33 @@ func distributeJoinFieldsToChildren(vt *VirtualTable) {
 	})
 }
 
+// distributeJoinLookupFieldsToChildren propagates the classified lookup-key
+// subset independently from the complete JOIN evidence. An initialized empty
+// set is meaningful: it prevents residual predicates from falling back to the
+// legacy JoinFields behavior on builder-created tables.
+func distributeJoinLookupFieldsToChildren(vt *VirtualTable) {
+	if vt == nil || vt.JoinInfo == nil || vt.JoinLookupFields == nil || len(vt.Children) == 0 {
+		return
+	}
+
+	for _, child := range vt.Children {
+		if child.JoinLookupFields == nil {
+			child.JoinLookupFields = NewVirtualFieldSet()
+		}
+	}
+	vt.JoinLookupFields.ForEach(func(field *VirtualField) bool {
+		if field == nil || field.Column == nil {
+			return true
+		}
+		for _, child := range vt.Children {
+			if fieldBelongsToVirtualTable(field.Column, child) {
+				child.JoinLookupFields.Add(field.Clone())
+			}
+		}
+		return true
+	})
+}
+
 // fieldBelongsToVirtualTable 判断列是否属于指定虚拟表（递归检查子表）
 func fieldBelongsToVirtualTable(col *parser.ColumnName, vt *VirtualTable) bool {
 	if col == nil || vt == nil {
@@ -1861,6 +1939,9 @@ func propagateJoinFields(vt *VirtualTable) {
 	if vt.Type == VTableJoin && len(vt.Children) > 0 && !vt.JoinFields.IsEmpty() {
 		distributeJoinFieldsToChildren(vt)
 	}
+	if vt.Type == VTableJoin && len(vt.Children) > 0 && vt.JoinLookupFields != nil {
+		distributeJoinLookupFieldsToChildren(vt)
+	}
 
 	// 递归处理 CTE 定义体（确保 CTE 内部 JOIN 字段也被传播）
 	for _, cteDef := range vt.CTEDefs {
@@ -1879,6 +1960,7 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 	}
 
 	b.postProcessSelectFields(vt)
+	b.collectProjectedColumns(vt)
 
 	// 递归传播 JoinInfo.Columns（处理多层 JOIN 嵌套）
 	propagateJoinFields(vt)
@@ -1905,6 +1987,132 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 
 	// 收集所有列名到 AllColumns
 	b.collectAllColumns(vt)
+}
+
+// collectProjectedColumns preserves the physical dependencies of each
+// query block's original SELECT list before predicate/order/group fields are
+// appended to SelectFields for optimizer pushdown.
+func (b *VirtualTableBuilder) collectProjectedColumns(vt *VirtualTable) {
+	if vt == nil {
+		return
+	}
+
+	if _, ok := vt.StmtNode.(*parser.SelectStmt); ok {
+		b.distributeProjectedColumns(vt)
+	}
+
+	for _, cteDef := range vt.CTEDefs {
+		b.collectProjectedColumns(cteDef)
+	}
+	for _, child := range vt.Children {
+		b.collectProjectedColumns(child)
+	}
+	for _, sub := range vt.SelectSubs {
+		b.collectProjectedColumns(sub)
+	}
+	for _, sub := range vt.WhereSubs {
+		b.collectProjectedColumns(sub)
+	}
+}
+
+func (b *VirtualTableBuilder) distributeProjectedColumns(query *VirtualTable) {
+	physical := query.AllPhysicalTables()
+	tables := make([]*VirtualTable, 0, len(physical))
+	for _, table := range physical {
+		if table.QueryBlockID == query.QueryBlockID {
+			table.CoveringIndexEligible = true
+			tables = append(tables, table)
+		}
+	}
+	if len(tables) == 0 {
+		return
+	}
+
+	for _, wildcard := range query.selectWildcards {
+		if wildcard == "*" {
+			for _, table := range tables {
+				table.HasWildcardProjection = true
+			}
+			continue
+		}
+		tableName := strings.TrimSuffix(wildcard, ".*")
+		for _, table := range tables {
+			if table.IsTable(tableName) {
+				table.HasWildcardProjection = true
+			}
+		}
+	}
+
+	for _, field := range query.SelectFields.All() {
+		b.addProjectedColumn(field.Column, tables)
+		for _, col := range field.Columns {
+			b.addProjectedColumn(col, tables)
+		}
+	}
+}
+
+func (b *VirtualTableBuilder) addProjectedColumn(col *parser.ColumnName, tables []*VirtualTable) {
+	if col == nil || col.GetColumnNameL() == "" {
+		return
+	}
+	if table := projectedColumnTable(col, tables); table != nil {
+		table.ProjectedColumns.Add(col.GetColumnNameL())
+	}
+}
+
+func projectedColumnTable(col *parser.ColumnName, tables []*VirtualTable) *VirtualTable {
+	if col == nil {
+		return nil
+	}
+
+	if col.CachedTableRef != nil {
+		if source, ok := col.CachedTableRef.Source.(*parser.TableName); ok {
+			for _, table := range tables {
+				if table.TableName == source {
+					return table
+				}
+			}
+		}
+	}
+
+	if originalTable := col.GetOriginalTableNameL(); originalTable != "" {
+		if table := uniqueProjectedTable(tables, func(table *VirtualTable) bool {
+			return table.IsTable(originalTable)
+		}); table != nil {
+			return table
+		}
+	}
+
+	if resolvedTable := col.GetResolvedPhysicalTableNameL(); resolvedTable != "" {
+		resolvedSchema := col.GetSchemaNameL()
+		if table := uniqueProjectedTable(tables, func(table *VirtualTable) bool {
+			if !strings.EqualFold(table.GetRealNameL(), resolvedTable) {
+				return false
+			}
+			return resolvedSchema == "" || strings.EqualFold(table.Schema.L, resolvedSchema)
+		}); table != nil {
+			return table
+		}
+	}
+
+	column := col.GetColumnNameL()
+	return uniqueProjectedTable(tables, func(table *VirtualTable) bool {
+		return table.AvailableColumns.ContainsColumn(column)
+	})
+}
+
+func uniqueProjectedTable(tables []*VirtualTable, match func(*VirtualTable) bool) *VirtualTable {
+	var result *VirtualTable
+	for _, table := range tables {
+		if !match(table) {
+			continue
+		}
+		if result != nil {
+			return nil
+		}
+		result = table
+	}
+	return result
 }
 
 func (b *VirtualTableBuilder) collectAllColumns(vt *VirtualTable) {

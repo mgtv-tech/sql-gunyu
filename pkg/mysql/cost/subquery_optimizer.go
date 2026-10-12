@@ -113,7 +113,15 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query
 		if subquery.Location == "SELECT" {
 			return attachSelectListSubqueryForExplainCost(root, innerPlan, subquery), confidence, warnings, nil
 		}
-		rowByRow := buildCorrelatedSubqueryPlan(root, innerPlan, executions, subquery)
+		predicateSelectivity := float64(1)
+		if subquery.PredicateExpr != nil {
+			var outerInfo *db.TableInfo
+			if len(query.Tables) == 1 {
+				outerInfo = b.tableInfoForLogical(query.Tables[0])
+			}
+			predicateSelectivity = estimateExprTreeSelectivity(subquery.PredicateExpr, outerInfo)
+		}
+		rowByRow := buildCorrelatedSubqueryPlan(root, innerPlan, executions, predicateSelectivity, subquery)
 		if subquery.Type == SubqueryTypeExists && len(innerPlan.UsedIndexes) > 0 {
 			rowByRow = buildFirstMatchSubqueryPlan(root, innerPlan, executions, subquery)
 		}
@@ -322,6 +330,18 @@ func detachPostFilterRootOperators(root *PlanNode) (*PlanNode, []*PlanNode) {
 func reapplyPostFilterRootOperators(root *PlanNode, operators []*PlanNode, excludeSelectSubquerySort bool) *PlanNode {
 	for i := len(operators) - 1; i >= 0; i-- {
 		original := operators[i]
+		if original.Operator == PlanLimit {
+			count, countOK := planDetailInt64(original.Details, "count")
+			offset, offsetOK := planDetailInt64(original.Details, "offset")
+			if countOK && offsetOK {
+				if correlatedProbeCostCanStopEarly(root) {
+					root = buildLimitPlanWithCostEarlyStop(root, count, offset)
+				} else {
+					root = buildLimitPlan(root, count, offset)
+				}
+				continue
+			}
+		}
 		originalChild := original.Children[0]
 		operatorCost := math.Max(original.TotalCost-originalChild.TotalCost, 0)
 		if excludeSelectSubquerySort && original.Operator == PlanSort {
@@ -332,17 +352,22 @@ func reapplyPostFilterRootOperators(root *PlanNode, operators []*PlanNode, exclu
 		cloned.TotalCost = root.TotalCost + operatorCost
 		cloned.RowsExamined = root.RowsExamined
 		cloned.UsedIndexes = append([]IndexRef(nil), root.UsedIndexes...)
-		if original.Operator == PlanLimit {
-			cloned.StartupCost = root.StartupCost
-			cloned.RunCost = math.Max(cloned.TotalCost-cloned.StartupCost, 0)
-			cloned.Pipeline = root.Pipeline
-		} else if !original.Pipeline {
+		if !original.Pipeline {
 			cloned.StartupCost = cloned.TotalCost
 			cloned.RunCost = 0
 		}
 		root = &cloned
 	}
 	return root
+}
+
+func correlatedProbeCostCanStopEarly(root *PlanNode) bool {
+	if root == nil || root.Operator != PlanCorrelatedSubquery || !root.Pipeline {
+		return false
+	}
+	location, _ := root.Details["location"].(string)
+	strategy, _ := root.Details["strategy"].(string)
+	return location == "WHERE" && strategy == "ROW_BY_ROW"
 }
 
 func orderByUsesSelectSubqueryAlias(stmt parser.StmtNode) bool {
@@ -367,18 +392,60 @@ func orderByUsesSelectSubqueryAlias(stmt parser.StmtNode) bool {
 }
 
 func expressionContainsSubquery(expr parser.ExprNode) bool {
+	if expr == nil {
+		return false
+	}
+	visitor := &subqueryPresenceVisitor{}
+	expr.Accept(visitor)
+	return visitor.found
+}
+
+func expressionContainsSubqueryComparison(expr parser.ExprNode) bool {
 	switch node := expr.(type) {
-	case *parser.SubqueryExpr:
+	case nil:
+		return false
+	case *parser.PatternInExpr:
+		if node.Sel != nil {
+			return false
+		}
+		if expressionContainsSubqueryComparison(node.Expr) {
+			return true
+		}
+		for _, item := range node.List {
+			if expressionContainsSubqueryComparison(item) {
+				return true
+			}
+		}
+		return false
+	case *parser.ExistsSubqueryExpr:
+		return false
+	case *parser.CompareSubqueryExpr, *parser.SubqueryExpr:
 		return true
-	case *parser.ParenthesesExpr:
-		return expressionContainsSubquery(node.Expr)
-	case *parser.UnaryOperationExpr:
-		return expressionContainsSubquery(node.V)
 	case *parser.BinaryOperationExpr:
-		return expressionContainsSubquery(node.L) || expressionContainsSubquery(node.R)
+		return expressionContainsSubqueryComparison(node.L) || expressionContainsSubqueryComparison(node.R)
+	case *parser.UnaryOperationExpr:
+		return expressionContainsSubqueryComparison(node.V)
+	case *parser.ParenthesesExpr:
+		return expressionContainsSubqueryComparison(node.Expr)
 	default:
 		return false
 	}
+}
+
+type subqueryPresenceVisitor struct {
+	found bool
+}
+
+func (v *subqueryPresenceVisitor) Enter(node parser.Node) (parser.Node, bool) {
+	if _, ok := node.(*parser.SubqueryExpr); ok {
+		v.found = true
+		return node, true
+	}
+	return node, v.found
+}
+
+func (v *subqueryPresenceVisitor) Leave(node parser.Node) (parser.Node, bool) {
+	return node, true
 }
 
 func isPostFilterRootOperator(operator PlanOperator) bool {
@@ -705,24 +772,25 @@ func (b *InternalWhatIfBackend) buildMaterializedInLookupPlanWithOptions(query *
 		}
 	}
 	model := NewCostContext(b.DBCtx).Cost
-	rows := maxInt64(planCostRows(inner), 1)
+	logicalRows := maxInt64(inner.OutputRows, 1)
+	costRows := maxInt64(planCostRows(inner), 1)
 	materializePerRow := model.MemoryTempTableRowCost + 2*model.KeyCompareCost
 	lookupPerRow := model.MemoryBlockReadCost + model.RowEvaluateCost
-	materializationCost := model.MemoryTempTableCreateCost + float64(rows)*materializePerRow
-	total := inner.TotalCost + materializationCost + float64(rows)*lookupPerRow
-	outputRows := minInt64(rows, maxInt64(outer.OutputRows, 1))
+	materializationCost := model.MemoryTempTableCreateCost + float64(costRows)*materializePerRow
+	total := inner.TotalCost + materializationCost + float64(costRows)*lookupPerRow
+	outputRows := minInt64(logicalRows, maxInt64(outer.OutputRows, 1))
 	return &PlanNode{
 		Operator: PlanSubqueryMaterialize, Children: []*PlanNode{inner},
 		StartupCost:  inner.TotalCost + materializationCost,
-		RunCost:      float64(rows) * lookupPerRow,
+		RunCost:      float64(costRows) * lookupPerRow,
 		TotalCost:    total,
 		OutputRows:   outputRows,
-		CostRows:     minInt64(rows, maxInt64(planCostRows(outer), 1)),
-		RowsExamined: clampRows(float64(inner.RowsExamined) + float64(rows)),
+		CostRows:     minInt64(costRows, maxInt64(planCostRows(outer), 1)),
+		RowsExamined: clampRows(float64(inner.RowsExamined) + float64(costRows)),
 		UsedIndexes:  mergeIndexRefs(inner.UsedIndexes, []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: lookupIndex.Name}}),
 		Details: map[string]any{
 			"location": subquery.Location, "strategy": "MATERIALIZATION_EQ_REF",
-			"materialized_rows": rows, "outer_lookup_index": lookupIndex.Name,
+			"materialized_rows": logicalRows, "outer_lookup_index": lookupIndex.Name,
 		},
 		Pipeline: false,
 	}
@@ -792,23 +860,43 @@ func buildScalarSubqueryOncePlan(outer, inner *PlanNode, subquery *LogicalSubque
 	}
 }
 
-func buildCorrelatedSubqueryPlan(outer, inner *PlanNode, executions int64, subquery *LogicalSubquery) *PlanNode {
+func buildCorrelatedSubqueryPlan(outer, inner *PlanNode, executions int64, predicateSelectivity float64,
+	subquery *LogicalSubquery) *PlanNode {
 	if executions < 1 {
 		executions = 1
 	}
 	total := outer.TotalCost + float64(executions)*inner.TotalCost
-	startup := outer.StartupCost + inner.StartupCost
+	startup := outer.StartupCost + inner.TotalCost
+	outputRows := outer.OutputRows
+	if subquery != nil && subquery.Location == "WHERE" {
+		outputRows = clampRows(float64(outer.OutputRows) * clampSelectivity(predicateSelectivity))
+	}
 	return &PlanNode{
 		Operator:     PlanCorrelatedSubquery,
 		Children:     []*PlanNode{outer, inner},
 		StartupCost:  startup,
 		RunCost:      math.Max(total-startup, 0),
 		TotalCost:    total,
-		OutputRows:   outer.OutputRows,
+		OutputRows:   outputRows,
+		CostRows:     outputRows,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(executions)*float64(inner.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, inner.UsedIndexes),
 		Details:      map[string]any{"location": subquery.Location, "strategy": "ROW_BY_ROW", "executions": executions},
-		Pipeline:     outer.Pipeline && inner.Pipeline,
+		Pipeline:     outer.Pipeline,
+	}
+}
+
+func planDetailInt64(details map[string]any, key string) (int64, bool) {
+	if details == nil {
+		return 0, false
+	}
+	switch value := details[key].(type) {
+	case int64:
+		return value, true
+	case int:
+		return int64(value), true
+	default:
+		return 0, false
 	}
 }
 

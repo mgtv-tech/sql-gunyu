@@ -121,13 +121,26 @@ type VirtualTable struct {
 	WhereSubs  []*VirtualTable // WHERE 条件中的子查询
 
 	// 字段集合（已展开 SELECT *，已执行 FieldResolver）
-	SelectFields *VirtualFieldSet // SELECT 输出字段
-	JoinFields   *VirtualFieldSet // JOIN ON/USING 字段
-	OrderFields  *VirtualFieldSet // ORDER BY 字段
-	GroupFields  *VirtualFieldSet // GROUP BY 字段
-	WhereFields  *VirtualFieldSet // WHERE 引用的字段
+	SelectFields     *VirtualFieldSet // SELECT output fields
+	JoinFields       *VirtualFieldSet // All fields referenced by JOIN ON/USING
+	JoinLookupFields *VirtualFieldSet // Cross-relation equality keys; nil means an unclassified legacy caller
+	OrderFields      *VirtualFieldSet // ORDER BY fields
+	GroupFields      *VirtualFieldSet // GROUP BY fields
+	WhereFields      *VirtualFieldSet // Fields referenced by WHERE
 
 	AllColumns *collections.SortedSet[string] // key是真实列名
+
+	// ProjectedColumns records physical column dependencies from the original
+	// SELECT list for this table. It intentionally excludes fields later added
+	// to SelectFields for predicate/order/group pushdown.
+	ProjectedColumns *collections.SortedSet[string]
+	// HasWildcardProjection disables covering-column expansion because SELECT *
+	// (or this table's table.*) requires every current and future table column.
+	HasWildcardProjection bool
+	// CoveringIndexEligible is true for physical tables read by a SELECT query
+	// block. UPDATE/DELETE targets must still visit the clustered row.
+	CoveringIndexEligible bool
+	selectWildcards       []string
 
 	// InnoDB 主键列（小写），二级索引叶子节点隐式包含这些列
 	PKColumns *collections.Set[string]
@@ -290,6 +303,7 @@ func NewVirtualTable(name parser.CIStr, tableType VirtualTableType, expr parser.
 		WhereFields:      NewVirtualFieldSet(),
 		AvailableColumns: NewVirtualFieldSet(),
 		AllColumns:       collections.NewSortedSet[string](),
+		ProjectedColumns: collections.NewSortedSet[string](),
 		PKColumns:        collections.NewSet[string](),
 	}
 }

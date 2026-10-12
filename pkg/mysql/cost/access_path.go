@@ -7,6 +7,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // AccessPathOptions controls leaf access-path enumeration. Upper relational
@@ -65,7 +66,11 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	}
 
 	costCtx := NewCostContext(dbCtx)
+	whereDNF, excludedSubqueryPredicates := accessPathDNFWithoutSubqueryComparisons(table.GetWhereDNF())
 	logicalRows := estimateVirtualTableOutputRows(table, info)
+	if excludedSubqueryPredicates {
+		logicalRows = clampRows(float64(info.GetTableRows()) * estimateDNFLogicalSelectivity(whereDNF, info))
+	}
 	if logicalRows < 1 {
 		logicalRows = 1
 	}
@@ -83,7 +88,7 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	// DNF overflow means the expanded predicate is incomplete. Do not reuse the
 	// old recursive estimator: retain only conservative scan paths and report the
 	// loss of predicate-level index enumeration to the plan layer.
-	overflow := table.GetWhereDNF() != nil && table.GetWhereDNF().Overflow
+	overflow := whereDNF != nil && whereDNF.Overflow
 	warnings := []string(nil)
 	if overflow {
 		warnings = []string{"predicate DNF exceeded enumeration limits; predicate index paths were skipped conservatively"}
@@ -95,12 +100,12 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 				continue
 			}
 			qc := evaluateBestIndexAccessCost(costCtx, []*db.VirtualIndex{index},
-				table.GetWhereDNF(), table, info)
+				whereDNF, table, info)
 			addCost(qc, []*db.VirtualIndex{index})
 		}
 		if len(indexes) > 1 {
 			qc := evaluateBestIndexAccessCost(costCtx, indexes,
-				table.GetWhereDNF(), table, info)
+				whereDNF, table, info)
 			addCost(qc, indexes)
 		}
 	}
@@ -111,8 +116,12 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	// it is covering can substantially understate MySQL's range/window prefix
 	// accounting; predicate paths above remain authoritative in that case.
 	scanSelectivity := accessPathScanSelectivity(table)
+	if excludedSubqueryPredicates {
+		scanSelectivity = estimateDNFLogicalSelectivity(whereDNF, nil)
+	}
 	filteredRows := int64(math.Max(float64(info.GetTableRows())*scanSelectivity, 1))
-	enumerateFullIndexScans := table.HasOrderBy() || table.HasGroupBy() || table.GetWhereExpr() == nil || options.RequireIndex
+	enumerateFullIndexScans := table.HasOrderBy() || table.HasGroupBy() ||
+		table.GetWhereExpr() == nil || !dnfFiltersRows(whereDNF) || options.RequireIndex
 	if enumerateFullIndexScans {
 		for _, index := range indexes {
 			if index == nil {
@@ -136,6 +145,54 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 		return paths[i].TotalCost < paths[j].TotalCost
 	})
 	return paths
+}
+
+func accessPathDNFWithoutSubqueryComparisons(dnf *explain.DNFResult) (*explain.DNFResult, bool) {
+	if dnf == nil {
+		return nil, false
+	}
+	filtered := dnf.Clone()
+	removed := false
+	for _, conjunct := range filtered.Conjuncts {
+		if conjunct == nil {
+			continue
+		}
+		conditions := conjunct.Conditions[:0]
+		for _, condition := range conjunct.Conditions {
+			if expressionContainsSubqueryComparison(condition) {
+				removed = true
+				continue
+			}
+			conditions = append(conditions, condition)
+		}
+		conjunct.Conditions = conditions
+		before := conjunct.OpConditions.Len()
+		conjunct.OpConditions = conjunct.OpConditions.Filter(func(_ int, condition *explain.OpCondition) bool {
+			return condition == nil || !expressionContainsSubqueryComparison(condition.Expr)
+		})
+		removed = removed || conjunct.OpConditions.Len() != before
+		before = conjunct.OtherConditions.Len()
+		conjunct.OtherConditions = conjunct.OtherConditions.Filter(func(_ int, condition parser.ExprNode) bool {
+			return !expressionContainsSubqueryComparison(condition)
+		})
+		removed = removed || conjunct.OtherConditions.Len() != before
+	}
+	if removed {
+		filtered.OriginalExpr = nil
+	}
+	return filtered, removed
+}
+
+func dnfFiltersRows(dnf *explain.DNFResult) bool {
+	if dnf == nil || len(dnf.Conjuncts) == 0 {
+		return false
+	}
+	for _, conjunct := range dnf.Conjuncts {
+		if conjunct == nil || (conjunct.OpConditions.Len() == 0 && conjunct.OtherConditions.Len() == 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // BestAccessPath returns the cheapest leaf path. This is also the selection

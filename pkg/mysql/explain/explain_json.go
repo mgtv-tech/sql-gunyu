@@ -202,6 +202,10 @@ type ExplainJsonTableAccess struct {
 	// 在访问表时应用的 WHERE 条件表达式
 	AttachedCondition string `json:"attached_condition,omitempty"`
 
+	// AttachedSubqueries contains correlated subqueries that MySQL nests under
+	// the table access owning the attached condition.
+	AttachedSubqueries []*ExplainJsonAttachedSubquery `json:"attached_subqueries,omitempty"`
+
 	// UsingIndex 是否使用覆盖索引
 	// true 表示使用了索引覆盖，不需要回表查询
 	// 这是一种性能优化，所有需要的列都在索引中

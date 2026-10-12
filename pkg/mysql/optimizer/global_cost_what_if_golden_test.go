@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"testing"
@@ -236,7 +237,7 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 			t.Fatalf("candidate cost=%f, want less than baseline=%f", evaluation.Candidate.TotalCost, evaluation.Baseline.TotalCost)
 		}
 	default:
-		if evaluation.Baseline != (ModelPlanEstimate{}) || evaluation.Candidate != (ModelPlanEstimate{}) || evaluation.Change != (PredictedChange{}) {
+		if !reflect.DeepEqual(evaluation.Baseline, ModelPlanEstimate{}) || !reflect.DeepEqual(evaluation.Candidate, ModelPlanEstimate{}) || evaluation.Change != (PredictedChange{}) {
 			t.Fatalf("not-evaluable result exposes model estimates: %+v", evaluation)
 		}
 		if evaluation.Alignment.Attempted {

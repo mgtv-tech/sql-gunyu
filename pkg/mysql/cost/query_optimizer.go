@@ -394,36 +394,67 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 		count, countOK := integerExprValue(selectStmt.Limit.Count)
 		offset, offsetOK := integerExprValue(selectStmt.Limit.Offset)
 		if countOK && offsetOK && count >= 0 && offset >= 0 {
-			required := offset + count
-			outputRows := int64(0)
-			if offset < root.OutputRows {
-				outputRows = minInt64(count, root.OutputRows-offset)
-			}
-			rowsAfterStop := root.RowsExamined
-			if root.Pipeline && planCostRows(root) > 0 && required < planCostRows(root) {
-				rowsAfterStop = int64(math.Ceil(float64(root.RowsExamined) * float64(required) / float64(planCostRows(root))))
-			}
-			costOutputRows := int64(0)
-			if offset < planCostRows(root) {
-				costOutputRows = minInt64(count, planCostRows(root)-offset)
-			}
-			root = &PlanNode{
-				Operator:     PlanLimit,
-				Children:     []*PlanNode{root},
-				StartupCost:  root.StartupCost,
-				RunCost:      root.RunCost,
-				TotalCost:    root.TotalCost,
-				OutputRows:   outputRows,
-				CostRows:     costOutputRows,
-				RowsExamined: rowsAfterStop,
-				Properties:   root.Properties,
-				UsedIndexes:  append([]IndexRef(nil), root.UsedIndexes...),
-				Details:      map[string]any{"count": count, "offset": offset},
-				Pipeline:     root.Pipeline,
-			}
+			root = buildLimitPlan(root, count, offset)
 		}
 	}
 	return root
+}
+
+func buildLimitPlan(root *PlanNode, count, offset int64) *PlanNode {
+	return buildLimitPlanWithCostPolicy(root, count, offset, false)
+}
+
+func buildLimitPlanWithCostEarlyStop(root *PlanNode, count, offset int64) *PlanNode {
+	return buildLimitPlanWithCostPolicy(root, count, offset, true)
+}
+
+func buildLimitPlanWithCostPolicy(root *PlanNode, count, offset int64, reduceTotalCost bool) *PlanNode {
+	if root == nil || count < 0 || offset < 0 {
+		return root
+	}
+	required := int64(math.MaxInt64)
+	if count <= math.MaxInt64-offset {
+		required = offset + count
+	}
+	outputRows := int64(0)
+	if offset < root.OutputRows {
+		outputRows = minInt64(count, root.OutputRows-offset)
+	}
+	costRows := planCostRows(root)
+	costOutputRows := int64(0)
+	if offset < costRows {
+		costOutputRows = minInt64(count, costRows-offset)
+	}
+	total := root.TotalCost
+	rowsExamined := root.RowsExamined
+	if root.Pipeline && costRows > 0 && required < costRows {
+		if reduceTotalCost {
+			total = root.CostForRows(required)
+		}
+		if required <= 0 {
+			rowsExamined = 0
+		} else {
+			rowsExamined = int64(math.Ceil(float64(root.RowsExamined) * float64(required) / float64(costRows)))
+		}
+	}
+	startup := root.StartupCost
+	if reduceTotalCost {
+		startup = math.Min(startup, total)
+	}
+	return &PlanNode{
+		Operator:     PlanLimit,
+		Children:     []*PlanNode{root},
+		StartupCost:  startup,
+		RunCost:      math.Max(total-startup, 0),
+		TotalCost:    total,
+		OutputRows:   outputRows,
+		CostRows:     costOutputRows,
+		RowsExamined: rowsExamined,
+		Properties:   root.Properties,
+		UsedIndexes:  append([]IndexRef(nil), root.UsedIndexes...),
+		Details:      map[string]any{"count": count, "offset": offset},
+		Pipeline:     root.Pipeline,
+	}
 }
 
 func accessPathSupportsOrderGroup(path *AccessPathEstimate, table *explain.VirtualTable,

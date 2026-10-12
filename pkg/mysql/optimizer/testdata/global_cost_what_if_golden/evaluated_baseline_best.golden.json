@@ -15,6 +15,16 @@
     },
     "baseline": {
       "access_method": "ALL",
+      "accesses": [
+        {
+          "access_method": "ALL",
+          "alias": "orders",
+          "database": "test",
+          "physical_table": "orders",
+          "plan_path": "root",
+          "rows_examined": 100000
+        }
+      ],
       "output_rows": 100000,
       "plan_digest": "bea8aa6c96a15277",
       "root_operator": "TABLE_SCAN",
@@ -23,6 +33,16 @@
     },
     "candidate": {
       "access_method": "ALL",
+      "accesses": [
+        {
+          "access_method": "ALL",
+          "alias": "orders",
+          "database": "test",
+          "physical_table": "orders",
+          "plan_path": "root",
+          "rows_examined": 100000
+        }
+      ],
       "output_rows": 100000,
       "plan_digest": "bea8aa6c96a15277",
       "root_operator": "TABLE_SCAN",

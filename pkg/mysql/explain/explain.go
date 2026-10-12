@@ -89,7 +89,37 @@ func convertToQueryBlock(block *ExplainJsonQueryBlock) *ExplainQueryBlock {
 		qb.UnionResult = convertUnionResult(block.ExplainJsonUnionResult)
 	}
 
+	promoteTableAttachedSubqueries(qb)
+
 	return qb
+}
+
+// promoteTableAttachedSubqueries normalizes MySQL plans that place correlated
+// subqueries below the table owning attached_condition instead of directly on
+// the query block. Downstream binding and cost code consume the query-block
+// representation, so keep both views while avoiding duplicate entries.
+func promoteTableAttachedSubqueries(qb *ExplainQueryBlock) {
+	if qb == nil {
+		return
+	}
+	seen := make(map[*ExplainAttachedSubquery]bool)
+	for _, subquery := range qb.AttachedSubqueries {
+		if subquery != nil {
+			seen[subquery] = true
+		}
+	}
+	for _, entry := range collectTableAccessListFromQB(qb).entries {
+		if entry == nil || entry.access == nil {
+			continue
+		}
+		for _, subquery := range entry.access.attachedSubqueries {
+			if subquery == nil || seen[subquery] {
+				continue
+			}
+			seen[subquery] = true
+			qb.AttachedSubqueries = append(qb.AttachedSubqueries, subquery)
+		}
+	}
 }
 
 type ExplainQueryBlock struct {
@@ -109,21 +139,22 @@ type ExplainQueryBlock struct {
 	Message              string                     `json:"message"`
 }
 type ExplainTableAccess struct {
-	TableName                string                       `json:"table_name"`
-	Partitions               []string                     `json:"partitions,omitempty"`
-	AccessType               string                       `json:"access_type"`
-	PossibleKeys             []string                     `json:"possible_keys"`
-	RawKey                   string                       `json:"raw_key"`
-	Keys                     []string                     `json:"keys"`
-	UsedKeyParts             []string                     `json:"used_key_parts"`
-	KeyLength                int                          `json:"key_length"`
-	Ref                      []string                     `json:"ref"`
-	RowsExaminedPerScan      int64                        `json:"rows_examined_per_scan"`
-	RowsProducedPerJoin      int64                        `json:"rows_produced_per_join"`
-	Filtered                 float64                      `json:"filtered"`
-	CostInfo                 *ExplainCostInfo             `json:"cost_info"`
-	UsedColumns              []string                     `json:"used_columns"`
-	AttachedCondition        string                       `json:"attached_condition"`
+	TableName                string           `json:"table_name"`
+	Partitions               []string         `json:"partitions,omitempty"`
+	AccessType               string           `json:"access_type"`
+	PossibleKeys             []string         `json:"possible_keys"`
+	RawKey                   string           `json:"raw_key"`
+	Keys                     []string         `json:"keys"`
+	UsedKeyParts             []string         `json:"used_key_parts"`
+	KeyLength                int              `json:"key_length"`
+	Ref                      []string         `json:"ref"`
+	RowsExaminedPerScan      int64            `json:"rows_examined_per_scan"`
+	RowsProducedPerJoin      int64            `json:"rows_produced_per_join"`
+	Filtered                 float64          `json:"filtered"`
+	CostInfo                 *ExplainCostInfo `json:"cost_info"`
+	UsedColumns              []string         `json:"used_columns"`
+	AttachedCondition        string           `json:"attached_condition"`
+	attachedSubqueries       []*ExplainAttachedSubquery
 	UsingIndex               bool                         `json:"using_index"`
 	UsingMRR                 bool                         `json:"using_mrr"`
 	UsingJoinBuffer          string                       `json:"using_join_buffer"`
@@ -433,6 +464,12 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 		UsingTemporaryTable: table.UsingTemporaryTable,
 		InsertMethod:        table.InsertMethod,
 		FirstMatch:          table.FirstMatch,
+	}
+	if len(table.AttachedSubqueries) > 0 {
+		ta.attachedSubqueries = make([]*ExplainAttachedSubquery, 0, len(table.AttachedSubqueries))
+		for _, subquery := range table.AttachedSubqueries {
+			ta.attachedSubqueries = append(ta.attachedSubqueries, convertAttachedSubquery(subquery))
+		}
 	}
 
 	// Key

@@ -792,7 +792,7 @@ other = "IGNORE INDEX({{.Indexes}}) 会屏蔽可能有效的索引"
 other = "将 SELECT 中的标量子查询改写为 LEFT JOIN 或 CTE"
 
 [OptSugSelectScalarSubqueryActionSQL]
-other = "-- 原 SQL：SELECT ({{.Subquery}}) ...\\n"
+other = "-- 原 SQL：SELECT ({{.Subquery}}) ...\n-- 方案 1：改写为 LEFT JOIN\nSELECT sub.<col> FROM <table> t\nLEFT JOIN (<subquery>) AS sub ON t.<key> = sub.<key>\n\n-- 方案 2：MySQL 8.0+ 使用 CTE\nWITH sub AS ({{.Subquery}})\nSELECT sub.<col> FROM <table> t\nLEFT JOIN sub ON t.<key> = sub.<key>"
 
 [OptSugSelectScalarSubqueryMessage]
 other = "将 SELECT 标量子查询改写为 LEFT JOIN"
@@ -840,7 +840,7 @@ other = "表当前已有 {{.Count}} 个索引，继续新增索引会增加写�
 other = "将 WHERE 中的标量子查询改写为 JOIN，或缓存到变量"
 
 [OptSugWhereScalarSubqueryActionSQL]
-other = "-- 原 SQL：... {{.Op}} ({{.Subquery}})\\n"
+other = "-- 原 SQL：... {{.Op}} ({{.Subquery}})\n-- 方案 1：改写为 JOIN\nSELECT t.* FROM <table> t\nINNER JOIN ({{.Subquery}}) AS sub ON t.<col> {{.Op}} sub.<result_col>\n\n-- 方案 2：将常量子查询缓存到变量\nSET @val = ({{.Subquery}});\nSELECT * FROM <table> WHERE <col> {{.Op}} @val;"
 
 [OptSugWhereScalarSubqueryMessage]
 other = "将 WHERE 标量子查询改写为 JOIN 或变量"

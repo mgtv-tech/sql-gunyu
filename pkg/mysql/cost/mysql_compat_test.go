@@ -281,6 +281,34 @@ func TestGroupedInMaterializationKeepsRootQueryCost(t *testing.T) {
 	}
 }
 
+func TestMaterializedInLookupSeparatesLogicalAndCostRows(t *testing.T) {
+	outerRoot := explain.NewVirtualTable(parser.NewCIStr("users"), explain.VTablePhysical, nil)
+	outerRoot.WhereExpr = &parser.PatternInExpr{
+		Expr: parser.NewColumnNameExpr(parser.NewColumnName("", "users", "id")),
+		Sel:  &parser.SubqueryExpr{},
+	}
+	query := &LogicalQuery{Root: outerRoot, Tables: []*LogicalTable{{ID: 0, RealName: "users", Relation: tableKey("users")}}}
+	subquery := &LogicalSubquery{Location: "WHERE", Query: &LogicalQuery{}}
+	primary := db.NewVirtualIndex("users", "PRIMARY", []string{"id"}, &db.IndexStats{IsPrimary: true, IsUnique: true})
+	primary.Exist = true
+	design := &PhysicalDesign{Tables: map[relation.Key]*TablePhysicalDesign{
+		tableKey("users"): {ExistingIndexes: []*db.VirtualIndex{primary}},
+	}}
+	outer := &PlanNode{OutputRows: 20000, CostRows: 20000, Pipeline: true}
+	inner := &PlanNode{TotalCost: 1000, OutputRows: 6666, CostRows: 13332, RowsExamined: 13332, Pipeline: true}
+
+	plan := NewInternalWhatIfBackend(nil, nil).buildMaterializedInLookupPlan(query, outer, inner, subquery, design)
+	if plan == nil {
+		t.Fatal("materialized IN lookup plan is nil")
+	}
+	if plan.OutputRows != inner.OutputRows {
+		t.Fatalf("materialized IN output rows = %d, want logical inner rows %d", plan.OutputRows, inner.OutputRows)
+	}
+	if plan.CostRows != inner.CostRows {
+		t.Fatalf("materialized IN cost rows = %d, want physical inner cost rows %d", plan.CostRows, inner.CostRows)
+	}
+}
+
 func TestHistogramRangeBeyondMaximumIsEmpty(t *testing.T) {
 	info := &db.TableInfo{
 		Meta: &db.TableMeta{Name: "gc_orders", Rows: 200000},

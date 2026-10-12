@@ -305,8 +305,14 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	groupMap := make(map[string]*joinGroup)
 	var groupOrder []string
 
-	if pt.JoinFields != nil {
-		for _, f := range pt.JoinFields.All() {
+	lookupFields := pt.JoinLookupFields
+	if lookupFields == nil {
+		// Compatibility for tests and callers that construct VirtualTable
+		// manually without the builder's predicate classification.
+		lookupFields = pt.JoinFields
+	}
+	if lookupFields != nil {
+		for _, f := range lookupFields.All() {
 			if f.Column == nil {
 				continue
 			}
@@ -665,43 +671,51 @@ func joinColumnsUnCoveredByIndex(tableInfo *db.TableInfo, cols []string) []strin
 
 	joinSet := make(map[string]struct{}, len(cols))
 	for _, col := range cols {
-		joinSet[strings.ToLower(col)] = struct{}{}
-	}
-
-	isPrefixCover := func(idxes []*db.TableIndexInfo, col string) bool {
-		for _, idx := range idxes {
-			for _, idxCol := range idx.GetColumnsL() {
-				if idxCol == col {
-					return true
-				}
-				if _, ok := joinSet[idxCol]; !ok {
-					break
-				}
-			}
+		col = strings.ToLower(strings.TrimSpace(col))
+		if col != "" {
+			joinSet[col] = struct{}{}
 		}
-		return false
 	}
-
-	uncoverCols := make([]string, 0, len(cols))
-	for _, col := range cols {
-		col = strings.ToLower(col)
-		idxes := tableInfo.GetIndexesByFirstCol(col)
-		if len(idxes) > 0 {
-			continue
-		}
-		idxes = tableInfo.GetIndexesByCol(col)
-		if isPrefixCover(idxes, col) {
-			continue
-		}
-		uncoverCols = append(uncoverCols, col)
-	}
-	if len(uncoverCols) == 0 {
+	if len(joinSet) == 0 {
 		return nil
 	}
-	// A multi-column equi-join needs a lookup design that represents the whole
-	// join key. Recommending only the individually uncovered suffix (for example
-	// b when only idx(a) exists for JOIN ON a=? AND b=?) would produce another
-	// incomplete lookup index. Existing prefixes may still combine across
-	// multiple indexes; only emit the complete key when coverage is incomplete.
+
+	indexes := make(map[*db.TableIndexInfo]struct{})
+	for _, idx := range tableInfo.Indexes {
+		indexes[idx] = struct{}{}
+	}
+	for col := range joinSet {
+		for _, idx := range tableInfo.GetIndexesByFirstCol(col) {
+			indexes[idx] = struct{}{}
+		}
+		for _, idx := range tableInfo.GetIndexesByCol(col) {
+			indexes[idx] = struct{}{}
+		}
+	}
+
+	for idx := range indexes {
+		if idx == nil || idx.Meta == nil || len(idx.Meta.Columns) < len(joinSet) {
+			continue
+		}
+		prefix := make(map[string]struct{}, len(joinSet))
+		valid := true
+		for _, idxCol := range idx.Meta.Columns[:len(joinSet)] {
+			if idxCol == nil {
+				valid = false
+				break
+			}
+			col := strings.ToLower(strings.TrimSpace(idxCol.ColumnNameL))
+			if _, ok := joinSet[col]; !ok {
+				valid = false
+				break
+			}
+			prefix[col] = struct{}{}
+		}
+		if valid && len(prefix) == len(joinSet) {
+			return nil
+		}
+	}
+	// A lookup index must cover the complete equality key in its leading prefix.
+	// Separate single-column indexes cannot represent one composite lookup key.
 	return append([]string(nil), cols...)
 }

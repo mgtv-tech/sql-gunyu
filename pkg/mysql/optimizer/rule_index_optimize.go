@@ -86,7 +86,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 
 		// 列选择性校验
 		selectivity := getColumnSelectivity(tableInfo, colNameL)
-		if usesColumnDistinctnessThreshold(op.Code) && config != nil && config.MinColumnSelectivity > 0 &&
+		if usesColumnDistinctnessThreshold(op.Code) && !isColumnToColumnComparison(op) && config != nil && config.MinColumnSelectivity > 0 &&
 			selectivity < config.MinColumnSelectivity {
 			selectivityArgs := map[string]any{
 				"Table":       pt.GetRealNameO(),
@@ -187,7 +187,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	}
 
 	// 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
-	collectSelectCols(cc, pt, tableInfo, tableNameL, seen)
+	collectSelectCols(cc, pt, tableInfo, seen)
 
 	return cc, warnings
 }
@@ -196,62 +196,55 @@ func usesColumnDistinctnessThreshold(code explain.OpConditionCode) bool {
 	return code == explain.OpConditionCodeEq || code == explain.OpConditionCodeIn
 }
 
+// isColumnToColumnComparison identifies join and correlated-subquery predicates.
+// Their value comes from repeated lookups, so NDV alone must not discard the
+// candidate before the whole-query cost model evaluates it.
+func isColumnToColumnComparison(condition *explain.OpCondition) bool {
+	if condition == nil {
+		return false
+	}
+	binary, ok := condition.Expr.(*parser.BinaryOperationExpr)
+	if !ok {
+		return false
+	}
+	_, _, leftColumn := parser.ExtractColumnSchemaTableNameL(binary.L)
+	_, _, rightColumn := parser.ExtractColumnSchemaTableNameL(binary.R)
+	return leftColumn != "" && rightColumn != ""
+}
+
 // collectSelectCols 收集 SELECT 列（排除已在 eq/range/sort/group 中的列）
 func collectSelectCols(cc *classifiedColumns, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, tableNameL string, seen map[string]explain.OpConditionCode) {
-	if pt.SelectFields == nil {
+	tableInfo *db.TableInfo, seen map[string]explain.OpConditionCode) {
+	if pt.ProjectedColumns == nil || pt.HasWildcardProjection {
 		return
 	}
-	for _, f := range pt.SelectFields.All() {
-		if f.Column != nil {
-			tbl := f.Table()
-			if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
-				continue
-			}
-			colNameL := f.Name()
-			if _, ok := seen[colNameL]; ok {
-				continue
-			}
-			dataType := getColumnDataType(tableInfo, colNameL)
-			if isUnsupportedIndexColumnType(dataType) {
-				continue
-			}
-			seen[colNameL] = explain.OpConditionCodeOther
-			cc.selectCols = append(cc.selectCols, indexColumn{
-				name: colNameL, colType: "select",
-			})
-		} else if len(f.Columns) > 0 {
-			for _, col := range f.Columns {
-				tbl := col.GetTableNameL()
-				if tbl != "" && !strings.EqualFold(tbl, tableNameL) {
-					continue
-				}
-				colNameL := col.GetColumnNameL()
-				if _, ok := seen[colNameL]; ok {
-					continue
-				}
-				dataType := getColumnDataType(tableInfo, colNameL)
-				if isUnsupportedIndexColumnType(dataType) {
-					continue
-				}
-				seen[colNameL] = explain.OpConditionCodeOther
-				cc.selectCols = append(cc.selectCols, indexColumn{
-					name: colNameL, colType: "select",
-				})
-			}
+	for _, colNameL := range pt.ProjectedColumns.Items() {
+		if _, ok := seen[colNameL]; ok {
+			continue
 		}
+		dataType := getColumnDataType(tableInfo, colNameL)
+		if isUnsupportedIndexColumnType(dataType) {
+			continue
+		}
+		seen[colNameL] = explain.OpConditionCodeOther
+		cc.selectCols = append(cc.selectCols, indexColumn{
+			name: colNameL, colType: "select",
+		})
 	}
 }
 
-// getCoveringColumns 获取剩余的 order/group/select 列使索引成为覆盖索引
+// getCoveringColumns 获取原始 SELECT 投影依赖中尚未包含的列，使索引成为覆盖索引。
 // InnoDB 二级索引叶子节点隐式包含主键列，因此跳过 PK 列以节省索引列名额
 func getCoveringColumns(cols []string, table *explain.VirtualTable, maxCols int) []string {
+	if table == nil || !table.CoveringIndexEligible || table.HasWildcardProjection || table.ProjectedColumns == nil {
+		return nil
+	}
 	seen := collections.NewSet[string]()
 	for _, col := range cols {
-		seen.Add(col)
+		seen.Add(strings.ToLower(col))
 	}
 	unseen := []string{}
-	for _, val := range table.AllColumns.Items() {
+	for _, val := range table.ProjectedColumns.Items() {
 		// PK 列已隐式包含在二级索引中，无需显式追加
 		if table.PKColumns != nil && table.PKColumns.Contains(val) {
 			continue
@@ -561,6 +554,7 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
 		if sug != nil {
 			issue.Suggestions = append(issue.Suggestions, sug)
+			stampCombinableIndexIssue(issue, sug.IndexColumns)
 		}
 		issues = append(issues, issue)
 	}

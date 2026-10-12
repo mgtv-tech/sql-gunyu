@@ -152,6 +152,73 @@ func TestExplainBindingUniqueTableNamesAreMapped(t *testing.T) {
 	}
 }
 
+func TestExplainBindingTableAttachedSubqueryIsMapped(t *testing.T) {
+	const sql = "SELECT e.id, e.first_name, e.department, e.score FROM employees e WHERE e.score > (SELECT AVG(e2.score) FROM employees e2 WHERE e2.department = e.department) LIMIT 20"
+	const explainJSON = `{
+  "query_block": {
+    "select_id": 1,
+    "table": {
+      "table_name": "e",
+      "access_type": "ALL",
+      "rows_examined_per_scan": 299443,
+      "attached_subqueries": [
+        {
+          "dependent": true,
+          "cacheable": false,
+          "query_block": {
+            "select_id": 2,
+            "table": {
+              "table_name": "e2",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 299443,
+              "filtered": "10.00"
+            }
+          }
+        }
+      ]
+    }
+  }
+}`
+
+	result := parseExplainJSON(t, explainJSON)
+	if result.QueryBlock == nil || len(result.QueryBlock.AttachedSubqueries) != 1 {
+		t.Fatalf("attached subqueries = %#v, want one promoted table-level subquery", result.QueryBlock)
+	}
+
+	accesses := GetAllExplainTableAccesses(&result)
+	if len(accesses) != 2 {
+		t.Fatalf("all table accesses = %#v, want outer and correlated subquery accesses", accesses)
+	}
+	accessByAlias := make(map[string]*ExplainTableAccess, len(accesses))
+	for _, access := range accesses {
+		accessByAlias[access.TableName] = access
+	}
+	if accessByAlias["e"] == nil || accessByAlias["e2"] == nil {
+		t.Fatalf("table accesses = %#v, want aliases e and e2", accessByAlias)
+	}
+	if accessByAlias["e2"].RowsExaminedPerScan != 299443 {
+		t.Fatalf("e2 rows examined = %d, want 299443", accessByAlias["e2"].RowsExaminedPerScan)
+	}
+
+	stmt := parseSQLForTest(t, sql)
+	provider := &mockColumnProvider{tables: map[string][]string{
+		"employees": {"id", "first_name", "department", "score"},
+	}}
+	vt, err := NewVirtualTableBuilder().WithColumnProvider(provider).BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("BuildVirtualTable(%q): %v", sql, err)
+	}
+	bindings := vt.MapToExplain(result)
+	if len(bindings) != 2 {
+		t.Fatalf("bindings = %#v, want two physical aliases", bindings)
+	}
+	for _, binding := range bindings {
+		if binding.Status != ExplainRelationMapped || binding.Relation == nil || binding.TableAccess == nil {
+			t.Fatalf("binding = %+v, want mapped relation and table access", binding)
+		}
+	}
+}
+
 func buildExplainBoundVirtualTable(t *testing.T, sql, explainJSON string) *VirtualTable {
 	t.Helper()
 	stmt := parseSQLForTest(t, sql)

@@ -495,7 +495,7 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing
 	}
 }
 
-func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossIndexes(t *testing.T) {
+func TestJoinRuleCheckJoinIndex_MultiColumnJoinRequiresOneCompletePrefix(t *testing.T) {
 	rule := &JoinRule{}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
@@ -542,8 +542,11 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinCanCombinePrefixCoverageAcrossInd
 	}
 
 	issues := rule.checkJoinIndex(ctx, pt, 0)
-	if len(issues) != 0 {
-		t.Fatalf("expected 0 issues, got %d", len(issues))
+	if len(issues) != 1 {
+		t.Fatalf("expected 1 issue, got %d", len(issues))
+	}
+	if got := strings.ToLower(strings.Join(issues[0].Columns, ",")); got != "a,b,c" {
+		t.Fatalf("issue columns = %q, want %q", got, "a,b,c")
 	}
 }
 

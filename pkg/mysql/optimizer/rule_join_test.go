@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"reflect"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -78,6 +79,51 @@ func TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinNoIndexExists(t *testing.T
 	}
 	if !hasIssue(got, IssueJoinNoIndex) {
 		t.Fatalf("expected issue type %s after coordination", IssueJoinNoIndex)
+	}
+}
+
+func TestJoinColumnsUnCoveredByIndexRequiresCompleteLeadingPrefix(t *testing.T) {
+	idxA := newTableIndexInfo("idx_a", "orders", "a")
+	idxB := newTableIndexInfo("idx_b", "orders", "b")
+	idxAB := newTableIndexInfo("idx_ab", "orders", "a", "b")
+	idxBA := newTableIndexInfo("idx_ba", "orders", "b", "a")
+	idxXAB := newTableIndexInfo("idx_xab", "orders", "x", "a", "b")
+
+	for _, test := range []struct {
+		name    string
+		indexes []*db.TableIndexInfo
+		cols    []string
+		covered bool
+	}{
+		{name: "single leading column", indexes: []*db.TableIndexInfo{idxAB}, cols: []string{"a"}, covered: true},
+		{name: "complete composite prefix", indexes: []*db.TableIndexInfo{idxAB}, cols: []string{"a", "b"}, covered: true},
+		{name: "equality key order is interchangeable", indexes: []*db.TableIndexInfo{idxBA}, cols: []string{"a", "b"}, covered: true},
+		{name: "single prefix is incomplete", indexes: []*db.TableIndexInfo{idxA}, cols: []string{"a", "b"}},
+		{name: "separate indexes are incomplete", indexes: []*db.TableIndexInfo{idxA, idxB}, cols: []string{"a", "b"}},
+		{name: "non key leading column is incomplete", indexes: []*db.TableIndexInfo{idxXAB}, cols: []string{"a", "b"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			info := &db.TableInfo{
+				Indexes:         test.indexes,
+				ColIndexes:      map[string][]*db.TableIndexInfo{},
+				FirstColIndexes: map[string][]*db.TableIndexInfo{},
+			}
+			for _, idx := range test.indexes {
+				for position, col := range idx.GetColumnsL() {
+					info.ColIndexes[col] = append(info.ColIndexes[col], idx)
+					if position == 0 {
+						info.FirstColIndexes[col] = append(info.FirstColIndexes[col], idx)
+					}
+				}
+			}
+			got := joinColumnsUnCoveredByIndex(info, test.cols)
+			if test.covered && got != nil {
+				t.Fatalf("uncovered columns = %v, want nil", got)
+			}
+			if !test.covered && !reflect.DeepEqual(got, test.cols) {
+				t.Fatalf("uncovered columns = %v, want complete key %v", got, test.cols)
+			}
+		})
 	}
 }
 

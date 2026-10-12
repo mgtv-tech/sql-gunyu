@@ -66,3 +66,42 @@ func TestPredictedChangeUsesScaleIndependentMetrics(t *testing.T) {
 		t.Fatalf("rows reduced=%v", change.RowsReducedPercent)
 	}
 }
+
+func TestModelPlanEstimatePreservesMultiTableAccessOwnership(t *testing.T) {
+	root := &cost.PlanNode{
+		Operator: cost.PlanNestedLoopJoin,
+		Children: []*cost.PlanNode{
+			{
+				Operator:     cost.PlanIndexScan,
+				RowsExamined: 120,
+				Details: map[string]any{
+					"database": "shop", "table": "users", "alias": "u",
+					"access_method": "range", "query_block_id": 1,
+				},
+				UsedIndexes: []cost.IndexRef{{Name: "idx_users_age", Table: "users"}},
+			},
+			{
+				Operator:     cost.PlanParameterizedLookup,
+				RowsExamined: 1,
+				Details: map[string]any{
+					"database": "shop", "table": "orders", "alias": "o",
+					"access_method": "ref", "query_block_id": 1,
+				},
+				UsedIndexes: []cost.IndexRef{{Name: "PRIMARY", Table: "orders"}},
+			},
+		},
+	}
+	estimate := modelPlanEstimateFromPlan(&cost.QueryPlanEstimate{Root: root})
+	if len(estimate.Accesses) != 2 {
+		t.Fatalf("accesses = %#v, want two relation-owned accesses", estimate.Accesses)
+	}
+	if estimate.AccessMethod != "" || estimate.IndexUsed != "" {
+		t.Fatalf("compact access = %q/%q, want empty for a multi-access plan", estimate.AccessMethod, estimate.IndexUsed)
+	}
+	if got := estimate.Accesses[0]; got.PhysicalTable != "users" || got.Alias != "u" || got.AccessMethod != "range" || got.IndexUsed != "idx_users_age" || got.PlanPath != "root.children[0]" {
+		t.Fatalf("first access = %#v", got)
+	}
+	if got := estimate.Accesses[1]; got.PhysicalTable != "orders" || got.Alias != "o" || got.AccessMethod != "ref" || got.IndexUsed != "PRIMARY" || got.PlanPath != "root.children[1]" {
+		t.Fatalf("second access = %#v", got)
+	}
+}

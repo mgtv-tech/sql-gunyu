@@ -105,6 +105,7 @@ type LogicalJoinTree struct {
 type LogicalSubquery struct {
 	Location               string
 	Type                   SubqueryType
+	PredicateExpr          parser.ExprNode
 	Correlated             bool
 	Correlations           []LogicalJoinPredicate
 	HasResidualCorrelation bool
@@ -1204,6 +1205,7 @@ func buildLogicalSubqueries(root *explain.VirtualTable, outerTables []*LogicalTa
 	}
 
 	whereTypes := collectWhereSubqueryTypes(root.WhereExpr)
+	wherePredicates := collectWhereSubqueryPredicates(root.WhereExpr)
 	selectCorrelationExprs := selectListSubqueryWhereExpressions(statement)
 	result := make([]*LogicalSubquery, 0, len(root.SelectSubs)+len(root.WhereSubs))
 	for i, subRoot := range root.SelectSubs {
@@ -1219,13 +1221,18 @@ func buildLogicalSubqueries(root *explain.VirtualTable, outerTables []*LogicalTa
 	}
 	for i, subRoot := range root.WhereSubs {
 		subqueryType := SubqueryTypeScalar
+		var predicateExpr parser.ExprNode
 		if i < len(whereTypes) {
 			subqueryType = whereTypes[i]
+		}
+		if i < len(wherePredicates) {
+			predicateExpr = wherePredicates[i]
 		}
 		subquery, err := buildOneLogicalSubquery("WHERE", subqueryType, subRoot, outerNames, nil)
 		if err != nil {
 			return nil, err
 		}
+		subquery.PredicateExpr = predicateExpr
 		result = append(result, subquery)
 	}
 	return result, nil
@@ -1397,6 +1404,54 @@ func collectWhereSubqueryTypes(expr parser.ExprNode) []SubqueryType {
 		}
 	}
 	visit(expr)
+	return result
+}
+
+func collectWhereSubqueryPredicates(expr parser.ExprNode) []parser.ExprNode {
+	var result []parser.ExprNode
+	var visit func(parser.ExprNode, parser.ExprNode)
+	visit = func(node parser.ExprNode, owner parser.ExprNode) {
+		if node == nil {
+			return
+		}
+		switch e := node.(type) {
+		case *parser.PatternInExpr:
+			if e.Sel != nil {
+				result = append(result, e)
+				return
+			}
+			visit(e.Expr, owner)
+			for _, item := range e.List {
+				visit(item, owner)
+			}
+		case *parser.ExistsSubqueryExpr:
+			result = append(result, e)
+		case *parser.CompareSubqueryExpr:
+			result = append(result, e)
+		case *parser.SubqueryExpr:
+			if owner != nil {
+				result = append(result, owner)
+			} else {
+				result = append(result, e)
+			}
+		case *parser.BinaryOperationExpr:
+			if e.Op == parser.OpLogicAnd || e.Op == parser.OpLogicOr || e.Op == parser.OpLogicXor {
+				visit(e.L, nil)
+				visit(e.R, nil)
+				return
+			}
+			visit(e.L, e)
+			visit(e.R, e)
+		case *parser.UnaryOperationExpr:
+			if owner == nil {
+				owner = e
+			}
+			visit(e.V, owner)
+		case *parser.ParenthesesExpr:
+			visit(e.Expr, owner)
+		}
+	}
+	visit(expr, nil)
 	return result
 }
 

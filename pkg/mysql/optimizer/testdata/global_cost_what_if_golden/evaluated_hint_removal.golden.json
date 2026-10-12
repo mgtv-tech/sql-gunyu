@@ -18,6 +18,17 @@
     },
     "baseline": {
       "access_method": "ref",
+      "accesses": [
+        {
+          "access_method": "ref",
+          "alias": "orders",
+          "database": "test",
+          "index_used": "idx_status",
+          "physical_table": "orders",
+          "plan_path": "root",
+          "rows_examined": 50000
+        }
+      ],
       "index_used": "idx_status",
       "output_rows": 5,
       "plan_digest": "2cbca6870666fcdf",
@@ -29,6 +40,17 @@
     "baseline_constraints": "2ef88d190eda128503a2ee16ed0430a192a09a7e85cee7a104191e7cca614624",
     "candidate": {
       "access_method": "ref",
+      "accesses": [
+        {
+          "access_method": "ref",
+          "alias": "orders",
+          "database": "test",
+          "index_used": "idx_user",
+          "physical_table": "orders",
+          "plan_path": "root",
+          "rows_examined": 10
+        }
+      ],
       "index_used": "idx_user",
       "output_rows": 5,
       "plan_digest": "3e4dccf9630524e1",

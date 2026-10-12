@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -904,19 +905,22 @@ func buildMergedColumns(subset []*candidateIndex, prefixLen int, pt *explain.Vir
 // wouldBeCovering 检查列集合是否能覆盖查询所需的所有列
 // InnoDB 二级索引隐式包含主键列，因此 PK 列不计入需要覆盖的列数
 func wouldBeCovering(cols []string, pt *explain.VirtualTable) bool {
-	if pt == nil || pt.AllColumns == nil {
+	if pt == nil || !pt.CoveringIndexEligible || pt.HasWildcardProjection || pt.ProjectedColumns == nil {
 		return false
 	}
-	// 需要覆盖的列数 = AllColumns 中非 PK 列的数量
-	needed := pt.AllColumns.Len()
-	if pt.PKColumns != nil {
-		for _, pk := range pt.PKColumns.Values() {
-			if pt.AllColumns.Contains(pk) {
-				needed--
-			}
+	indexed := collections.NewSet[string]()
+	for _, col := range cols {
+		indexed.Add(strings.ToLower(col))
+	}
+	for _, col := range pt.ProjectedColumns.Items() {
+		if pt.PKColumns != nil && pt.PKColumns.Contains(col) {
+			continue
+		}
+		if !indexed.Contains(col) {
+			return false
 		}
 	}
-	return needed <= len(cols)
+	return true
 }
 
 // isDuplicateCandidate 检查合并候选是否与现有候选重复
@@ -1067,6 +1071,10 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			continue
 		}
 		issue.Suggestions = append(issue.Suggestions, sug)
+		// Each passed candidate covers a different conjunct and must be eligible
+		// for combination. Record its column identity so deduplicateIssues does
+		// not fold these issues into one mutually exclusive suggestion group.
+		stampCombinableIndexIssue(issue, sug.IndexColumns)
 		issues = append(issues, issue)
 	}
 
@@ -1075,6 +1083,22 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))}
 	}
 	return issues
+}
+
+// stampCombinableIndexIssue keeps one physical index candidate distinct from
+// other candidates that the whole-query search is allowed to apply together.
+// Suggestions that already share an issue stay alternatives; this only fills
+// an empty identity. Column order is retained in ExprSQL because MergeKey
+// sorts Columns, and different orders of the same set can still be different
+// indexes (for example (a,id,b) and (b,id,a) for two OR branches).
+func stampCombinableIndexIssue(issue *Issue, columns []string) {
+	if issue == nil || len(columns) == 0 || len(issue.Columns) > 0 {
+		return
+	}
+	issue.Columns = append([]string(nil), columns...)
+	if strings.TrimSpace(issue.ExprSQL) == "" {
+		issue.ExprSQL = strings.Join(columns, ",")
+	}
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue

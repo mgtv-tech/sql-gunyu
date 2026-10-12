@@ -1,7 +1,10 @@
 package parser
 
 import (
+	"strings"
+
 	"github.com/pingcap/tidb/pkg/parser/ast"
+	"github.com/pingcap/tidb/pkg/parser/format"
 	"github.com/pingcap/tidb/pkg/parser/mysql"
 	"github.com/pingcap/tidb/pkg/parser/opcode"
 )
@@ -267,13 +270,21 @@ func convertWhenClause(tidbExpr *ast.WhenClause) *WhenClause {
 }
 
 func convertSubqueryExpr(tidbExpr *ast.SubqueryExpr) *SubqueryExpr {
-	return &SubqueryExpr{
+	result := &SubqueryExpr{
 		Query:      convertResultSetNode(tidbExpr.Query),
 		Evaluated:  tidbExpr.Evaluated,
 		Correlated: tidbExpr.Correlated,
 		MultiRows:  tidbExpr.MultiRows,
 		Exists:     tidbExpr.Exists,
 	}
+	copyNodeMeta(result, tidbExpr)
+	if result.Text() == "" {
+		var restored strings.Builder
+		if err := tidbExpr.Restore(format.NewRestoreCtx(format.DefaultRestoreFlags, &restored)); err == nil {
+			result.SetText(restored.String())
+		}
+	}
+	return result
 }
 
 func convertCompareSubqueryExpr(tidbExpr *ast.CompareSubqueryExpr) *CompareSubqueryExpr {

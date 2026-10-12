@@ -1044,32 +1044,7 @@ func (b *InternalWhatIfBackend) applyJoinRootOperatorsWithOptions(query *Logical
 	if !countOK || !offsetOK || count < 0 || offset < 0 {
 		return root
 	}
-	required := offset + count
-	outputRows := int64(0)
-	if offset < root.OutputRows {
-		outputRows = minInt64(count, root.OutputRows-offset)
-	}
-	rowsExamined := root.RowsExamined
-	if root.Pipeline && planCostRows(root) > 0 && required < planCostRows(root) {
-		rowsExamined = int64(math.Ceil(float64(root.RowsExamined) * float64(required) / float64(planCostRows(root))))
-	}
-	costOutputRows := int64(0)
-	if offset < planCostRows(root) {
-		costOutputRows = minInt64(count, planCostRows(root)-offset)
-	}
-	return &PlanNode{
-		Operator:     PlanLimit,
-		Children:     []*PlanNode{root},
-		StartupCost:  root.StartupCost,
-		RunCost:      root.RunCost,
-		TotalCost:    root.TotalCost,
-		OutputRows:   outputRows,
-		CostRows:     costOutputRows,
-		RowsExamined: rowsExamined,
-		UsedIndexes:  append([]IndexRef(nil), root.UsedIndexes...),
-		Details:      map[string]any{"count": count, "offset": offset},
-		Pipeline:     root.Pipeline,
-	}
+	return buildLimitPlan(root, count, offset)
 }
 
 func logicalQueryLimit(stmt parser.StmtNode) *parser.Limit {
