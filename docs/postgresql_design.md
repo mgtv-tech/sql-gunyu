@@ -523,8 +523,8 @@ PostgreSQL metadata model 至少保存：
 
 默认使用 pg_catalog/pg_stats，不读取用户数据。
 
-普通分析不实现应用层 Samples：即使显式打开保留的 `WithSamples` 能力标志，也不得执行
-`TABLESAMPLE` 或其他用户表采样查询。统计健康处理如下：
+普通分析不实现应用层 Samples，也不提供无效配置开关；`CapabilitySamples` 始终报告 unavailable。
+分析路径不得执行 `TABLESAMPLE` 或其他用户表采样查询。统计健康处理如下：
 
 - 表未分析或目标列统计缺失：默认保守降级并返回 `STATISTICS_MISSING`，不自动执行 `ANALYZE`；
 - 列级或全局 statistics target 为 0：返回 `STATISTICS_TARGET_DISABLED` 和 DBA 建议；

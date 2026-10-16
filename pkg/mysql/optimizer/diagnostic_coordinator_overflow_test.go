@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
 // Group E-1 and E-2: a DNF that overflowed MaxConjuncts is incomplete evidence,
@@ -102,7 +104,7 @@ func TestWhereCoordinationRealDNFOverflowKeepsFactsNotice(t *testing.T) {
 		t.Fatalf("overflowed WHERE_OP_ON_COLUMN count = %d, want %d", len(op), len(facts))
 	}
 	for _, issue := range op {
-		requireSeverity(t, issue, SeverityNotice)
+		requireSeverity(t, issue, analysis.SeverityNotice)
 		if issue.DetailRef != nil && issue.DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {
 			t.Fatalf("overflowed fact was upgraded to a blocked index: %+v", issue.DetailRef)
 		}

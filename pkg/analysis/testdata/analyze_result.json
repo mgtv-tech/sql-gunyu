@@ -26,7 +26,7 @@
       "source": "AST",
       "category": "READABILITY",
       "type": "SELECT_STAR",
-      "severity": "WARNING",
+      "severity": 2,
       "clause": "SELECT",
       "table": "accounts",
       "location": {
@@ -39,6 +39,7 @@
       "suggestions": [
         {
           "type": "REWRITE",
+          "priority": 7,
           "summary": "List the required columns explicitly.",
           "reason": "A narrower projection makes the query contract explicit.",
           "target": {

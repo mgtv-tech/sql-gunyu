@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -21,7 +22,7 @@ func TestGroupByOrderByRegistersOrderingFacts(t *testing.T) {
 	if len(group) != 1 {
 		t.Fatalf("GROUPBY_OP_ON_ITEM count = %d, want 1 (issues=%v)", len(group), issueTypes(result.Issues))
 	}
-	if group[0].Severity != SeverityWarning || group[0].Clause != "GROUP_BY" || group[0].QueryBlockID != 1 {
+	if group[0].Severity != analysis.SeverityWarning || group[0].Clause != "GROUP_BY" || group[0].QueryBlockID != 1 {
 		t.Fatalf("GROUPBY_OP_ON_ITEM identity = %+v, want Warning/GROUP_BY/qb=1", group[0])
 	}
 	if group[0].Table != "t" || !strings.Contains(group[0].ExprSQL, "DATE") {
@@ -35,7 +36,7 @@ func TestGroupByOrderByRegistersOrderingFacts(t *testing.T) {
 	if len(order) != 1 {
 		t.Fatalf("ORDERBY_OP_ON_ITEM count = %d, want 1 (issues=%v)", len(order), issueTypes(result.Issues))
 	}
-	if order[0].Severity != SeverityWarning || order[0].Clause != "ORDER_BY" || order[0].QueryBlockID != 1 {
+	if order[0].Severity != analysis.SeverityWarning || order[0].Clause != "ORDER_BY" || order[0].QueryBlockID != 1 {
 		t.Fatalf("ORDERBY_OP_ON_ITEM identity = %+v, want Warning/ORDER_BY/qb=1", order[0])
 	}
 
@@ -214,9 +215,9 @@ func TestStageFourOrderingFactsDoNotRewritePlanSymptoms(t *testing.T) {
 		(&SortGroupRule{}).Analyze(ctx),
 		(&WhereAuditRule{}).Analyze(ctx),
 		(&TableIndexRule{}).Analyze(ctx),
-		{Rule: "sql_style", Issues: []*Issue{{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: SeverityNotice, Table: "users"}}},
-		{Rule: "dml", Issues: []*Issue{{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: SeverityWarning, Table: "users"}}},
-		{Rule: "cte", Issues: []*Issue{{ID: "cte", Rule: "cte", Type: IssueCTERecursiveNoLimit, Severity: SeverityNotice, Table: "users"}}},
+		{Rule: "sql_style", Issues: []*Issue{{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice, Table: "users"}}},
+		{Rule: "dml", Issues: []*Issue{{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning, Table: "users"}}},
+		{Rule: "cte", Issues: []*Issue{{ID: "cte", Rule: "cte", Type: IssueCTERecursiveNoLimit, Severity: analysis.SeverityNotice, Table: "users"}}},
 	}
 	if len(collectOrderingFacts(results)) == 0 {
 		t.Fatalf("GROUP BY / ORDER BY function facts were not registered: %+v", results[0].Issues)
@@ -264,7 +265,7 @@ func TestStageFourOrderingFactsDoNotRewritePlanSymptoms(t *testing.T) {
 	}
 
 	group := issuesOfType(after, IssueGroupByOpOnItem)[0]
-	if group.Severity != SeverityWarning || group.Rule != "groupby_orderby" || group.DetailRef == nil || group.DetailRef.ID != OptGroupByOpOnItemDetail.ID {
+	if group.Severity != analysis.SeverityWarning || group.Rule != "groupby_orderby" || group.DetailRef == nil || group.DetailRef.ID != OptGroupByOpOnItemDetail.ID {
 		t.Fatalf("GROUPBY_OP_ON_ITEM was rewritten: %+v", group)
 	}
 	if group.AccessType != "" || group.Rows != 0 {
@@ -361,7 +362,7 @@ func TestStageFourSameNodeFilesortMergeStillApplies(t *testing.T) {
 	second.Rule = "sort_group"
 	second.Suggestions = []*Suggestion{{ID: "s-second", Message: "also keep filesort evidence"}}
 	expr := &Issue{
-		ID: "expr", Rule: "groupby_orderby", Type: IssueOrderByOpOnItem, Severity: SeverityWarning,
+		ID: "expr", Rule: "groupby_orderby", Type: IssueOrderByOpOnItem, Severity: analysis.SeverityWarning,
 		Table: "users", TableAlias: "u", QueryBlockID: 1, Clause: "ORDER_BY", ExprSQL: "DATE(create_time)",
 		DetailRef: NewMessageRef(OptOrderByOpOnItemDetail, nil),
 	}
@@ -478,7 +479,7 @@ func TestStageFourSubqueryFactsDoNotExplainOuterScans(t *testing.T) {
 
 func TestStageFourSubqueryUnboundFactRecordsUnknownEvidence(t *testing.T) {
 	issue := &Issue{
-		ID: "dep", Rule: "subquery", Type: IssueDependentSubquery, Severity: SeverityWarning,
+		ID: "dep", Rule: "subquery", Type: IssueDependentSubquery, Severity: analysis.SeverityWarning,
 		Category: IssueCategorySubquery, Clause: "SUBQUERY",
 	}
 	fact := newSubqueryFact(issue, subqueryFactDependent, 0, 0, "query_block.attached_subqueries")

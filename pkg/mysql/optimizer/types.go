@@ -1,40 +1,14 @@
 package optimizer
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
-
-// Severity 问题严重程度
-type Severity int
-
-const (
-	SeverityInfo     Severity = 0 // 信息提示
-	SeverityNotice   Severity = 1 // 注意
-	SeverityWarning  Severity = 2 // 警告
-	SeverityError    Severity = 3 // 严重
-	SeverityCritical Severity = 4 // 致命
-)
-
-func (s Severity) String() string {
-	switch s {
-	case SeverityInfo:
-		return "INFO"
-	case SeverityNotice:
-		return "NOTICE"
-	case SeverityWarning:
-		return "WARNING"
-	case SeverityError:
-		return "ERROR"
-	case SeverityCritical:
-		return "CRITICAL"
-	default:
-		return "UNKNOWN"
-	}
-}
 
 // IssueCategory 问题分类
 type IssueCategory string
@@ -202,32 +176,32 @@ type RelationRef struct {
 
 // Issue 诊断出的性能问题
 type Issue struct {
-	ID           string         `json:"id"`                       // 唯一标识，如 "IDX001"
-	Rule         string         `json:"rule,omitempty"`           // 触发规则名
-	Source       AnalysisSource `json:"source"`                   // 来源: AST 或 EXPLAIN
-	Category     IssueCategory  `json:"category"`                 // 问题分类
-	Type         IssueType      `json:"type"`                     // 问题类型
-	Severity     Severity       `json:"severity"`                 // 严重程度
-	Clause       string         `json:"clause,omitempty"`         // SQL 子句，如 WHERE/JOIN_ON/GROUP_BY/PLAN
-	Database     string         `json:"database,omitempty"`       // 涉及的 database
-	Table        string         `json:"table"`                    // 涉及的表名
-	TableAlias   string         `json:"table_alias,omitempty"`    // 涉及的表别名
-	Columns      []string       `json:"columns"`                  // 涉及的列名
-	QueryBlockID int            `json:"query_block_id,omitempty"` // 子查询块 ID（select_id）
-	PlanPath     string         `json:"plan_path,omitempty"`      // 执行计划路径
-	ExplainLine  int            `json:"explain_line"`             // 对应 EXPLAIN 行号（-1 表示来自 AST）
-	ExprSQL      string         `json:"expr_sql,omitempty"`       // 命中的 SQL 片段
-	StartOffset  int            `json:"start_offset,omitempty"`
-	EndOffset    int            `json:"end_offset,omitempty"`
-	StartLine    int            `json:"start_line,omitempty"`
-	StartColumn  int            `json:"start_column,omitempty"`
-	EndLine      int            `json:"end_line,omitempty"`
-	EndColumn    int            `json:"end_column,omitempty"`
-	LocationKey  string         `json:"location_key,omitempty"` // 稳定定位键
-	Message      string         `json:"message"`                // 问题描述
-	Detail       string         `json:"detail"`                 // 详细说明
-	MessageRef   *MessageRef    `json:"message_ref,omitempty"`  // 语言无关的问题描述引用
-	DetailRef    *MessageRef    `json:"detail_ref,omitempty"`   // 语言无关的详细说明引用
+	ID           string            `json:"id"`                       // 唯一标识，如 "IDX001"
+	Rule         string            `json:"rule,omitempty"`           // 触发规则名
+	Source       AnalysisSource    `json:"source"`                   // 来源: AST 或 EXPLAIN
+	Category     IssueCategory     `json:"category"`                 // 问题分类
+	Type         IssueType         `json:"type"`                     // 问题类型
+	Severity     analysis.Severity `json:"severity"`                 // 严重程度
+	Clause       string            `json:"clause,omitempty"`         // SQL 子句，如 WHERE/JOIN_ON/GROUP_BY/PLAN
+	Database     string            `json:"database,omitempty"`       // 涉及的 database
+	Table        string            `json:"table"`                    // 涉及的表名
+	TableAlias   string            `json:"table_alias,omitempty"`    // 涉及的表别名
+	Columns      []string          `json:"columns"`                  // 涉及的列名
+	QueryBlockID int               `json:"query_block_id,omitempty"` // 子查询块 ID（select_id）
+	PlanPath     string            `json:"plan_path,omitempty"`      // 执行计划路径
+	ExplainLine  int               `json:"explain_line"`             // 对应 EXPLAIN 行号（-1 表示来自 AST）
+	ExprSQL      string            `json:"expr_sql,omitempty"`       // 命中的 SQL 片段
+	StartOffset  int               `json:"start_offset,omitempty"`
+	EndOffset    int               `json:"end_offset,omitempty"`
+	StartLine    int               `json:"start_line,omitempty"`
+	StartColumn  int               `json:"start_column,omitempty"`
+	EndLine      int               `json:"end_line,omitempty"`
+	EndColumn    int               `json:"end_column,omitempty"`
+	LocationKey  string            `json:"location_key,omitempty"` // 稳定定位键
+	Message      string            `json:"message"`                // 问题描述
+	Detail       string            `json:"detail"`                 // 详细说明
+	MessageRef   *MessageRef       `json:"message_ref,omitempty"`  // 语言无关的问题描述引用
+	DetailRef    *MessageRef       `json:"detail_ref,omitempty"`   // 语言无关的详细说明引用
 
 	// EXPLAIN 上下文（仅 SourceExplain 时有值）
 	AccessType   string  `json:"access_type,omitempty"`   // EXPLAIN type 字段
@@ -765,42 +739,6 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	return result
 }
 
-// RuleConfig 规则的用户自定义配置（Severity/Priority 覆盖）
-type RuleConfig struct {
-	// SeverityOverrides 按 IssueType 覆盖默认严重程度
-	// 例: {"SELECT_STAR": SeverityWarning, "FULL_TABLE_SCAN": SeverityNotice}
-	SeverityOverrides map[IssueType]Severity
-
-	// PriorityOverrides 按 IssueType 覆盖关联 Suggestion 的优先级 (1-10)
-	// 未设置时，Priority 从 (覆盖后的) Severity 自动计算
-	PriorityOverrides map[IssueType]int
-}
-
-// BaseRule 所有 Rule 的公共基础，提供 Severity/Priority 覆盖能力
-type BaseRule struct {
-	ruleConfig *RuleConfig
-}
-
-// GetSeverity 返回 IssueType 的 Severity，优先用户配置，否则用默认值
-func (b *BaseRule) GetSeverity(issueType IssueType, defaultSev Severity) Severity {
-	if b.ruleConfig != nil {
-		if sv, ok := b.ruleConfig.SeverityOverrides[issueType]; ok {
-			return sv
-		}
-	}
-	return defaultSev
-}
-
-// GetPriority 返回 Suggestion 的 Priority，优先用户配置，否则用默认值
-func (b *BaseRule) GetPriority(issueType IssueType, defaultPri int) int {
-	if b.ruleConfig != nil {
-		if p, ok := b.ruleConfig.PriorityOverrides[issueType]; ok {
-			return p
-		}
-	}
-	return defaultPri
-}
-
 // ExplainThresholdConfig EXPLAIN 规则阈值配置
 type ExplainThresholdConfig struct {
 	RowsMax        int64   // rows 告警阈值，默认 100000
@@ -817,89 +755,242 @@ func DefaultExplainThresholdConfig() *ExplainThresholdConfig {
 	}
 }
 
-// OptimizeConfig 优化器配置
-type OptimizeConfig struct {
-	FullScanRowThreshold        int64   // 全表扫描告警阈值，默认 1000
-	PoorSelectivityRatio        float64 // 选择性差阈值（rows/totalRows），默认 0.3
-	MaxIndexColumns             int     // 建议索引最大列数，默认 5
-	MaxIndexesPerTable          int     // 每表最大索引数警告阈值，默认 8
-	MinImprovementPercent       float64 // 最小提升百分比，默认 5.26
-	MinRowsReducedPercent       float64 // 本质改善判断：扫描行数降低百分比阈值，默认 30
-	DriverTableRowRatio         float64 // 驱动表行数比告警倍数，默认 10.0
-	MinColumnSelectivity        float64 // 列选择性最低阈值，默认 0.05 (5%)
-	MinTableRows                int64   // 建议索引的最少行数，默认 10000
-	MaxNewIndexesPerTable       int     // 每表最多推荐新索引数，默认 3
-	MaxGlobalCandidates         int     // 全局成本穷举的候选索引上限，默认 8
-	MaxGlobalDesigns            int     // 全局成本穷举的 Physical Design 上限，默认 4096
-	EnableOptimizationTrace     bool    // 输出候选设计、拒绝方案、统计来源、基线校验和缓存 trace
-	MaxOptimizationTraceEntries int     // trace 中最多保留的候选设计数，默认 128
-
-	MaxJoinTables            int   // JOIN 最大表数量阈值，默认 3
-	MaxGroupByColumnsNotice  int   // GROUP BY 最大列数阈值，默认 3
-	MaxGroupByColumnsWarning int   // GROUP BY 最大列数警告阈值，默认 5
-	MaxOrderByColumnsNotice  int   // ORDER BY 最大列数阈值，默认 3
-	MaxOrderByColumnsWarning int   // ORDER BY 最大列数警告阈值，默认 5
-	OrderByMaxColumnLength   int64 // ORDER BY 列字符长度告警阈值，默认 255
-
-	// 子查询审计相关配置
-	MaxNestedSubqueryDepth int // 最大嵌套子查询层数，默认 3
-	MaxSubqueryCount       int // 最大子查询数量，默认 10
-
-	// WHERE 审计相关配置
-	NoWhereRowThreshold int64 // 无 WHERE 时大表判定阈值，默认 100000
-
-	// SQL 审计相关配置
-	MaxSQLLength              int      // SQL 最大长度阈值，默认 2048
-	MaxWhereInItems           int      // WHERE IN 最大列表项数，默认 20
-	MaxLimitCount             int64    // LIMIT count 最大值，默认 10000
-	LargeOffsetWarnThreshold  int64    // OFFSET 警告阈值，默认 50000
-	LargeOffsetErrorThreshold int64    // OFFSET 错误阈值，默认 500000
-	ForbiddenFunctions        []string // 禁止使用的函数列表
-
-	// ExplainThresholds EXPLAIN 阈值配置
-	ExplainThresholds *ExplainThresholdConfig
-
-	// DisabledRules 按名称禁用规则或子规则
-	// key 格式: "rule_name" 或 "rule_name.sub_rule_name"
-	// 禁用父规则时，其所有子规则也被禁用
-	DisabledRules map[string]bool
-
-	// RuleConfig Severity/Priority 覆盖配置
-	RuleConfig *RuleConfig
+// RulePolicy configures MySQL rule selection and rule-specific thresholds.
+// Cross-database row evidence belongs to analysis.DiagnosticPolicy.
+type RulePolicy struct {
+	MaxIndexesPerTable        int
+	DriverTableRowRatio       float64
+	MaxJoinTables             int
+	MaxGroupByColumnsNotice   int
+	MaxGroupByColumnsWarning  int
+	MaxOrderByColumnsNotice   int
+	MaxOrderByColumnsWarning  int
+	OrderByMaxColumnLength    int64
+	MaxNestedSubqueryDepth    int
+	MaxSubqueryCount          int
+	MaxSQLLength              int
+	MaxWhereInItems           int
+	MaxLimitCount             int64
+	LargeOffsetWarnThreshold  int64
+	LargeOffsetErrorThreshold int64
+	ForbiddenFunctions        []string
+	ExplainThresholds         *ExplainThresholdConfig
+	DisabledRules             map[string]bool
+	PriorityOverrides         map[IssueType]int
 }
 
-// DefaultOptimizeConfig 返回默认配置
-func DefaultOptimizeConfig() *OptimizeConfig {
-	return &OptimizeConfig{
-		FullScanRowThreshold:        1000,
-		PoorSelectivityRatio:        0.3,
-		MaxIndexColumns:             5,
-		MaxIndexesPerTable:          8,
-		MinImprovementPercent:       5.26,
-		MinRowsReducedPercent:       30,
-		DriverTableRowRatio:         10.0,
-		MinColumnSelectivity:        0.05,
-		MinTableRows:                10000,
-		MaxNewIndexesPerTable:       3,
-		MaxGlobalCandidates:         8,
-		MaxGlobalDesigns:            4096,
-		MaxOptimizationTraceEntries: 128,
-		MaxJoinTables:               3,
-		MaxGroupByColumnsNotice:     3,
-		MaxGroupByColumnsWarning:    5,
-		MaxOrderByColumnsNotice:     3,
-		MaxOrderByColumnsWarning:    5,
-		OrderByMaxColumnLength:      255,
-
-		MaxNestedSubqueryDepth: 3,
-		MaxSubqueryCount:       10,
-
-		NoWhereRowThreshold:       100000,
+// DefaultRulePolicy returns a fresh MySQL rule policy.
+func DefaultRulePolicy() *RulePolicy {
+	return &RulePolicy{
+		MaxIndexesPerTable:        8,
+		DriverTableRowRatio:       10,
+		MaxJoinTables:             3,
+		MaxGroupByColumnsNotice:   3,
+		MaxGroupByColumnsWarning:  5,
+		MaxOrderByColumnsNotice:   3,
+		MaxOrderByColumnsWarning:  5,
+		OrderByMaxColumnLength:    255,
+		MaxNestedSubqueryDepth:    3,
+		MaxSubqueryCount:          10,
 		MaxSQLLength:              2048,
 		MaxWhereInItems:           20,
 		MaxLimitCount:             10000,
 		LargeOffsetWarnThreshold:  50000,
 		LargeOffsetErrorThreshold: 500000,
 		ExplainThresholds:         DefaultExplainThresholdConfig(),
+		DisabledRules:             make(map[string]bool),
+		PriorityOverrides:         make(map[IssueType]int),
 	}
+}
+
+// Clone returns a defensive deep copy of the rule policy.
+func (policy RulePolicy) Clone() RulePolicy {
+	clone := policy
+	clone.ForbiddenFunctions = append([]string(nil), policy.ForbiddenFunctions...)
+	if policy.ExplainThresholds != nil {
+		explain := *policy.ExplainThresholds
+		clone.ExplainThresholds = &explain
+	}
+	clone.DisabledRules = make(map[string]bool, len(policy.DisabledRules))
+	for name, disabled := range policy.DisabledRules {
+		clone.DisabledRules[name] = disabled
+	}
+	clone.PriorityOverrides = make(map[IssueType]int, len(policy.PriorityOverrides))
+	for issueType, priority := range policy.PriorityOverrides {
+		clone.PriorityOverrides[issueType] = priority
+	}
+	return clone
+}
+
+// Validate checks explicitly configured values. Zero means unspecified.
+func (policy RulePolicy) Validate() error {
+	if policy.MaxIndexesPerTable < 0 || policy.MaxJoinTables < 0 || policy.MaxGroupByColumnsNotice < 0 ||
+		policy.MaxGroupByColumnsWarning < 0 || policy.MaxOrderByColumnsNotice < 0 ||
+		policy.MaxOrderByColumnsWarning < 0 || policy.OrderByMaxColumnLength < 0 ||
+		policy.MaxNestedSubqueryDepth < 0 || policy.MaxSubqueryCount < 0 || policy.MaxSQLLength < 0 ||
+		policy.MaxWhereInItems < 0 || policy.MaxLimitCount < 0 || policy.LargeOffsetWarnThreshold < 0 ||
+		policy.LargeOffsetErrorThreshold < 0 || policy.DriverTableRowRatio < 0 {
+		return fmt.Errorf("MySQL rule thresholds must not be negative")
+	}
+	if policy.MaxGroupByColumnsWarning > 0 && policy.MaxGroupByColumnsNotice > policy.MaxGroupByColumnsWarning {
+		return fmt.Errorf("GROUP BY notice threshold must not exceed warning threshold")
+	}
+	if policy.MaxOrderByColumnsWarning > 0 && policy.MaxOrderByColumnsNotice > policy.MaxOrderByColumnsWarning {
+		return fmt.Errorf("ORDER BY notice threshold must not exceed warning threshold")
+	}
+	if policy.LargeOffsetErrorThreshold > 0 && policy.LargeOffsetWarnThreshold > policy.LargeOffsetErrorThreshold {
+		return fmt.Errorf("OFFSET warning threshold must not exceed error threshold")
+	}
+	if config := policy.ExplainThresholds; config != nil {
+		if config.RowsMax < 0 || config.FilterMaxRows < 0 || config.FilterMinRatio < 0 || config.FilterMinRatio > 100 {
+			return fmt.Errorf("invalid MySQL EXPLAIN thresholds")
+		}
+	}
+	for name := range policy.DisabledRules {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("disabled rule name must not be empty")
+		}
+	}
+	for issueType, priority := range policy.PriorityOverrides {
+		if strings.TrimSpace(string(issueType)) == "" || priority < 1 || priority > 10 {
+			return fmt.Errorf("priority override %q must be within [1,10]", issueType)
+		}
+	}
+	return nil
+}
+
+// Resolve validates, fills defaults, and returns a frozen-ready copy.
+func (policy RulePolicy) Resolve() (RulePolicy, error) {
+	if err := policy.Validate(); err != nil {
+		return RulePolicy{}, err
+	}
+	resolved := policy.Clone()
+	defaults := DefaultRulePolicy()
+	if resolved.MaxIndexesPerTable == 0 {
+		resolved.MaxIndexesPerTable = defaults.MaxIndexesPerTable
+	}
+	if resolved.DriverTableRowRatio == 0 {
+		resolved.DriverTableRowRatio = defaults.DriverTableRowRatio
+	}
+	if resolved.MaxJoinTables == 0 {
+		resolved.MaxJoinTables = defaults.MaxJoinTables
+	}
+	if resolved.MaxGroupByColumnsNotice == 0 {
+		resolved.MaxGroupByColumnsNotice = defaults.MaxGroupByColumnsNotice
+	}
+	if resolved.MaxGroupByColumnsWarning == 0 {
+		resolved.MaxGroupByColumnsWarning = defaults.MaxGroupByColumnsWarning
+	}
+	if resolved.MaxOrderByColumnsNotice == 0 {
+		resolved.MaxOrderByColumnsNotice = defaults.MaxOrderByColumnsNotice
+	}
+	if resolved.MaxOrderByColumnsWarning == 0 {
+		resolved.MaxOrderByColumnsWarning = defaults.MaxOrderByColumnsWarning
+	}
+	if resolved.OrderByMaxColumnLength == 0 {
+		resolved.OrderByMaxColumnLength = defaults.OrderByMaxColumnLength
+	}
+	if resolved.MaxNestedSubqueryDepth == 0 {
+		resolved.MaxNestedSubqueryDepth = defaults.MaxNestedSubqueryDepth
+	}
+	if resolved.MaxSubqueryCount == 0 {
+		resolved.MaxSubqueryCount = defaults.MaxSubqueryCount
+	}
+	if resolved.MaxSQLLength == 0 {
+		resolved.MaxSQLLength = defaults.MaxSQLLength
+	}
+	if resolved.MaxWhereInItems == 0 {
+		resolved.MaxWhereInItems = defaults.MaxWhereInItems
+	}
+	if resolved.MaxLimitCount == 0 {
+		resolved.MaxLimitCount = defaults.MaxLimitCount
+	}
+	if resolved.LargeOffsetWarnThreshold == 0 {
+		resolved.LargeOffsetWarnThreshold = defaults.LargeOffsetWarnThreshold
+	}
+	if resolved.LargeOffsetErrorThreshold == 0 {
+		resolved.LargeOffsetErrorThreshold = defaults.LargeOffsetErrorThreshold
+	}
+	if resolved.ExplainThresholds == nil {
+		resolved.ExplainThresholds = DefaultExplainThresholdConfig()
+	}
+	return resolved, nil
+}
+
+// OptimizationConfig configures candidate generation, cost comparison,
+// search-space limits, and optimization tracing.
+type OptimizationConfig struct {
+	MaxIndexColumns             int     // 建议索引最大列数，默认 5
+	MinImprovementPercent       float64 // 最小提升百分比，默认 5.26
+	MinColumnSelectivity        float64 // 列选择性最低阈值，默认 0.05 (5%)
+	MaxNewIndexesPerTable       int     // 每表最多推荐新索引数，默认 3
+	MaxGlobalCandidates         int     // 全局成本穷举的候选索引上限，默认 8
+	MaxGlobalDesigns            int     // 全局成本穷举的 Physical Design 上限，默认 4096
+	EnableOptimizationTrace     bool    // 输出候选设计、拒绝方案、统计来源、基线校验和缓存 trace
+	MaxOptimizationTraceEntries int     // trace 中最多保留的候选设计数，默认 128
+}
+
+// DefaultOptimizationConfig 返回默认配置
+func DefaultOptimizationConfig() *OptimizationConfig {
+	return &OptimizationConfig{
+		MaxIndexColumns:             5,
+		MinImprovementPercent:       5.26,
+		MinColumnSelectivity:        0.05,
+		MaxNewIndexesPerTable:       3,
+		MaxGlobalCandidates:         8,
+		MaxGlobalDesigns:            4096,
+		MaxOptimizationTraceEntries: 128,
+	}
+}
+
+// Clone returns an independent optimization configuration.
+func (config OptimizationConfig) Clone() OptimizationConfig { return config }
+
+// Validate checks explicitly configured optimization values. Zero means unspecified.
+func (config OptimizationConfig) Validate() error {
+	if config.MaxIndexColumns < 0 || config.MinImprovementPercent < 0 || config.MinColumnSelectivity < 0 ||
+		config.MinColumnSelectivity > 1 || config.MaxNewIndexesPerTable < 0 || config.MaxGlobalCandidates < 0 ||
+		config.MaxGlobalDesigns < 0 || config.MaxOptimizationTraceEntries < 0 {
+		return fmt.Errorf("invalid MySQL optimization configuration")
+	}
+	return nil
+}
+
+// Resolve validates and fills zero values from the optimization defaults.
+func (config OptimizationConfig) Resolve() (OptimizationConfig, error) {
+	if err := config.Validate(); err != nil {
+		return OptimizationConfig{}, err
+	}
+	resolved := config
+	defaults := DefaultOptimizationConfig()
+	if resolved.MaxIndexColumns == 0 {
+		resolved.MaxIndexColumns = defaults.MaxIndexColumns
+	}
+	if resolved.MinImprovementPercent == 0 {
+		resolved.MinImprovementPercent = defaults.MinImprovementPercent
+	}
+	// Zero selectivity is a real disabled threshold. Fill the default only when
+	// the rest of the configuration was also left unspecified.
+	if resolved.MinColumnSelectivity == 0 && optimizationConfigUnspecified(config) {
+		resolved.MinColumnSelectivity = defaults.MinColumnSelectivity
+	}
+	if resolved.MaxNewIndexesPerTable == 0 {
+		resolved.MaxNewIndexesPerTable = defaults.MaxNewIndexesPerTable
+	}
+	if resolved.MaxGlobalCandidates == 0 {
+		resolved.MaxGlobalCandidates = defaults.MaxGlobalCandidates
+	}
+	if resolved.MaxGlobalDesigns == 0 {
+		resolved.MaxGlobalDesigns = defaults.MaxGlobalDesigns
+	}
+	if resolved.MaxOptimizationTraceEntries == 0 {
+		resolved.MaxOptimizationTraceEntries = defaults.MaxOptimizationTraceEntries
+	}
+	return resolved, nil
+}
+
+func optimizationConfigUnspecified(config OptimizationConfig) bool {
+	return config.MaxIndexColumns == 0 && config.MinImprovementPercent == 0 &&
+		config.MaxNewIndexesPerTable == 0 && config.MaxGlobalCandidates == 0 &&
+		config.MaxGlobalDesigns == 0 && config.MaxOptimizationTraceEntries == 0
 }

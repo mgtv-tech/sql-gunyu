@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -34,8 +35,10 @@ type AnalyzeContext struct {
 	Unsupported  []Diagnostic            // 不可评估能力
 
 	// 配置
-	Config       *OptimizeConfig
-	EnabledRules map[string]bool
+	RulePolicy         *RulePolicy
+	OptimizationConfig *OptimizationConfig
+	DiagnosticPolicy   analysis.DiagnosticPolicy
+	EnabledRules       map[string]bool
 	// 懒加载控制
 	ExplainJSON *explain.ExplainResult
 	TableInfos  map[relation.Key]*db.TableInfo
@@ -49,6 +52,13 @@ type AnalyzeContext struct {
 	fetchTableFn   func() (map[relation.Key]*db.TableInfo, error)
 }
 
+func (ctx *AnalyzeContext) rulePolicy() *RulePolicy {
+	if ctx != nil && ctx.RulePolicy != nil {
+		return ctx.RulePolicy
+	}
+	return DefaultRulePolicy()
+}
+
 // IsEnabled 检查指定检查项是否启用
 // 支持层级检查：如果 "sql_style" 被禁用，则 "sql_style.select_star" 也被禁用
 func (ctx *AnalyzeContext) IsEnabled(name string) bool {
@@ -56,8 +66,8 @@ func (ctx *AnalyzeContext) IsEnabled(name string) bool {
 	if i := strings.IndexByte(name, '.'); i >= 0 {
 		parent = name[:i]
 	}
-	if ctx.Config != nil {
-		if ctx.Config.DisabledRules[name] || (parent != name && ctx.Config.DisabledRules[parent]) {
+	if ctx.RulePolicy != nil {
+		if ctx.RulePolicy.DisabledRules[name] || (parent != name && ctx.RulePolicy.DisabledRules[parent]) {
 			return false
 		}
 	}

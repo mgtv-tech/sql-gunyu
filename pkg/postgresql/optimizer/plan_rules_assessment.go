@@ -25,7 +25,7 @@ func (rule largeWindowSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_WINDOW_SORT", Source: analysis.IssueSourceExplain,
 			Category: "PERFORMANCE", Type: "LARGE_WINDOW_SORT",
-			Severity: analysis.SeverityWarning, Clause: "WINDOW",
+			Severity: windowSortSeverity(ctx, sortNode.PlanRows), Clause: "WINDOW",
 		}, ctx.Catalog, ctx.Language, largeWindowSortDescriptionMessage, map[string]any{"Rows": sortNode.PlanRows}))
 	})
 	return issues

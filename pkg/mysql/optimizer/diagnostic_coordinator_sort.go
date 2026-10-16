@@ -3,6 +3,7 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
@@ -29,7 +30,7 @@ type orderingFact struct {
 	Expression      string
 	Clause          string
 	Kind            orderingFactKind
-	InitialSeverity Severity
+	InitialSeverity analysis.Severity
 	Bound           bool
 }
 
@@ -65,7 +66,7 @@ type subqueryFact struct {
 	Table             string
 	PlanPath          string
 	Kind              subqueryFactKind
-	InitialSeverity   Severity
+	InitialSeverity   analysis.Severity
 	Bound             bool
 }
 

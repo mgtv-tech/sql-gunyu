@@ -232,7 +232,7 @@ func (repeatedRelationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			}
 			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.REPEATED_RELATION", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-				Type: "REPEATED_RELATION", Severity: analysis.SeverityInfo, Clause: "FROM",
+				Type: "REPEATED_RELATION", Severity: analysis.SeverityNotice, Clause: "FROM",
 				Schema: relation.Schema.Value, Table: relation.Name.Value, Location: analysisLocation(relation.Location),
 
 				Suggestions: []*analysis.Suggestion{localizedSuggestion(

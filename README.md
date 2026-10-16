@@ -115,12 +115,14 @@ import (
 
 func main() {
 	ctx := context.Background()
+	config := postgresql.DefaultAgentConfig()
+	config.RulePolicy.ForbiddenFunctions = []string{"pg_catalog.pg_sleep"}
+	config.OptimizationConfig.HypoPGMode = postgresql.HypoPGPreferred
 	agent, err := postgresql.NewAnalysisAgent(
 		ctx,
 		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
 		postgresql.WithLanguage("en"),
-		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // optional policy
-		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // explicit opt-in
+		postgresql.WithAgentConfig(config),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -138,7 +140,7 @@ func main() {
 }
 ```
 
-Use an empty DSN for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. `AnalyzeRuntimePlan` also works offline and only consumes caller-provided JSON EXPLAIN, including optional runtime fields; it never executes the represented SQL. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. `WithForbiddenFunctions` enables an exact, PostgreSQL-normalized static policy and defaults to an empty list. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
+Use an empty DSN for `AnalyzeStatic`; it never connects, reads metadata, or runs EXPLAIN. `AnalyzeRuntimePlan` also works offline and only consumes caller-provided JSON EXPLAIN, including optional runtime fields; it never executes the represented SQL. Connected `Analyze` and `Explain` accept only PostgreSQL 16/17, parse exactly one non-parameterized statement, read catalog/statistics, and issue `EXPLAIN` without `ANALYZE`. `AgentConfig.RulePolicy.ForbiddenFunctions` enables an exact, PostgreSQL-normalized static policy and defaults to an empty list. HypoPG is an extension probed through that same PostgreSQL connection, not a separate database or DSN. HypoPG is disabled by default; `HypoPGPreferred` falls back by recomputing the complete internal comparison, while `HypoPGRequired` returns a provider error.
 
 PostgreSQL also provides `AnalyzeDDLBatch(ctx, sql, ...)` for ordered migration scripts (transaction/CONCURRENTLY/enum/RLS sequencing, lock/statement timeout, nested BEGIN, and NOT VALID follow-up) without relaxing the one-statement `Analyze`/`AnalyzeDDL` contract. `AnalyzeDDL(ctx, sql, ...)` reviews one DDL or governance statement: TRUNCATE (including CASCADE), DROP TABLE/DATABASE/INDEX and other DROP CASCADE, VACUUM FULL, COPY, CLUSTER, GRANT, SET lock/statement timeout, CREATE/ALTER DOMAIN, CREATE TABLE (including logged tables), CREATE INDEX, REFRESH MATERIALIZED VIEW, CREATE FUNCTION/PROCEDURE, CREATE EXTENSION, RENAME TABLE/COLUMN, and ALTER TABLE actions such as ADD COLUMN, SET NOT NULL, ATTACH/DETACH PARTITION, SET TABLESPACE, ENABLE/FORCE RLS, drop column or constraint, change a column type, SET LOGGED/UNLOGGED, or add PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY. An empty DSN uses syntax evidence; a connected agent adds read-only catalog evidence for relation identities, constraints, dependencies, partition keys, and type conversion. This entry point never executes or EXPLAINs the supplied DDL, and its suggestions contain no executable actions. COPY PROGRAM does not echo the command. DROP DATABASE only reports statement intent and does not enumerate database objects. See [the rule scope and remaining limits](docs/postgresql_sql_rules.md).
 
@@ -225,6 +227,8 @@ Key `what_if` fields:
 | `plan_changed` | Whether the baseline and candidate physical-plan summaries differ. |
 | `selected_suggestions` | Stable suggestion IDs retained by whole-query search. |
 | `used_suggested_indexes` | Virtual indexes actually used by the candidate plan; unused suggestions are excluded. |
+| `candidate_indexes` | Hypothetical indexes considered by whole-query search, including candidates that were not selected. |
+| `rejected_suggestions` | Candidate indexes not retained in `selected_suggestions`. Each item carries a stable rejection `code`, localized `reason`, re-renderable `reason_ref`, and statistical `evidence` such as table rows, cardinality, and distinctness. These are Logical IR model conclusions, not MySQL execution-plan or measured-runtime results. |
 | `constraint_changes` | Selected structured SQL index-hint removals. |
 | `baseline_constraints` / `candidate_constraints` | Deterministic fingerprints of the two hint-constraint spaces; compare them only for equality. |
 | `warnings` / `unsupported` | Conditions that reduce confidence and query structures the internal model cannot cover. |
@@ -287,8 +291,8 @@ func (a *Agent) Close()
 - `mysql.WithDefaultDatabase(database string)`: sets the Agent default database; `WithSchema` is a backward-compatible alias.
 - `mysql.WithCharset(charset string)`: overrides the character set.
 - `mysql.WithCollation(collation string)`: overrides the collation.
-- `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`: overrides optimizer thresholds and
-  behavior.
+- `mysql.WithAgentConfig(config mysql.AgentConfig)`: supplies the complete immutable diagnostic,
+  rule, and optimization configuration.
 - `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`: configures the process-wide layered
   table statistics cache.
 - `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`: configures the process-wide
@@ -311,15 +315,41 @@ changes the default for later requests. Every connected request pins its own con
 ## Custom Rules and Thresholds
 
 ```go
-cfg := optimizer.DefaultOptimizeConfig()
-cfg.MaxSQLLength = 4096
-cfg.MaxWhereInItems = 50
-cfg.DisabledRules = map[string]bool{
+config := mysql.DefaultAgentConfig()
+config.RulePolicy.MaxSQLLength = 4096
+config.RulePolicy.MaxWhereInItems = 50
+config.RulePolicy.DisabledRules = map[string]bool{
 	"sql_style.select_star": true, // Disable this rule.
 }
+config.RulePolicy.PriorityOverrides[optimizer.IssueFullTableScan] = 9
+config.OptimizationConfig.MaxGlobalCandidates = 6
+config.DiagnosticPolicy.Thresholds.LargeTableRows = 50_000
+config.DiagnosticPolicy.Thresholds.LargeScanRows = 5_000
+config.DiagnosticPolicy.Thresholds.LargeSortRows = 20_000
+config.DiagnosticPolicy.Severity.Overrides["FULL_TABLE_SCAN"] = analysis.SeverityCritical
 
-agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithAgentConfig(config))
 ```
+
+Both database adapters use the same three-way responsibility split:
+
+- `DiagnosticPolicy` owns only `LargeTableRows`, `LargeScanRows`, `LargeSortRows`, and final severity overrides.
+- Dialect `RulePolicy` owns disabled rules, forbidden functions, rule-specific thresholds, and suggestion priority overrides.
+- Dialect `OptimizationConfig` owns candidate generation, cost/benefit thresholds, search budgets, traces, and optional optimization providers.
+
+The three row thresholds are inclusive lower bounds. A zero threshold is filled from
+`DefaultDiagnosticPolicy` during Agent construction; a negative threshold or an override outside
+severity `0..4` is rejected. Construction takes a defensive snapshot, so later caller mutations do
+not affect that Agent or any request it handles. This is Agent-scoped configuration, not a
+process-wide global. Overrides may use a stable issue type or rule name; type overrides win when
+both match. Static AST-only rules do not infer table size—size-based escalation requires metadata,
+EXPLAIN, or caller-provided runtime-plan evidence.
+
+Agent construction resolves defaults, validates all three groups, deep-copies maps, slices, and
+pointers, and freezes the snapshot before opening a database connection. Severity is processed as:
+rule base level, metadata/EXPLAIN/runtime dynamic grading, merge/deduplication, then the final
+`DiagnosticPolicy` override. This configuration API intentionally does not preserve the removed
+per-policy Options or the former `OptimizeConfig`/`RuleConfig` layout.
 
 - See [docs/mysql_sql_rules.md](docs/mysql_sql_rules.md) for the MySQL rule catalog and
   [docs/postgresql_sql_rules.md](docs/postgresql_sql_rules.md) for PostgreSQL rule status.

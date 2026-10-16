@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -17,8 +18,10 @@ import (
 
 // Optimizer SQL 优化分析器
 type Optimizer struct {
-	registry *Registry
-	config   *OptimizeConfig
+	registry           *Registry
+	rulePolicy         *RulePolicy
+	optimizationConfig *OptimizationConfig
+	diagnosticPolicy   analysis.DiagnosticPolicy
 }
 
 // AnalyzeOption configures one low-level static analysis request.
@@ -54,23 +57,31 @@ func WithAnalyzeCanonicalizer(canonicalizer relation.Canonicalizer) AnalyzeOptio
 
 // NewOptimizer 创建优化器
 func NewOptimizer() *Optimizer {
+	return NewOptimizerWithPolicies(*DefaultRulePolicy(), *DefaultOptimizationConfig(), analysis.DefaultDiagnosticPolicy())
+}
+
+// NewOptimizerWithPolicies creates an optimizer from frozen policy snapshots.
+// Agent constructors resolve and validate all values before calling it.
+func NewOptimizerWithPolicies(rulePolicy RulePolicy, optimizationConfig OptimizationConfig, policy analysis.DiagnosticPolicy) *Optimizer {
+	resolvedRules, err := rulePolicy.Resolve()
+	if err != nil {
+		resolvedRules, _ = DefaultRulePolicy().Resolve()
+	}
+	resolvedOptimization, err := optimizationConfig.Resolve()
+	if err != nil {
+		resolvedOptimization, _ = DefaultOptimizationConfig().Resolve()
+	}
+	policy = resolvedDiagnosticPolicy(policy)
 	return &Optimizer{
-		registry: DefaultRegistry(),
-		config:   DefaultOptimizeConfig(),
+		registry:           DefaultRegistry(),
+		rulePolicy:         ptrRulePolicy(resolvedRules.Clone()),
+		optimizationConfig: ptrOptimizationConfig(resolvedOptimization.Clone()),
+		diagnosticPolicy:   policy.Clone(),
 	}
 }
 
-// NewOptimizerWithConfig 创建带自定义配置的优化器
-func NewOptimizerWithConfig(config *OptimizeConfig) *Optimizer {
-	var rc *RuleConfig
-	if config != nil {
-		rc = config.RuleConfig
-	}
-	return &Optimizer{
-		registry: DefaultRegistryWithConfig(rc),
-		config:   config,
-	}
-}
+func ptrRulePolicy(policy RulePolicy) *RulePolicy                         { return &policy }
+func ptrOptimizationConfig(config OptimizationConfig) *OptimizationConfig { return &config }
 
 // Registry 返回注册表，允许自定义规则/后处理器
 func (o *Optimizer) Registry() *Registry {
@@ -140,18 +151,20 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 
 	// 构建上下文（无 EXPLAIN 相关字段）
 	ctx := &AnalyzeContext{
-		SQL:          sql,
-		Stmt:         stmt,
-		Language:     lang,
-		Schema:       defaultDatabase,
-		Catalog:      catalog,
-		VTable:       vtable,
-		AllPhyTables: allPhysical,
-		CTE:          BuildCTESemantics(vtable, nil),
-		Status:       status,
-		Warnings:     warnings,
-		Unsupported:  unsupported,
-		Config:       o.config,
+		SQL:                sql,
+		Stmt:               stmt,
+		Language:           lang,
+		Schema:             defaultDatabase,
+		Catalog:            catalog,
+		VTable:             vtable,
+		AllPhyTables:       allPhysical,
+		CTE:                BuildCTESemantics(vtable, nil),
+		Status:             status,
+		Warnings:           warnings,
+		Unsupported:        unsupported,
+		RulePolicy:         o.rulePolicy,
+		OptimizationConfig: o.optimizationConfig,
+		DiagnosticPolicy:   o.diagnosticPolicy.Clone(),
 	}
 	if opts != nil && opts.ruleSet != nil {
 		ctx.EnabledRules = map[string]bool{}
@@ -185,6 +198,8 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 	populateIssueLocations(sql, issues)
 	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
+	applyRulePriorityOverrides(issues, o.rulePolicy.PriorityOverrides)
+	applyDiagnosticSeverityPolicy(issues, o.diagnosticPolicy.Severity)
 	result := &OptimizeResult{
 		SQL:            sql,
 		Language:       lang,
@@ -210,7 +225,7 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 // ExplainRows executes traditional EXPLAIN and returns its normalized rows. It
 // does not run optimizer rules or produce issues and suggestions.
 func (o *Optimizer) ExplainRows(dbCtx *db.DBContext, sql string) ([]ExplainRow, error) {
-	explainRows, err := executeExplainPlain(dbCtx, sql, o.config)
+	explainRows, err := executeExplainPlain(dbCtx, sql, o.rulePolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -301,6 +316,8 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	populateIssueLocations(sql, issues)
 	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
+	applyRulePriorityOverrides(issues, o.rulePolicy.PriorityOverrides)
+	applyDiagnosticSeverityPolicy(issues, o.diagnosticPolicy.Severity)
 
 	// 6. 组装结果
 	result := &OptimizeResult{
@@ -381,16 +398,18 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 	// 4. 准备上下文，按需收集统计信息和 EXPLAIN
 	allPhyTables := vtable.AllPhysicalTables()
 	ctx := &AnalyzeContext{
-		SQL:          sql,
-		Stmt:         stmt,
-		Language:     dbCtx.GetLanguage(),
-		Schema:       schema,
-		Catalog:      dbCtx.GetLocaleCatalog(),
-		VTable:       vtable,
-		AllPhyTables: allPhyTables,
-		DBCtx:        dbCtx,
-		Status:       AnalysisStatusComplete,
-		Config:       o.config,
+		SQL:                sql,
+		Stmt:               stmt,
+		Language:           dbCtx.GetLanguage(),
+		Schema:             schema,
+		Catalog:            dbCtx.GetLocaleCatalog(),
+		VTable:             vtable,
+		AllPhyTables:       allPhyTables,
+		DBCtx:              dbCtx,
+		Status:             AnalysisStatusComplete,
+		RulePolicy:         o.rulePolicy,
+		OptimizationConfig: o.optimizationConfig,
+		DiagnosticPolicy:   o.diagnosticPolicy.Clone(),
 	}
 
 	ctx.fetchTableFn = func() (map[relation.Key]*db.TableInfo, error) {

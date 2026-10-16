@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -27,7 +28,7 @@ func TestJoinCoordinationScenarioBlockedOnOpSuppressesScan(t *testing.T) {
 	)
 	issues := analyzeJoinCoordination(ctx)
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked JOIN ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.Args["Expression"] == "" || ops[0].DetailRef.Args["Index"] != "idx_create_time" {
@@ -129,11 +130,11 @@ func TestJoinCoordinationCTEFullScanDoesNotBackPropagate(t *testing.T) {
 	root.AddChild(ref)
 
 	ctx := &AnalyzeContext{
-		Language:    "en",
-		Schema:      testRelationDatabase(),
-		Config:      DefaultOptimizeConfig(),
-		VTable:      root,
-		ExplainJSON: &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             root,
+		ExplainJSON:        &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
 		CTE: &CTESemantics{
 			refEntry: map[*explain.VirtualTable]*CTEEntry{
 				ref: {ExecMode: CTEExecMaterialized, Def: cteDef},
@@ -144,7 +145,7 @@ func TestJoinCoordinationCTEFullScanDoesNotBackPropagate(t *testing.T) {
 		}),
 	}
 	joinResult := (&JoinRule{}).Analyze(ctx)
-	inner := &Issue{ID: "inner-op", Rule: "join_static", Type: IssueJoinOnOpCol, Severity: SeverityWarning, Table: "users", Columns: []string{"id"}, relationKey: relation.Key{Database: testRelationDatabase(), Table: "users"}}
+	inner := &Issue{ID: "inner-op", Rule: "join_static", Type: IssueJoinOnOpCol, Severity: analysis.SeverityWarning, Table: "users", Columns: []string{"id"}, relationKey: relation.Key{Database: testRelationDatabase(), Table: "users"}}
 	got := (&diagnosticCoordinator{}).Process(ctx, []*RuleResult{
 		joinResult,
 		{Rule: "join_static", Issues: []*Issue{inner}, joinOnFacts: []joinOnFact{{Issue: inner, Kind: joinFactFunction, Table: "users", Column: "id", RelationKey: inner.relationKey, Bound: true, ExistingIndexColumns: []string{"idx_users_id"}}}},
@@ -157,7 +158,7 @@ func TestJoinCoordinationCTEFullScanDoesNotBackPropagate(t *testing.T) {
 	if len(cteScans) != 1 {
 		t.Fatalf("%s count = %d, want 1 (issues=%+v)", IssueJoinCTEFullScan, len(cteScans), got)
 	}
-	if cteScans[0].Severity != SeverityWarning || cteScans[0].Table != "ua" || cteScans[0].AccessType != "ALL" || cteScans[0].Rows != 100 {
+	if cteScans[0].Severity != analysis.SeverityWarning || cteScans[0].Table != "ua" || cteScans[0].AccessType != "ALL" || cteScans[0].Rows != 100 {
 		t.Fatalf("CTE full scan = severity %s table %s access %s rows %d, want Warning/ua/ALL/100", cteScans[0].Severity, cteScans[0].Table, cteScans[0].AccessType, cteScans[0].Rows)
 	}
 	if cteScans[0].DetailRef == nil || cteScans[0].DetailRef.ID != OptJoinCTEFullScanDetail.ID {
@@ -180,7 +181,7 @@ func TestJoinCoordinationDriverTableStaysIndependent(t *testing.T) {
 	noIndex := boundScanIssue(IssueJoinNoIndex, "orders", "o", 1, "ALL", "", 20000, 100, "")
 	noIndex.Rule = "join"
 	noIndex.Type = IssueJoinNoIndex
-	driver := &Issue{ID: "driver", Rule: "join", Type: IssueBadDriverTable, Severity: SeverityWarning, Table: "users", TableAlias: "u", QueryBlockID: 1, relationKey: relation.Key{Database: "test", Table: "users"}}
+	driver := &Issue{ID: "driver", Rule: "join", Type: IssueBadDriverTable, Severity: analysis.SeverityWarning, Table: "users", TableAlias: "u", QueryBlockID: 1, relationKey: relation.Key{Database: "test", Table: "users"}}
 	got := (&diagnosticCoordinator{}).Process(nil, []*RuleResult{{
 		Rule:   "join",
 		Issues: []*Issue{scan, noIndex, driver},
@@ -233,9 +234,9 @@ func TestJoinCoordinationDeferredRulesStayUntouched(t *testing.T) {
 		},
 		map[string]explain.ExplainTableAccess{"orders": {AccessType: "ALL", RowsExaminedPerScan: 20000}},
 	)
-	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: SeverityNotice}
-	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: SeverityWarning}
-	cte := &Issue{ID: "cte", Rule: "cte", Type: IssueType("CTE_RECURSIVE"), Severity: SeverityNotice}
+	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice}
+	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning}
+	cte := &Issue{ID: "cte", Rule: "cte", Type: IssueType("CTE_RECURSIVE"), Severity: analysis.SeverityNotice}
 	got := (&diagnosticCoordinator{}).Process(ctx, []*RuleResult{
 		(&JoinStaticRule{}).Analyze(ctx),
 		(&JoinRule{}).Analyze(ctx),
@@ -277,8 +278,8 @@ func TestJoinCoordinationBlockedOnOpUpgradesOnlyItsOwnSide(t *testing.T) {
 	ctx := joinCoordinationContext(t,
 		"SELECT * FROM t1 JOIN t2 ON DATE(t2.ref_id) = t1.id",
 		map[string]joinCoordTable{
-			"t1": {columns: []string{"id"}, indexes: map[string][]string{"idx_t1_id": {"id"}}},
-			"t2": {columns: []string{"id", "ref_id"}, indexes: map[string][]string{"idx_ref_id": {"ref_id"}}},
+			"t1": {columns: []string{"id"}, indexes: map[string][]string{"idx_t1_id": {"id"}}, rows: 20000},
+			"t2": {columns: []string{"id", "ref_id"}, indexes: map[string][]string{"idx_ref_id": {"ref_id"}}, rows: 20000},
 		},
 		map[string]explain.ExplainTableAccess{
 			"t1": {AccessType: "ALL", RowsExaminedPerScan: 20000},
@@ -293,7 +294,7 @@ func TestJoinCoordinationBlockedOnOpUpgradesOnlyItsOwnSide(t *testing.T) {
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 
 	ops := issuesOfType(after, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked JOIN ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].Table != "t2" || ops[0].TableAlias != "t2" || ops[0].QueryBlockID != 1 {
@@ -318,7 +319,7 @@ func TestJoinCoordinationBlockedOnOpUpgradesOnlyItsOwnSide(t *testing.T) {
 	if len(scans) != 1 {
 		t.Fatalf("JOIN_FULL_SCAN after coordination = %d, want only t1 (issues=%+v)", len(scans), after)
 	}
-	if scans[0].Table != "t1" || scans[0].TableAlias != "t1" || scans[0].Severity != SeverityError {
+	if scans[0].Table != "t1" || scans[0].TableAlias != "t1" || scans[0].Severity != analysis.SeverityError {
 		t.Fatalf("retained JOIN_FULL_SCAN = %s/%s severity %s, want t1/t1 Error", scans[0].Table, scans[0].TableAlias, scans[0].Severity)
 	}
 	// The unrelated static wildcard notice is not consumed by the upgrade.
@@ -364,6 +365,7 @@ type joinCoordTable struct {
 	columns  []string
 	indexes  map[string][]string
 	colTypes map[string]string
+	rows     int64
 }
 
 type joinCoordColumnProvider struct {
@@ -411,7 +413,7 @@ func joinCoordinationContext(t *testing.T, sql string, tables map[string]joinCoo
 		t.Fatal(err)
 	}
 	ctx := &AnalyzeContext{
-		SQL: sql, Stmt: stmt, Language: "en", Schema: "test", Config: DefaultOptimizeConfig(),
+		SQL: sql, Stmt: stmt, Language: "en", Schema: "test", RulePolicy: DefaultRulePolicy(), OptimizationConfig: DefaultOptimizationConfig(),
 		VTable: vtable, AllPhyTables: vtable.AllPhysicalTables(),
 		ExplainJSON: &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
 		TableInfos:  keyedTableInfos(tableInfos),
@@ -435,7 +437,7 @@ func joinCoordinationContext(t *testing.T, sql string, tables map[string]joinCoo
 
 func newJoinCoordTableInfo(tableName string, table joinCoordTable) *db.TableInfo {
 	meta := &db.TableMeta{
-		Name: tableName, Schema: "test",
+		Name: tableName, Schema: "test", Rows: table.rows,
 		ColumnMap: collections.NewMap[string, *db.TableColumnMeta](),
 		Indexes:   collections.NewMap[string, *db.TableIndexMeta](),
 	}

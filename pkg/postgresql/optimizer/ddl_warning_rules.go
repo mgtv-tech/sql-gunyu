@@ -8,33 +8,31 @@ import (
 )
 
 const (
-	defaultDDLLargeRelationRows  = 100000
 	defaultPrimaryKeyWideColumns = 5
-	defaultCreateIndexLargeRows  = 10000
 )
 
-func analyzeWarningDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+func analyzeWarningDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog, thresholds analysis.DiagnosticThresholds) []*analysis.Issue {
 	if statement == nil {
 		return nil
 	}
 	var issues []*analysis.Issue
-	issues = append(issues, analyzeDDLOnLargeRelation(statement, catalog, language, messages)...)
+	issues = append(issues, analyzeDDLOnLargeRelation(statement, catalog, language, messages, thresholds)...)
 	issues = append(issues, analyzeRenameWarnings(statement, catalog, language, messages)...)
 	issues = append(issues, analyzeCreateTableWarnings(statement, catalog, language, messages)...)
-	issues = append(issues, analyzeMigrationWarnings(statement, catalog, language, messages)...)
+	issues = append(issues, analyzeMigrationWarnings(statement, catalog, language, messages, thresholds)...)
 	issues = append(issues, analyzeGrantAndSecurityWarnings(statement, language, messages)...)
 	issues = append(issues, analyzeTypeWarningsDDL(statement, language, messages)...)
 	return issues
 }
 
-func analyzeDDLOnLargeRelation(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+func analyzeDDLOnLargeRelation(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog, thresholds analysis.DiagnosticThresholds) []*analysis.Issue {
 	if statement.Kind != parser.DDLAlterTable && statement.Kind != parser.DDLCreateIndex && statement.Kind != parser.DDLCluster {
 		return nil
 	}
 	var issues []*analysis.Issue
 	for ordinal, reference := range statement.Relations {
 		relation := catalog.Relation(ordinal)
-		if relation == nil || relation.Tuples < defaultDDLLargeRelationRows {
+		if relation == nil || relation.Tuples < float64(thresholds.LargeTableRows) {
 			continue
 		}
 		issues = append(issues, ddlIssue("PG.DDL_ON_LARGE_RELATION", analysis.IssueSourceCombined, string(statement.Kind), relation.Schema, relation.Name, "", reference.Location,
@@ -87,13 +85,13 @@ func analyzeCreateTableWarnings(statement *parser.DDLStatement, catalog *pgdb.DD
 	return issues
 }
 
-func analyzeMigrationWarnings(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+func analyzeMigrationWarnings(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog, thresholds analysis.DiagnosticThresholds) []*analysis.Issue {
 	schema, table := "", firstRelationTable(statement)
 	if len(statement.Relations) > 0 {
 		schema = statement.Relations[0].Schema.Value
 	}
 	large := false
-	if relation := catalog.Relation(0); relation != nil && relation.Tuples >= defaultCreateIndexLargeRows {
+	if relation := catalog.Relation(0); relation != nil && relation.Tuples >= float64(thresholds.LargeTableRows) {
 		large = true
 	}
 	var issues []*analysis.Issue

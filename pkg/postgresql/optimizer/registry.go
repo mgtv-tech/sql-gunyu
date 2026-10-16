@@ -40,6 +40,9 @@ type AnalyzeContext struct {
 	Plan      *explain.NativePlan
 	Language  string
 	Catalog   *sqli18n.Catalog
+	// DiagnosticPolicy is the request-frozen Agent policy. A zero value uses
+	// the registry's immutable default snapshot.
+	DiagnosticPolicy analysis.DiagnosticPolicy
 	// SpecialIndexes is uncached, request-local catalog proof for special DDL.
 	SpecialIndexes *pgdb.SpecialIndexCapabilities
 	// BuiltinOperatorsVisible proves pg_catalog is first in the captured effective
@@ -49,31 +52,39 @@ type AnalyzeContext struct {
 
 // Registry stores PostgreSQL rules in stable name order.
 type Registry struct {
-	rules []Rule
+	rules            []Rule
+	rulePolicy       RulePolicy
+	diagnosticPolicy analysis.DiagnosticPolicy
 }
 
 // NewRegistry constructs a registry without relying on registration order.
 func NewRegistry(rules ...Rule) *Registry {
-	copyOfRules := append([]Rule(nil), rules...)
-	sort.SliceStable(copyOfRules, func(i, j int) bool { return copyOfRules[i].Name() < copyOfRules[j].Name() })
-	return &Registry{rules: copyOfRules}
+	return newRegistry(DefaultRulePolicy(), analysis.DefaultDiagnosticPolicy(), rules...)
 }
 
-// RegistryConfig configures optional PostgreSQL default rules.
-type RegistryConfig struct {
-	ForbiddenFunctions []string
+func newRegistry(rulePolicy RulePolicy, diagnosticPolicy analysis.DiagnosticPolicy, rules ...Rule) *Registry {
+	copyOfRules := append([]Rule(nil), rules...)
+	sort.SliceStable(copyOfRules, func(i, j int) bool { return copyOfRules[i].Name() < copyOfRules[j].Name() })
+	return &Registry{
+		rules:            copyOfRules,
+		rulePolicy:       resolvedRulePolicy(rulePolicy).Clone(),
+		diagnosticPolicy: resolvedDiagnosticPolicy(diagnosticPolicy).Clone(),
+	}
 }
 
 // NewDefaultRegistry returns the initial PostgreSQL static/dynamic rules.
 func NewDefaultRegistry() *Registry {
-	return NewDefaultRegistryWithConfig(RegistryConfig{})
+	return NewDefaultRegistryWithPolicies(DefaultRulePolicy(), analysis.DefaultDiagnosticPolicy())
 }
 
-// NewDefaultRegistryWithConfig returns the PostgreSQL rules with optional
-// policy-driven checks enabled.
-func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
+// NewDefaultRegistryWithPolicies returns the PostgreSQL rules configured from
+// immutable rule and diagnostic policy snapshots.
+func NewDefaultRegistryWithPolicies(rulePolicy RulePolicy, diagnosticPolicy analysis.DiagnosticPolicy) *Registry {
+	rulesPolicy := resolvedRulePolicy(rulePolicy)
+	policy := resolvedDiagnosticPolicy(diagnosticPolicy)
+	thresholds := policy.Thresholds
 	rules := []Rule{
-		forbiddenFunctionRule{names: configuredFunctionSet(config.ForbiddenFunctions)},
+		forbiddenFunctionRule{names: configuredFunctionSet(rulesPolicy.ForbiddenFunctions)},
 		groupByWithoutOrderRule{},
 		unqualifiedWhereColumnRule{},
 		unqualifiedProjectionColumnRule{},
@@ -84,22 +95,22 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 		subqueryToJoinCandidateRule{},
 		cteMaterializedSingleRefRule{},
 		identityColumnExplicitValueRule{},
-		orderByWideValueRule{minimumRows: 1000, minimumWidth: 256},
+		orderByWideValueRule{minimumRows: thresholds.LargeSortRows, minimumWidth: rulesPolicy.OrderByWideMinimumWidth},
 		joinColumnTypeMismatchRule{},
 		predicateTypeMismatchRule{},
 		whereColumnWithoutIndexRule{},
 		compositeIndexLeadingColumnRule{},
-		selectWithoutFilterRule{minimumRows: 1000},
-		joinColumnWithoutIndexRule{minimumRows: 1000, minimumWork: 10000},
-		jsonbGINCandidateRule{minimumRows: 1000},
+		selectWithoutFilterRule{minimumTableRows: thresholds.LargeTableRows, minimumScanRows: thresholds.LargeScanRows},
+		joinColumnWithoutIndexRule{minimumRows: thresholds.LargeTableRows, minimumWork: thresholds.LargeScanRows},
+		jsonbGINCandidateRule{minimumRows: thresholds.LargeTableRows},
 		specialIndexRule{kind: parser.ConditionIndexExpression},
 		specialIndexRule{kind: parser.ConditionPartialNull},
 		specialIndexRule{kind: parser.ConditionTrgmPattern},
 		collationMismatchRule{},
-		partitionPruningIneffectiveRule{minimumPartitions: 8, minimumFraction: 0.8},
-		poorIndexScanSelectivityRule{minimumTableRows: 10000, minimumOutputRows: 1000, minimumFraction: 0.3},
-		largeWindowSortRule{minimumInputRows: 10000},
-		hashJoinBuildSideLargeRule{minimumRows: 100000, minimumBytes: 64 << 20},
+		partitionPruningIneffectiveRule{minimumPartitions: rulesPolicy.PartitionPruningMinimumPartitions, minimumFraction: rulesPolicy.PartitionPruningMinimumFraction},
+		poorIndexScanSelectivityRule{minimumTableRows: thresholds.LargeTableRows, minimumOutputRows: thresholds.LargeScanRows, minimumFraction: rulesPolicy.PoorIndexScanMinimumFraction},
+		largeWindowSortRule{minimumInputRows: thresholds.LargeSortRows},
+		hashJoinBuildSideLargeRule{minimumRows: thresholds.LargeScanRows, minimumBytes: rulesPolicy.HashJoinBuildMinimumBytes},
 		NewInefficientIndexFilterRule(),
 		NewLossyBitmapRecheckRule(),
 		NewSortDiskSpillRule(),
@@ -109,17 +120,17 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 		NewSubplanHighLoopsRule(),
 		selectStarRule{},
 		dmlWithoutWhereRule{},
-		dmlAffectedRowsExceedsRule{maximumRows: defaultDMLAffectedRowsMaximum},
+		dmlAffectedRowsExceedsRule{maximumRows: rulesPolicy.DMLAffectedRowsMaximum},
 		nullComparisonRule{},
-		inListTooLargeRule{maximumItems: 100},
+		inListTooLargeRule{maximumItems: rulesPolicy.InListMaximumItems},
 		inSubqueryWithoutWhereRule{},
 		leadingWildcardLikeRule{},
 		likeWithoutWildcardRule{},
 		constantPredicateRule{},
 		stringLiteralPaddingRule{},
-		sqlTooLongRule{maximumBytes: 2048},
-		groupByTooManyRule{infoThreshold: 3, warningThreshold: 5},
-		orderByTooManyRule{infoThreshold: 3, warningThreshold: 5},
+		sqlTooLongRule{maximumBytes: rulesPolicy.SQLMaximumBytes},
+		groupByTooManyRule{noticeThreshold: rulesPolicy.GroupByNoticeThreshold, warningThreshold: rulesPolicy.GroupByWarningThreshold},
+		orderByTooManyRule{noticeThreshold: rulesPolicy.OrderByNoticeThreshold, warningThreshold: rulesPolicy.OrderByWarningThreshold},
 		groupByExpressionRule{},
 		orderByExpressionRule{},
 		orderByRandomRule{},
@@ -138,16 +149,16 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 		invalidIndexRule{},
 		replicaIdentityMissingRule{},
 		sameColumnComparisonRule{},
-		subqueryCountExceedsRule{maximumCount: 10},
-		subqueryDepthExceedsRule{maximumDepth: 3},
+		subqueryCountExceedsRule{maximumCount: rulesPolicy.SubqueryMaximumCount},
+		subqueryDepthExceedsRule{maximumDepth: rulesPolicy.SubqueryMaximumDepth},
 		scalarSubqueryPredicateRule{},
 		notInSubqueryNullSemanticsRule{},
-		tooManyRelationsRule{maximumRelations: 3},
+		tooManyRelationsRule{maximumRelations: rulesPolicy.MaximumRelations},
 		repeatedRelationRule{},
 		multiRelationDMLRule{},
 		notInListContainsNullRule{},
 		insertValueCountMismatchRule{},
-		insertTooManyRowsRule{maximumRows: 1000},
+		insertTooManyRowsRule{maximumRows: rulesPolicy.InsertMaximumRows},
 		onConflictUpdateRule{},
 		mergeStatementRule{},
 		setOperationDeduplicationRule{},
@@ -155,29 +166,29 @@ func NewDefaultRegistryWithConfig(config RegistryConfig) *Registry {
 		orDifferentRelationsRule{},
 		duplicateRelationAliasRule{},
 		redundantRelationAliasRule{},
-		offsetPaginationRule{maximumOffset: 50000},
+		offsetPaginationRule{maximumOffset: rulesPolicy.OffsetPaginationMaximum},
 		limitWithoutOrderRule{},
-		limitExceedsRule{maximumCount: 10000},
-		largeOffsetRule{warningThreshold: 50000, criticalThreshold: 500000},
+		limitExceedsRule{maximumCount: rulesPolicy.LimitMaximumCount},
+		largeOffsetRule{warningThreshold: rulesPolicy.LargeOffsetWarningThreshold, criticalThreshold: rulesPolicy.LargeOffsetCriticalThreshold},
 		rowLockingRule{},
 		insertWithoutColumnsRule{},
-		sequentialScanRule{minimumRows: 1000},
-		explicitSortRule{minimumRows: 1000},
-		highNestedLoopRule{minimumRows: 10000},
-		largeAggregationRule{minimumInputRows: 10000},
-		largeMaterializationRule{minimumRows: 10000},
-		highCostSubplanRule{minimumCost: 1000},
-		largeCTEScanRule{minimumRows: 1000},
+		sequentialScanRule{minimumRows: thresholds.LargeScanRows},
+		explicitSortRule{minimumRows: thresholds.LargeSortRows},
+		highNestedLoopRule{minimumRows: thresholds.LargeScanRows},
+		largeAggregationRule{minimumInputRows: thresholds.LargeScanRows},
+		largeMaterializationRule{minimumRows: thresholds.LargeScanRows},
+		highCostSubplanRule{minimumCost: rulesPolicy.HighCostSubplanMinimumCost},
+		largeCTEScanRule{minimumRows: thresholds.LargeScanRows},
 	}
 	rules = append(rules, QueryExpressionRules()...)
 	rules = append(rules, QueryJoinRules()...)
 	rules = append(rules, QueryGroupingRules()...)
-	rules = append(rules, QueryAccessRules()...)
-	rules = append(rules, QueryDMLRules()...)
+	rules = append(rules, queryAccessRules(thresholds, rulesPolicy)...)
+	rules = append(rules, queryDMLRules(thresholds, rulesPolicy)...)
 	rules = append(rules, extraRuntimeWarningRules()...)
-	rules = append(rules, catalogWarningRules()...)
-	rules = append(rules, identifierWarningRules()...)
-	return NewRegistry(rules...)
+	rules = append(rules, catalogWarningRules(thresholds, rulesPolicy)...)
+	rules = append(rules, identifierWarningRules(rulesPolicy)...)
+	return newRegistry(rulesPolicy, policy, rules...)
 }
 
 // Analyze runs rules whose required evidence is available, then deduplicates
@@ -186,13 +197,40 @@ func (registry *Registry) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if registry == nil || ctx == nil {
 		return nil
 	}
+	resolved := *ctx
+	if diagnosticPolicyUnset(resolved.DiagnosticPolicy) {
+		resolved.DiagnosticPolicy = registry.diagnosticPolicy.Clone()
+	} else {
+		resolved.DiagnosticPolicy = resolvedDiagnosticPolicy(resolved.DiagnosticPolicy)
+	}
+	ctx = &resolved
 	issues := make([]*analysis.Issue, 0)
 	for _, rule := range registry.rules {
+		if ruleDisabled(registry.rulePolicy.DisabledRules, rule.Name()) {
+			continue
+		}
 		if !requirementAvailable(rule.Requirements(), ctx) {
 			continue
 		}
-		issues = append(issues, rule.Analyze(ctx)...)
+		for _, issue := range rule.Analyze(ctx) {
+			if issue == nil || ruleDisabled(registry.rulePolicy.DisabledRules, issue.Rule) {
+				continue
+			}
+			issues = append(issues, issue)
+		}
 	}
+	return finalizeIssues(issues, registry.rulePolicy, resolved.DiagnosticPolicy.Severity)
+}
+
+func finalizeIssues(issues []*analysis.Issue, rulePolicy RulePolicy, severityPolicy analysis.SeverityPolicy) []*analysis.Issue {
+	filtered := issues[:0]
+	for _, issue := range issues {
+		if issue == nil || ruleDisabled(rulePolicy.DisabledRules, issue.Rule) {
+			continue
+		}
+		filtered = append(filtered, issue)
+	}
+	issues = filtered
 	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
 	write := 0
 	lastKey := ""
@@ -208,7 +246,42 @@ func (registry *Registry) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		write++
 		lastKey = key
 	}
-	return issues[:write]
+	issues = issues[:write]
+	applyRulePriorityOverrides(issues, rulePolicy.PriorityOverrides)
+	applyDiagnosticSeverityPolicy(issues, severityPolicy)
+	return issues
+}
+
+func ruleDisabled(disabled map[string]bool, name string) bool {
+	if disabled[name] {
+		return true
+	}
+	for i := len(name); i > 0; i-- {
+		if name[i-1] == '.' && disabled[name[:i-1]] {
+			return true
+		}
+	}
+	return false
+}
+
+func applyRulePriorityOverrides(issues []*analysis.Issue, overrides map[string]int) {
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		priority, ok := overrides[issue.Type]
+		if !ok {
+			priority, ok = overrides[issue.Rule]
+		}
+		if !ok {
+			continue
+		}
+		for _, suggestion := range issue.Suggestions {
+			if suggestion != nil {
+				suggestion.Priority = priority
+			}
+		}
+	}
 }
 
 func requirementAvailable(requirement Requirement, ctx *AnalyzeContext) bool {

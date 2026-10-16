@@ -153,7 +153,7 @@ func TestNaturalJoinSchemaCouplingRequiresCompleteCatalogAndListsExactKeys(t *te
 		t.Fatalf("exact natural keys=%+v", issues)
 	}
 	issue := issues[0]
-	if issue.Source != analysis.IssueSourceCombined || issue.Category != "MAINTAINABILITY" || issue.Severity != analysis.SeverityWarning || issue.Clause != "JOIN" || issue.Schema != "public" || issue.Table != "profiles" || issue.Column != "id, tenant_id" || issue.Location == nil || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
+	if issue.Source != analysis.IssueSourceCombined || issue.Category != "MAINTAINABILITY" || issue.Severity != analysis.SeverityNotice || issue.Clause != "JOIN" || issue.Schema != "public" || issue.Table != "profiles" || issue.Column != "id, tenant_id" || issue.Location == nil || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
 		t.Fatalf("stable fields=%+v", issue)
 	}
 	ctx.Relations = ctx.Relations[:1]

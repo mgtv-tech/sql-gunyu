@@ -35,13 +35,13 @@ func buildMode0Context(t *testing.T, sql, defaultDatabase string) *AnalyzeContex
 		t.Fatalf("BuildVirtualTable(%q): %v", sql, err)
 	}
 	return &AnalyzeContext{
-		SQL:          sql,
-		Stmt:         stmt,
-		Schema:       defaultDatabase,
-		VTable:       vt,
-		AllPhyTables: vt.AllPhysicalTables(),
-		CTE:          BuildCTESemantics(vt, nil),
-		Config:       DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               stmt,
+		Schema:             defaultDatabase,
+		VTable:             vt,
+		AllPhyTables:       vt.AllPhysicalTables(),
+		CTE:                BuildCTESemantics(vt, nil),
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}
 }
 

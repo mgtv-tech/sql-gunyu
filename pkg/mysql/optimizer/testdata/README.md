@@ -35,7 +35,10 @@ unexpected indexes, changed logical output rows, and violated semantic gates.
 The public-result test checks status-specific invariants before comparing JSON.
 Evaluated results must keep logical output rows and never cost more than the
 retained baseline. Not-evaluable results must keep model estimates at zero and
-must not claim that baseline alignment was attempted.
+must not claim that baseline alignment was attempted. Evaluated candidate
+snapshots also assert stable rejection codes and localized-message references.
+Selected suggestions are absent from `rejected_suggestions`, while rejected
+candidates preserve statistical evidence where available.
 
 ## Review and update
 

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -12,8 +13,8 @@ import (
 func TestHandleMissingIndexByNew_ReturnsWarningsWhenNoCandidates(t *testing.T) {
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language: "en",
-			Config:   DefaultOptimizeConfig(),
+			Language:           "en",
+			OptimizationConfig: DefaultOptimizationConfig(),
 		},
 	}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
@@ -29,8 +30,8 @@ func TestHandleMissingIndexByNew_ReturnsWarningsWhenNoCandidates(t *testing.T) {
 	if !hasIssueType(issues, IssueMissingIndexBlocked) {
 		t.Fatalf("expected issue type %s, got %+v", IssueMissingIndexBlocked, issues)
 	}
-	if issues[0].Severity != SeverityError {
-		t.Fatalf("expected severity %v, got %v", SeverityError, issues[0].Severity)
+	if issues[0].Severity != analysis.SeverityError {
+		t.Fatalf("expected severity %v, got %v", analysis.SeverityError, issues[0].Severity)
 	}
 	if len(issues[0].Columns) != 1 || issues[0].Columns[0] != "payload" {
 		t.Fatalf("expected blocked columns [payload], got %v", issues[0].Columns)
@@ -46,8 +47,8 @@ func TestHandleMissingIndexByNew_ReturnsWarningsWhenNoCandidates(t *testing.T) {
 func TestHandleOptimizationScenario_ReturnsWarningsWhenNoCandidates(t *testing.T) {
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language: "en",
-			Config:   DefaultOptimizeConfig(),
+			Language:           "en",
+			OptimizationConfig: DefaultOptimizationConfig(),
 		},
 	}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
@@ -65,18 +66,38 @@ func TestHandleOptimizationScenario_ReturnsWarningsWhenNoCandidates(t *testing.T
 	}
 }
 
+func TestHandleOptimizationScenarioUsesDiagnosticPolicyScanThreshold(t *testing.T) {
+	policy := analysis.DefaultDiagnosticPolicy()
+	policy.Thresholds.LargeScanRows = 10
+	config := DefaultOptimizationConfig()
+	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+		Language:           "en",
+		OptimizationConfig: config,
+		DiagnosticPolicy:   policy,
+	}}
+	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
+	pt.RealName = parser.NewCIStr("logs")
+	pt.TableAccess = &explain.ExplainTableAccess{RowsExaminedPerScan: 10}
+
+	issues := handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
+		[]*explain.Conjunct{mockConjunctEqOnColumn("payload")}, nil)
+	if !hasIssueType(issues, IssueNotSuitableForIndex) {
+		t.Fatalf("issues=%+v, want policy boundary to allow index diagnostics", issues)
+	}
+}
+
 func TestHandleMissingIndexByNew_FullScanRaisesBlockedSeverityToCritical(t *testing.T) {
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language: "en",
-			Config:   DefaultOptimizeConfig(),
+			Language:           "en",
+			OptimizationConfig: DefaultOptimizationConfig(),
 		},
 	}
 	pt := explain.NewVirtualTable(parser.NewCIStr("logs"), explain.VTablePhysical, nil)
 	pt.RealName = parser.NewCIStr("logs")
 	pt.TableAccess = &explain.ExplainTableAccess{
 		AccessType:          "ALL",
-		RowsExaminedPerScan: 2000,
+		RowsExaminedPerScan: 1_000_000,
 	}
 
 	tableInfo := mockTableInfoWithColumnType("logs", "payload", "text")
@@ -89,8 +110,17 @@ func TestHandleMissingIndexByNew_FullScanRaisesBlockedSeverityToCritical(t *test
 	if issues[0].Type != IssueMissingIndexBlocked {
 		t.Fatalf("expected issue type %s, got %s", IssueMissingIndexBlocked, issues[0].Type)
 	}
-	if issues[0].Severity != SeverityCritical {
-		t.Fatalf("expected severity %v, got %v", SeverityCritical, issues[0].Severity)
+	if issues[0].Severity != analysis.SeverityCritical {
+		t.Fatalf("expected severity %v, got %v", analysis.SeverityCritical, issues[0].Severity)
+	}
+}
+
+func TestCriticalFullScanRowsUsesConfiguredDiagnosticPolicy(t *testing.T) {
+	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{DiagnosticPolicy: analysis.DiagnosticPolicy{
+		Thresholds: analysis.DiagnosticThresholds{LargeTableRows: 30, LargeScanRows: 20, LargeSortRows: 40},
+	}}}
+	if got := criticalFullScanRows(ctx); got != 30 {
+		t.Fatalf("critical rows = %d, want 30", got)
 	}
 }
 

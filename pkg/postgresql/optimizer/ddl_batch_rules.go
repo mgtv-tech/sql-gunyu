@@ -1,7 +1,6 @@
 package optimizer
 
 import (
-	"sort"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -13,9 +12,17 @@ import (
 // AnalyzeCriticalDDLBatch reviews an ordered migration script. It never
 // executes SQL. Analyze and AnalyzeDDL remain one-statement.
 func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	return AnalyzeCriticalDDLBatchWithPolicies(batch, catalog, language, messages, DefaultRulePolicy(), analysis.DefaultDiagnosticPolicy())
+}
+
+// AnalyzeCriticalDDLBatchWithPolicies reviews an ordered migration script
+// using immutable rule and diagnostic policy snapshots. It never executes SQL.
+func AnalyzeCriticalDDLBatchWithPolicies(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog, rulePolicy RulePolicy, diagnosticPolicy analysis.DiagnosticPolicy) []*analysis.Issue {
 	if batch == nil {
 		return nil
 	}
+	rules := resolvedRulePolicy(rulePolicy)
+	policy := resolvedDiagnosticPolicy(diagnosticPolicy)
 	var issues []*analysis.Issue
 	depth := 0
 	var openBegin *parser.DDLStatement
@@ -32,7 +39,7 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 		if statement == nil {
 			continue
 		}
-		for _, issue := range AnalyzeCriticalDDL(statement, catalog, language, messages) {
+		for _, issue := range AnalyzeCriticalDDLWithPolicies(statement, catalog, language, messages, rules, policy) {
 			if issue != nil && issue.Rule != "PG.RLS_ENABLED_WITHOUT_POLICY" {
 				issues = append(issues, issue)
 			}
@@ -114,7 +121,6 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 		}
 		issues = append(issues, analyzeRLSEnabledWithoutPolicy(statement, catalog, language, messages)...)
 	}
-	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
 	for _, issue := range issues {
 		if issue == nil || len(issue.Suggestions) > 0 {
 			continue
@@ -124,7 +130,7 @@ func AnalyzeCriticalDDLBatch(batch *parser.DDLBatch, catalog *pgdb.DDLCatalog, l
 			criticalDDLReviewSummaryMessage, nil, criticalDDLReviewReasonMessage, nil,
 		)}
 	}
-	return issues
+	return finalizeIssues(issues, rules, policy.Severity)
 }
 
 func concurrentIndexInTransaction(statement *parser.DDLStatement) bool {

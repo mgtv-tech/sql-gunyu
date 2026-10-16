@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
@@ -25,7 +26,7 @@ import (
 // 谓词形态和索引访问子规则遍历 WhereDNF。
 // no_where / or_diff_table / compare_null / like_no_wildcard 仍走原始 WHERE AST，
 // 因为 DNF 会拆掉或误分类这些事实。
-type WhereAuditRule struct{ BaseRule }
+type WhereAuditRule struct{}
 
 func (r *WhereAuditRule) Name() string { return "where_audit" }
 func (r *WhereAuditRule) SubRules() []string {
@@ -86,20 +87,21 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 		if s.Where == nil && s.From != nil && s.From.TableRefs != nil && s.From.TableRefs.Left != nil {
 			tableName := extractTableNameFromNode(s.From.TableRefs.Left)
 			if tableName != "" {
-				severity := r.GetSeverity(IssueWhereNoWhere, SeverityWarning)
+				severity := analysis.SeverityWarning
 				detail, detailRef := localized(ctx, OptWhereNoWhereDetail, nil)
 
 				if ctx.EnsureTableInfos() != nil {
 					key, _ := ctx.relationKeyForName("", tableName)
 					if ti := ctx.TableInfo(key); ti != nil {
 						rows := ti.GetTableRows()
-						threshold := ctx.Config.NoWhereRowThreshold
 						args := map[string]any{"Table": tableName, "Rows": rows}
-						if rows > 0 && rows < threshold {
-							severity = SeverityNotice
+						threshold := resolvedDiagnosticPolicy(ctxDiagnosticPolicy(ctx)).Thresholds.LargeTableRows
+						switch {
+						case rows > 0 && rows < threshold:
+							severity = analysis.SeverityNotice
 							detail, detailRef = localized(ctx, OptWhereNoWhereSmallTableDetail, args)
-						} else if rows >= threshold {
-							severity = SeverityError
+						case rows >= threshold:
+							severity = analysis.SeverityError
 							detail, detailRef = localized(ctx, OptWhereNoWhereLargeTableDetail, args)
 						}
 					}
@@ -152,7 +154,7 @@ func (r *WhereAuditRule) checkLikeNoWildcard(ctx *AnalyzeContext, whereExprs []p
 				Source:      SourceAST,
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueWhereLikeNoWildcard,
-				Severity:    r.GetSeverity(IssueWhereLikeNoWildcard, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "WHERE",
 				ExplainLine: -1,
 				ExprSQL:     "LIKE " + datum,
@@ -191,7 +193,7 @@ func (r *WhereAuditRule) checkCompareNull(ctx *AnalyzeContext, whereExprs []pars
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereCompareNull,
-					Severity:    r.GetSeverity(IssueWhereCompareNull, SeverityWarning),
+					Severity:    analysis.SeverityCritical,
 					Clause:      "WHERE",
 					ExplainLine: -1,
 					ExprSQL:     "NULL comparison",
@@ -290,7 +292,7 @@ func (r *WhereAuditRule) checkOrDiffTable(ctx *AnalyzeContext) []*Issue {
 			Source:      SourceAST,
 			Category:    IssueCategorySQLStyle,
 			Type:        IssueWhereOrDiffTable,
-			Severity:    r.GetSeverity(IssueWhereOrDiffTable, SeverityWarning),
+			Severity:    analysis.SeverityWarning,
 			Clause:      "WHERE",
 			Table:       extractFirstTableName(sel),
 			ExplainLine: -1,
@@ -358,7 +360,7 @@ func (r *WhereAuditRule) issueIndexValType(ctx *AnalyzeContext, colExpr *parser.
 			Source:      SourceAST,
 			Category:    IssueCategoryIndex,
 			Type:        IssueWhereCheckIndexValType,
-			Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
+			Severity:    analysis.SeverityWarning,
 			Clause:      "WHERE",
 			ExplainLine: -1,
 			Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),
@@ -391,7 +393,7 @@ func (r *WhereAuditRule) issueIndexValType(ctx *AnalyzeContext, colExpr *parser.
 		Source:      SourceAST,
 		Category:    IssueCategoryIndex,
 		Type:        IssueWhereCheckIndexValType,
-		Severity:    r.GetSeverity(IssueWhereCheckIndexValType, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "WHERE",
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptWhereCheckIndexValTypeMessage, args),

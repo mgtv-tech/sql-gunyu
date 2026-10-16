@@ -6,7 +6,7 @@ import (
 
 // SortGroupRule 排序/分组规则
 // 通过 EXPLAIN 结果分析排序和分组问题，并生成索引建议
-type SortGroupRule struct{ BaseRule }
+type SortGroupRule struct{}
 
 func (r *SortGroupRule) Name() string               { return "sort_group" }
 func (r *SortGroupRule) SubRules() []string         { return []string{"filesort", "temp_table"} }
@@ -52,17 +52,14 @@ func (r *SortGroupRule) checkFilesort(ctx *AnalyzeContext, pt *explain.VirtualTa
 	}
 
 	rows := ta.RowsExaminedPerScan
-	severity := SeverityWarning
-	if rows > 10000 {
-		severity = SeverityError
-	}
+	severity := sortOperationSeverity(ctx, rows)
 	tableName := pt.GetRealNameO()
 	return []*Issue{{
 		ID:           nextIssueID("EXP"),
 		Source:       SourceExplain,
 		Category:     IssueCategorySortGrp,
 		Type:         IssueFilesort,
-		Severity:     r.GetSeverity(IssueFilesort, severity),
+		Severity:     severity,
 		Clause:       "PLAN",
 		Table:        tableName,
 		TableAlias:   relationAlias(pt),
@@ -95,7 +92,7 @@ func (r *SortGroupRule) checkTempTable(ctx *AnalyzeContext, pt *explain.VirtualT
 		Source:       SourceExplain,
 		Category:     IssueCategorySortGrp,
 		Type:         IssueTempTable,
-		Severity:     r.GetSeverity(IssueTempTable, SeverityError),
+		Severity:     sortOperationSeverity(ctx, ta.RowsExaminedPerScan),
 		Clause:       "PLAN",
 		Table:        tableName,
 		TableAlias:   relationAlias(pt),

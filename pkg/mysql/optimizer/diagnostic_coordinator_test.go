@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestDiagnosticCoordinatorMergesSameNodeFullScans(t *testing.T) {
-	ctx := &AnalyzeContext{Language: "en", Config: DefaultOptimizeConfig()}
+	ctx := &AnalyzeContext{Language: "en", OptimizationConfig: DefaultOptimizationConfig()}
 	first := boundScanIssue(IssueFullTableScan, "users", "u", 1, "ALL", "idx_user", 100, 20, "Using where")
 	first.Suggestions = []*Suggestion{{ID: "s1", Message: "create user index", Actions: []*SugAction{{Type: SugCreateIndex, SQL: "ALTER TABLE users ADD INDEX idx_user (user_id)"}}}}
 	second := boundScanIssue(IssueFullTableScan, "users", "u", 1, "ALL", "", 80, 10, "Using where; Using filesort")
@@ -62,8 +63,8 @@ func TestDiagnosticCoordinatorDoesNotMergeIncompleteIdentity(t *testing.T) {
 }
 
 func TestDiagnosticCoordinatorNoActionReturnsOriginalSet(t *testing.T) {
-	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: SeverityNotice, Table: "users"}
-	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: SeverityWarning, Table: "users"}
+	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice, Table: "users"}
+	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning, Table: "users"}
 	got := (&diagnosticCoordinator{}).Process(nil, []*RuleResult{{Rule: "sql_style", Issues: []*Issue{style}}, {Rule: "dml", Issues: []*Issue{dml}}})
 	if len(got) != 2 || got[0] != style || got[1] != dml {
 		t.Fatalf("no-action result changed original set: %+v", got)
@@ -75,7 +76,7 @@ func TestWhereCoordinationScenarioAKeepsServedPredicateNotice(t *testing.T) {
 		[]string{"user_id", "create_time"}, map[string][]string{"idx_user_id": {"user_id"}}, "ALL")
 	issues := analyzeWhereAndIndex(ctx)
 	ops := issuesOfType(issues, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("DATE fact = %+v, want one Notice", ops)
 	}
 	if len(issuesOfType(issues, IssueFullTableScan))+len(issuesOfType(issues, IssueOptIndexScan)) != 0 {
@@ -88,7 +89,7 @@ func TestWhereCoordinationScenarioBUpgradesAndSuppressesScan(t *testing.T) {
 		[]string{"create_time"}, map[string][]string{"idx_create_time": {"create_time"}}, "ALL")
 	issues := analyzeWhereAndIndex(ctx)
 	ops := issuesOfType(issues, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked fact severity = %+v, want Warning", ops)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.Args["Expression"] == "" || ops[0].DetailRef.Args["Index"] != "idx_create_time" {
@@ -138,7 +139,7 @@ func TestWhereCoordinationBlockedFactAbsorbsScanEvidence(t *testing.T) {
 		t.Fatalf("blocked fact count = %d, want 1 (types=%v)", len(facts), issueTypes(after))
 	}
 	fact := facts[0]
-	if fact.Severity != SeverityWarning {
+	if fact.Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked fact severity = %s, want Warning", fact.Severity)
 	}
 	if fact.DetailRef == nil || fact.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -188,7 +189,7 @@ func TestWhereCoordinationBlockedFactStaysSilentWithSecondConjunct(t *testing.T)
 	if len(fact) != 1 {
 		t.Fatalf("blocked fact count = %d, want 1 (types=%v)", len(fact), issueTypes(after))
 	}
-	if fact[0].Severity != SeverityWarning {
+	if fact[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked fact severity = %s, want Warning", fact[0].Severity)
 	}
 	if fact[0].DetailRef == nil || fact[0].DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -210,8 +211,8 @@ func TestWhereCoordinationBlockedFactStaysSilentWithSecondConjunct(t *testing.T)
 	if len(blocked[0].Columns) != 1 || blocked[0].Columns[0] != "b" {
 		t.Fatalf("missing-index columns = %v, want [b]", blocked[0].Columns)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
-		t.Fatalf("missing-index evidence = severity %s access %s rows %d, want Critical/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
+		t.Fatalf("missing-index evidence = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 }
 
@@ -234,7 +235,7 @@ func TestWhereCoordinationLeadingWildcardBlocksIndexAndAbsorbsScan(t *testing.T)
 	}
 	// The static default is Notice: the SQL text alone does not prove that an
 	// index was blocked (design 5.1).
-	if factsBefore[0].Severity != SeverityNotice {
+	if factsBefore[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("static leading wildcard severity = %s, want Notice", factsBefore[0].Severity)
 	}
 
@@ -244,7 +245,7 @@ func TestWhereCoordinationLeadingWildcardBlocksIndexAndAbsorbsScan(t *testing.T)
 		t.Fatalf("leading wildcard fact count after coordination = %d, want 1 (types=%v)", len(facts), issueTypes(after))
 	}
 	fact := facts[0]
-	if fact.Severity != SeverityWarning {
+	if fact.Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked leading wildcard severity = %s, want Warning", fact.Severity)
 	}
 	if fact.DetailRef == nil || fact.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -291,7 +292,7 @@ func TestWhereCoordinationLeadingWildcardStaysNoticeWithSecondConjunct(t *testin
 	if len(facts) != 1 {
 		t.Fatalf("leading wildcard fact count = %d, want 1 (types=%v)", len(facts), issueTypes(after))
 	}
-	if facts[0].Severity != SeverityWarning {
+	if facts[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked leading wildcard severity = %s, want Warning", facts[0].Severity)
 	}
 	if facts[0].DetailRef == nil || facts[0].DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -329,7 +330,7 @@ func TestWhereCoordinationLeadingWildcardStaticPathKeepsNotice(t *testing.T) {
 		t.Fatalf("static leading wildcard fact count = %d, want 1 (issues=%+v)", len(facts), result.Issues)
 	}
 	fact := facts[0]
-	if fact.Rule != "where_audit" || fact.Severity != SeverityNotice || fact.Source != SourceAST {
+	if fact.Rule != "where_audit" || fact.Severity != analysis.SeverityNotice || fact.Source != SourceAST {
 		t.Fatalf("static leading wildcard fact = rule %s severity %s source %s, want where_audit/Notice/AST", fact.Rule, fact.Severity, fact.Source)
 	}
 	if fact.DetailRef == nil || fact.DetailRef.ID != OptWhereLikeFuzzyMatchDetail.ID {
@@ -354,7 +355,7 @@ func TestWhereCoordinationScenarioCKeepsIndependentIndex(t *testing.T) {
 		[]string{"create_time", "status"}, map[string][]string{"idx_other": {"other_col"}}, "ALL")
 	issues := analyzeWhereAndIndex(ctx)
 	ops := issuesOfType(issues, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("unrelated function fact = %+v, want Notice", ops)
 	}
 	scans := append(issuesOfType(issues, IssueFullTableScan), issuesOfType(issues, IssueMissingIndexBlocked)...)
@@ -368,7 +369,7 @@ func TestWhereCoordinationScenarioDKeepsORBranchesIndependent(t *testing.T) {
 		[]string{"user_id", "create_time"}, map[string][]string{"idx_user_id": {"user_id"}, "idx_create_time": {"create_time"}}, "ALL")
 	issues := analyzeWhereAndIndex(ctx)
 	ops := issuesOfType(issues, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("OR function branch = %+v, want its own Warning", ops)
 	}
 	if len(issuesOfType(issues, IssueWhereCheckHasIndex)) != 0 {
@@ -419,7 +420,7 @@ func TestWhereCoordinationUnknownEvidenceDoesNotChangeIssues(t *testing.T) {
 		table.ExplainBinding = &explain.ExplainRelationBinding{Status: explain.ExplainRelationMissing}
 	}
 	unboundIssues := analyzeWhereAndIndex(unbound)
-	if ops := issuesOfType(unboundIssues, IssueWhereOpOnColumn); len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if ops := issuesOfType(unboundIssues, IssueWhereOpOnColumn); len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("unbound relation upgraded function fact: %+v", ops)
 	}
 }
@@ -442,9 +443,9 @@ func TestWhereCoordinationOneEnabledRuleDoesNotInventTheOther(t *testing.T) {
 func TestWhereCoordinationDeferredRulesStayUntouched(t *testing.T) {
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE DATE(create_time) = '2023-01-01'",
 		[]string{"create_time"}, map[string][]string{"idx_create_time": {"create_time"}}, "ALL")
-	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: SeverityNotice}
-	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: SeverityWarning}
-	cte := &Issue{ID: "cte", Rule: "cte", Type: IssueType("CTE_RECURSIVE"), Severity: SeverityNotice}
+	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice}
+	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning}
+	cte := &Issue{ID: "cte", Rule: "cte", Type: IssueType("CTE_RECURSIVE"), Severity: analysis.SeverityNotice}
 	got := (&diagnosticCoordinator{}).Process(ctx, []*RuleResult{
 		(&WhereAuditRule{}).Analyze(ctx),
 		(&TableIndexRule{}).Analyze(ctx),
@@ -494,7 +495,7 @@ func TestWhereCoordinationCompositeIndexPartialHitKeepsNotice(t *testing.T) {
 	if len(ops) != 1 {
 		t.Fatalf("function fact count = %d, want 1 (issues=%+v)", len(ops), issues)
 	}
-	if ops[0].Severity != SeverityNotice {
+	if ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("partially served function fact severity = %s, want Notice", ops[0].Severity)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {
@@ -527,7 +528,7 @@ func TestWhereCoordinationCompositeIndexFatalBlockUpgradesLeftmost(t *testing.T)
 	if len(ops) != 1 {
 		t.Fatalf("function fact count = %d, want 1 (issues=%+v)", len(ops), issues)
 	}
-	if ops[0].Severity != SeverityWarning {
+	if ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("leftmost function fact severity = %s, want Warning", ops[0].Severity)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -549,15 +550,15 @@ func TestWhereCoordinationCompositeIndexFatalBlockUpgradesLeftmost(t *testing.T)
 	if len(leftmost) != 1 {
 		t.Fatalf("combine_index_leftmost count = %d, want 1 (issues=%+v)", len(leftmost), issues)
 	}
-	if leftmost[0].Severity != SeverityWarning || leftmost[0].DetailRef == nil || leftmost[0].DetailRef.ID != OptWhereCombineIndexLeftNotEqDetail.ID {
+	if leftmost[0].Severity != analysis.SeverityWarning || leftmost[0].DetailRef == nil || leftmost[0].DetailRef.ID != OptWhereCombineIndexLeftNotEqDetail.ID {
 		t.Fatalf("leftmost diagnosis = severity %s detail %+v, want Warning / %s", leftmost[0].Severity, leftmost[0].DetailRef, OptWhereCombineIndexLeftNotEqDetail.ID)
 	}
 	blocked := issuesOfType(issues, IssueMissingIndexBlocked)
 	if len(blocked) != 1 {
 		t.Fatalf("MISSING_INDEX_BLOCKED count = %d, want 1 (issues=%+v)", len(blocked), issues)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
-		t.Fatalf("blocked scan = severity %s access %s rows %d, want Critical/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
+		t.Fatalf("blocked scan = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 	if len(blocked[0].Columns) != 1 || blocked[0].Columns[0] != "b" {
 		t.Fatalf("blocked scan columns = %v, want [b]", blocked[0].Columns)
@@ -607,7 +608,7 @@ func TestWhereCoordinationMultipleFactsOnOneIndexedColumnUpgradeIndependently(t 
 	}
 	exprs := map[string]bool{}
 	for _, issue := range ops {
-		if issue.Severity != SeverityWarning {
+		if issue.Severity != analysis.SeverityWarning {
 			t.Fatalf("multi-fact severity = %s for %q, want current Warning", issue.Severity, issue.ExprSQL)
 		}
 		if issue.DetailRef == nil || issue.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -643,7 +644,7 @@ func TestWhereCoordinationResidualFilterKeepsNoticeWithoutScan(t *testing.T) {
 		t.Fatalf("residual filter changed the issue set:\nbefore=%s\nafter=%s", diagnosticSignature(before), diagnosticSignature(after))
 	}
 	ops := issuesOfType(after, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("residual DATE fact = %+v, want one Notice", ops)
 	}
 	if ops[0].ExprSQL != "DATE(create_time) = '2023'" {
@@ -694,20 +695,20 @@ func TestWhereCoordinationCorrelatedSubqueryKeepsRelationIsolation(t *testing.T)
 	if len(ops) != 1 {
 		t.Fatalf("inner function fact count = %d, want 1 (issues=%+v)", len(ops), after)
 	}
-	if ops[0].Severity != SeverityNotice || ops[0].Table != "orders" || ops[0].TableAlias != "o" || ops[0].QueryBlockID != 2 {
+	if ops[0].Severity != analysis.SeverityNotice || ops[0].Table != "orders" || ops[0].TableAlias != "o" || ops[0].QueryBlockID != 2 {
 		t.Fatalf("inner function fact = severity %s relation %s/%s qb=%d, want Notice orders/o qb=2", ops[0].Severity, ops[0].Table, ops[0].TableAlias, ops[0].QueryBlockID)
 	}
 	if len(ops[0].Columns) != 1 || ops[0].Columns[0] != "id" || ops[0].ExprSQL != "user_id = ABS(id)" {
 		t.Fatalf("inner function fact identity = columns %v expr %q, want [id] / user_id = ABS(id)", ops[0].Columns, ops[0].ExprSQL)
 	}
 	for _, issue := range after {
-		if issue.Type == IssueWhereOpOnColumn && issue.Severity == SeverityWarning {
+		if issue.Type == IssueWhereOpOnColumn && issue.Severity == analysis.SeverityWarning {
 			t.Fatalf("outer reference produced a cross-relation upgrade: %+v", issue)
 		}
 	}
 	blocked := issuesOfType(after, IssueMissingIndexBlocked)
-	if len(blocked) != 1 || blocked[0].Table != "users" || blocked[0].Severity != SeverityCritical {
-		t.Fatalf("outer scan diagnosis = %+v, want one Critical users issue", blocked)
+	if len(blocked) != 1 || blocked[0].Table != "users" || blocked[0].Severity != analysis.SeverityError {
+		t.Fatalf("outer scan diagnosis = %+v, want one Error users issue", blocked)
 	}
 }
 
@@ -726,10 +727,10 @@ func TestWhereCoordinationSuppressesOnlyExplainedDuplicateRelation(t *testing.T)
 			"orders": {AccessType: "ref", RowsExaminedPerScan: 10},
 		},
 	)
-	if ctx.Config.DisabledRules == nil {
-		ctx.Config.DisabledRules = map[string]bool{}
+	if ctx.RulePolicy.DisabledRules == nil {
+		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
-	ctx.Config.DisabledRules["where_audit.check_has_index"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 2 {
@@ -753,10 +754,10 @@ func TestWhereCoordinationSuppressesOnlyExplainedDuplicateRelation(t *testing.T)
 	}
 	// MISSING_INDEX_BLOCKED is not bound to an EXPLAIN line, so its
 	// QueryBlockID stays 0; identity is carried by the relation instead.
-	if users.Severity != SeverityCritical || users.AccessType != "ALL" || users.QueryBlockID != 0 {
-		t.Fatalf("users blocked scan = severity %s access %s qb=%d, want Critical/ALL/0", users.Severity, users.AccessType, users.QueryBlockID)
+	if users.Severity != analysis.SeverityError || users.AccessType != "ALL" || users.QueryBlockID != 0 {
+		t.Fatalf("users blocked scan = severity %s access %s qb=%d, want Error/ALL/0", users.Severity, users.AccessType, users.QueryBlockID)
 	}
-	if orders.Severity != SeverityError || orders.AccessType != "ref" || orders.QueryBlockID != 0 {
+	if orders.Severity != analysis.SeverityError || orders.AccessType != "ref" || orders.QueryBlockID != 0 {
 		t.Fatalf("orders blocked scan = severity %s access %s qb=%d, want Error/ref/0", orders.Severity, orders.AccessType, orders.QueryBlockID)
 	}
 }
@@ -774,7 +775,7 @@ func TestWhereCoordinationORBranchUpgradeKeepsOtherBranchDiagnosis(t *testing.T)
 	}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	ops := issuesOfType(after, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("OR function branch = %+v, want one Warning", ops)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -790,8 +791,8 @@ func TestWhereCoordinationORBranchUpgradeKeepsOtherBranchDiagnosis(t *testing.T)
 	if len(blocked) != 1 {
 		t.Fatalf("unserved OR branch diagnosis count = %d, want 1 (issues=%+v)", len(blocked), after)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 || blocked[0].Filtered != 100 {
-		t.Fatalf("unserved OR branch evidence = severity %s access %s rows %d filtered %v, want Critical/ALL/1000/100", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows, blocked[0].Filtered)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 || blocked[0].Filtered != 100 {
+		t.Fatalf("unserved OR branch evidence = severity %s access %s rows %d filtered %v, want Error/ALL/1000/100", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows, blocked[0].Filtered)
 	}
 	if len(blocked[0].Columns) != 1 || blocked[0].Columns[0] != "status" {
 		t.Fatalf("unserved OR branch columns = %v, want [status]", blocked[0].Columns)
@@ -824,7 +825,7 @@ func TestWhereCoordinationMissingIndexSideKeepsFactNotice(t *testing.T) {
 	}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	ops := issuesOfType(after, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("function fact without any index = %+v, want one Notice", ops)
 	}
 	if ops[0].ExprSQL != "DATE(create_time) = '2023'" {
@@ -866,10 +867,10 @@ func TestWhereCoordinationValTypeCheckSurvives(t *testing.T) {
 	meta := ctx.EnsureTableInfos()[tableKey("users")].Meta
 	meta.ColumnMap.Set("id", &db.TableColumnMeta{Name: "id", NameL: "id", TableName: "users", DataType: db.ColDataTypeBigint, ColumnType: "bigint"})
 	meta.ColumnMap.Set("created_at", &db.TableColumnMeta{Name: "created_at", NameL: "created_at", TableName: "users", DataType: db.ColDataTypeDatetime, ColumnType: "datetime"})
-	if ctx.Config.DisabledRules == nil {
-		ctx.Config.DisabledRules = map[string]bool{}
+	if ctx.RulePolicy.DisabledRules == nil {
+		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
-	ctx.Config.DisabledRules["where_audit.check_index_val_type"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.check_index_val_type"] = false
 	ctx.ExplainJSON = &explain.ExplainResult{}
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
@@ -877,7 +878,7 @@ func TestWhereCoordinationValTypeCheckSurvives(t *testing.T) {
 	if len(valTypes) != 1 {
 		t.Fatalf("check_index_val_type count before coordination = %d, want 1 (issues=%+v)", len(valTypes), before)
 	}
-	if valTypes[0].Severity != SeverityWarning || valTypes[0].DetailRef == nil || valTypes[0].DetailRef.ID != OptWhereCheckIndexValTypeDetail.ID {
+	if valTypes[0].Severity != analysis.SeverityWarning || valTypes[0].DetailRef == nil || valTypes[0].DetailRef.ID != OptWhereCheckIndexValTypeDetail.ID {
 		t.Fatalf("check_index_val_type = severity %s detail %+v, want Warning / %s", valTypes[0].Severity, valTypes[0].DetailRef, OptWhereCheckIndexValTypeDetail.ID)
 	}
 	if len(valTypes[0].Columns) != 2 || valTypes[0].Columns[0] != "id" || valTypes[0].Columns[1] != "created_at" {
@@ -887,7 +888,7 @@ func TestWhereCoordinationValTypeCheckSurvives(t *testing.T) {
 	if !containsIssue(after, valTypes[0]) {
 		t.Fatalf("coordinator consumed check_index_val_type: %+v", after)
 	}
-	if valTypes[0].Severity != SeverityWarning || valTypes[0].DetailRef.ID != OptWhereCheckIndexValTypeDetail.ID {
+	if valTypes[0].Severity != analysis.SeverityWarning || valTypes[0].DetailRef.ID != OptWhereCheckIndexValTypeDetail.ID {
 		t.Fatalf("coordinator rewrote check_index_val_type: severity %s detail %+v", valTypes[0].Severity, valTypes[0].DetailRef)
 	}
 }
@@ -909,7 +910,7 @@ func TestWhereCoordinationCombineIndexLeftmostPerORBranch(t *testing.T) {
 	if len(leftmost) != 1 {
 		t.Fatalf("combine_index_leftmost count = %d, want 1 (issues=%+v)", len(leftmost), after)
 	}
-	if leftmost[0].Severity != SeverityWarning || leftmost[0].DetailRef == nil || leftmost[0].DetailRef.ID != OptWhereCombineIndexLeftDetail.ID {
+	if leftmost[0].Severity != analysis.SeverityWarning || leftmost[0].DetailRef == nil || leftmost[0].DetailRef.ID != OptWhereCombineIndexLeftDetail.ID {
 		t.Fatalf("leftmost diagnosis = severity %s detail %+v, want Warning / %s", leftmost[0].Severity, leftmost[0].DetailRef, OptWhereCombineIndexLeftDetail.ID)
 	}
 	if got := len(issuesOfType(after, IssueWhereCheckHasIndex)); got != 0 {
@@ -925,8 +926,8 @@ func TestWhereCoordinationCombineIndexLeftmostPerORBranch(t *testing.T) {
 	if blocked[0].ExprSQL != "b, c" {
 		t.Fatalf("blocked scan expression = %q, want the unserved branch only", blocked[0].ExprSQL)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
-		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Critical/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
+		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 }
 
@@ -975,8 +976,8 @@ func TestWhereCoordinationPartialServedKeepsServedBranchIntact(t *testing.T) {
 	if len(blocked[0].Columns) != 1 || blocked[0].Columns[0] != "other" {
 		t.Fatalf("blocked scan columns = %v, want only the unserved branch [other]", blocked[0].Columns)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
-		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Critical/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
+		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 	selectivity := issuesOfType(after, IssuePoorSelectivity)
 	if len(selectivity) != 1 || len(selectivity[0].Columns) != 1 || selectivity[0].Columns[0] != "user_id" {
@@ -1077,8 +1078,8 @@ func TestWhereCoordinationMissingIndexConjunctStaysUnchanged(t *testing.T) {
 	if len(blocked) != 1 {
 		t.Fatalf("blocked scan count = %d, want 1 (issues=%+v)", len(blocked), after)
 	}
-	if blocked[0].Severity != SeverityCritical || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
-		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Critical/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
+	if blocked[0].Severity != analysis.SeverityError || blocked[0].AccessType != "ALL" || blocked[0].Rows != 1000 {
+		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 	if len(blocked[0].Columns) != 1 || blocked[0].Columns[0] != "other" {
 		t.Fatalf("blocked scan columns = %v, want [other]", blocked[0].Columns)
@@ -1093,10 +1094,10 @@ func TestWhereCoordinationDynamicExplainRemovesDuplicateStaticCheck(t *testing.T
 	// the static WHERE_CHECK_HAS_INDEX duplicate is removed while the dynamic
 	// diagnosis stays.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE a = 1", []string{"a"}, nil, "ALL")
-	if ctx.Config.DisabledRules == nil {
-		ctx.Config.DisabledRules = map[string]bool{}
+	if ctx.RulePolicy.DisabledRules == nil {
+		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
-	ctx.Config.DisabledRules["where_audit.check_has_index"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -1115,10 +1116,10 @@ func TestWhereCoordinationWithoutExplainKeepsStaticFallback(t *testing.T) {
 	// W-2.2: with only AST and metadata there is no dynamic scan to replace the
 	// static check, so WHERE_CHECK_HAS_INDEX must survive untouched.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE a = 1", []string{"a"}, nil, "")
-	if ctx.Config.DisabledRules == nil {
-		ctx.Config.DisabledRules = map[string]bool{}
+	if ctx.RulePolicy.DisabledRules == nil {
+		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
-	ctx.Config.DisabledRules["where_audit.check_has_index"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	ctx.ExplainJSON = nil
 	for _, table := range ctx.AllPhyTables {
 		table.TableAccess = nil
@@ -1134,7 +1135,7 @@ func TestWhereCoordinationWithoutExplainKeepsStaticFallback(t *testing.T) {
 	if len(staticMissing) != 1 {
 		t.Fatalf("static missing index count = %d, want 1 (issues=%+v)", len(staticMissing), after)
 	}
-	if staticMissing[0].Severity != SeverityWarning || len(staticMissing[0].Columns) != 1 || staticMissing[0].Columns[0] != "a" {
+	if staticMissing[0].Severity != analysis.SeverityWarning || len(staticMissing[0].Columns) != 1 || staticMissing[0].Columns[0] != "a" {
 		t.Fatalf("static missing index = severity %s columns %v, want Warning / [a]", staticMissing[0].Severity, staticMissing[0].Columns)
 	}
 }
@@ -1177,7 +1178,7 @@ func coordinationContext(t *testing.T, sql string, columns []string, indexes map
 	}
 	info := &db.TableInfo{Meta: meta, Indexes: indexInfos}
 	ctx := &AnalyzeContext{
-		SQL: sql, Stmt: stmt, Language: "en", Schema: "test", Config: DefaultOptimizeConfig(),
+		SQL: sql, Stmt: stmt, Language: "en", Schema: "test", RulePolicy: DefaultRulePolicy(), OptimizationConfig: DefaultOptimizationConfig(),
 		VTable: vtable, AllPhyTables: vtable.AllPhysicalTables(), ExplainJSON: &explain.ExplainResult{},
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{"users": info}),
 	}
@@ -1192,7 +1193,7 @@ func coordinationContext(t *testing.T, sql string, columns []string, indexes map
 
 func boundScanIssue(issueType IssueType, table, alias string, block int, access, key string, rows int64, filtered float64, extra string) *Issue {
 	return &Issue{
-		ID: nextIssueID("OPT"), Rule: "table_index", Source: SourceExplain, Type: issueType, Severity: SeverityWarning,
+		ID: nextIssueID("OPT"), Rule: "table_index", Source: SourceExplain, Type: issueType, Severity: analysis.SeverityWarning,
 		Table: table, TableAlias: alias, QueryBlockID: block, AccessType: access, CurrentKey: key, Rows: rows, Filtered: filtered, Extra: extra,
 		relationKey: relation.Key{Database: "test", Table: table},
 	}
@@ -1301,7 +1302,7 @@ func TestWhereCoordinationMetadataExplainConflictStaysSilent(t *testing.T) {
 		t.Fatalf("conflicting EXPLAIN key changed decisions:\nbefore=%s\nafter=%s", diagnosticSignature(before), diagnosticSignature(after))
 	}
 	ops := issuesOfType(after, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("conflicting-key function fact = %+v, want one Notice", ops)
 	}
 	if ops[0].Table != "users" || ops[0].TableAlias != "users" || ops[0].QueryBlockID != 1 {
@@ -1340,7 +1341,7 @@ func TestWhereCoordinationWithoutMetadataReportsOnlyStaticFact(t *testing.T) {
 		t.Fatalf("metadata-free analysis changed decisions:\nbefore=%s\nafter=%s", diagnosticSignature(before), diagnosticSignature(after))
 	}
 	ops := issuesOfType(after, IssueWhereOpOnColumn)
-	if len(ops) != 1 || ops[0].Severity != SeverityNotice {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("metadata-free function fact = %+v, want one Notice", ops)
 	}
 	if ops[0].Table != "users" || ops[0].TableAlias != "users" || ops[0].QueryBlockID != 1 {
@@ -1371,7 +1372,7 @@ func TestWhereCoordinationDerivedTableKeepsInvariant(t *testing.T) {
 	if len(ops) != 1 {
 		t.Fatalf("derived-table function fact count = %d, want 1 (issues=%+v)", len(ops), after)
 	}
-	if ops[0].Severity != SeverityNotice {
+	if ops[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("derived-table function fact severity = %s, want Notice", ops[0].Severity)
 	}
 	if ops[0].Table != "dt" || ops[0].TableAlias != "dt" || ops[0].QueryBlockID != 1 {
@@ -1388,11 +1389,11 @@ func TestWhereCoordinationDerivedTableKeepsInvariant(t *testing.T) {
 	// consumed by the derived-alias fact, and no scan may be claimed for the
 	// derived relation.
 	noWhere := issuesOfType(after, IssueWhereNoWhere)
-	if len(noWhere) != 1 || noWhere[0].Table != "users" || noWhere[0].Severity != SeverityWarning {
+	if len(noWhere) != 1 || noWhere[0].Table != "users" || noWhere[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("derived-table physical notice = %+v, want the untouched users Warning", noWhere)
 	}
 	for _, issue := range after {
-		if issue.Severity == SeverityWarning && issue.Type == IssueWhereOpOnColumn {
+		if issue.Severity == analysis.SeverityWarning && issue.Type == IssueWhereOpOnColumn {
 			t.Fatalf("derived-table fact was upgraded across relations: %+v", issue)
 		}
 	}
@@ -1435,13 +1436,13 @@ func TestWhereCoordinationStageFourSymptomsStayUntouched(t *testing.T) {
 		byTable[issue.Table] = issue
 	}
 	users, orders := byTable["users"], byTable["orders"]
-	if users == nil || users.Severity != SeverityWarning || users.AccessType != "ALL" || users.Rows != 1000 {
+	if users == nil || users.Severity != analysis.SeverityWarning || users.AccessType != "ALL" || users.Rows != 1000 {
 		t.Fatalf("users FILESORT = %+v, want Warning/ALL/1000", users)
 	}
 	if users.Rule != "sort_group" || users.DetailRef == nil || users.DetailRef.ID != OptFilesortDetail.ID {
 		t.Fatalf("users FILESORT identity = rule %s detail %+v, want sort_group / %s", users.Rule, users.DetailRef, OptFilesortDetail.ID)
 	}
-	if orders == nil || orders.Severity != SeverityError || orders.AccessType != "ALL" || orders.Rows != 20000 {
+	if orders == nil || orders.Severity != analysis.SeverityError || orders.AccessType != "ALL" || orders.Rows != 20000 {
 		t.Fatalf("orders FILESORT = %+v, want Error/ALL/20000", orders)
 	}
 	if orders.Rule != "sort_group" || orders.DetailRef == nil || orders.DetailRef.ID != OptFilesortDetail.ID {
@@ -1452,15 +1453,15 @@ func TestWhereCoordinationStageFourSymptomsStayUntouched(t *testing.T) {
 	if len(temps) != 1 {
 		t.Fatalf("TEMP_TABLE count = %d, want 1 (issues=%+v)", len(temps), after)
 	}
-	if temps[0].Table != "users" || temps[0].Severity != SeverityError || temps[0].AccessType != "ALL" || temps[0].Rows != 1000 {
-		t.Fatalf("TEMP_TABLE = %+v, want users/Error/ALL/1000", temps[0])
+	if temps[0].Table != "users" || temps[0].Severity != analysis.SeverityWarning || temps[0].AccessType != "ALL" || temps[0].Rows != 1000 {
+		t.Fatalf("TEMP_TABLE = %+v, want users/Warning/ALL/1000", temps[0])
 	}
 	if temps[0].Rule != "sort_group" || temps[0].DetailRef == nil || temps[0].DetailRef.ID != OptTempTableDetail.ID {
 		t.Fatalf("TEMP_TABLE identity = rule %s detail %+v, want sort_group / %s", temps[0].Rule, temps[0].DetailRef, OptTempTableDetail.ID)
 	}
 	// Different symptoms on the same node must not be merged into each other.
 	for _, issue := range after {
-		if issue.Type == IssueFilesort && issue.Table == "users" && issue.Severity == SeverityError {
+		if issue.Type == IssueFilesort && issue.Table == "users" && issue.Severity == analysis.SeverityError {
 			t.Fatalf("users FILESORT absorbed the TEMP_TABLE symptom: %+v", issue)
 		}
 	}
@@ -1623,13 +1624,13 @@ func TestWhereCoordinationStageFourSubquerySymptomsStayUntouched(t *testing.T) {
 			t.Fatalf("unexpected issue survived coordination: %v", issueTypes(after))
 		}
 		if issue.Type == IssueDependentSubquery {
-			if issue.Severity != SeverityWarning || issue.Rule != "subquery" {
+			if issue.Severity != analysis.SeverityWarning || issue.Rule != "subquery" {
 				t.Fatalf("DEPENDENT_SUBQUERY identity = %s/%s, want Warning/subquery", issue.Severity, issue.Rule)
 			}
 		}
 		if issue.Type == IssueMissingIndexBlocked {
-			if issue.Severity != SeverityCritical || issue.Rule != "table_index" || issue.AccessType != "ALL" || issue.Rows != 1000 {
-				t.Fatalf("MISSING_INDEX_BLOCKED identity = %s/%s/%s/%d, want Critical/table_index/ALL/1000", issue.Severity, issue.Rule, issue.AccessType, issue.Rows)
+			if issue.Severity != analysis.SeverityError || issue.Rule != "table_index" || issue.AccessType != "ALL" || issue.Rows != 1000 {
+				t.Fatalf("MISSING_INDEX_BLOCKED identity = %s/%s/%s/%d, want Error/table_index/ALL/1000", issue.Severity, issue.Rule, issue.AccessType, issue.Rows)
 			}
 			if len(issue.Columns) != 1 || issue.Columns[0] != "other" {
 				t.Fatalf("MISSING_INDEX_BLOCKED columns = %v, want [other]", issue.Columns)
@@ -1688,7 +1689,7 @@ func TestDiagnosticCoordinatorMergedSurvivorKeepsBothSidesEvidence(t *testing.T)
 		t.Fatalf("FULL_TABLE_SCAN count = %d, want the two same-node symptoms merged into one (issues=%+v)", len(scans), got)
 	}
 	survivor := scans[0]
-	if survivor.Severity != SeverityWarning {
+	if survivor.Severity != analysis.SeverityWarning {
 		t.Fatalf("survivor severity = %s, want Warning", survivor.Severity)
 	}
 	if survivor.QueryBlockID != 1 || survivor.TableAlias != "u" {

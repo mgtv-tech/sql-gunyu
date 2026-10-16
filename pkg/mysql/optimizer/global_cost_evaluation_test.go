@@ -2,10 +2,13 @@ package optimizer
 
 import (
 	"context"
+	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -44,6 +47,9 @@ func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
 	if len(comparison.SelectedSuggestions) != 1 || comparison.SelectedSuggestions[0] != "SUG001" {
 		t.Fatalf("selected suggestions = %v", comparison.SelectedSuggestions)
 	}
+	if len(comparison.RejectedSuggestions) != 0 {
+		t.Fatalf("rejected suggestions = %#v, want selected suggestion excluded", comparison.RejectedSuggestions)
+	}
 	if len(comparison.UsedSuggestedIndexes) != 1 {
 		t.Fatalf("used suggested indexes = %v", comparison.UsedSuggestedIndexes)
 	}
@@ -55,7 +61,7 @@ func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
 func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	ctx.Config.MinImprovementPercent = 500
+	ctx.OptimizationConfig.MinImprovementPercent = 500
 	issue := &Issue{
 		ID: "IDX001",
 		Suggestions: []*Suggestion{{
@@ -93,9 +99,14 @@ func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *t
 		!slices.Equal(comparison.CandidateIndexes[0].Columns, []string{"user_id"}) {
 		t.Fatalf("candidate indexes = %#v, want orders(user_id)", comparison.CandidateIndexes)
 	}
-	if comparison.RecommendationThresholdPercent != ctx.Config.MinImprovementPercent {
+	if comparison.RecommendationThresholdPercent != ctx.OptimizationConfig.MinImprovementPercent {
 		t.Fatalf("recommendation threshold = %f, want %f",
-			comparison.RecommendationThresholdPercent, ctx.Config.MinImprovementPercent)
+			comparison.RecommendationThresholdPercent, ctx.OptimizationConfig.MinImprovementPercent)
+	}
+	if len(comparison.RejectedSuggestions) != 1 ||
+		comparison.RejectedSuggestions[0].Code != WhatIfRejectionBelowRecommendationThreshold ||
+		comparison.RejectedSuggestions[0].Reason == "" || comparison.RejectedSuggestions[0].ReasonRef == nil {
+		t.Fatalf("rejected suggestions = %#v, want below-threshold rejection", comparison.RejectedSuggestions)
 	}
 	for _, warning := range comparison.Warnings {
 		if strings.Contains(warning, "best candidate improvement is below") {
@@ -128,10 +139,97 @@ func TestComputeWhatIfEvaluationPreservesBaselineBestCandidateEvidence(t *testin
 		!slices.Equal(comparison.CandidateIndexes[0].Columns, []string{"status"}) {
 		t.Fatalf("candidate evidence = %#v, want evaluated orders(status)", comparison.CandidateIndexes)
 	}
+	if len(comparison.RejectedSuggestions) != 1 {
+		t.Fatalf("rejected suggestions = %#v, want one rejection", comparison.RejectedSuggestions)
+	}
+	rejection := comparison.RejectedSuggestions[0]
+	if rejection.SuggestionID != "SUG001" || rejection.Code != WhatIfRejectionLowCardinalityIndexNotUsed ||
+		rejection.Reason == "" || rejection.ReasonRef == nil || rejection.Evidence == nil ||
+		rejection.Evidence.TableRows != 100000 || len(rejection.Evidence.Columns) != 1 ||
+		rejection.Evidence.Columns[0].Column != "status" || rejection.Evidence.Columns[0].Cardinality != 1 ||
+		math.Abs(rejection.Evidence.Columns[0].Selectivity-0.00001) > 1e-12 {
+		t.Fatalf("candidate rejection = %#v, want explicit unused-index reason", rejection)
+	}
+	if !strings.Contains(rejection.Reason, "low cardinality") || !strings.Contains(rejection.Reason, "1 distinct value") {
+		t.Fatalf("candidate rejection reason = %q, want low-selectivity evidence", rejection.Reason)
+	}
 
 	retainWhatIfSelectedIndexSuggestions([]*Issue{issue}, comparison)
 	if len(issue.Suggestions) != 1 || issue.Suggestions[0].ID != "SUG001" {
 		t.Fatalf("baseline-best evaluated DDL was lost: %#v", issue.Suggestions)
+	}
+}
+
+func TestComputeWhatIfEvaluationExplainsLowDistinctnessWhenRuleThresholdIsDisabled(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"status": 1})
+	issue := &Issue{ID: "IDX001", Suggestions: []*Suggestion{{
+		ID: "SUG001", IssueID: "IDX001", Table: "orders",
+		IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
+	}}}
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
+	ctx.OptimizationConfig.MinColumnSelectivity = 0
+
+	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	if comparison == nil || len(comparison.RejectedSuggestions) != 1 {
+		t.Fatalf("comparison = %#v, want one candidate rejection", comparison)
+	}
+	rejection := comparison.RejectedSuggestions[0]
+	if rejection.ReasonRef == nil || rejection.ReasonRef.ID != OptWhatIfLowCardinalityCandidateIndexNotUsedReason.ID ||
+		!strings.Contains(rejection.Reason, "low cardinality") || strings.Contains(rejection.Reason, "threshold") {
+		t.Fatalf("candidate rejection = %#v, want low-distinctness evidence without a disabled threshold", rejection)
+	}
+}
+
+func TestComputeWhatIfEvaluationLocalizesCandidateRejectionReason(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"status": 1})
+	issue := &Issue{ID: "IDX001", Suggestions: []*Suggestion{{
+		ID: "SUG001", IssueID: "IDX001", Table: "orders",
+		IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
+	}}}
+
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
+	catalog := sqli18n.NewCatalog()
+	if err := catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "mysql", "zh.toml")); err != nil {
+		t.Fatal(err)
+	}
+	ctx.Catalog = catalog
+	ctx.Language = "zh-CN"
+	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	if comparison == nil || len(comparison.RejectedSuggestions) != 1 {
+		t.Fatalf("comparison = %#v, want one localized candidate evaluation", comparison)
+	}
+	reason := comparison.RejectedSuggestions[0].Reason
+	if !strings.Contains(reason, "基数较低") || !strings.Contains(reason, "1 个不同值") {
+		t.Fatalf("localized reason = %q, want Chinese low-selectivity explanation", reason)
+	}
+}
+
+func TestBuildWhatIfRejectedSuggestionsOrdersCandidates(t *testing.T) {
+	indexA := db.NewVirtualIndex("orders", "idx_orders_a", []string{"a"}, &db.IndexStats{})
+	indexB := db.NewVirtualIndex("orders", "idx_orders_b", []string{"b"}, &db.IndexStats{})
+	candidateA := &globalIndexCandidate{SuggestionID: "SUG_A", Database: "test", Table: "orders", Index: indexA}
+	candidateB := &globalIndexCandidate{SuggestionID: "SUG_B", Database: "test", Table: "orders", Index: indexB}
+	hintOnlyCandidate := &globalIndexCandidate{
+		SuggestionID: "SUG_HINT",
+		HintChanges:  []SuggestionHintChange{{HintID: "HINT001", Operation: HintChangeRemove}},
+	}
+	baseline := &cost.QueryPlanEstimate{Valid: true, TotalCost: 100}
+	rejections := buildWhatIfRejectedSuggestions(&AnalyzeContext{Language: "en"}, baseline, baseline, []globalCandidateSearchEvaluation{
+		{Candidate: candidateB, Valid: false},
+		{Candidate: candidateA, Valid: true, Used: true, Plan: &cost.QueryPlanEstimate{Valid: true, TotalCost: 120}},
+		{Candidate: hintOnlyCandidate, Valid: false},
+	}, nil, nil, 0, false)
+
+	if len(rejections) != 2 || rejections[0].SuggestionID != "SUG_A" || rejections[1].SuggestionID != "SUG_B" {
+		t.Fatalf("rejected suggestions = %#v, want stable suggestion-id order", rejections)
+	}
+	if rejections[0].Code != WhatIfRejectionBaselineCostNotImproved ||
+		rejections[0].Reason == "" || rejections[0].ReasonRef == nil {
+		t.Fatalf("higher-cost rejection = %#v", rejections[0])
+	}
+	if rejections[1].Code != WhatIfRejectionCandidateIndexNotUsed ||
+		rejections[1].Reason == "" || rejections[1].ReasonRef == nil {
+		t.Fatalf("unused-index rejection = %#v", rejections[1])
 	}
 }
 
@@ -429,8 +527,8 @@ func TestInternalWhatIfReusesVersionedAccessPathAndCardinalityCaches(t *testing.
 func TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000, "status": 10})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	ctx.Config.EnableOptimizationTrace = true
-	ctx.Config.MaxOptimizationTraceEntries = 16
+	ctx.OptimizationConfig.EnableOptimizationTrace = true
+	ctx.OptimizationConfig.MaxOptimizationTraceEntries = 16
 	issues := []*Issue{
 		{ID: "IDX_USER", Suggestions: []*Suggestion{{
 			ID: "SUG_USER", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
@@ -466,7 +564,7 @@ func TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace(t *testing.T) {
 		t.Fatalf("selected design count=%d traces=%v", selected, trace.CandidateDesigns)
 	}
 
-	ctx.Config.EnableOptimizationTrace = false
+	ctx.OptimizationConfig.EnableOptimizationTrace = false
 	withoutTrace := computeWhatIfEvaluation(ctx, issues)
 	if withoutTrace == nil || withoutTrace.Trace != nil {
 		t.Fatalf("trace should be omitted by default: %#v", withoutTrace)

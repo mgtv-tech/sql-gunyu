@@ -5,6 +5,7 @@ package mysql_test
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
 
@@ -286,7 +287,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			// IssueWhereIndexInvalidOp type is no longer emitted.
 			ExpectIssue: []*optimizer.Issue{{
 				Type:     optimizer.IssueWhereOpOnColumn,
-				Severity: optimizer.SeverityWarning,
+				Severity: analysis.SeverityWarning,
 			}},
 		}
 		runMySQLAuditCase(t, env, c)
@@ -300,7 +301,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			// After the coordinator redesign, a function on an indexed column emits
 			// IssueWhereOpOnColumn (upgraded to Warning by the coordinator).
 			ExpectIssue: []*optimizer.Issue{
-				{Type: optimizer.IssueWhereOpOnColumn, Severity: optimizer.SeverityWarning},
+				{Type: optimizer.IssueWhereOpOnColumn, Severity: analysis.SeverityWarning},
 			},
 		}
 		runMySQLAuditCase(t, env, c)

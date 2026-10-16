@@ -80,11 +80,21 @@ func TestAssessmentStaticRules(t *testing.T) {
 			if len(issues) != tc.count {
 				t.Fatalf("got %d issues, want %d: %#v; facts=%#v", len(issues), tc.count, issues, statement.StaticAuditFacts)
 			}
+			wantSeverity := map[string]analysis.Severity{
+				"PG.GROUP_BY_WITHOUT_ORDER":        analysis.SeverityNotice,
+				"PG.UNQUALIFIED_WHERE_COLUMN":      analysis.SeverityNotice,
+				"PG.UNQUALIFIED_PROJECTION_COLUMN": analysis.SeverityNotice,
+				"PG.SCALAR_SUBQUERY_PROJECTION":    analysis.SeverityWarning,
+				"PG.NEGATIVE_PREDICATE":            analysis.SeverityWarning,
+				"PG.IMPLICIT_CROSS_JOIN":           analysis.SeverityError,
+				"PG.RECURSIVE_CTE_WITHOUT_GUARD":   analysis.SeverityWarning,
+				"PG.SUBQUERY_TO_JOIN_CANDIDATE":    analysis.SeverityInfo,
+			}[tc.rule.Name()]
 			for _, issue := range issues {
 				if strings.HasPrefix(issue.Type, "UNQUALIFIED_") && (issue.Table != "" || issue.Schema != "") {
 					t.Fatalf("unbound column attributed to table: %#v", issue)
 				}
-				if issue.Rule != tc.rule.Name() || issue.Source != analysis.IssueSourceAST || issue.Type != strings.TrimPrefix(issue.Rule, "PG.") || issue.Severity != analysis.SeverityInfo || issue.Clause != tc.clause || issue.Location == nil || issue.Description == "" || issue.Category == "" {
+				if issue.Rule != tc.rule.Name() || issue.Source != analysis.IssueSourceAST || issue.Type != strings.TrimPrefix(issue.Rule, "PG.") || issue.Severity != wantSeverity || issue.Clause != tc.clause || issue.Location == nil || issue.Description == "" || issue.Category == "" {
 					t.Fatalf("semantic fields: %#v", issue)
 				}
 				if len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil || issue.Suggestions[0].Reason == "" || issue.Suggestions[0].ID != tc.rule.SubRules()[0] {

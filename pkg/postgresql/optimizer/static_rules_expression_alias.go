@@ -121,7 +121,7 @@ func (redundantRelationAliasRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.REDUNDANT_RELATION_ALIAS", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-			Type: "REDUNDANT_RELATION_ALIAS", Severity: analysis.SeverityInfo, Clause: "FROM",
+			Type: "REDUNDANT_RELATION_ALIAS", Severity: analysis.SeverityNotice, Clause: "FROM",
 			Schema: relation.Schema.Value, Table: relation.Name.Value, Location: analysisLocation(relation.Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
@@ -150,7 +150,7 @@ func (rule offsetPaginationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.OFFSET_PAGINATION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
-			Type: "OFFSET_PAGINATION", Severity: analysis.SeverityInfo, Clause: "OFFSET",
+			Type: "OFFSET_PAGINATION", Severity: analysis.SeverityNotice, Clause: "OFFSET",
 			Schema: schema, Table: table, Location: analysisLocation(limit.Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(

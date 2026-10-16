@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -41,7 +42,7 @@ type classifiedColumns struct {
 // classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group
 // 过滤掉不适合建索引的列（类型、选择性），返回警告 issues
 func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, tableNameL string, lang string, catalog *sqli18n.Catalog, config *OptimizeConfig) (*classifiedColumns, []*Issue) {
+	tableInfo *db.TableInfo, tableNameL string, lang string, catalog *sqli18n.Catalog, config *OptimizationConfig) (*classifiedColumns, []*Issue) {
 
 	cc := &classifiedColumns{}
 	var warnings []*Issue
@@ -73,7 +74,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Source:     SourceExplain,
 				Category:   IssueCategoryIndex,
 				Type:       IssueNotSuitableForIndex,
-				Severity:   SeverityInfo,
+				Severity:   analysis.SeverityInfo,
 				Clause:     "WHERE",
 				Table:      pt.GetRealNameO(),
 				Columns:    []string{op.ColumnL},
@@ -98,7 +99,7 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				Source:     SourceExplain,
 				Category:   IssueCategoryIndex,
 				Type:       IssuePoorSelectivity,
-				Severity:   SeverityInfo,
+				Severity:   analysis.SeverityInfo,
 				Clause:     "WHERE",
 				Table:      pt.GetRealNameO(),
 				Columns:    []string{op.ColumnL},
@@ -298,7 +299,7 @@ func allColumnsPK(table *explain.VirtualTable, cc *classifiedColumns) bool {
 }
 
 // generateESRCandidate ESR: [等值列] + [排序列] + [范围列]
-func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
 	cols := generateESRCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
 
 	// 尝试追加覆盖索引列
@@ -312,7 +313,7 @@ func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 // generateESRCandidateWithoutRecovering EISR: [等值列] + [IN列] + [排序列] + [范围列]
 // IN 列放在等值列之后，MySQL 将 IN 视为多个单点等值范围，不截断 key part 链
 // 排序列后面仍然加上范围列，是为了索引scan的时候能够进行过滤
-func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
+func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) []string {
 	var cols []string
 	seen := make(map[string]bool)
 
@@ -406,7 +407,7 @@ func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 }
 
 // generateERSCandidate ERS: [等值列] + [范围列(最多1个)] + [排序列]
-func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
 	cols := generateERSCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
 
 	// 尝试追加覆盖索引列
@@ -418,7 +419,7 @@ func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 }
 
 // generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围访问首列] + [其余范围过滤列] + [排序列]
-func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizeConfig, supportsDescIdx bool, tableRows int64) []string {
+func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) []string {
 	var cols []string
 	seen := make(map[string]bool)
 	maxCols := 10
@@ -509,8 +510,8 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		return nil
 	}
 
-	// 前置检查：扫描行数太少，跳过
-	if pt.TableAccess != nil && pt.TableAccess.RowsExaminedPerScan < ctx.Config.FullScanRowThreshold {
+	// 前置检查：扫描行数太少，跳过。扫描规模使用 Agent 级诊断策略。
+	if pt.TableAccess != nil && pt.TableAccess.RowsExaminedPerScan < diagnosticThresholds(ctx.AnalyzeContext).LargeScanRows {
 		return nil
 	}
 
@@ -544,7 +545,7 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Source:     SourceExplain,
 			Category:   IssueCategoryIndex,
 			Type:       IssuePoorSelectivity,
-			Severity:   SeverityWarning,
+			Severity:   analysis.SeverityWarning,
 			Clause:     "PLAN",
 			Table:      tableNameO,
 			Message:    message,
@@ -699,7 +700,7 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 		// 候选对此 CNF 有显著改善，候选有价值
 		if c.fastCost > 0 {
 			improvement := improvementPercent(bestExistingCostForCNF, c.fastCost)
-			if improvement >= ctx.Config.MinImprovementPercent {
+			if improvement >= ctx.OptimizationConfig.MinImprovementPercent {
 				allCNFsCoveredWell = false
 				break
 			}
@@ -751,8 +752,8 @@ func makeHintDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 	indexNames := strings.Join(hint.IndexNames, ", ")
 
 	minImprovement := 5.0
-	if ctx.Config != nil {
-		minImprovement = ctx.Config.MinImprovementPercent
+	if ctx.OptimizationConfig != nil {
+		minImprovement = ctx.OptimizationConfig.MinImprovementPercent
 	}
 
 	if hint.HintType == parser.IndexHintForce {
@@ -786,7 +787,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 				Source:   SourceExplain,
 				Category: IssueCategoryIndex,
 				Type:     IssueBadForceIndex,
-				Severity: SeverityWarning,
+				Severity: analysis.SeverityWarning,
 				Clause:   "INDEX_HINT",
 				Table:    tableNameO,
 			}
@@ -835,7 +836,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Priority:    7,
 			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
-		issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
+		issue := buildIssueWithSuggestion(IssueBadForceIndex, analysis.SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
 		return []*Issue{issue}
 	}
 
@@ -849,7 +850,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		MessageRef: keepForceMessageRef,
 		Priority:   3,
 	}
-	issue := buildIssueWithSuggestion(IssueBadForceIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
+	issue := buildIssueWithSuggestion(IssueBadForceIndex, analysis.SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
 	return []*Issue{issue}
 }
 
@@ -881,7 +882,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Priority:    6,
 			HintChanges: []SuggestionHintChange{hintRemovalChange(hint)},
 		}
-		issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
+		issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, analysis.SeverityWarning, tableNameO, sug.Message, sug.Reason, sug)
 		return []*Issue{issue}
 	}
 
@@ -893,7 +894,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Source:   SourceExplain,
 			Category: IssueCategoryIndex,
 			Type:     IssueBadIgnoreIndex,
-			Severity: SeverityWarning,
+			Severity: analysis.SeverityWarning,
 			Clause:   "INDEX_HINT",
 			Table:    tableNameO,
 		}
@@ -920,7 +921,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 		MessageRef: keepIgnoreMessageRef,
 		Priority:   3,
 	}
-	issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
+	issue := buildIssueWithSuggestion(IssueBadIgnoreIndex, analysis.SeverityNotice, tableNameO, sug.Message, sug.Reason, sug)
 	return []*Issue{issue}
 }
 
@@ -965,7 +966,7 @@ func hintScopeName(scope parser.IndexHintScope) string {
 	}
 }
 
-func buildIssueWithSuggestion(issueType IssueType, severity Severity, table, message, detail string, sug *Suggestion) *Issue {
+func buildIssueWithSuggestion(issueType IssueType, severity analysis.Severity, table, message, detail string, sug *Suggestion) *Issue {
 	issue := &Issue{
 		ID:       nextIssueID("OPT"),
 		Source:   SourceExplain,
@@ -1073,7 +1074,7 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	if tableInfo == nil {
 		tableInfo = ctx.TableInfo(key)
 	}
-	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.Config.MaxIndexesPerTable {
+	if tableInfo != nil && tableInfo.GetIndexCount() >= ctx.rulePolicy().MaxIndexesPerTable {
 		riskArgs := map[string]interface{}{
 			"Count": tableInfo.GetIndexCount(),
 		}

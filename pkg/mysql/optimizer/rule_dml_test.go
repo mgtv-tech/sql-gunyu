@@ -132,10 +132,11 @@ func newDMLTestContext(t *testing.T, sql string, disabledRules map[string]bool) 
 	}
 
 	return &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config: &OptimizeConfig{
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+		RulePolicy: &RulePolicy{
 			DisabledRules: disabledRules,
 		},
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 func TestIndexSuggestionSQLIsQualifiedAndQuoted(t *testing.T) {
-	ctx := &AnalyzeContext{Language: "en", Schema: "db_a", Config: DefaultOptimizeConfig()}
+	ctx := &AnalyzeContext{Language: "en", Schema: "db_a", OptimizationConfig: DefaultOptimizationConfig()}
 	issue := &Issue{ID: "EXP001", Table: "users", Columns: []string{"id"}}
 	sugs := simpleIndexSuggestion(ctx, "users", issue)
 	if len(sugs) != 1 || len(sugs[0].Actions) != 1 {
@@ -24,7 +24,7 @@ func TestIndexSuggestionSQLIsQualifiedAndQuoted(t *testing.T) {
 }
 
 func TestIndexSuggestionSQLQuotesReservedAndBacktickNames(t *testing.T) {
-	ctx := &AnalyzeContext{Language: "en", Schema: "db-a", Config: DefaultOptimizeConfig()}
+	ctx := &AnalyzeContext{Language: "en", Schema: "db-a", OptimizationConfig: DefaultOptimizationConfig()}
 	issue := &Issue{ID: "EXP001", Table: "Order", Columns: []string{"select"}}
 	sugs := simpleIndexSuggestion(ctx, "Order", issue)
 	if len(sugs) != 1 || len(sugs[0].Actions) != 1 {

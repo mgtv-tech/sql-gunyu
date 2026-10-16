@@ -5,12 +5,13 @@ import (
 	"strings"
 	"unicode"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // SubqueryRule 子查询规则
-type SubqueryRule struct{ BaseRule }
+type SubqueryRule struct{}
 
 func (r *SubqueryRule) Name() string { return "subquery" }
 
@@ -67,9 +68,6 @@ func (r *SubqueryRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		for _, issue := range subToJoinIssues {
 			if issue.Type == IssueSubqueryToJoin {
 				sugs := suggestSubqueryToJoin(ctx, issue)
-				for _, sug := range sugs {
-					sug.Priority = r.GetPriority(issue.Type, sug.Priority)
-				}
 				issue.Suggestions = append(issue.Suggestions, sugs...)
 			}
 		}
@@ -101,7 +99,7 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				Source:       SourceExplain,
 				Category:     IssueCategorySubquery,
 				Type:         IssueDependentSubquery,
-				Severity:     r.GetSeverity(IssueDependentSubquery, SeverityWarning),
+				Severity:     analysis.SeverityWarning,
 				Clause:       "SUBQUERY",
 				Table:        tableName,
 				QueryBlockID: sub.Explain.SelectID,
@@ -124,7 +122,7 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 					Source:       SourceExplain,
 					Category:     IssueCategorySubquery,
 					Type:         IssueExpensiveMaterialize,
-					Severity:     r.GetSeverity(IssueExpensiveMaterialize, SeverityWarning),
+					Severity:     analysis.SeverityWarning,
 					Clause:       "SUBQUERY",
 					Table:        tableName,
 					QueryBlockID: sub.Explain.SelectID,
@@ -156,7 +154,7 @@ func (r *SubqueryRule) checkAttachedSubqueries(ctx *AnalyzeContext, qb *explain.
 				Source:       SourceExplain,
 				Category:     IssueCategorySubquery,
 				Type:         IssueDependentSubquery,
-				Severity:     r.GetSeverity(IssueDependentSubquery, SeverityWarning),
+				Severity:     analysis.SeverityWarning,
 				Clause:       "SELECT_LIST",
 				Table:        tableName,
 				QueryBlockID: sub.Explain.SelectID,
@@ -208,7 +206,7 @@ func (r *SubqueryRule) checkSubqueryToJoin(ctx *AnalyzeContext) []*Issue {
 			Source:   SourceExplain,
 			Category: IssueCategorySubquery,
 			Type:     IssueSubqueryToJoin,
-			Severity: r.GetSeverity(IssueSubqueryToJoin, SeverityNotice),
+			Severity: analysis.SeverityInfo,
 			Clause:   "WHERE",
 			Table:    tableName,
 			Columns:  []string{col.GetColumnNameO()},
@@ -250,7 +248,7 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				Source:      SourceAST,
 				Category:    IssueCategorySubquery,
 				Type:        IssueWhereScalarSubquery,
-				Severity:    r.GetSeverity(IssueWhereScalarSubquery, SeverityWarning),
+				Severity:    analysis.SeverityWarning,
 				Clause:      "WHERE",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -279,7 +277,7 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				}},
 				Reason:     ctx.Localize(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op}),
 				ReasonRefs: []*MessageRef{NewMessageRef(OptSugWhereScalarSubqueryReason, map[string]any{"Op": item.op})},
-				Priority:   r.GetPriority(IssueWhereScalarSubquery, 5),
+				Priority:   5,
 			})
 		}
 	}
@@ -306,7 +304,7 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySubquery,
 					Type:        IssueSelectScalarSubquery,
-					Severity:    r.GetSeverity(IssueSelectScalarSubquery, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "SELECT_LIST",
 					Table:       tableName,
 					ExplainLine: -1,
@@ -334,7 +332,7 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					}},
 					Reason:     ctx.Localize(OptSugSelectScalarSubqueryReason, nil),
 					ReasonRefs: []*MessageRef{NewMessageRef(OptSugSelectScalarSubqueryReason, nil)},
-					Priority:   r.GetPriority(IssueSelectScalarSubquery, 5),
+					Priority:   5,
 				})
 			}
 		}
@@ -810,7 +808,7 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 
-	maxDepth := ctx.Config.MaxNestedSubqueryDepth
+	maxDepth := ctx.rulePolicy().MaxNestedSubqueryDepth
 	if maxDepth <= 0 {
 		return nil
 	}
@@ -832,7 +830,7 @@ func (r *SubqueryRule) checkMaxNestedSubquery(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategorySubquery,
 		Type:        IssueMaxNestedSubquery,
-		Severity:    r.GetSeverity(IssueMaxNestedSubquery, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "SUBQUERY",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -849,7 +847,7 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 
-	maxCount := ctx.Config.MaxSubqueryCount
+	maxCount := ctx.rulePolicy().MaxSubqueryCount
 	if maxCount <= 0 {
 		return nil
 	}
@@ -874,7 +872,7 @@ func (r *SubqueryRule) checkMaxSubqueryCount(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategorySubquery,
 		Type:        IssueMaxSubqueryCount,
-		Severity:    r.GetSeverity(IssueMaxSubqueryCount, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "SUBQUERY",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -952,7 +950,7 @@ func (r *SubqueryRule) checkNotInNull(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySubquery,
 					Type:        IssueNotInNullableColumn,
-					Severity:    r.GetSeverity(IssueNotInNullableColumn, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "WHERE",
 					Table:       fromTableName,
 					Columns:     []string{colNameO},

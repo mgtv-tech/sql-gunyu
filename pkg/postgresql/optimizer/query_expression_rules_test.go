@@ -82,7 +82,7 @@ func TestQueryExpressionASTRulesStableFieldsAndBoundaries(t *testing.T) {
 				t.Fatalf("issues=%#v facts=%#v", issues, ctx.Statement.QueryExpressionFacts)
 			}
 			for _, issue := range issues {
-				if issue.Rule != tc.rule || issue.Source != analysis.IssueSourceAST || issue.Category != "MAINTAINABILITY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityWarning || issue.Clause != tc.clause || issue.Schema != "" || issue.Table != "" || issue.Column != "" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" {
+				if issue.Rule != tc.rule || issue.Source != analysis.IssueSourceAST || issue.Category != "MAINTAINABILITY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityNotice || issue.Clause != tc.clause || issue.Schema != "" || issue.Table != "" || issue.Column != "" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" {
 					t.Fatalf("stable fields=%#v", issue)
 				}
 				assertQueryExpressionReviewSuggestion(t, rule, issue)

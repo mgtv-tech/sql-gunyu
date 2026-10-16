@@ -33,14 +33,14 @@ func TestRunConnectedRulesLoadsExplainBeforeTableIndex(t *testing.T) {
 	})
 	info.Meta.Schema = testRelationDatabase()
 	ctx := &AnalyzeContext{
-		SQL:          sql,
-		Stmt:         stmt,
-		Schema:       testRelationDatabase(),
-		VTable:       vtable,
-		AllPhyTables: physicalTables,
-		TableInfos:   keyedTableInfos(map[string]*db.TableInfo{"users": info}),
-		Config:       DefaultOptimizeConfig(),
-		EnabledRules: map[string]bool{"table_index": true},
+		SQL:                sql,
+		Stmt:               stmt,
+		Schema:             testRelationDatabase(),
+		VTable:             vtable,
+		AllPhyTables:       physicalTables,
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"users": info}),
+		OptimizationConfig: DefaultOptimizationConfig(),
+		EnabledRules:       map[string]bool{"table_index": true},
 	}
 	explainLoads := 0
 	ctx.fetchExplainFn = func() (*explain.ExplainResult, error) {

@@ -3,12 +3,13 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // SQLStyleRule SQL 写法规则
 // 通过 AST 分析 SQL 写法问题，并生成改写建议
-type SQLStyleRule struct{ BaseRule }
+type SQLStyleRule struct{}
 
 func (r *SQLStyleRule) Name() string { return "sql_style" }
 func (r *SQLStyleRule) SubRules() []string {
@@ -48,9 +49,6 @@ func (r *SQLStyleRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		for _, issue := range offsetIssues {
 			if issue.Type == IssueLimitOffsetExceed {
 				sugs := suggestLargeOffsetRewrite(ctx, issue)
-				for _, sug := range sugs {
-					sug.Priority = r.GetPriority(issue.Type, sug.Priority)
-				}
 				issue.Suggestions = append(issue.Suggestions, sugs...)
 			}
 		}
@@ -84,7 +82,7 @@ func (r *SQLStyleRule) checkSelectStar(ctx *AnalyzeContext, sel *parser.SelectSt
 				Source:      SourceAST,
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueSelectStar,
-				Severity:    r.GetSeverity(IssueSelectStar, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -111,7 +109,7 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 		Source:      SourceAST,
 		Category:    IssueCategorySQLStyle,
 		Type:        IssueLimitNoOrderBy,
-		Severity:    r.GetSeverity(IssueLimitNoOrderBy, SeverityNotice),
+		Severity:    analysis.SeverityNotice,
 		Clause:      "LIMIT",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -124,7 +122,7 @@ func (r *SQLStyleRule) checkLimitNoOrderBy(ctx *AnalyzeContext, sel *parser.Sele
 
 // checkSQLLength 检查 SQL 文本长度
 func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
-	maxLen := ctx.Config.MaxSQLLength
+	maxLen := ctx.rulePolicy().MaxSQLLength
 	if maxLen <= 0 {
 		return nil
 	}
@@ -141,7 +139,7 @@ func (r *SQLStyleRule) checkSQLLength(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategorySQLStyle,
 		Type:        IssueSQLTooLong,
-		Severity:    r.GetSeverity(IssueSQLTooLong, SeverityNotice),
+		Severity:    analysis.SeverityNotice,
 		Clause:      "STATEMENT",
 		ExplainLine: -1,
 		Message:     message,
@@ -164,7 +162,7 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 	if len(visitor.patternIns) == 0 {
 		return nil
 	}
-	maxItems := ctx.Config.MaxWhereInItems
+	maxItems := ctx.rulePolicy().MaxWhereInItems
 	checkTooMany := ctx.IsEnabled("sql_style.where_in_too_many") && maxItems > 0
 	checkNoWhere := ctx.IsEnabled("sql_style.where_in_no_where")
 
@@ -198,7 +196,7 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 				Source:      SourceAST,
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueWhereInTooMany,
-				Severity:    r.GetSeverity(IssueWhereInTooMany, SeverityWarning),
+				Severity:    analysis.SeverityWarning,
 				Clause:      "WHERE",
 				Table:       tableName,
 				Columns:     columns,
@@ -224,7 +222,7 @@ func (r *SQLStyleRule) checkWhereIn(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueWhereInNoWhere,
-					Severity:    r.GetSeverity(IssueWhereInNoWhere, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "SUBQUERY",
 					Table:       extractFirstTableName(inSel),
 					ExplainLine: -1,
@@ -245,7 +243,7 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 		return nil
 	}
 
-	maxLimit := ctx.Config.MaxLimitCount
+	maxLimit := ctx.rulePolicy().MaxLimitCount
 	if maxLimit <= 0 {
 		return nil
 	}
@@ -273,7 +271,7 @@ func (r *SQLStyleRule) checkLimitExceed(ctx *AnalyzeContext) []*Issue {
 				Source:      SourceAST,
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueLimitExceed,
-				Severity:    r.GetSeverity(IssueLimitExceed, SeverityWarning),
+				Severity:    analysis.SeverityWarning,
 				Clause:      "LIMIT",
 				ExplainLine: -1,
 				Message:     message,
@@ -297,8 +295,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 
 	checkNoUse := ctx.IsEnabled("sql_style.limit_no_use_offset")
 	checkExceed := ctx.IsEnabled("sql_style.limit_offset_exceed")
-	warnThreshold := ctx.Config.LargeOffsetWarnThreshold
-	errorThreshold := ctx.Config.LargeOffsetErrorThreshold
+	warnThreshold := ctx.rulePolicy().LargeOffsetWarnThreshold
+	errorThreshold := ctx.rulePolicy().LargeOffsetErrorThreshold
 	var issues []*Issue
 	for _, sel := range visitor.selects {
 		limit := sel.Limit
@@ -321,7 +319,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 				Source:      SourceAST,
 				Category:    IssueCategorySQLStyle,
 				Type:        IssueLimitNoUseOffset,
-				Severity:    r.GetSeverity(IssueLimitNoUseOffset, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "LIMIT",
 				ExplainLine: -1,
 				Message:     message,
@@ -345,7 +343,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueLimitOffsetExceed,
-					Severity:    r.GetSeverity(IssueLimitOffsetExceed, SeverityError),
+					Severity:    analysis.SeverityError,
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
@@ -366,7 +364,7 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueLimitOffsetExceed,
-					Severity:    r.GetSeverity(IssueLimitOffsetExceed, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "LIMIT",
 					Table:       tableName,
 					ExplainLine: -1,
@@ -383,7 +381,8 @@ func (r *SQLStyleRule) checkLimitOffset(ctx *AnalyzeContext) []*Issue {
 
 // checkForbidFunc 检查禁止使用的函数
 func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
-	if ctx.Stmt == nil || len(ctx.Config.ForbiddenFunctions) == 0 {
+	policy := ctx.rulePolicy()
+	if ctx.Stmt == nil || len(policy.ForbiddenFunctions) == 0 {
 		return nil
 	}
 	tableName := ""
@@ -392,8 +391,8 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 	}
 
 	// 构建禁止函数集合（小写）
-	forbidden := make(map[string]bool, len(ctx.Config.ForbiddenFunctions))
-	for _, f := range ctx.Config.ForbiddenFunctions {
+	forbidden := make(map[string]bool, len(policy.ForbiddenFunctions))
+	for _, f := range policy.ForbiddenFunctions {
 		forbidden[strings.ToLower(f)] = true
 	}
 	var issues []*Issue
@@ -409,7 +408,7 @@ func (r *SQLStyleRule) checkForbidFunc(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueForbiddenFunc,
-					Severity:    r.GetSeverity(IssueForbiddenFunc, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "FUNCTION_CALL",
 					Table:       tableName,
 					ExplainLine: -1,
@@ -465,7 +464,7 @@ func (r *SQLStyleRule) checkValueStringSpace(ctx *AnalyzeContext) []*Issue {
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,
 					Type:        IssueValueStringSpace,
-					Severity:    r.GetSeverity(IssueValueStringSpace, SeverityNotice),
+					Severity:    analysis.SeverityNotice,
 					Clause:      "LITERAL",
 					Table:       tableName,
 					ExplainLine: -1,

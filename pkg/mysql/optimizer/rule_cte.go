@@ -3,12 +3,13 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // CTERule CTE（公共表表达式）优化规则
-type CTERule struct{ BaseRule }
+type CTERule struct{}
 
 func (r *CTERule) Name() string { return "cte" }
 
@@ -69,7 +70,7 @@ func (r *CTERule) checkSingleRefMaterialize(ctx *AnalyzeContext, sel *parser.Sel
 				Source:     SourceAST,
 				Category:   IssueCategorySubquery,
 				Type:       IssueCTESingleRefMaterialize,
-				Severity:   r.GetSeverity(IssueCTESingleRefMaterialize, SeverityNotice),
+				Severity:   analysis.SeverityNotice,
 				Clause:     "CTE",
 				Table:      cte.Name.O,
 				ExprSQL:    cte.Name.O,
@@ -106,7 +107,7 @@ func (r *CTERule) checkRecursiveNoLimit(ctx *AnalyzeContext, sel *parser.SelectS
 				Source:     SourceAST,
 				Category:   IssueCategorySubquery,
 				Type:       IssueCTERecursiveNoLimit,
-				Severity:   r.GetSeverity(IssueCTERecursiveNoLimit, SeverityWarning),
+				Severity:   analysis.SeverityWarning,
 				Clause:     "CTE",
 				Table:      cte.Name.O,
 				ExprSQL:    cte.Name.O,

@@ -22,7 +22,7 @@ func (crossJoinRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		schema, table := relationForQueryBlock(ctx.Statement, join.QueryBlockID)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.CROSS_JOIN", Source: analysis.IssueSourceAST, Category: "CORRECTNESS",
-			Type: "CROSS_JOIN", Severity: analysis.SeverityWarning, Clause: "JOIN",
+			Type: "CROSS_JOIN", Severity: analysis.SeverityError, Clause: "JOIN",
 			Schema: schema, Table: table, Location: analysisLocation(join.Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
@@ -49,7 +49,7 @@ func (unqualifiedJoinColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			schema, table := relationForQueryBlock(ctx.Statement, join.QueryBlockID)
 			issues = append(issues, describe(&analysis.Issue{
 				Rule: "PG.UNQUALIFIED_JOIN_COLUMN", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-				Type: "UNQUALIFIED_JOIN_COLUMN", Severity: analysis.SeverityWarning, Clause: "JOIN_ON",
+				Type: "UNQUALIFIED_JOIN_COLUMN", Severity: analysis.SeverityNotice, Clause: "JOIN_ON",
 				Schema: schema, Table: table, Column: column.Column.Value, Location: analysisLocation(column.Location),
 
 				Suggestions: []*analysis.Suggestion{localizedSuggestion(
@@ -126,7 +126,7 @@ func (orderByConstantRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.ORDER_BY_CONSTANT", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-			Type: "ORDER_BY_CONSTANT", Severity: analysis.SeverityWarning, Clause: "ORDER_BY",
+			Type: "ORDER_BY_CONSTANT", Severity: analysis.SeverityNotice, Clause: "ORDER_BY",
 			Schema: schema, Table: table, Location: analysisLocation(term.Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
@@ -169,7 +169,7 @@ func (mixedOrderDirectionsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		schema, table := relationForQueryBlock(ctx.Statement, blockID)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.MIXED_ORDER_DIRECTIONS", Source: analysis.IssueSourceAST, Category: "SORT_GROUP",
-			Type: "MIXED_ORDER_DIRECTIONS", Severity: analysis.SeverityInfo, Clause: "ORDER_BY",
+			Type: "MIXED_ORDER_DIRECTIONS", Severity: analysis.SeverityNotice, Clause: "ORDER_BY",
 			Schema: schema, Table: table, Location: analysisLocation(byBlock[blockID][0].Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(

@@ -3,6 +3,8 @@ package optimizer
 import (
 	"strings"
 	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
 // Group W-1.9 to W-1.11: the three negation shapes that share the
@@ -39,7 +41,7 @@ func TestWhereCoordinationNotInUpgradesIndependently(t *testing.T) {
 
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereIndexInvalidNot, "users", "users", 1, "NOT IN")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 	requireBoundIdentity(t, fact)
 	// The pre-coordination set carried only the fact: table_index does not run the
@@ -70,7 +72,7 @@ func TestWhereCoordinationBitwiseNotBlocksIndex(t *testing.T) {
 		wantType = IssueWhereIndexInvalidNot
 	}
 	fact := requireIssue(t, after, wantType, "users", "users", 1, "a")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 }
 
@@ -87,7 +89,7 @@ func TestWhereCoordinationLogicalNotIsNegationFact(t *testing.T) {
 	}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereIndexInvalidNot, "users", "users", 1, "a")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 }
 
@@ -119,7 +121,7 @@ func TestWhereCoordinationFunctionFamilyBlocksIndex(t *testing.T) {
 			}
 			after := (&diagnosticCoordinator{}).Process(ctx, results)
 			fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "")
-			requireSeverity(t, fact, SeverityWarning)
+			requireSeverity(t, fact, analysis.SeverityWarning)
 			requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 		})
 	}
@@ -152,7 +154,7 @@ func TestWhereCoordinationArithmeticFamilyBlocksIndex(t *testing.T) {
 			}
 			after := (&diagnosticCoordinator{}).Process(ctx, results)
 			fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "")
-			requireSeverity(t, fact, SeverityWarning)
+			requireSeverity(t, fact, analysis.SeverityWarning)
 			requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 		})
 	}
@@ -181,7 +183,7 @@ func TestWhereCoordinationNegationFamilyProducesNegationFact(t *testing.T) {
 			}
 			after := (&diagnosticCoordinator{}).Process(ctx, results)
 			fact := requireIssue(t, after, IssueWhereIndexInvalidNot, "users", "users", 1, "")
-			requireSeverity(t, fact, SeverityWarning)
+			requireSeverity(t, fact, analysis.SeverityWarning)
 			requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 		})
 	}
@@ -237,7 +239,7 @@ func TestWhereCoordinationUnderscoreWildcardBlocksIndex(t *testing.T) {
 	}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereLikeFuzzyMatch, "users", "users", 1, "LIKE")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 }
 
@@ -268,7 +270,7 @@ func TestWhereCoordinationEmptyExpressionFactsStayNotice(t *testing.T) {
 			before := flattenRuleResults(results)
 			after := (&diagnosticCoordinator{}).Process(ctx, results)
 			fact := requireIssue(t, after, IssueWhereIndexInvalidNot, "users", "users", 1, "")
-			requireSeverity(t, fact, SeverityNotice)
+			requireSeverity(t, fact, analysis.SeverityNotice)
 			if fact.DetailRef != nil && fact.DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {
 				t.Fatalf("%s was upgraded despite the empty expression: %+v", tc.name, fact.DetailRef)
 			}

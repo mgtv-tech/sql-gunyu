@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -38,9 +39,9 @@ var explainMessageJoin = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: 
 
 // ExplainRowIssue represents an issue found on a single explain row.
 type ExplainRowIssue struct {
-	Severity   Severity    `json:"severity"`
-	Message    string      `json:"message"`
-	MessageRef *MessageRef `json:"message_ref,omitempty"`
+	Severity   analysis.Severity `json:"severity"`
+	Message    string            `json:"message"`
+	MessageRef *MessageRef       `json:"message_ref,omitempty"`
 }
 
 // ExplainRow single explain row
@@ -109,8 +110,9 @@ type ExplainRule struct {
 
 // ExplainRuleResult explain rule result
 type ExplainRuleResult struct {
-	Msg   string           `json:"msg"`
-	Level ExplainRuleLevel `json:"level"`
+	Msg        string           `json:"msg"`
+	MessageRef *MessageRef      `json:"message_ref,omitempty"`
+	Level      ExplainRuleLevel `json:"level"`
 }
 
 const (
@@ -288,7 +290,7 @@ func init() {
 	}
 }
 
-func resolveExplainThresholds(config *OptimizeConfig) ExplainThresholdConfig {
+func resolveExplainThresholds(config *RulePolicy) ExplainThresholdConfig {
 	defaults := DefaultExplainThresholdConfig()
 	thresholds := *defaults
 	if config == nil || config.ExplainThresholds == nil {
@@ -330,7 +332,7 @@ func ExplainRowHeaders(ctx *db.DBContext) []string {
 	return cp
 }
 
-func executeExplainPlain(dbCtx *db.DBContext, sql string, config *OptimizeConfig) ([]ExplainRow, error) {
+func executeExplainPlain(dbCtx *db.DBContext, sql string, config *RulePolicy) ([]ExplainRow, error) {
 	explainSQL := fmt.Sprintf("EXPLAIN %s", sql)
 	resRows, err := dbCtx.GetDB().Raw(explainSQL).Rows()
 	if err != nil {
@@ -350,7 +352,7 @@ func executeExplainPlain(dbCtx *db.DBContext, sql string, config *OptimizeConfig
 	return rows, nil
 }
 
-func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *OptimizeConfig) ([]ExplainRow, error) {
+func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *RulePolicy) ([]ExplainRow, error) {
 	var selectType, table, partitions, accessType, possibleKeys, key, keyLen, ref, extra, rows, filtered []byte
 	id := new(sql.NullInt64)
 	explainFields := make([]any, 0)
@@ -415,7 +417,7 @@ func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *OptimizeConf
 	return analyzeExplainRows(ctx, parsedRows, config), nil
 }
 
-func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *OptimizeConfig) []ExplainRow {
+func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *RulePolicy) []ExplainRow {
 	thresholds := resolveExplainThresholds(config)
 
 	extraCheck := getSQLExplainRuleByHeader(SQLExplainHeaderKeyExtra)
@@ -433,8 +435,9 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 		}
 		if ex, ok := explainAccessTypeRule[row.AccessType.RawValue]; ok {
 			row.AccessType.Results = append(row.AccessType.Results, &ExplainRuleResult{
-				Level: ex.Level,
-				Msg:   ctx.Localize(ex.Msg, nil),
+				Level:      ex.Level,
+				Msg:        ctx.Localize(ex.Msg, nil),
+				MessageRef: NewMessageRef(ex.Msg, nil),
 			})
 		}
 
@@ -453,8 +456,9 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 			if matchKey, ok := v.Params["value"]; ok {
 				if strings.Contains(row.Extra.RawValue, matchKey.(string)) {
 					row.Extra.Results = append(row.Extra.Results, &ExplainRuleResult{
-						Level: v.Level,
-						Msg:   ctx.Localize(v.Msg, nil),
+						Level:      v.Level,
+						Msg:        ctx.Localize(v.Msg, nil),
+						MessageRef: NewMessageRef(v.Msg, nil),
 					})
 				}
 			}
@@ -468,8 +472,9 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 			}
 			if ok && row.Rows.RawValue > maxRow {
 				row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
-					Level: rule.Level,
-					Msg:   ctx.Localize(rule.Msg, nil),
+					Level:      rule.Level,
+					Msg:        ctx.Localize(rule.Msg, nil),
+					MessageRef: NewMessageRef(rule.Msg, nil),
 				})
 			}
 		}
@@ -487,19 +492,22 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Opt
 				}
 				if maxRowOK && minFilterOK {
 					if row.hasKeys() && row.Filtered < minFilter && row.Rows.RawValue >= maxRow {
+						args := map[string]any{
+							"rows":     row.Rows.RawValue,
+							"filtered": row.Filtered,
+						}
 						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
-							Level: rule.Level,
-							Msg: ctx.Localize(rule.Msg, map[string]any{
-								"rows":     row.Rows.RawValue,
-								"filtered": row.Filtered,
-							}),
+							Level:      rule.Level,
+							Msg:        ctx.Localize(rule.Msg, args),
+							MessageRef: NewMessageRef(rule.Msg, args),
 						})
 					}
 				} else if maxRowOK {
 					if qRows > maxRow {
 						row.Rows.Results = append(row.Rows.Results, &ExplainRuleResult{
-							Level: rule.Level,
-							Msg:   ctx.Localize(rule.Msg, nil),
+							Level:      rule.Level,
+							Msg:        ctx.Localize(rule.Msg, nil),
+							MessageRef: NewMessageRef(rule.Msg, nil),
 						})
 					}
 				}
@@ -592,18 +600,18 @@ func issueTypeFromExplainExtra(extra string) IssueType {
 	}
 }
 
-func explainRuleLevelToSeverity(level ExplainRuleLevel) Severity {
+func explainRuleLevelToSeverity(level ExplainRuleLevel) analysis.Severity {
 	switch level {
 	case ExplainRuleLevelPanic:
-		return SeverityCritical
+		return analysis.SeverityCritical
 	case ExplainRuleLevelError:
-		return SeverityError
+		return analysis.SeverityError
 	case ExplainRuleLevelWarn:
-		return SeverityWarning
+		return analysis.SeverityWarning
 	case ExplainRuleLevelNotice:
-		return SeverityNotice
+		return analysis.SeverityNotice
 	default:
-		return SeverityInfo
+		return analysis.SeverityInfo
 	}
 }
 
@@ -667,7 +675,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 
 	if usedKey == "" || usedKey == "NULL" || accessType == "ALL" {
 		row.Issues = append(row.Issues, &ExplainRowIssue{
-			Severity: SeverityError,
+			Severity: analysis.SeverityError,
 			Message:  ctx.Localize(explainIssueFullTableScan, nil),
 			MessageRef: &MessageRef{
 				ID:      explainIssueFullTableScan.ID,
@@ -680,7 +688,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 	if accessType == "index" {
 		if strings.Contains(extraInfo, "Using index") {
 			row.Issues = append(row.Issues, &ExplainRowIssue{
-				Severity: SeverityWarning,
+				Severity: analysis.SeverityWarning,
 				Message:  ctx.Localize(explainIssueIndexScanCovering, nil),
 				MessageRef: &MessageRef{
 					ID:      explainIssueIndexScanCovering.ID,
@@ -689,7 +697,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 			})
 		} else {
 			row.Issues = append(row.Issues, &ExplainRowIssue{
-				Severity: SeverityError,
+				Severity: analysis.SeverityError,
 				Message:  ctx.Localize(explainIssueIndexScanNoCovering, nil),
 				MessageRef: &MessageRef{
 					ID:      explainIssueIndexScanNoCovering.ID,
@@ -713,7 +721,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 		args := map[string]interface{}{"Key": usedKey, "AccessType": accessType}
 		msg := ctx.Localize(explainIssueGoodIndexHit, args)
 		row.Issues = append(row.Issues, &ExplainRowIssue{
-			Severity: SeverityInfo,
+			Severity: analysis.SeverityInfo,
 			Message:  msg,
 			MessageRef: &MessageRef{
 				ID:      explainIssueGoodIndexHit.ID,
@@ -724,7 +732,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 
 		if strings.Contains(extraInfo, "Using filesort") {
 			row.Issues = append(row.Issues, &ExplainRowIssue{
-				Severity: SeverityWarning,
+				Severity: analysis.SeverityWarning,
 				Message:  ctx.Localize(explainIssueUsingFilesort, nil),
 				MessageRef: &MessageRef{
 					ID:      explainIssueUsingFilesort.ID,
@@ -735,7 +743,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 
 		if strings.Contains(extraInfo, "Using index") {
 			row.Issues = append(row.Issues, &ExplainRowIssue{
-				Severity: SeverityInfo,
+				Severity: analysis.SeverityInfo,
 				Message:  ctx.Localize(explainIssueCoveringIndex, nil),
 				MessageRef: &MessageRef{
 					ID:      explainIssueCoveringIndex.ID,
@@ -746,7 +754,7 @@ func analyzeIndexUsage(ctx *db.DBContext, row *ExplainRow) {
 
 		if strings.Contains(extraInfo, "Using index condition") {
 			row.Issues = append(row.Issues, &ExplainRowIssue{
-				Severity: SeverityInfo,
+				Severity: analysis.SeverityInfo,
 				Message:  ctx.Localize(explainIssueIndexConditionPushdown, nil),
 				MessageRef: &MessageRef{
 					ID:      explainIssueIndexConditionPushdown.ID,

@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -77,7 +78,7 @@ func TestDiagnosticCoordinatorCrossRelationMergeIsOrderIndependent(t *testing.T)
 // the full-scan group that shares its table alias and access path.
 func TestDiagnosticCoordinatorCoveringIndexStaysOutOfScanGroup(t *testing.T) {
 	covering := &Issue{
-		ID: "covering", Rule: "table_index", Type: IssueOptIndexScan, Severity: SeverityNotice,
+		ID: "covering", Rule: "table_index", Type: IssueOptIndexScan, Severity: analysis.SeverityNotice,
 		Table: "users", TableAlias: "u", QueryBlockID: 1, AccessType: "index", Extra: "Using index",
 	}
 	scan := boundScanIssue(IssueFullTableScan, "users", "u", 1, "index", "idx_a", 1000, 100, "Using where")
@@ -103,7 +104,7 @@ func TestDiagnosticCoordinatorCoveringIndexStaysOutOfScanGroup(t *testing.T) {
 // their own evidence even though they share relation, alias and query block.
 func TestDiagnosticCoordinatorBoundCoveringIndexDoesNotJoinFullScanGroup(t *testing.T) {
 	covering := boundScanIssue(IssueOptIndexScan, "users", "u", 1, "index", "idx_a", 500, 100, "Using where; Using index")
-	covering.Severity = SeverityNotice
+	covering.Severity = analysis.SeverityNotice
 	covering.Suggestions = []*Suggestion{{ID: "s-covering", Message: "consider the covering index"}}
 	scan := boundScanIssue(IssueFullTableScan, "users", "u", 1, "ALL", "", 20000, 100, "")
 

@@ -108,7 +108,7 @@ func (likeWithoutWildcardRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		schema, table := conditionRelation(ctx.Statement, condition)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LIKE_WITHOUT_WILDCARD", Source: analysis.IssueSourceAST, Category: "SQL_STYLE",
-			Type: "LIKE_WITHOUT_WILDCARD", Severity: analysis.SeverityWarning, Clause: condition.Clause,
+			Type: "LIKE_WITHOUT_WILDCARD", Severity: analysis.SeverityNotice, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
 				"PG.LIKE_WITHOUT_WILDCARD.REVIEW_EQUALITY", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
@@ -170,7 +170,7 @@ func (stringLiteralPaddingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		schema, table := conditionRelation(ctx.Statement, condition)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.STRING_LITERAL_PADDING", Source: analysis.IssueSourceAST, Category: "SQL_STYLE",
-			Type: "STRING_LITERAL_PADDING", Severity: analysis.SeverityInfo, Clause: condition.Clause,
+			Type: "STRING_LITERAL_PADDING", Severity: analysis.SeverityNotice, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
 				"PG.STRING_LITERAL_PADDING.REVIEW_VALUE", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,

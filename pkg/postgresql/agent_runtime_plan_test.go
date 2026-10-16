@@ -43,6 +43,26 @@ func TestAnalyzeRuntimePlanConsumesCallerJSONWithoutConnection(t *testing.T) {
 	}
 }
 
+func TestAnalyzeRuntimePlanUsesAgentDiagnosticPolicy(t *testing.T) {
+	policy := analysis.DefaultDiagnosticPolicy()
+	policy.Thresholds.LargeSortRows = 20
+	agent, err := NewAnalysisAgent(context.Background(), "", WithAgentConfig(testAgentConfigWithDiagnosticPolicy(policy)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	raw := []byte(`[{"Plan":{"Node Type":"Sort","Plan Rows":20,"Actual Rows":20,"Actual Loops":1,"Sort Method":"external merge"}}]`)
+
+	result, err := agent.AnalyzeRuntimePlan(context.Background(), raw, "17.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := findAnalyzeDDLIssue(result.Issues, "PG.SORT_DISK_SPILL")
+	if issue == nil || issue.Severity != analysis.SeverityError {
+		t.Fatalf("runtime issues=%#v, want configured large spill severity Error", result.Issues)
+	}
+}
+
 func TestAnalyzeRuntimePlanNilReceiverAndCancellation(t *testing.T) {
 	var agent *AnalysisAgent
 	result, err := agent.AnalyzeRuntimePlan(context.Background(), []byte(`[{"Plan":{"Node Type":"Result"}}]`), "17.10")

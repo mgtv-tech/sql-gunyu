@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
@@ -50,8 +51,12 @@ func TestGroupByOrderByRuleGroupByConstOrOrdinalTriggeredByConstant(t *testing.T
 	ctx := newGroupByOrderByTestContext(t, "SELECT a FROM t GROUP BY 'x'", nil)
 
 	result := (&GroupByOrderByRule{}).Analyze(ctx)
-	if !hasIssue(result.Issues, IssueGroupByConstOrOrdinal) {
+	issue := findIssueInSlice(result.Issues, IssueGroupByConstOrOrdinal)
+	if issue == nil {
 		t.Fatalf("expected issue type %s", IssueGroupByConstOrOrdinal)
+	}
+	if issue.Severity != analysis.SeverityNotice {
+		t.Fatalf("severity = %v, want %v", issue.Severity, analysis.SeverityNotice)
 	}
 }
 
@@ -88,8 +93,12 @@ func TestGroupByOrderByRuleOrderByConstItemTriggeredByConstant(t *testing.T) {
 	ctx := newGroupByOrderByTestContext(t, "SELECT a FROM t ORDER BY 'x'", nil)
 
 	result := (&GroupByOrderByRule{}).Analyze(ctx)
-	if !hasIssue(result.Issues, IssueOrderByConstItem) {
+	issue := findIssueInSlice(result.Issues, IssueOrderByConstItem)
+	if issue == nil {
 		t.Fatalf("expected issue type %s", IssueOrderByConstItem)
+	}
+	if issue.Severity != analysis.SeverityNotice {
+		t.Fatalf("severity = %v, want %v", issue.Severity, analysis.SeverityNotice)
 	}
 	if hasIssue(result.Issues, IssueOrderByNotColumn) {
 		t.Fatalf("did not expect issue type %s when constant issue already exists", IssueOrderByNotColumn)
@@ -120,8 +129,12 @@ func TestGroupByOrderByRuleOrderByMixedAscDescTriggered(t *testing.T) {
 	ctx := newGroupByOrderByTestContext(t, "SELECT a FROM t ORDER BY a ASC, b DESC", nil)
 
 	result := (&GroupByOrderByRule{}).Analyze(ctx)
-	if !hasIssue(result.Issues, IssueOrderByMixedAscDesc) {
+	issue := findIssueInSlice(result.Issues, IssueOrderByMixedAscDesc)
+	if issue == nil {
 		t.Fatalf("expected issue type %s", IssueOrderByMixedAscDesc)
+	}
+	if issue.Severity != analysis.SeverityNotice {
+		t.Fatalf("severity = %v, want %v", issue.Severity, analysis.SeverityNotice)
 	}
 }
 
@@ -177,10 +190,11 @@ func newGroupByOrderByTestContext(t *testing.T, sql string, disabledRules map[st
 	}
 
 	return &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config: &OptimizeConfig{
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+		RulePolicy: &RulePolicy{
 			DisabledRules: disabledRules,
 		},
 	}

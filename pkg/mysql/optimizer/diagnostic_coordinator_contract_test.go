@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 )
@@ -30,7 +31,7 @@ func TestDiagnosticCoordinatorStaticPathDoesNotRun(t *testing.T) {
 	}
 
 	star := issuesOfType(result.Issues, IssueType("SELECT_STAR"))
-	if len(star) != 1 || star[0].Rule != "sql_style" || star[0].Severity != SeverityNotice {
+	if len(star) != 1 || star[0].Rule != "sql_style" || star[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("static SELECT_STAR = %+v, want one sql_style Notice", star)
 	}
 
@@ -39,7 +40,7 @@ func TestDiagnosticCoordinatorStaticPathDoesNotRun(t *testing.T) {
 		t.Fatalf("static function fact count = %d, want 1 (issues=%+v)", len(ops), result.Issues)
 	}
 	fact := ops[0]
-	if fact.Rule != "where_audit" || fact.Severity != SeverityNotice || fact.Source != SourceAST {
+	if fact.Rule != "where_audit" || fact.Severity != analysis.SeverityNotice || fact.Source != SourceAST {
 		t.Fatalf("static fact = rule %s severity %s source %s, want where_audit/Notice/AST", fact.Rule, fact.Severity, fact.Source)
 	}
 	if fact.Table != "users" || fact.TableAlias != "users" || fact.QueryBlockID != 1 {
@@ -142,12 +143,12 @@ func TestDiagnosticCoordinatorReplacementKeepsEveryOtherIssue(t *testing.T) {
 			"orders": {AccessType: "ref", RowsExaminedPerScan: 10},
 		},
 	)
-	if ctx.Config.DisabledRules == nil {
-		ctx.Config.DisabledRules = map[string]bool{}
+	if ctx.RulePolicy.DisabledRules == nil {
+		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
-	ctx.Config.DisabledRules["where_audit.check_has_index"] = false
-	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: SeverityNotice, Table: "users"}
-	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: SeverityWarning, Table: "users"}
+	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
+	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice, Table: "users"}
+	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning, Table: "users"}
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx),
 		{Rule: "sql_style", Issues: []*Issue{style}}, {Rule: "dml", Issues: []*Issue{dml}}}
 
@@ -224,7 +225,7 @@ func TestDiagnosticCoordinatorWhatIfUsesCoordinatedSuggestions(t *testing.T) {
 		t.Fatalf("coordinated issue count = %d, want 1 (issues=%+v)", len(issues), issues)
 	}
 	fact := issues[0]
-	if fact.Severity != SeverityWarning || fact.DetailRef == nil || fact.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
+	if fact.Severity != analysis.SeverityWarning || fact.DetailRef == nil || fact.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
 		t.Fatalf("coordinated fact = severity %s detail %+v, want Warning / %s", fact.Severity, fact.DetailRef, OptWhereBlockedExistingIndexDetail.ID)
 	}
 	// The duplicate scan suggestion never reaches What-if because the scan issue
@@ -264,7 +265,7 @@ func TestDiagnosticCoordinatorSameTableDifferentAliasesStaySeparate(t *testing.T
 	ctx := joinCoordinationContext(t,
 		"SELECT * FROM users u1 JOIN users u2 ON u1.id = u2.id",
 		map[string]joinCoordTable{
-			"users": {columns: []string{"id"}, indexes: map[string][]string{"idx_users_id": {"id"}}},
+			"users": {columns: []string{"id"}, indexes: map[string][]string{"idx_users_id": {"id"}}, rows: 20000},
 		},
 		map[string]explain.ExplainTableAccess{
 			"users": {AccessType: "ALL", RowsExaminedPerScan: 20000},
@@ -292,7 +293,7 @@ func TestDiagnosticCoordinatorSameTableDifferentAliasesStaySeparate(t *testing.T
 		t.Fatalf("alias identity = %v, want both u1 and u2", aliases)
 	}
 	for _, issue := range []*Issue{u1, u2} {
-		if issue.Table != "users" || issue.QueryBlockID != 1 || issue.Severity != SeverityError || issue.AccessType != "ALL" || issue.Rows != 20000 {
+		if issue.Table != "users" || issue.QueryBlockID != 1 || issue.Severity != analysis.SeverityError || issue.AccessType != "ALL" || issue.Rows != 20000 {
 			t.Fatalf("aliased scan = table %s qb=%d severity %s access %s rows %d, want users/1/Error/ALL/20000", issue.Table, issue.QueryBlockID, issue.Severity, issue.AccessType, issue.Rows)
 		}
 		if issue.Rule != "join" || issue.DetailRef == nil || issue.DetailRef.ID != OptJoinFullScanDetail.ID {

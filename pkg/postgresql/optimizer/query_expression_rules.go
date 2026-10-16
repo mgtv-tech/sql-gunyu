@@ -121,7 +121,7 @@ func analyzeASTQueryExpression(ctx *AnalyzeContext, ruleName string, kind parser
 		data := map[string]any{"Alias": fact.Alias.Value}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: ruleName, Source: analysis.IssueSourceAST, Category: category,
-			Type: strings.TrimPrefix(ruleName, "PG."), Severity: analysis.SeverityWarning,
+			Type: strings.TrimPrefix(ruleName, "PG."), Severity: analysis.SeverityNotice,
 			Clause: fact.Clause, Location: analysisLocation(fact.Location),
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
 				queryExpressionSubRules(strings.TrimPrefix(ruleName, "PG."))[0], analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,

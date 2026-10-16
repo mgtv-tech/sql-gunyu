@@ -27,6 +27,7 @@ type globalCostWhatIfGoldenCase struct {
 	RequireUnsupported      bool
 	RequireCandidateBetter  bool
 	RequireConstraintChange bool
+	RejectionCodes          []WhatIfSuggestionRejectionCode
 }
 
 func TestGlobalCostWhatIfGolden(t *testing.T) {
@@ -42,6 +43,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			SelectedSuggestions:    []string{"SUG_USER"},
 			UsedSuggestedIndexes:   []string{"test.orders.idx_orders_user_id"},
 			RequireCandidateBetter: true,
+			RejectionCodes:         nil,
 		},
 		{
 			Name: "evaluated_hint_removal",
@@ -71,6 +73,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			SelectedSuggestions:     []string{"SUG_REMOVE_FORCE"},
 			RequireCandidateBetter:  true,
 			RequireConstraintChange: true,
+			RejectionCodes:          nil,
 		},
 		{
 			Name: "evaluated_baseline_best",
@@ -79,19 +82,21 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
 				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_STATUS", "SUG_STATUS", "orders", "status")}
 			},
-			Status: StatusEvaluatedBaselineBest,
+			Status:         StatusEvaluatedBaselineBest,
+			RejectionCodes: []WhatIfSuggestionRejectionCode{WhatIfRejectionLowCardinalityIndexNotUsed},
 		},
 		{
 			Name: "evaluated_low_improvement",
 			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
 				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10})
 				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-				ctx.Config.MinImprovementPercent = 500
+				ctx.OptimizationConfig.MinImprovementPercent = 500
 				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
 			},
 			Status:                 StatusEvaluatedLowImprovement,
 			UsedSuggestedIndexes:   []string{"test.orders.idx_orders_user_id"},
 			RequireCandidateBetter: true,
+			RejectionCodes:         []WhatIfSuggestionRejectionCode{WhatIfRejectionBelowRecommendationThreshold},
 		},
 		{
 			Name: "not_evaluable_no_candidate",
@@ -212,6 +217,23 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 		if idx.Database != "test" {
 			t.Fatalf("CandidateIndexes.Database=%q table=%q name=%q, want database test", idx.Database, idx.Table, idx.Name)
 		}
+	}
+	selected := make(map[string]bool, len(evaluation.SelectedSuggestions))
+	for _, suggestionID := range evaluation.SelectedSuggestions {
+		selected[suggestionID] = true
+	}
+	rejectionCodes := make([]WhatIfSuggestionRejectionCode, 0, len(evaluation.RejectedSuggestions))
+	for _, rejection := range evaluation.RejectedSuggestions {
+		if rejection.SuggestionID == "" || rejection.Reason == "" || rejection.ReasonRef == nil {
+			t.Fatalf("rejected suggestion lacks stable identity or explanation: %+v", rejection)
+		}
+		if selected[rejection.SuggestionID] {
+			t.Fatalf("selected suggestion %q also appears in rejected suggestions", rejection.SuggestionID)
+		}
+		rejectionCodes = append(rejectionCodes, rejection.Code)
+	}
+	if !slices.Equal(rejectionCodes, test.RejectionCodes) {
+		t.Fatalf("rejection codes=%v, want %v", rejectionCodes, test.RejectionCodes)
 	}
 	if test.RequireUnsupported && len(evaluation.Unsupported) == 0 {
 		t.Fatal("expected an explicit unsupported reason")

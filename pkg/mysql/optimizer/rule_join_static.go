@@ -5,13 +5,14 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // JoinStaticRule JOIN 静态分析规则
 // 通过 AST 分析 JOIN 相关写法问题（不依赖 EXPLAIN）
-type JoinStaticRule struct{ BaseRule }
+type JoinStaticRule struct{}
 
 func (r *JoinStaticRule) Name() string { return "join_static" }
 func (r *JoinStaticRule) SubRules() []string {
@@ -69,7 +70,7 @@ func (r *JoinStaticRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 // checkMaxTable 检查 JOIN 表数量是否超限
 func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 	count := r.getJoinTableCount(ctx.Stmt)
-	maxCount := ctx.Config.MaxJoinTables
+	maxCount := ctx.rulePolicy().MaxJoinTables
 	if maxCount <= 0 {
 		maxCount = 3
 	}
@@ -85,7 +86,7 @@ func (r *JoinStaticRule) checkMaxTable(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinMaxTable,
-		Severity:    r.GetSeverity(IssueJoinMaxTable, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "JOIN",
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptJoinMaxTableMessage, params),
@@ -150,7 +151,7 @@ func (r *JoinStaticRule) checkCrossSchema(ctx *AnalyzeContext, sel *parser.Selec
 		Source:      SourceAST,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinCrossSchema,
-		Severity:    r.GetSeverity(IssueJoinCrossSchema, SeverityError),
+		Severity:    analysis.SeverityError,
 		Clause:      "JOIN",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
@@ -265,7 +266,7 @@ func (r *JoinStaticRule) checkNoCondition(ctx *AnalyzeContext, sel *parser.Selec
 		Source:      SourceAST,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinNoCondition,
-		Severity:    r.GetSeverity(IssueJoinNoCondition, SeverityError),
+		Severity:    analysis.SeverityError,
 		Clause:      "JOIN_ON",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -293,7 +294,7 @@ func (r *JoinStaticRule) checkWhereColNoAlias(ctx *AnalyzeContext, sel *parser.S
 				Source:      SourceAST,
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinWhereColNoAlias,
-				Severity:    r.GetSeverity(IssueJoinWhereColNoAlias, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "JOIN_ON",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -328,7 +329,7 @@ func (r *JoinStaticRule) checkFieldNoAlias(ctx *AnalyzeContext, sel *parser.Sele
 				Source:      SourceAST,
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinFieldNoAlias,
-				Severity:    r.GetSeverity(IssueJoinFieldNoAlias, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -356,7 +357,7 @@ func (r *JoinStaticRule) checkFieldWildcard(ctx *AnalyzeContext, sel *parser.Sel
 				Source:      SourceAST,
 				Category:    IssueCategoryJoin,
 				Type:        IssueJoinFieldWildcard,
-				Severity:    r.GetSeverity(IssueJoinFieldWildcard, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "SELECT_LIST",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -468,7 +469,7 @@ func (r *JoinStaticRule) newJoinOnOpIssue(ctx *AnalyzeContext, builder *joinScop
 		Source:      SourceAST,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinOnOpCol,
-		Severity:    r.GetSeverity(IssueJoinOnOpCol, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "JOIN_ON",
 		Table:       tableName,
 		TableAlias:  alias,
@@ -631,7 +632,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Source:      SourceAST,
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnNotIndexAST,
-					Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "JOIN_ON",
 					Table:       target.tableNameO,
 					Columns:     []string{columnO},
@@ -677,7 +678,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Source:      SourceAST,
 						Category:    IssueCategoryJoin,
 						Type:        IssueJoinOnNotIndexAST,
-						Severity:    r.GetSeverity(IssueJoinOnNotIndexAST, SeverityWarning),
+						Severity:    analysis.SeverityWarning,
 						Clause:      "JOIN_ON",
 						Table:       target.tableNameO,
 						Columns:     []string{usingColO},
@@ -707,7 +708,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Source:      SourceAST,
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnColTypeMismatch,
-					Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "JOIN_ON",
 					Table:       tableName,
 					Columns:     []string{usingColO},
@@ -733,7 +734,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 					Source:      SourceAST,
 					Category:    IssueCategoryJoin,
 					Type:        IssueJoinOnColCharsetMismatch,
-					Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
+					Severity:    analysis.SeverityWarning,
 					Clause:      "JOIN_ON",
 					Table:       tableName,
 					Columns:     []string{leftCol.columnNameO, rightCol.columnNameO},
@@ -782,7 +783,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Source:      SourceAST,
 						Category:    IssueCategoryJoin,
 						Type:        IssueJoinOnColTypeMismatch,
-						Severity:    r.GetSeverity(IssueJoinOnColTypeMismatch, SeverityWarning),
+						Severity:    analysis.SeverityWarning,
 						Clause:      "JOIN_ON",
 						Table:       tableName,
 						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},
@@ -808,7 +809,7 @@ func (r *JoinStaticRule) checkJoinOnAndUsing(ctx *AnalyzeContext, sel *parser.Se
 						Source:      SourceAST,
 						Category:    IssueCategoryJoin,
 						Type:        IssueJoinOnColCharsetMismatch,
-						Severity:    r.GetSeverity(IssueJoinOnColCharsetMismatch, SeverityWarning),
+						Severity:    analysis.SeverityWarning,
 						Clause:      "JOIN_ON",
 						Table:       tableName,
 						Columns:     []string{leftExpr.Name.GetColumnNameL(), rightExpr.Name.GetColumnNameL()},

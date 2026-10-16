@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 )
 
@@ -74,23 +75,22 @@ func TestDiagnosticCoordinatorRunsBeforeRelationIdentityFill(t *testing.T) {
 // of the issue's current severity, and this case pins it without depending on
 // which rule applied the severity.
 //
-// Implementation note: the built-in WHERE audit rule reads a RuleConfig only
-// when the rule instance carries one, so a SeverityOverrides entry alone does
-// not raise WHERE_OP_ON_COLUMN. The case therefore sets the severity on the
-// issue the rule produced, which is exactly the state the guard inspects.
+// Implementation note: DiagnosticPolicy severity overrides are deliberately
+// applied after coordination. The case therefore sets the severity directly on
+// the issue the rule produced, which is exactly the state the guard inspects.
 func TestDiagnosticCoordinatorRespectsSeverityOverrideOnFact(t *testing.T) {
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE DATE(a) = '2023-01-01'",
 		[]string{"a"}, map[string][]string{"idx_a": {"a"}}, "ALL")
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	fact := requireIssue(t, before, IssueWhereOpOnColumn, "users", "users", 1, "DATE(a)")
-	requireSeverity(t, fact, SeverityNotice)
+	requireSeverity(t, fact, analysis.SeverityNotice)
 	// The user raised the A-class fact above the coordination ceiling.
-	fact.Severity = SeverityError
+	fact.Severity = analysis.SeverityError
 
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	kept := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "DATE(a)")
-	requireSeverity(t, kept, SeverityError)
+	requireSeverity(t, kept, analysis.SeverityError)
 	if kept.DetailRef != nil && kept.DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {
 		t.Fatalf("an issue above the Warning ceiling was still upgraded: %+v", kept.DetailRef)
 	}
@@ -103,30 +103,32 @@ func TestDiagnosticCoordinatorRespectsSeverityOverrideOnFact(t *testing.T) {
 // and the upgrade guard only refuses issues above that ceiling. The overridden
 // symptom keeps the user's severity, and the suppressed duplicate disappears
 // regardless of that severity.
-func TestDiagnosticCoordinatorKeepsUserSeverityOnSuppressedSymptom(t *testing.T) {
-	rc := &RuleConfig{SeverityOverrides: map[IssueType]Severity{IssueFullTableScan: SeverityInfo}}
-	ctx := coordinationContextWithConfig(t, rc,
+func TestDiagnosticSeverityOverrideRunsAfterCoordination(t *testing.T) {
+	ctx := coordinationContext(t,
 		"SELECT * FROM users WHERE !a = 1",
 		[]string{"a"}, map[string][]string{"idx_a": {"a"}}, "ALL")
-	results := analyzeWithConfig(t, rc, ctx, "where_audit", "table_index")
+	results := analyzeNamedRules(t, ctx, "where_audit", "table_index")
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereIndexInvalidNot, "users", "users", 1, "NOT a = 1")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 
 	// Second shape: a missing-index scan is the overridden issue, and the
 	// coordinator leaves its user severity untouched when it suppresses the
 	// duplicate static check instead.
-	scanCtx := coordinationContextWithConfig(t, rc,
+	scanCtx := coordinationContext(t,
 		"SELECT * FROM users WHERE a > 1",
 		[]string{"a"}, map[string][]string{}, "ALL")
-	scanResults := analyzeWithConfig(t, rc, scanCtx, "where_audit", "table_index")
+	scanResults := analyzeNamedRules(t, scanCtx, "where_audit", "table_index")
 	scan := requireIssue(t, flattenRuleResults(scanResults), IssueFullTableScan, "users", "", 0, "")
-	requireSeverity(t, scan, SeverityInfo)
+	if scan.Severity == analysis.SeverityInfo {
+		t.Fatalf("rule applied final severity override before coordination: %+v", scan)
+	}
 	scanAfter := (&diagnosticCoordinator{}).Process(scanCtx, scanResults)
 	keptScan := requireIssue(t, scanAfter, IssueFullTableScan, "users", "", 0, "")
-	if keptScan.Severity != SeverityInfo {
-		t.Fatalf("user severity on the surviving scan = %s, want %s", keptScan.Severity, SeverityInfo)
+	applyDiagnosticSeverityPolicy(scanAfter, analysis.SeverityPolicy{Overrides: map[string]analysis.Severity{string(IssueFullTableScan): analysis.SeverityInfo}})
+	if keptScan.Severity != analysis.SeverityInfo {
+		t.Fatalf("final severity on the surviving scan = %s, want %s", keptScan.Severity, analysis.SeverityInfo)
 	}
 }
 
@@ -134,43 +136,46 @@ func TestDiagnosticCoordinatorKeepsUserSeverityOnSuppressedSymptom(t *testing.T)
 // Notice still lets the coordinator raise it to Warning, because Warning is the
 // documented ceiling of a proven blocked index and the guard only refuses issues
 // above that ceiling.
-func TestDiagnosticCoordinatorUpgradesFactBelowWarningCeiling(t *testing.T) {
-	rc := &RuleConfig{SeverityOverrides: map[IssueType]Severity{IssueWhereOpOnColumn: SeverityInfo}}
-	ctx := coordinationContextWithConfig(t, rc,
+func TestDiagnosticSeverityOverrideWinsAfterCoordinatorUpgrade(t *testing.T) {
+	ctx := coordinationContext(t,
 		"SELECT * FROM users WHERE DATE(a) = '2023-01-01'",
 		[]string{"a"}, map[string][]string{"idx_a": {"a"}}, "ALL")
-	results := analyzeWithConfig(t, rc, ctx, "where_audit", "table_index")
+	results := analyzeNamedRules(t, ctx, "where_audit", "table_index")
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "DATE(a)")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
+	applyDiagnosticSeverityPolicy(after, analysis.SeverityPolicy{Overrides: map[string]analysis.Severity{string(IssueWhereOpOnColumn): analysis.SeverityInfo}})
+	requireSeverity(t, fact, analysis.SeverityInfo)
 }
 
-// coordinationContextWithConfig mirrors coordinationContext but injects a
-// RuleConfig into the built-in rules through DefaultRegistryWithConfig, so the
-// rules under test apply the same severity and priority overrides they would in
-// production.
-func coordinationContextWithConfig(t *testing.T, rc *RuleConfig, sql string, columns []string, indexes map[string][]string, access string) *AnalyzeContext {
-	t.Helper()
-	ctx := coordinationContext(t, sql, columns, indexes, access)
-	registry := DefaultRegistryWithConfig(rc)
-	ctx.EnabledRules = map[string]bool{}
-	for _, rule := range registry.Rules() {
-		ctx.EnabledRules[rule.Name()] = true
+func TestPriorityAndSeverityOverridesRunAfterDeduplication(t *testing.T) {
+	first := &Issue{
+		Rule: "sql_style", Type: IssueSelectStar, Severity: analysis.SeverityNotice,
+		Suggestions: []*Suggestion{{Priority: 1}},
 	}
-	return ctx
+	duplicate := &Issue{
+		Rule: "sql_style", Type: IssueSelectStar, Severity: analysis.SeverityWarning,
+		Suggestions: []*Suggestion{{Priority: 2}},
+	}
+	issues := deduplicateIssues([]*Issue{first, duplicate})
+	applyRulePriorityOverrides(issues, map[IssueType]int{IssueSelectStar: 9})
+	applyDiagnosticSeverityPolicy(issues, analysis.SeverityPolicy{Overrides: map[string]analysis.Severity{
+		string(IssueSelectStar): analysis.SeverityCritical,
+	}})
+	if len(issues) != 1 || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Priority != 9 || issues[0].Severity != analysis.SeverityCritical {
+		t.Fatalf("post-dedup overrides = %#v", issues)
+	}
 }
 
-// analyzeWithConfig runs the named rules from a configured registry. It exists so
-// the override cases exercise the same rule instances the optimizer would use.
-func analyzeWithConfig(t *testing.T, rc *RuleConfig, ctx *AnalyzeContext, names ...string) []*RuleResult {
+func analyzeNamedRules(t *testing.T, ctx *AnalyzeContext, names ...string) []*RuleResult {
 	t.Helper()
 	want := map[string]bool{}
 	for _, name := range names {
 		want[name] = true
 	}
 	var results []*RuleResult
-	for _, rule := range DefaultRegistryWithConfig(rc).Rules() {
+	for _, rule := range DefaultRegistry().Rules() {
 		if !want[rule.Name()] {
 			continue
 		}

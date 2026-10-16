@@ -3,6 +3,8 @@ package optimizer
 import (
 	"strings"
 	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
 // This file holds the shared assertion helpers specified by
@@ -57,7 +59,7 @@ func requireNoIssueType(t *testing.T, issues []*Issue, issueType IssueType) {
 }
 
 // requireSeverity asserts the issue's severity.
-func requireSeverity(t *testing.T, issue *Issue, want Severity) {
+func requireSeverity(t *testing.T, issue *Issue, want analysis.Severity) {
 	t.Helper()
 	if issue == nil {
 		t.Fatalf("nil issue, want severity %s", want)

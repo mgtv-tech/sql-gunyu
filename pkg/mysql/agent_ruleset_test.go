@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
 
@@ -47,6 +48,148 @@ func TestNewAgentRejectsUnknownBuiltinRuleSet(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unknown builtin rule set") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestNewAgentRejectsInvalidDiagnosticPolicyBeforeConnecting(t *testing.T) {
+	policies := []analysis.DiagnosticPolicy{
+		{Thresholds: analysis.DiagnosticThresholds{LargeTableRows: -1}},
+		{Severity: analysis.SeverityPolicy{Overrides: map[string]analysis.Severity{"SELECT_STAR": analysis.Severity(5)}}},
+	}
+	for _, policy := range policies {
+		config := DefaultAgentConfig()
+		config.DiagnosticPolicy = policy
+		_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:3306)/db", WithAgentConfig(config))
+		if err == nil || !strings.Contains(err.Error(), "invalid MySQL diagnostic policy") {
+			t.Fatalf("NewAgent error = %v, want policy validation before connection", err)
+		}
+	}
+}
+
+func TestAgentDiagnosticPolicyIsFrozenAndTypeOverrideWins(t *testing.T) {
+	policy := analysis.DefaultDiagnosticPolicy()
+	policy.Severity.Overrides["sql_style"] = analysis.SeverityWarning
+	policy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityCritical
+
+	options := defaultOptions()
+	config := DefaultAgentConfig()
+	config.DiagnosticPolicy = policy
+	WithAgentConfig(config)(options)
+	resolved, err := options.agentConfig.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.agentConfig = resolved.Clone()
+	catalog, err := buildLocaleCatalog(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &Agent{
+		opts:      options,
+		optimizer: optimizer.NewOptimizerWithPolicies(resolved.RulePolicy, resolved.OptimizationConfig, resolved.DiagnosticPolicy),
+		catalog:   catalog,
+	}
+
+	policy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityInfo
+	result, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := findIssueByType(result, optimizer.IssueSelectStar)
+	if issue == nil || issue.Severity != analysis.SeverityCritical {
+		t.Fatalf("SELECT_STAR issue = %#v, want frozen type override Critical", issue)
+	}
+}
+
+func TestAgentConfigResolveFreezesCallerOwnedState(t *testing.T) {
+	config := DefaultAgentConfig()
+	config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityCritical
+	config.RulePolicy.DisabledRules["sql_style.limit_no_order_by"] = true
+	config.RulePolicy.ForbiddenFunctions = []string{"sleep"}
+	config.RulePolicy.PriorityOverrides[optimizer.IssueSelectStar] = 8
+	config.RulePolicy.ExplainThresholds.RowsMax = 123
+	config.OptimizationConfig.MaxIndexColumns = 2
+
+	options := defaultOptions()
+	WithAgentConfig(config)(options)
+	config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityInfo
+	config.RulePolicy.DisabledRules["sql_style.limit_no_order_by"] = false
+	config.RulePolicy.ForbiddenFunctions[0] = "benchmark"
+	config.RulePolicy.PriorityOverrides[optimizer.IssueSelectStar] = 1
+	config.RulePolicy.ExplainThresholds.RowsMax = 999
+	config.OptimizationConfig.MaxIndexColumns = 9
+
+	resolved, err := options.agentConfig.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.agentConfig = resolved.Clone()
+	resolved.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityWarning
+	resolved.RulePolicy.DisabledRules["sql_style.limit_no_order_by"] = false
+	resolved.RulePolicy.ForbiddenFunctions[0] = "connection_id"
+	resolved.RulePolicy.PriorityOverrides[optimizer.IssueSelectStar] = 2
+	resolved.RulePolicy.ExplainThresholds.RowsMax = 456
+
+	frozen := options.agentConfig
+	if frozen.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueSelectStar)] != analysis.SeverityCritical ||
+		!frozen.RulePolicy.DisabledRules["sql_style.limit_no_order_by"] ||
+		frozen.RulePolicy.ForbiddenFunctions[0] != "sleep" ||
+		frozen.RulePolicy.PriorityOverrides[optimizer.IssueSelectStar] != 8 ||
+		frozen.RulePolicy.ExplainThresholds.RowsMax != 123 ||
+		frozen.OptimizationConfig.MaxIndexColumns != 2 {
+		t.Fatalf("frozen Agent config changed after caller mutation: %#v", frozen)
+	}
+}
+
+func TestNewAgentRejectsInvalidRuleAndOptimizationConfigBeforeConnecting(t *testing.T) {
+	tests := []struct {
+		name   string
+		config AgentConfig
+		want   string
+	}{
+		{name: "rule policy", config: func() AgentConfig {
+			config := DefaultAgentConfig()
+			config.RulePolicy.MaxJoinTables = -1
+			return config
+		}(), want: "invalid MySQL rule policy"},
+		{name: "optimization config", config: func() AgentConfig {
+			config := DefaultAgentConfig()
+			config.OptimizationConfig.MaxGlobalCandidates = -1
+			return config
+		}(), want: "invalid MySQL optimization configuration"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:1)/db", WithAgentConfig(test.config))
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("NewAgent error = %v, want %q before connection", err, test.want)
+			}
+		})
+	}
+}
+
+func TestAgentRulePolicyDisabledRulesAffectStaticAnalysis(t *testing.T) {
+	config := DefaultAgentConfig()
+	config.RulePolicy.DisabledRules["sql_style.select_star"] = true
+	resolved, err := config.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &Agent{
+		opts:      &agentOptions{language: "en", agentConfig: resolved.Clone()},
+		optimizer: optimizer.NewOptimizerWithPolicies(resolved.RulePolicy, resolved.OptimizationConfig, resolved.DiagnosticPolicy),
+		catalog:   catalog,
+	}
+	result, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue := findIssueByType(result, optimizer.IssueSelectStar); issue != nil {
+		t.Fatalf("disabled SELECT_STAR issue survived: %#v", issue)
 	}
 }
 

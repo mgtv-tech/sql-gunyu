@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
@@ -288,13 +289,13 @@ func sanitizeIndexColumns(cols []string) []string {
 // calculatePriority 根据 Issue 严重程度计算建议优先级
 func calculatePriority(issue *Issue) int {
 	switch issue.Severity {
-	case SeverityCritical:
+	case analysis.SeverityCritical:
 		return 10
-	case SeverityError:
+	case analysis.SeverityError:
 		return 8
-	case SeverityWarning:
+	case analysis.SeverityWarning:
 		return 6
-	case SeverityNotice:
+	case analysis.SeverityNotice:
 		return 4
 	default:
 		return 2

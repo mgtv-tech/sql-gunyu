@@ -50,6 +50,14 @@ func RenderResult(result *OptimizeResult, catalog *sqli18n.Catalog, lang string)
 		return nil
 	}
 	result.Language = lang
+	if result.WhatIf != nil {
+		for i := range result.WhatIf.RejectedSuggestions {
+			rejection := &result.WhatIf.RejectedSuggestions[i]
+			if text := RenderMessage(catalog, lang, rejection.ReasonRef); text != "" {
+				rejection.Reason = text
+			}
+		}
+	}
 	for _, issue := range result.Issues {
 		if issue == nil {
 			continue

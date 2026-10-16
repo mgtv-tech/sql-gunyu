@@ -18,6 +18,7 @@ func TestCriticalBatchRulesPositiveNegativeAndLanguage(t *testing.T) {
 	tests := []struct {
 		name, sql, rule string
 		want            bool
+		wantWarning     bool
 		ddl             *pgdb.DDLCatalog
 	}{
 		{name: "concurrent in txn", sql: "BEGIN;\nCREATE INDEX CONCURRENTLY idx ON accounts (id);\nCOMMIT;", rule: "PG.CONCURRENT_INDEX_IN_TRANSACTION", want: true},
@@ -31,12 +32,12 @@ func TestCriticalBatchRulesPositiveNegativeAndLanguage(t *testing.T) {
 		{name: "rls with later policy", sql: `ALTER TABLE accounts ENABLE ROW LEVEL SECURITY; CREATE POLICY p ON accounts USING (true);`, rule: "PG.RLS_ENABLED_WITHOUT_POLICY", want: false},
 		{name: "rls catalog has policy", sql: `ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;`, rule: "PG.RLS_ENABLED_WITHOUT_POLICY", want: false, ddl: rlsCatalog(1)},
 		{name: "rls catalog no policy", sql: `ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;`, rule: "PG.RLS_ENABLED_WITHOUT_POLICY", want: true, ddl: rlsCatalog(0)},
-		{name: "nested begin", sql: "BEGIN;\nBEGIN;\nCREATE TABLE t (id int);\nCOMMIT;\nCOMMIT;", rule: "PG.TRANSACTION_NESTING", want: true},
+		{name: "nested begin", sql: "BEGIN;\nBEGIN;\nCREATE TABLE t (id int);\nCOMMIT;\nCOMMIT;", rule: "PG.TRANSACTION_NESTING", want: true, wantWarning: true},
 		{name: "single begin", sql: "BEGIN;\nCREATE TABLE t (id int);\nCOMMIT;", rule: "PG.TRANSACTION_NESTING", want: false},
-		{name: "timeout missing", sql: "CREATE TABLE t (id int);", rule: "PG.MIGRATION_TIMEOUT_MISSING", want: true},
+		{name: "timeout missing", sql: "CREATE TABLE t (id int);", rule: "PG.MIGRATION_TIMEOUT_MISSING", want: true, wantWarning: true},
 		{name: "lock timeout set", sql: "SET lock_timeout TO '2s';\nCREATE TABLE t (id int);", rule: "PG.MIGRATION_TIMEOUT_MISSING", want: false},
 		{name: "statement timeout set", sql: "SET statement_timeout TO '5s';\nCREATE TABLE t (id int);", rule: "PG.MIGRATION_TIMEOUT_MISSING", want: false},
-		{name: "not valid without validate", sql: `ALTER TABLE accounts ADD CONSTRAINT accounts_id_check CHECK (id > 0) NOT VALID;`, rule: "PG.VALIDATE_CONSTRAINT_REQUIRED", want: true},
+		{name: "not valid without validate", sql: `ALTER TABLE accounts ADD CONSTRAINT accounts_id_check CHECK (id > 0) NOT VALID;`, rule: "PG.VALIDATE_CONSTRAINT_REQUIRED", want: true, wantWarning: true},
 		{name: "not valid then validate", sql: `ALTER TABLE accounts ADD CONSTRAINT accounts_id_check CHECK (id > 0) NOT VALID; ALTER TABLE accounts VALIDATE CONSTRAINT accounts_id_check;`, rule: "PG.VALIDATE_CONSTRAINT_REQUIRED", want: false},
 	}
 	for _, tc := range tests {
@@ -55,7 +56,11 @@ func TestCriticalBatchRulesPositiveNegativeAndLanguage(t *testing.T) {
 			if issue == nil {
 				return
 			}
-			if issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") {
+			wantSeverity := analysis.SeverityCritical
+			if tc.wantWarning {
+				wantSeverity = analysis.SeverityWarning
+			}
+			if issue.Severity != wantSeverity || issue.Category != "SAFETY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") {
 				t.Fatalf("fields=%#v", issue)
 			}
 			assertNoExecutableAction(t, issue)

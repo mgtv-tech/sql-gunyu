@@ -27,7 +27,7 @@ func TestStaticRulesSemanticFieldsMessagesAndLanguageOverride(t *testing.T) {
 		t.Fatalf("issues=%#v", english.Issues)
 	}
 	issue := english.Issues[0]
-	if issue.Rule != "PG.SELECT_STAR" || issue.Source != analysis.IssueSourceAST || issue.Category != "READABILITY" || issue.Type != "SELECT_STAR" || issue.Severity != analysis.SeverityWarning || issue.Clause != "SELECT" {
+	if issue.Rule != "PG.SELECT_STAR" || issue.Source != analysis.IssueSourceAST || issue.Category != "READABILITY" || issue.Type != "SELECT_STAR" || issue.Severity != analysis.SeverityNotice || issue.Clause != "SELECT" {
 		t.Fatalf("semantic fields=%#v", issue)
 	}
 	if issue.Location == nil || issue.Location.StartOffset != 7 || issue.Location.EndOffset != 8 || issue.Location.Line != 1 || issue.Location.Column != 8 {

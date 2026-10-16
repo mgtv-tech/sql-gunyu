@@ -111,7 +111,7 @@ func (rule largeOffsetRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		severity, threshold := analysis.SeverityWarning, rule.warningThreshold
 		if rule.criticalThreshold > 0 && limit.Offset > rule.criticalThreshold {
-			severity, threshold = analysis.SeverityCritical, rule.criticalThreshold
+			severity, threshold = analysis.SeverityError, rule.criticalThreshold
 		}
 		schema, table := relationForQueryBlock(ctx.Statement, limit.QueryBlockID)
 		issues = append(issues, describe(&analysis.Issue{

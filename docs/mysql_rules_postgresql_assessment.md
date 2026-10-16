@@ -36,7 +36,7 @@
 | `sql_style.limit_exceed` | 已完成 | `PG.LIMIT_EXCEEDS` |
 | `sql_style.limit_no_use_offset` | 已完成 | `PG.OFFSET_PAGINATION` |
 | `sql_style.limit_offset_exceed` | 已完成 | `PG.LARGE_OFFSET` |
-| `sql_style.forbid_func` | 已完成 | `PG.FORBIDDEN_FUNCTION`；由 `WithForbiddenFunctions` 配置，按 PostgreSQL identifier 规则规范化并精确匹配 |
+| `sql_style.forbid_func` | 已完成 | `PG.FORBIDDEN_FUNCTION`；由 `AgentConfig.RulePolicy.ForbiddenFunctions` 配置，按 PostgreSQL identifier 规则规范化并精确匹配 |
 | `sql_style.value_string_space` | 已完成 | `PG.STRING_LITERAL_PADDING` 覆盖谓词、投影、VALUES、SET 和 RETURNING 等 source literal 位置 |
 | `dml.insert_require_columns` | 已完成 | `PG.INSERT_WITHOUT_COLUMNS` |
 | `dml.insert_autoincrement` | 已完成 | `PG.IDENTITY_COLUMN_EXPLICIT_VALUE` 使用 identity/owned-sequence metadata，并识别 `DEFAULT` 与 `OVERRIDING` |
@@ -126,7 +126,7 @@ MySQL 迁移项存在语义重叠，不能与 55 项直接相加计算完成率�
 | MySQL rule | 当前处理 |
 |---|---|
 | `groupby_orderby.groupby_nondeterministic` | 不迁移；由 PostgreSQL analyzer 处理合法性和函数依赖 |
-| `groupby_orderby.orderby_mixed_asc_desc` | 不按 MySQL 性能规则迁移；当前 `PG.MIXED_ORDER_DIRECTIONS` 仅为 `info` 级检查信号 |
+| `groupby_orderby.orderby_mixed_asc_desc` | 不按 MySQL 性能规则迁移；当前 `PG.MIXED_ORDER_DIRECTIONS` 仅为 `notice` 级检查信号 |
 | `join_static.cross_schema` | 不迁移；跨 schema JOIN 不是 PostgreSQL 默认风险 |
 | `join_static.on_col_charset` | 不迁移；替代能力为已实现的 `PG.COLLATION_MISMATCH` |
 | `cte.single_ref_materialize` | 不迁移 MySQL CTE 语义；PostgreSQL 专属 `PG.CTE_MATERIALIZED_SINGLE_REF` 已实现 |
@@ -212,13 +212,13 @@ MySQL 迁移项存在语义重叠，不能与 55 项直接相加计算完成率�
 |---|---|---|
 | `sql_style.select_star` | 是 | 已有中立 facts 规则 `select_star`。继续由 PG parser 提取 `SelectStars`，在 `pkg/internal/domain/sql/rules` 报告；PG 输出建议避免 `SELECT *`，必要时结合表元数据给出列清单。 |
 | `sql_style.limit_no_order_by` | 是 | 已有中立 facts 规则 `limit_no_order_by`。PG parser 提取 `Limit.HasLimit` 和 `OrderBy`；静态规则提示结果顺序不确定。 |
-| `sql_style.sql_length` | 是 | 已有中立 facts 规则 `sql_length`。按 `OptimizeConfig.MaxSQLLength` 检查 SQL 文本长度。 |
+| `sql_style.sql_length` | 是 | 已有中立 facts 规则 `sql_length`。按方言 `RulePolicy.SQLMaximumBytes` 检查 SQL 文本长度。 |
 | `sql_style.where_in_too_many` | 是 | 已有中立 facts 规则 `where_in_too_many`。PG parser 提取 `InPredicates.ValueCount`；阈值来自 `MaxWhereInItems`。 |
 | `sql_style.where_in_no_where` | 是 | 增强 facts：为 `IN (SELECT ...)` 记录子查询是否有 `WHERE`。在中立规则中提示子查询可能全表扫描；PG 动态阶段可再结合子查询 plan 是否 `Seq Scan`。 |
 | `sql_style.limit_exceed` | 是 | 已有中立 facts 规则 `limit_exceed`。检查 `Limit.Limit > MaxLimitCount`。 |
 | `sql_style.limit_no_use_offset` | 是 | 新增中立 facts 规则。PG parser 提取 `Limit.HasOffset`；建议 keyset/cursor pagination，和 `limit_offset_exceed` 区分为“使用 OFFSET 即提示”。 |
 | `sql_style.limit_offset_exceed` | 是 | 已有中立 facts 规则 `limit_offset_exceed`。按 warn/error 两级阈值检查大 OFFSET。 |
-| `sql_style.forbid_func` | 是 | 新增中立 facts 规则。PG parser 提取函数调用列表；配置 `ForbiddenFunctions` 放到 PG `OptimizeConfig` 或共享 SQL rules config。函数名按 PG 大小写折叠和 schema-qualified 函数名规范化。 |
+| `sql_style.forbid_func` | 是 | 新增中立 facts 规则。PG parser 提取函数调用列表；`ForbiddenFunctions` 由 PG `RulePolicy` 管理。函数名按 PG 大小写折叠和 schema-qualified 函数名规范化。 |
 | `sql_style.value_string_space` | 是 | 新增中立 facts 规则。PG parser 提取字符串字面量；检查首尾空格，作为可疑条件值或插入值提示。 |
 
 ## DML Rules
@@ -334,7 +334,7 @@ MySQL 迁移项存在语义重叠，不能与 55 项直接相加计算完成率�
 |---|---|---|
 | `subquery.dependent` | 是 | PG plan 动态规则。检测 `SubPlan`、`InitPlan`、`Nested Loop` 下重复执行的 correlated subquery；用 plan loops/rows 或 JSON plan 中 subplan 位置判断。 |
 | `subquery.materialize` | 否 | MySQL 物化子查询规则不应照搬。PG 的 `Materialize` 可能是合理缓存；只在高行数、高成本、重复扫描或 spill 时实现 PG 专属 materialize rule。 |
-| `subquery.to_join` | 是 | PG facts/AST 规则。检测简单 `IN`/`EXISTS` 子查询可重写为 semi join/anti join 的场景；PG 优化器通常会自动改写，所以默认严重程度应为 notice，并在 plan 没有生成 semi/anti join 时再提示。 |
+| `subquery.to_join` | 是 | PG facts/AST 规则。检测简单 `IN`/`EXISTS` 子查询可规划为 semi join/anti join 的场景；PG 优化器通常会自动转换，所以作为探索性候选默认严重程度为 info，不生成可能放大重复行的普通 JOIN 改写。 |
 | `subquery.no_scalar_subquery` | 是 | PG facts 规则。SELECT/WHERE 标量子查询可能逐行执行；结合 plan 的 SubPlan loops 提升严重程度。 |
 | `subquery.max_nested` | 是 | PG parser/facts 统计子查询嵌套深度；超过阈值提示可读性和优化风险。 |
 | `subquery.max_count` | 是 | PG parser/facts 统计子查询总数；超过阈值提示复杂度。 |

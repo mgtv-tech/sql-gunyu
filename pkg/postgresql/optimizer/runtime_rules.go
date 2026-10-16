@@ -49,7 +49,7 @@ func (rule runtimePlanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		duration, _ := runtimeTotal(stats.ActualTotalTime.Value, stats.ActualLoops.Value)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: rule.name, Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: strings.TrimPrefix(rule.name, "PG."), Severity: analysis.SeverityWarning, Clause: "PLAN:" + node.Path,
+			Type: strings.TrimPrefix(rule.name, "PG."), Severity: runtimeIssueSeverity(ctx, rule.name, node, stats), Clause: "PLAN:" + node.Path,
 			Schema: node.Schema, Table: node.Relation,
 		}, ctx.Catalog, ctx.Language, rule.message, map[string]any{
 			"Node": node.NodeType, "Path": node.Path, "Loops": stats.ActualLoops.Value,

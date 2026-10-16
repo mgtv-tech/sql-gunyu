@@ -101,35 +101,28 @@ func (r *Registry) AllRuleNames() []string {
 // DefaultRegistry 返回包含全部已实现规则和后处理器的注册表。
 // 规则选用（静态 / 动态 / 全部）由 RuleSet / RuleFilter 在分析时完成，不在此裁剪。
 func DefaultRegistry() *Registry {
-	return DefaultRegistryWithConfig(nil)
-}
-
-// DefaultRegistryWithConfig 返回包含全部已实现规则和后处理器的注册表，并注入 RuleConfig。
-// 调用方若只要静态或动态子集，应使用 BuiltinRuleSet / RuleFilter，而不是构建不完整的 Registry。
-func DefaultRegistryWithConfig(rc *RuleConfig) *Registry {
 	r := NewRegistry()
-	for _, rule := range builtinMySQLRules(rc) {
+	for _, rule := range builtinMySQLRules() {
 		r.RegisterRule(rule)
 	}
 	r.RegisterPostProcessor(&diagnosticCoordinator{})
 	return r
 }
 
-func builtinMySQLRules(rc *RuleConfig) []Rule {
-	base := BaseRule{ruleConfig: rc}
+func builtinMySQLRules() []Rule {
 	return []Rule{
 		// AST-only rules. AnalyzeStatic runs these; BuiltinRuleSet("static") selects them.
-		&SQLStyleRule{base},
-		&DMLRule{base},
-		&GroupByOrderByRule{base},
-		&JoinStaticRule{base},
-		&WhereAuditRule{base},
-		&CTERule{base},
+		&SQLStyleRule{},
+		&DMLRule{},
+		&GroupByOrderByRule{},
+		&JoinStaticRule{},
+		&WhereAuditRule{},
+		&CTERule{},
 
 		// EXPLAIN-backed rules. BuiltinRuleSet("dynamic") selects them.
-		&TableIndexRule{base},
-		&JoinRule{base},
-		&SortGroupRule{base},
-		&SubqueryRule{base},
+		&TableIndexRule{},
+		&JoinRule{},
+		&SortGroupRule{},
+		&SubqueryRule{},
 	}
 }

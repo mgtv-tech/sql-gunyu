@@ -55,6 +55,15 @@ func TestAnalyzeDDLOfflineLanguageConfigAndNoActions(t *testing.T) {
 	if dropDB == nil || dropDB.Source != analysis.IssueSourceAST || dropDB.Table != "appdb" || dropDB.Schema != "" {
 		t.Fatalf("DROP DATABASE issue=%#v", dropDB)
 	}
+
+	warning, err := agent.AnalyzeDDL(ctx, `CREATE TABLE audit_events (id int)`, analysis.WithLanguage("en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutPrimaryKey := findAnalyzeDDLIssue(warning.Issues, "PG.TABLE_WITHOUT_PRIMARY_KEY")
+	if withoutPrimaryKey == nil || withoutPrimaryKey.Severity != analysis.SeverityWarning {
+		t.Fatalf("TABLE_WITHOUT_PRIMARY_KEY issue=%#v", withoutPrimaryKey)
+	}
 }
 
 func TestAnalyzeDDLRejectsQuerySQLAndMultipleStatements(t *testing.T) {
@@ -247,6 +256,29 @@ func TestAnalyzeDDLConnectedCollectorSuccess(t *testing.T) {
 	issue := findAnalyzeDDLIssue(result.Issues, "PG.DROP_TABLE")
 	if issue == nil || issue.Source != analysis.IssueSourceCombined || result.NativeExplain != nil {
 		t.Fatalf("connected success=%#v", result)
+	}
+}
+
+func TestAnalyzeDDLUsesAgentDiagnosticPolicy(t *testing.T) {
+	policy := analysis.DefaultDiagnosticPolicy()
+	policy.Thresholds.LargeTableRows = 20
+	agent, err := NewAnalysisAgent(context.Background(), "", WithAgentConfig(testAgentConfigWithDiagnosticPolicy(policy)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	agent.collectDDLCatalog = func(context.Context, []pgdb.DDLRelationRequest, []string) (*pgdb.DDLCatalog, error) {
+		return &pgdb.DDLCatalog{Relations: map[int]*pgdb.DDLRelation{
+			0: {RequestOrdinal: 0, OID: 10, Schema: "public", Name: "accounts", Kind: "r", Tuples: 20},
+		}}, nil
+	}
+
+	result, err := agent.AnalyzeDDL(context.Background(), `CLUSTER public.accounts`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findAnalyzeDDLIssue(result.Issues, "PG.DDL_ON_LARGE_RELATION") == nil {
+		t.Fatalf("configured large boundary was not applied to DDL: %#v", result.Issues)
 	}
 }
 

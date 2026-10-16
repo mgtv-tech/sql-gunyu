@@ -116,7 +116,7 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 		options []Option
 	}{
 		{name: "default_configuration"},
-		{name: "explicitly_disabled", options: []Option{WithHypoPG(HypoPGDisabled)}},
+		{name: "explicitly_disabled", options: []Option{WithAgentConfig(testAgentConfigWithOptimization(HypoPGDisabled))}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -125,8 +125,8 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 				t.Fatalf("connect PostgreSQL: %v", err)
 			}
 			t.Cleanup(agent.Close)
-			if agent.options.hypoPGMode != HypoPGDisabled || agent.hypoPGProvider != nil {
-				t.Fatalf("HypoPG must remain uninitialized: mode=%q provider=%T", agent.options.hypoPGMode, agent.hypoPGProvider)
+			if agent.options.agentConfig.OptimizationConfig.HypoPGMode != HypoPGDisabled || agent.hypoPGProvider != nil {
+				t.Fatalf("HypoPG must remain uninitialized: mode=%q provider=%T", agent.options.agentConfig.OptimizationConfig.HypoPGMode, agent.hypoPGProvider)
 			}
 			assertCapabilityUnavailable(t, agent.Capabilities(), analysis.CapabilityHypoPG)
 

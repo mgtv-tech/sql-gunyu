@@ -188,8 +188,8 @@ func TestWhereCheckIndexValTypeIssueCarriesMessageRef(t *testing.T) {
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 
-	cfg := DefaultOptimizeConfig()
-	cfg.DisabledRules = map[string]bool{
+	rulePolicy := DefaultRulePolicy()
+	rulePolicy.DisabledRules = map[string]bool{
 		"where_audit.no_where":               true,
 		"where_audit.like_fuzzy_match":       true,
 		"where_audit.like_no_wildcard":       true,
@@ -210,10 +210,11 @@ func TestWhereCheckIndexValTypeIssueCarriesMessageRef(t *testing.T) {
 		Indexes:   collections.NewMap[string, *db.TableIndexMeta](),
 	}
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   cfg,
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		RulePolicy:         rulePolicy,
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {Meta: meta},
 		}),
@@ -260,10 +261,10 @@ func TestInsertAutoIncrementIssueCarriesMessageRef(t *testing.T) {
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{Name: "users"},

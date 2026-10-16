@@ -5,13 +5,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
 func TestDeduplicateIssuesMergeSuggestions(t *testing.T) {
 	issue1 := &Issue{
 		ID:       "EXP001",
 		Type:     IssueFullTableScan,
-		Severity: SeverityWarning,
+		Severity: analysis.SeverityWarning,
 		Table:    "orders",
 		Suggestions: []*Suggestion{{
 			ID:       "SUG100",
@@ -23,7 +25,7 @@ func TestDeduplicateIssuesMergeSuggestions(t *testing.T) {
 	issue2 := &Issue{
 		ID:       "EXP002",
 		Type:     IssueFullTableScan,
-		Severity: SeverityError,
+		Severity: analysis.SeverityError,
 		Table:    "orders",
 		Suggestions: []*Suggestion{{
 			ID:       "SUG101",
@@ -37,7 +39,7 @@ func TestDeduplicateIssuesMergeSuggestions(t *testing.T) {
 	if len(merged) != 1 {
 		t.Fatalf("expected 1 merged issue, got %d", len(merged))
 	}
-	if merged[0].Severity != SeverityError {
+	if merged[0].Severity != analysis.SeverityError {
 		t.Fatalf("expected highest severity kept, got %v", merged[0].Severity)
 	}
 	if len(merged[0].Suggestions) != 2 {

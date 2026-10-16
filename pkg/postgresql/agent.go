@@ -64,11 +64,11 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 			option(&resolved)
 		}
 	}
-	normalizedFunctions, err := normalizeForbiddenFunctions(resolved.forbiddenFunctions)
+	config, err := resolved.agentConfig.Resolve()
 	if err != nil {
 		return nil, err
 	}
-	resolved.forbiddenFunctions = normalizedFunctions
+	resolved.agentConfig = config.Clone()
 	catalog := resolved.catalog
 	if catalog == nil {
 		var err error
@@ -113,7 +113,7 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 	}
 	agent.catalog = catalog
 	agent.planningIdentity = planning.Identity(agent.profile.ID, "")
-	if resolved.hypoPGMode != HypoPGDisabled {
+	if resolved.agentConfig.OptimizationConfig.HypoPGMode != HypoPGDisabled {
 		agent.hypoPGProvider = pgnative.NewProvider(pgnative.NewSQLFactory(store.SQLDB()))
 	}
 	return agent, nil
@@ -270,7 +270,7 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 		Engine: analysis.EnginePostgreSQL, EngineVersion: serverVersion,
 		Profile: runtimePlanProfile(agent, serverVersion), Capabilities: agent.Capabilities(),
 		Status: analysis.AnalysisStatusComplete, Language: language,
-		Issues: pgoptimizer.NewDefaultRegistry().Analyze(&pgoptimizer.AnalyzeContext{
+		Issues: agent.optimizerRegistry().Analyze(&pgoptimizer.AnalyzeContext{
 			Plan: plan, Language: language, Catalog: agent.catalog,
 		}),
 		NativeExplain: pgexplain.Summarize(plan),
@@ -378,7 +378,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
 	}
 
-	registry := pgoptimizer.NewDefaultRegistryWithConfig(pgoptimizer.RegistryConfig{ForbiddenFunctions: agent.options.forbiddenFunctions})
+	registry := agent.optimizerRegistry()
 	issues := registry.Analyze(&pgoptimizer.AnalyzeContext{
 		Statement: statement, Bound: bound, Relations: relations, Plan: plan, Language: language, Catalog: agent.catalog, SpecialIndexes: specialIndexes,
 		BuiltinOperatorsVisible: builtinOperatorsVisible(planningBefore),
@@ -433,7 +433,7 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 	evaluateInternal := func() (*analysis.WhatIfEvaluation, error) {
 		return agent.evaluateInternalWhatIf(planning, identity, plan, relations, candidateGroups)
 	}
-	if agent.options.hypoPGMode == HypoPGDisabled {
+	if agent.options.agentConfig.OptimizationConfig.HypoPGMode == HypoPGDisabled {
 		return evaluateInternal()
 	}
 	candidates := make([]pgoptimizer.IndexCandidate, 0)
@@ -462,7 +462,7 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 	if nativeErr == nil {
 		nativeErr = fmt.Errorf("HypoPG returned an invalid provider identity")
 	}
-	if agent.options.hypoPGMode == HypoPGRequired {
+	if agent.options.agentConfig.OptimizationConfig.HypoPGMode == HypoPGRequired {
 		return nil, &analysis.AnalysisError{
 			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
 			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
@@ -502,7 +502,7 @@ func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, optio
 		Capabilities:  agent.Capabilities(),
 		Status:        analysis.AnalysisStatusComplete,
 		Language:      language,
-		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndConfig(statement, language, agent.catalog, pgoptimizer.RegistryConfig{ForbiddenFunctions: agent.options.forbiddenFunctions}),
+		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndPolicies(statement, language, agent.catalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
 	result.Canonicalize()
 	return result, nil
@@ -566,7 +566,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 	}
 	result := &analysis.AnalyzeResult{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
-		Issues: pgoptimizer.AnalyzeCriticalDDL(statement, ddlCatalog, language, messageCatalog),
+		Issues: pgoptimizer.AnalyzeCriticalDDLWithPolicies(statement, ddlCatalog, language, messageCatalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
 	if metadataDiagnostic != nil {
 		result.Warnings = append(result.Warnings, *metadataDiagnostic)
@@ -651,7 +651,7 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 	}
 	result := &analysis.AnalyzeResult{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
-		Issues: pgoptimizer.AnalyzeCriticalDDLBatch(batch, ddlCatalog, language, messageCatalog),
+		Issues: pgoptimizer.AnalyzeCriticalDDLBatchWithPolicies(batch, ddlCatalog, language, messageCatalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
 	if metadataDiagnostic != nil {
 		result.Warnings = append(result.Warnings, *metadataDiagnostic)
@@ -686,6 +686,28 @@ func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) s
 		return agent.options.language
 	}
 	return "en"
+}
+
+func (agent *AnalysisAgent) rulePolicy() pgoptimizer.RulePolicy {
+	if agent == nil {
+		return pgoptimizer.DefaultRulePolicy()
+	}
+	return agent.options.agentConfig.RulePolicy
+}
+
+func (agent *AnalysisAgent) diagnosticPolicy() analysis.DiagnosticPolicy {
+	if agent == nil {
+		return analysis.DefaultDiagnosticPolicy()
+	}
+	return agent.options.agentConfig.DiagnosticPolicy
+}
+
+func (agent *AnalysisAgent) optimizerRegistry() *pgoptimizer.Registry {
+	if agent == nil {
+		return pgoptimizer.NewDefaultRegistry()
+	}
+	config := agent.options.agentConfig
+	return pgoptimizer.NewDefaultRegistryWithPolicies(config.RulePolicy, config.DiagnosticPolicy)
 }
 
 // RenderResult re-renders every message-backed field of a previously produced

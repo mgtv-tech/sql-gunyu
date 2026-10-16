@@ -40,9 +40,13 @@ func TestQueryReviewAgentStaticLanguageAndDeterminism(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(agent.Close)
-	for _, tc := range []struct{ sql, rule string }{
-		{`SELECT a.id FROM a, b JOIN c ON b.id = c.id`, "PG.MIXED_JOIN_SYNTAX"},
-		{`SELECT id AS duplicate, name AS duplicate FROM events`, "PG.DUPLICATE_OUTPUT_ALIAS"},
+	for _, tc := range []struct {
+		sql      string
+		rule     string
+		severity analysis.Severity
+	}{
+		{`SELECT a.id FROM a, b JOIN c ON b.id = c.id`, "PG.MIXED_JOIN_SYNTAX", analysis.SeverityNotice},
+		{`SELECT id AS duplicate, name AS duplicate FROM events`, "PG.DUPLICATE_OUTPUT_ALIAS", analysis.SeverityNotice},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			var descriptions []string
@@ -68,7 +72,7 @@ func TestQueryReviewAgentStaticLanguageAndDeterminism(t *testing.T) {
 						matched = issue
 					}
 				}
-				if matched == nil || matched.Source != analysis.IssueSourceAST || matched.Severity != analysis.SeverityWarning || matched.Type != strings.TrimPrefix(tc.rule, "PG.") || matched.Description == "" || matched.Location == nil {
+				if matched == nil || matched.Source != analysis.IssueSourceAST || matched.Severity != tc.severity || matched.Type != strings.TrimPrefix(tc.rule, "PG.") || matched.Description == "" || matched.Location == nil {
 					t.Fatalf("static semantic fields: %#v", matched)
 				}
 				for _, suggestion := range matched.Suggestions {

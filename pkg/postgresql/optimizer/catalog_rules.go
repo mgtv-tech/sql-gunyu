@@ -348,26 +348,29 @@ func catalogTypeFamily(oid uint32) string {
 	return ""
 }
 
-type selectWithoutFilterRule struct{ minimumRows int64 }
+type selectWithoutFilterRule struct {
+	minimumTableRows int64
+	minimumScanRows  int64
+}
 
 func (selectWithoutFilterRule) Name() string              { return "PG.SELECT_WITHOUT_FILTER" }
 func (selectWithoutFilterRule) SubRules() []string        { return nil }
 func (selectWithoutFilterRule) Requirements() Requirement { return RequiresBoth }
 func (rule selectWithoutFilterRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	if !catalogContextAvailable(ctx) || ctx.Plan == nil || rule.minimumRows <= 0 || ctx.Statement.Kind != parser.StatementSelect || ctx.Statement.WherePresent {
+	if !catalogContextAvailable(ctx) || ctx.Plan == nil || rule.minimumTableRows <= 0 || rule.minimumScanRows <= 0 || ctx.Statement.Kind != parser.StatementSelect || ctx.Statement.WherePresent {
 		return nil
 	}
 	var issues []*analysis.Issue
 	for i := range ctx.Bound.Relations {
 		binding := &ctx.Bound.Relations[i]
 		relation := catalogRelation(ctx, binding)
-		if relation == nil || !catalogLargeRelation(relation, rule.minimumRows) {
+		if relation == nil || !catalogLargeRelation(relation, rule.minimumTableRows) {
 			continue
 		}
 		column := catalogColumn{relation: relation, binding: binding, column: &pgdb.Column{}}
 		var rows int64
 		walkPlan(ctx.Plan.Root, func(node *explain.PlanNode) {
-			if catalogSeqScan(node) && catalogPlanMatches(ctx, node, column) && node.PlanRows >= rule.minimumRows && node.PlanRows > rows {
+			if catalogSeqScan(node) && catalogPlanMatches(ctx, node, column) && node.PlanRows >= rule.minimumScanRows && node.PlanRows > rows {
 				rows = node.PlanRows
 			}
 		})

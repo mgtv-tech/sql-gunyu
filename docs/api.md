@@ -45,7 +45,7 @@ type Agent interface {
 
 An empty DSN supports `AnalyzeStatic`, `AnalyzeRuntimePlan`, and syntax-only `AnalyzeDDL`. Connected construction reads `server_version_num` and selects `postgresql/16/v1` or `postgresql/17/v1`; other majors fail with `UnsupportedServerVersion`. A PostgreSQL `$n` parameter reference fails before any database request with `UnsupportedParameterizedSQL`.
 
-PostgreSQL request language overrides use `analysis.WithLanguage`. Agent options include `postgresql.WithLanguage`, `WithLocaleCatalog`, `WithSamples`, `WithHypoPG`, and `WithForbiddenFunctions`. `WithForbiddenFunctions` accepts PostgreSQL-normalized function names (including schema-qualified or quoted identifiers); the default list is empty and invalid names make Agent construction fail. HypoPG is disabled by default. `WithSamples` is currently a reserved/degraded capability flag: ordinary analysis always uses PostgreSQL-maintained catalog statistics and never reads user rows with `TABLESAMPLE`. The library detects an existing HypoPG extension but never installs it.
+PostgreSQL request language overrides use `analysis.WithLanguage`. Agent options include `postgresql.WithLanguage`, `WithLocaleCatalog`, and `WithAgentConfig`. `AgentConfig.RulePolicy.ForbiddenFunctions` accepts PostgreSQL-normalized function names (including schema-qualified or quoted identifiers); the default list is empty and invalid names make Agent construction fail. `AgentConfig.OptimizationConfig.HypoPGMode` is disabled by default. Explicit sampling is not implemented and has no configuration switch: ordinary analysis always uses PostgreSQL-maintained catalog statistics and never reads user rows with `TABLESAMPLE`. The library detects an existing HypoPG extension but never installs it.
 
 ### PostgreSQL DDL review
 
@@ -77,9 +77,10 @@ The analyzer never executes or EXPLAINs the submitted DDL and never produces exe
 
 `PG.EXPRESSION_INDEX_CANDIDATE`, `PG.PARTIAL_INDEX_CANDIDATE`, and `PG.TRGM_LIKE_CANDIDATE` are separate informational `COMBINED` rules that can return reviewable index SQL actions. Their bounded scope is direct builtin `lower(text)` comparisons/ordering, WHERE AND-implied scalar `IS [NOT] NULL` with same-binding fixed-width equality keys, and leading-wildcard LIKE/ILIKE with useful trigrams. They require exact single-query-block ordinary-table identity, a matching sequential scan, and catalog/statistics proof. Expression/trigram facts trigger at most one additional read-only catalog query per analysis for function visibility/immutability, deterministic collations and accessible extension-owned opclasses; this proof is request-local, not cached. Missing proof leaves an explanation-only suggestion, while query failures retain metadata-stage errors. Partial candidates reuse existing statistics without additional sampling. DDL identifiers and fingerprints are structural and predicate-value-independent; actions are never executed. Generic expressions, business-value partial predicates and special-index cost/what-if remain unsupported; legacy raw expression/partial candidate fields remain non-actionable and provider capabilities are unchanged. See the rule document for all gates and exclusions.
 
-`PG.LARGE_AGGREGATION` now reports Hashed/Mixed strategy, input rows, output groups, width and estimated output payload as `info` (input >= 10000 or output payload >= 64 MiB). Payload is not hash-state memory or measured latency. Proven runtime spill is owned by `PG.HASH_BATCH_SPILL` without a duplicate estimate warning; other aggregate strategies retain the existing input threshold and warning severity.
+`PG.LARGE_AGGREGATION` reports Hashed/Mixed strategy, input rows, output groups, width and estimated output payload as `info` when input reaches the Agent's `LargeScanRows` threshold or output payload reaches 64 MiB. Payload is not hash-state memory or measured latency. Proven runtime spill is owned by `PG.HASH_BATCH_SPILL` without a duplicate estimate warning. Other aggregate strategies are `warning` from `LargeScanRows` and escalate to `error` at `LargeTableRows`.
 
 `analysis.AnalyzeResult` contains `engine`, `profile`, effective `capabilities`, semantic `issues`, `native_explain`, optional whole-query `what_if`, and structured `warnings`/`unsupported` diagnostics. `analysis.ExplainResult` returns only the stable native summary. PostgreSQL also exposes `NativeExplain` as its engine-specific full-plan extension; full native nodes are not part of the common contract.
+Each `Suggestion` may carry an optional integer `priority`. Dialect `RulePolicy.PriorityOverrides` is applied after issue merging and deduplication; a stable issue-type key takes precedence over a rule-name key.
 
 `analysis.AnalyzeResult.language` records the language used to materialize the
 message text of that result. It is omitted for results produced before this
@@ -369,11 +370,34 @@ option wins.
 | `WithLanguage(string)` | Deprecated compatibility alias for `WithDefaultLanguage`. |
 | `WithTranslationFiles(...string)` | Loads agent-level translation files after the built-in common/mysql messages. |
 | `WithLocaleCatalog(*sqlgunyu.Catalog)` | Injects and fully owns the agent localization catalog. |
-| `WithOptimizeConfig(*optimizer.OptimizeConfig)` | Sets rule thresholds, disabled rules, search budgets, and trace behavior. |
+| `WithAgentConfig(AgentConfig)` | Sets the immutable diagnostic, rule, and optimization configuration as one validated snapshot. |
 | `WithRuleSet(*optimizer.RuleSet)` | Sets the Agent default rule whitelist. |
 | `WithBuiltinRuleSet(string)` | Sets the Agent default to a named builtin profile such as `all`, `static`, or `dynamic`. |
 | `WithTableInfoCacheConfig(*db.TableInfoCacheConfig)` | Configures the layered table metadata/statistics cache. |
 | `WithOptimizationCacheConfig(*cost.OptimizationCacheConfig)` | Configures the shared what-if plan cache and optional persistence path. |
+
+`analysis.DefaultDiagnosticPolicy()` defaults `LargeTableRows` to 10,000,
+`LargeScanRows` to 1,000, and `LargeSortRows` to 10,000. These values are
+inclusive lower bounds. Zero fields are resolved to their defaults during
+MySQL or PostgreSQL Agent construction; negative values, blank override keys,
+and severities outside `0..4` are rejected before connecting. The policy and
+its override map are deep-copied and frozen for that Agent, so caller mutations
+after construction cannot affect later requests. No package-level mutable
+policy is used. A stable issue-type override takes precedence over a matching
+rule-name override. Size-based escalation requires metadata, EXPLAIN, or
+caller-provided runtime evidence; AST-only analysis does not invent row counts.
+
+`AgentConfig` intentionally separates responsibilities: common
+`analysis.DiagnosticPolicy` owns only the three row-evidence thresholds and final
+severity overrides; dialect `RulePolicy` owns disabled rules, forbidden
+functions, rule-specific thresholds, and priority overrides; dialect
+`OptimizationConfig` owns optimization candidates, cost/benefit thresholds,
+search limits, traces, and optional providers. Agent construction resolves
+defaults, validates every group, deep-copies maps/slices/pointers, and freezes
+the result before connecting. Severity processing is rule base level, dynamic
+metadata/EXPLAIN/runtime grading, merge/deduplication, and finally
+`DiagnosticPolicy` override. The former per-policy Options and overlapping
+`OptimizeConfig`/`RuleConfig` APIs are intentionally unsupported.
 
 When `WithOptimizationCacheConfig` sets `PersistencePath`, the agent reads and
 writes cache files locally. The path should not point to an untrusted shared

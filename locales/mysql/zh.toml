@@ -596,6 +596,18 @@ other = "{{.Count}} 组条件缺少索引覆盖，创建联合索引可显著提
 [OptMissingIndexMessage]
 other = "表 {{.Table}} 的 WHERE 条件缺少索引覆盖，建议创建索引"
 
+[OptWhatIfBelowRecommendationThresholdReason]
+other = "该候选使整查询模型效率提升 {{.ImprovementPercent}}%，低于 {{.ThresholdPercent}}% 的推荐阈值，因此未转为可执行建议。"
+
+[OptWhatIfCandidateIndexNotUsedReason]
+other = "在当前元数据、统计信息和模型覆盖范围下，保留的 Logical IR 计划未使用该候选索引，因此该建议未被采纳。"
+
+[OptWhatIfLowCardinalityCandidateIndexNotUsedReason]
+other = "保留的 Logical IR 计划未使用该候选索引。当前统计信息显示列 {{.Column}} 的基数较低（{{.Rows}} 行中仅有 {{.Cardinality}} 个不同值，区分度 {{.SelectivityPercent}}%），因此模型保留了基线访问路径。"
+
+[OptWhatIfBaselineCostNotImprovedReason]
+other = "该候选索引被某个已评估的 Logical IR 计划使用，但其整查询模型成本未优于基线成本，因此该建议未被采纳。"
+
 [OptNoImprovementMessage]
 other = "表 {{.Table}} 上的现有索引已适合该查询，无需新增索引"
 

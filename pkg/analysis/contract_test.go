@@ -61,10 +61,11 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 				Location:    &Location{StartOffset: 7, EndOffset: 8, Line: 1, Column: 8},
 				Description: "Avoid selecting every column when only a subset is needed.",
 				Suggestions: []*Suggestion{{
-					Type:    SuggestionRewrite,
-					Summary: "List the required columns explicitly.",
-					Reason:  "A narrower projection makes the query contract explicit.",
-					Target:  &RelationRef{Schema: "public", Relation: "accounts"},
+					Type:     SuggestionRewrite,
+					Priority: 7,
+					Summary:  "List the required columns explicitly.",
+					Reason:   "A narrower projection makes the query contract explicit.",
+					Target:   &RelationRef{Schema: "public", Relation: "accounts"},
 				}},
 			},
 		},
@@ -166,7 +167,7 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal bare result: %v", err)
 	}
-	for _, forbidden := range []string{`"description_ref"`, `"summary_ref"`, `"reason_ref"`, `"explanation_ref"`, `"language"`, `"args":null`} {
+	for _, forbidden := range []string{`"description_ref"`, `"summary_ref"`, `"reason_ref"`, `"explanation_ref"`, `"language"`, `"priority"`, `"args":null`} {
 		if jsonContainsLiteral(payload, forbidden) {
 			t.Fatalf("omitempty contract emitted %s in %s", forbidden, payload)
 		}
@@ -178,7 +179,7 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 		Severity: SeverityWarning, Description: "描述",
 		DescriptionRef: &MessageRef{ID: "PGTestDescription", Args: map[string]any{"Column": "id", "Count": 3}, Default: "default description"},
 		Suggestions: []*Suggestion{{
-			Type: SuggestionIndex, Summary: "摘要", Reason: "原因",
+			Type: SuggestionIndex, Priority: 9, Summary: "摘要", Reason: "原因",
 			SummaryRef: &MessageRef{ID: "PGTestSummary"},
 			ReasonRef:  &MessageRef{ID: "PGTestReason"},
 			Action: &Action{
@@ -205,6 +206,9 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 		t.Fatalf("description ref=%#v", got)
 	}
 	suggestion := decoded.Issues[0].Suggestions[0]
+	if suggestion.Priority != 9 {
+		t.Fatalf("suggestion priority round trip=%d", suggestion.Priority)
+	}
 	if suggestion.SummaryRef == nil || suggestion.SummaryRef.ID != "PGTestSummary" || suggestion.ReasonRef == nil || suggestion.ReasonRef.ID != "PGTestReason" {
 		t.Fatalf("suggestion refs=%#v", suggestion)
 	}
@@ -220,15 +224,23 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMessageRefKeepsOldPayloadsValid(t *testing.T) {
-	// Persisted artifacts created before MessageRef existed must still decode.
-	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":"WARNING","description":"legacy"}]}`)
+func TestMessageRefAllowsPayloadsWithoutRefs(t *testing.T) {
+	// MessageRef is optional, but severity must use the canonical numeric contract.
+	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":2,"description":"legacy"}]}`)
 	var decoded AnalyzeResult
 	if err := json.Unmarshal(legacy, &decoded); err != nil {
 		t.Fatalf("legacy payload must decode: %v", err)
 	}
 	if len(decoded.Issues) != 1 || decoded.Issues[0].DescriptionRef != nil || decoded.Language != "" {
 		t.Fatalf("legacy payload decoded with refs=%#v language=%q", decoded.Issues, decoded.Language)
+	}
+}
+
+func TestSeverityRejectsLegacyStringPayload(t *testing.T) {
+	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":"WARNING","description":"legacy"}]}`)
+	var decoded AnalyzeResult
+	if err := json.Unmarshal(legacy, &decoded); err == nil {
+		t.Fatal("legacy string severity unexpectedly decoded")
 	}
 }
 

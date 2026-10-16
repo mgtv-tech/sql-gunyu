@@ -6,7 +6,7 @@ import (
 
 func assessmentSubRules(kind string) []string { return []string{"PG." + kind + ".REVIEW"} }
 
-func analyzeAssessment(ctx *AnalyzeContext, kind, category string) []*analysis.Issue {
+func analyzeAssessment(ctx *AnalyzeContext, kind, category string, severity analysis.Severity) []*analysis.Issue {
 	var issues []*analysis.Issue
 	messages := assessmentMessages[kind]
 	for _, fact := range ctx.Statement.StaticAuditFacts {
@@ -16,7 +16,7 @@ func analyzeAssessment(ctx *AnalyzeContext, kind, category string) []*analysis.I
 		// An unbound, unqualified column must not be attributed to the first table.
 		issue := describe(&analysis.Issue{
 			Rule: "PG." + kind, Source: analysis.IssueSourceAST, Category: category,
-			Type: kind, Severity: analysis.SeverityInfo, Clause: fact.Clause,
+			Type: kind, Severity: severity, Clause: fact.Clause,
 			Schema: fact.Column.Schema.Value, Table: fact.Column.Relation.Value,
 			Column: fact.Column.Column.Value, Location: analysisLocation(fact.Location),
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
@@ -37,7 +37,7 @@ func (groupByWithoutOrderRule) SubRules() []string {
 }
 func (groupByWithoutOrderRule) Requirements() Requirement { return RequiresAST }
 func (groupByWithoutOrderRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "GROUP_BY_WITHOUT_ORDER", "SORT_GROUP")
+	return analyzeAssessment(ctx, "GROUP_BY_WITHOUT_ORDER", "SORT_GROUP", analysis.SeverityNotice)
 }
 
 type unqualifiedWhereColumnRule struct{}
@@ -48,7 +48,7 @@ func (unqualifiedWhereColumnRule) SubRules() []string {
 }
 func (unqualifiedWhereColumnRule) Requirements() Requirement { return RequiresAST }
 func (unqualifiedWhereColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "UNQUALIFIED_WHERE_COLUMN", "MAINTAINABILITY")
+	return analyzeAssessment(ctx, "UNQUALIFIED_WHERE_COLUMN", "MAINTAINABILITY", analysis.SeverityNotice)
 }
 
 type unqualifiedProjectionColumnRule struct{}
@@ -59,7 +59,7 @@ func (unqualifiedProjectionColumnRule) SubRules() []string {
 }
 func (unqualifiedProjectionColumnRule) Requirements() Requirement { return RequiresAST }
 func (unqualifiedProjectionColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "UNQUALIFIED_PROJECTION_COLUMN", "MAINTAINABILITY")
+	return analyzeAssessment(ctx, "UNQUALIFIED_PROJECTION_COLUMN", "MAINTAINABILITY", analysis.SeverityNotice)
 }
 
 type negativePredicateRule struct{}
@@ -68,7 +68,7 @@ func (negativePredicateRule) Name() string              { return "PG.NEGATIVE_PR
 func (negativePredicateRule) SubRules() []string        { return assessmentSubRules("NEGATIVE_PREDICATE") }
 func (negativePredicateRule) Requirements() Requirement { return RequiresAST }
 func (negativePredicateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "NEGATIVE_PREDICATE", "PERFORMANCE")
+	return analyzeAssessment(ctx, "NEGATIVE_PREDICATE", "PERFORMANCE", analysis.SeverityWarning)
 }
 
 type recursiveCTEWithoutGuardRule struct{}
@@ -79,7 +79,7 @@ func (recursiveCTEWithoutGuardRule) SubRules() []string {
 }
 func (recursiveCTEWithoutGuardRule) Requirements() Requirement { return RequiresAST }
 func (recursiveCTEWithoutGuardRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "RECURSIVE_CTE_WITHOUT_GUARD", "CORRECTNESS")
+	return analyzeAssessment(ctx, "RECURSIVE_CTE_WITHOUT_GUARD", "CORRECTNESS", analysis.SeverityWarning)
 }
 
 type scalarSubqueryProjectionRule struct{}
@@ -90,7 +90,7 @@ func (scalarSubqueryProjectionRule) SubRules() []string {
 }
 func (scalarSubqueryProjectionRule) Requirements() Requirement { return RequiresAST }
 func (scalarSubqueryProjectionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "SCALAR_SUBQUERY_PROJECTION", "PERFORMANCE")
+	return analyzeAssessment(ctx, "SCALAR_SUBQUERY_PROJECTION", "PERFORMANCE", analysis.SeverityWarning)
 }
 
 type implicitCrossJoinRule struct{}
@@ -99,7 +99,7 @@ func (implicitCrossJoinRule) Name() string              { return "PG.IMPLICIT_CR
 func (implicitCrossJoinRule) SubRules() []string        { return assessmentSubRules("IMPLICIT_CROSS_JOIN") }
 func (implicitCrossJoinRule) Requirements() Requirement { return RequiresAST }
 func (implicitCrossJoinRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "IMPLICIT_CROSS_JOIN", "CORRECTNESS")
+	return analyzeAssessment(ctx, "IMPLICIT_CROSS_JOIN", "CORRECTNESS", analysis.SeverityError)
 }
 
 type subqueryToJoinCandidateRule struct{}
@@ -110,5 +110,5 @@ func (subqueryToJoinCandidateRule) SubRules() []string {
 }
 func (subqueryToJoinCandidateRule) Requirements() Requirement { return RequiresAST }
 func (subqueryToJoinCandidateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	return analyzeAssessment(ctx, "SUBQUERY_TO_JOIN_CANDIDATE", "PERFORMANCE")
+	return analyzeAssessment(ctx, "SUBQUERY_TO_JOIN_CANDIDATE", "PERFORMANCE", analysis.SeverityInfo)
 }

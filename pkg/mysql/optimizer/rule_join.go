@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -12,7 +13,7 @@ import (
 
 // JoinRule JOIN 规则
 // 通过 EXPLAIN 结果分析 JOIN 相关问题，并生成索引建议
-type JoinRule struct{ BaseRule }
+type JoinRule struct{}
 
 type joinAnalysisTarget struct {
 	table       *explain.VirtualTable
@@ -70,9 +71,6 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
 					sugs := simpleIndexSuggestion(ctx, issue.Table, issue)
-					for _, sug := range sugs {
-						sug.Priority = r.GetPriority(issue.Type, sug.Priority)
-					}
 					issue.Suggestions = append(issue.Suggestions, sugs...)
 				}
 			}
@@ -154,17 +152,18 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 		return nil
 	}
 	tableName := pt.GetRealNameO()
-	severity := SeverityWarning
-	if ta.AccessIsAll() && ta.RowsExaminedPerScan > 10000 {
-		severity = SeverityError
+	tableRows := int64(0)
+	if tableInfo := ctx.TableInfoOf(pt); tableInfo != nil {
+		tableRows = tableInfo.GetTableRows()
 	}
+	severity := joinFullScanSeverity(ctx, ta.RowsExaminedPerScan, tableRows)
 
 	return []*Issue{{
 		ID:          nextIssueID("EXP"),
 		Source:      SourceExplain,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinFullScan,
-		Severity:    r.GetSeverity(IssueJoinFullScan, severity),
+		Severity:    severity,
 		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
@@ -214,7 +213,7 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 			continue
 		}
 
-		if float64(driverRows) > float64(innerTotalRows)*ctx.Config.DriverTableRowRatio {
+		if float64(driverRows) > float64(innerTotalRows)*ctx.rulePolicy().DriverTableRowRatio {
 			driverName := driver.GetRealNameO()
 			innerName := inner.GetRealNameO()
 			ratio := fmt.Sprintf("%.1f", float64(driverRows)/float64(innerTotalRows))
@@ -223,7 +222,7 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 				Source:   SourceExplain,
 				Category: IssueCategoryJoin,
 				Type:     IssueBadDriverTable,
-				Severity: r.GetSeverity(IssueBadDriverTable, SeverityWarning),
+				Severity: analysis.SeverityWarning,
 				Clause:   "JOIN_ORDER",
 				Table:    driverName,
 				Message: ctx.Localize(OptBadDriverTableMessage, map[string]any{
@@ -259,7 +258,7 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 		Source:      SourceExplain,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinBufferUsed,
-		Severity:    r.GetSeverity(IssueJoinBufferUsed, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "JOIN",
 		Table:       tableName,
 		ExplainLine: idx,
@@ -401,7 +400,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 			Source:      SourceExplain,
 			Category:    IssueCategoryJoin,
 			Type:        IssueJoinNoIndex,
-			Severity:    r.GetSeverity(IssueJoinNoIndex, SeverityError),
+			Severity:    analysis.SeverityError,
 			Clause:      "JOIN_ON",
 			Table:       c.tableO,
 			Columns:     uncoverCols,
@@ -421,7 +420,7 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 
 		if !ta.AccessIsAll() || len(ta.Keys) > 0 {
 			// 没有索引，但是不是全表扫描，这种可能只是减少了join路径，优先级低
-			issue.Severity = r.GetSeverity(IssueJoinNoIndex, SeverityWarning)
+			issue.Severity = analysis.SeverityWarning
 		}
 
 		issues = append(issues, issue)
@@ -455,7 +454,7 @@ func (r *JoinRule) checkJoinIndexForCTERef(ctx *AnalyzeContext, pt *explain.Virt
 		Source:      SourceExplain,
 		Category:    IssueCategoryJoin,
 		Type:        IssueJoinCTEFullScan,
-		Severity:    r.GetSeverity(IssueJoinCTEFullScan, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "JOIN_ON",
 		Table:       cteName,
 		ExplainLine: idx,

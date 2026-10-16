@@ -11,24 +11,27 @@ import (
 )
 
 const (
-	defaultWindowPartitionMinimumRows int64 = 10000
-	defaultLateralOuterMinimumRows    int64 = 1000
-	defaultInsertSelectRowsMaximum    int64 = 1000
+	defaultLateralOuterMinimumRows int64 = 1000
+	defaultInsertSelectRowsMaximum int64 = 1000
 )
 
 // QueryDMLRules returns DQL/DML warning rules in stable factory order.
 func QueryDMLRules() []Rule {
+	return queryDMLRules(analysis.DefaultDiagnosticPolicy().Thresholds, DefaultRulePolicy())
+}
+
+func queryDMLRules(thresholds analysis.DiagnosticThresholds, policy RulePolicy) []Rule {
 	return []Rule{
 		windowOrderRequiredRule{},
 		windowFrameSurpriseRule{},
-		windowPartitionTooLargeRule{minimumRows: defaultWindowPartitionMinimumRows},
-		lateralHighFrequencyRule{minimumOuterRows: defaultLateralOuterMinimumRows},
+		windowPartitionTooLargeRule{minimumRows: thresholds.LargeSortRows},
+		lateralHighFrequencyRule{minimumOuterRows: policy.LateralOuterMinimumRows},
 		dataModifyingCTERule{},
 		reusedMaterializedCTERule{},
 		notMaterializedRecomputationRule{},
 		volatileFunctionFilterRule{},
 		ctidReferenceRule{},
-		insertSelectRowsExceedsRule{maximumRows: defaultInsertSelectRowsMaximum},
+		insertSelectRowsExceedsRule{maximumRows: policy.InsertSelectRowsMaximum},
 		updateKeyColumnRule{},
 	}
 }

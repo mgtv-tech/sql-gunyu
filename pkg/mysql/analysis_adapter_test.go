@@ -88,7 +88,7 @@ func toPublicIssue(issue *optimizer.Issue) *analysis.Issue {
 	converted := &analysis.Issue{
 		Rule: issue.Rule, Source: analysis.IssueSource(issue.Source),
 		Category: string(issue.Category), Type: string(issue.Type),
-		Severity: toPublicSeverity(issue.Severity), Clause: issue.Clause,
+		Severity: issue.Severity, Clause: issue.Clause,
 		Schema: issue.Database, Table: issue.Table, Description: issue.Message,
 	}
 	if len(issue.Columns) > 0 {
@@ -106,17 +106,6 @@ func toPublicIssue(issue *optimizer.Issue) *analysis.Issue {
 		}
 	}
 	return converted
-}
-
-func toPublicSeverity(severity optimizer.Severity) analysis.Severity {
-	switch {
-	case severity >= optimizer.SeverityCritical:
-		return analysis.SeverityCritical
-	case severity >= optimizer.SeverityWarning:
-		return analysis.SeverityWarning
-	default:
-		return analysis.SeverityInfo
-	}
 }
 
 func toPublicSuggestion(suggestion *optimizer.Suggestion, issue *optimizer.Issue) *analysis.Suggestion {
@@ -253,7 +242,7 @@ func TestToAnalysisResultKeepsSameTableAcrossDatabasesDistinct(t *testing.T) {
 		Issues: []*optimizer.Issue{
 			{
 				Rule: "MYSQL.SELECT_STAR", Source: optimizer.SourceAST, Type: optimizer.IssueSelectStar,
-				Severity: optimizer.SeverityWarning, Database: "db_a", Table: "users",
+				Severity: analysis.SeverityWarning, Database: "db_a", Table: "users",
 				Message: "select star on db_a.users",
 				Suggestions: []*optimizer.Suggestion{{
 					ID: "idx_db_a_users_id", Database: "db_a", Table: "users", Message: "index db_a.users",
@@ -263,7 +252,7 @@ func TestToAnalysisResultKeepsSameTableAcrossDatabasesDistinct(t *testing.T) {
 			},
 			{
 				Rule: "MYSQL.SELECT_STAR", Source: optimizer.SourceAST, Type: optimizer.IssueSelectStar,
-				Severity: optimizer.SeverityWarning, Database: "db_b", Table: "users",
+				Severity: analysis.SeverityWarning, Database: "db_b", Table: "users",
 				Message: "select star on db_b.users",
 				Suggestions: []*optimizer.Suggestion{{
 					ID: "idx_db_b_users_id", Database: "db_b", Table: "users", Message: "index db_b.users",

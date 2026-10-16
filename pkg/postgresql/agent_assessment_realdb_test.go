@@ -268,7 +268,7 @@ func TestAssessmentRulesOnRealPostgreSQL(t *testing.T) {
 			name:    "forbidden_function",
 			sql:     `SELECT now()`,
 			want:    "PG.FORBIDDEN_FUNCTION",
-			options: []Option{WithForbiddenFunctions("now")},
+			options: []Option{WithAgentConfig(testAgentConfigWithForbiddenFunctions("now"))},
 		},
 		{
 			name: "join_column_without_index",

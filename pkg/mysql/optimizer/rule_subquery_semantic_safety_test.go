@@ -51,10 +51,10 @@ func newSubquerySemanticSafetyContext(t *testing.T, sql string, nullable bool) *
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 	return &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"orders": {
 				Meta: &db.TableMeta{

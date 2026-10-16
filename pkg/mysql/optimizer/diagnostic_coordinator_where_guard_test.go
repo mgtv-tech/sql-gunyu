@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
@@ -36,7 +37,7 @@ func TestWhereCoordinationCoveringIndexDoesNotFabricateScan(t *testing.T) {
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	requireNoIssueType(t, after, IssueFullTableScan)
 	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "DATE(a)")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 }
 
@@ -67,7 +68,7 @@ func TestWhereCoordinationForcedIndexHintDoesNotUpgrade(t *testing.T) {
 	if len(facts) != 1 {
 		t.Fatalf("forced-index fact count = %d, want 1 (issues=%v)", len(facts), issueTypes(after))
 	}
-	if facts[0].Severity != SeverityNotice {
+	if facts[0].Severity != analysis.SeverityNotice {
 		t.Fatalf("forced index upgraded the writing fact: %+v", facts[0])
 	}
 	if facts[0].DetailRef != nil && facts[0].DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {
@@ -90,7 +91,7 @@ func TestWhereCoordinationSmallTableProducesNoScanSymptom(t *testing.T) {
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE DATE(a) = '2023-01-01'",
 		[]string{"a"}, map[string][]string{"idx_a": {"a"}}, "ALL")
 	for _, table := range ctx.AllPhyTables {
-		table.TableAccess.RowsExaminedPerScan = int64(DefaultOptimizeConfig().FullScanRowThreshold) - 1
+		table.TableAccess.RowsExaminedPerScan = analysis.DefaultDiagnosticPolicy().Thresholds.LargeScanRows - 1
 	}
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
@@ -124,7 +125,7 @@ func TestWhereCoordinationNonEmptyExplainKeyKeepsFactUnupgraded(t *testing.T) {
 	}
 	// The upgrade names the blocked index and the plan key that actually served
 	// the access stay distinct fields; the fact never claims the plan used idx_a.
-	requireSeverity(t, facts[0], SeverityWarning)
+	requireSeverity(t, facts[0], analysis.SeverityWarning)
 	requireDetailRef(t, facts[0], OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
 	if facts[0].CurrentKey == "idx_a" {
 		t.Fatalf("the blocked index was reported as the plan key: %+v", facts[0])
@@ -151,7 +152,7 @@ func TestWhereCoordinationMultiRelationUpgradeStaysOnItsRelation(t *testing.T) {
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "u", 1, "DATE(create_time)")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_create_time"})
 	// The fact absorbed its own relation's scan evidence, never the other side's
 	// larger scan.
@@ -217,7 +218,7 @@ func TestWhereCoordinationSameTableDifferentAliasesDoNotShareFacts(t *testing.T)
 	}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "u1", 1, "DATE(create_time)")
-	requireSeverity(t, fact, SeverityWarning)
+	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireBoundIdentity(t, fact)
 }
 
@@ -234,7 +235,7 @@ func TestWhereCoordinationDerivedTableUpgradeStaysInvariant(t *testing.T) {
 		if issue == nil || issue.Type != IssueWhereOpOnColumn {
 			continue
 		}
-		if issue.Severity == SeverityWarning {
+		if issue.Severity == analysis.SeverityWarning {
 			t.Fatalf("derived-table predicate produced a spurious cross-relation upgrade: %+v", issue)
 		}
 		if issue.DetailRef != nil && issue.DetailRef.ID == OptWhereBlockedExistingIndexDetail.ID {

@@ -76,6 +76,31 @@
     },
     "plan_changed": true,
     "recommendation_threshold_percent": 500,
+    "rejected_suggestions": [
+      {
+        "code": "BELOW_RECOMMENDATION_THRESHOLD",
+        "evidence": {
+          "columns": [
+            {
+              "cardinality": 10,
+              "column": "user_id",
+              "selectivity": 0.0001
+            }
+          ],
+          "table_rows": 100000
+        },
+        "reason": "The candidate improved modeled whole-query efficiency by 485.714%, below the 500% recommendation threshold, so it was not made actionable.",
+        "reason_ref": {
+          "args": {
+            "ImprovementPercent": "485.714",
+            "ThresholdPercent": "500"
+          },
+          "default": "The candidate improved modeled whole-query efficiency by {{.ImprovementPercent}}%, below the {{.ThresholdPercent}}% recommendation threshold, so it was not made actionable.",
+          "id": "OptWhatIfBelowRecommendationThresholdReason"
+        },
+        "suggestion_id": "SUG_USER"
+      }
+    ],
     "scope": "WHOLE_QUERY",
     "status": "EVALUATED_LOW_IMPROVEMENT",
     "used_suggested_indexes": [

@@ -15,29 +15,27 @@ const (
 	defaultPartitionCountMaximum = 64
 	defaultIdentityInt2Rows      = 20000
 	defaultIdentityInt4Rows      = 1500000000
-	defaultReplicaFullRows       = 10000
-	defaultDefaultPartitionRows  = 10000
 	defaultDefaultPartitionShare = 0.5
 	defaultIdentifierByteMaximum = 63
 )
 
-func catalogWarningRules() []Rule {
+func catalogWarningRules(thresholds analysis.DiagnosticThresholds, policy RulePolicy) []Rule {
 	return []Rule{
 		duplicateIndexRule{},
-		indexCountExceedsRule{maximum: defaultIndexCountMaximum},
-		indexKeyCountExceedsRule{maximumKeys: defaultIndexKeyMaximum, maximumInclude: defaultIndexIncludeMaximum},
+		indexCountExceedsRule{maximum: policy.IndexCountMaximum},
+		indexKeyCountExceedsRule{maximumKeys: policy.IndexKeyMaximum, maximumInclude: policy.IndexIncludeMaximum},
 		nullableUniqueSemanticsRule{},
-		replicaIdentityFullCostRule{minimumRows: defaultReplicaFullRows},
-		partitionCountExceedsRule{maximum: defaultPartitionCountMaximum},
-		defaultPartitionGrowthRule{minimumRows: defaultDefaultPartitionRows, minimumShare: defaultDefaultPartitionShare},
-		identityRangeTooSmallRule{int2Rows: defaultIdentityInt2Rows, int4Rows: defaultIdentityInt4Rows},
+		replicaIdentityFullCostRule{minimumRows: float64(thresholds.LargeTableRows)},
+		partitionCountExceedsRule{maximum: policy.PartitionCountMaximum},
+		defaultPartitionGrowthRule{minimumRows: float64(thresholds.LargeTableRows), minimumShare: policy.DefaultPartitionMinimumShare},
+		identityRangeTooSmallRule{int2Rows: policy.IdentityInt2Rows, int4Rows: policy.IdentityInt4Rows},
 	}
 }
 
-func identifierWarningRules() []Rule {
+func identifierWarningRules(policy RulePolicy) []Rule {
 	return []Rule{
 		quotedMixedCaseIdentifierRule{},
-		identifierTooLongRule{maximumBytes: defaultIdentifierByteMaximum},
+		identifierTooLongRule{maximumBytes: policy.IdentifierMaximumBytes},
 		timeWithTimeZoneRule{},
 		moneyTypeRule{},
 	}

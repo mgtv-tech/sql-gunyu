@@ -3,6 +3,7 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -30,7 +31,7 @@ type joinOnFact struct {
 	Column               string
 	Expression           string
 	Kind                 joinOnFactKind
-	InitialSeverity      Severity
+	InitialSeverity      analysis.Severity
 	ExistingIndexColumns []string
 	Bound                bool
 	// CandidateOnly marks facts produced from type/charset-mismatch Issues
@@ -282,8 +283,8 @@ func upgradeBlockedJoinOn(ctx *AnalyzeContext, issue *Issue, fact joinOnFact) bo
 	args := map[string]any{"Expression": expr, "Index": indexName}
 	detail, detailRef := localized(ctx, OptJoinBlockedExistingIndexDetail, args)
 	changed := false
-	if issue.Severity < SeverityWarning {
-		issue.Severity = SeverityWarning
+	if issue.Severity < analysis.SeverityWarning {
+		issue.Severity = analysis.SeverityWarning
 		changed = true
 	}
 	if issue.DetailRef == nil || issue.DetailRef.ID != OptJoinBlockedExistingIndexDetail.ID {

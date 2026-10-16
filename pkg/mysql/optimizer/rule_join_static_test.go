@@ -56,11 +56,12 @@ func newJoinStaticTestContext(t *testing.T, sql string, schema string, disabledR
 	}
 
 	return &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Schema:   schema,
-		Config: &OptimizeConfig{
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		Schema:             schema,
+		OptimizationConfig: DefaultOptimizationConfig(),
+		RulePolicy: &RulePolicy{
 			DisabledRules: disabledRules,
 		},
 	}
@@ -217,12 +218,12 @@ func newJoinStaticDBCheckContext(t *testing.T, sql string, tableInfos map[string
 	resolver.ResolveStmt(sel)
 
 	return &AnalyzeContext{
-		SQL:        sql,
-		Stmt:       stmt,
-		Language:   "en",
-		Schema:     joinStaticUniqueSchema(tableInfos),
-		TableInfos: keyedTableInfos(tableInfos),
-		Config:     DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               stmt,
+		Language:           "en",
+		Schema:             joinStaticUniqueSchema(tableInfos),
+		TableInfos:         keyedTableInfos(tableInfos),
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}, sel
 }
 

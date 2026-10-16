@@ -13,8 +13,12 @@ import (
 
 // QueryAccessRules returns the combined PostgreSQL query access diagnostics.
 func QueryAccessRules() []Rule {
+	return queryAccessRules(analysis.DefaultDiagnosticPolicy().Thresholds, DefaultRulePolicy())
+}
+
+func queryAccessRules(thresholds analysis.DiagnosticThresholds, policy RulePolicy) []Rule {
 	return []Rule{
-		filterColumnWithoutUsableIndexRule{minimumRows: 10000, maximumFraction: 0.1},
+		filterColumnWithoutUsableIndexRule{minimumRows: thresholds.LargeTableRows, maximumFraction: policy.FilterColumnMaximumFraction},
 		partitionKeyNotFilteredRule{},
 	}
 }

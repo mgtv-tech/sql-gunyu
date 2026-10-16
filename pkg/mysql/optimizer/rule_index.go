@@ -3,6 +3,7 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -10,7 +11,7 @@ import (
 )
 
 // TableIndexRule 动态索引规则
-type TableIndexRule struct{ BaseRule }
+type TableIndexRule struct{}
 
 func (r *TableIndexRule) Name() string { return "table_index" }
 func (r *TableIndexRule) SubRules() []string {
@@ -25,6 +26,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 	result := &RuleResult{Rule: r.Name()}
 	tables := ctx.AllPhyTables
+	thresholds := diagnosticThresholds(ctx)
 	for _, pt := range tables {
 		ta := pt.TableAccess
 		if ta == nil {
@@ -38,8 +40,9 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			continue
 		}
 
-		// 小表不做优化，但如果是全表扫描则提示
-		if tableInfo.GetTableRows() > 0 && tableInfo.GetTableRows() < ctx.Config.MinTableRows {
+		// 小表不做优化，但如果是全表扫描则提示。表规模由 Agent 级
+		// DiagnosticPolicy 统一定义，避免与其他动态定级路径使用不同阈值。
+		if tableInfo.GetTableRows() > 0 && tableInfo.GetTableRows() < thresholds.LargeTableRows {
 			// 如果是全表扫描才进行提示
 			if ta.AccessIsAll() || ta.NoPossibleIndex() {
 				issueID := nextIssueID("OPT")
@@ -48,7 +51,7 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 					Source:   SourceExplain,
 					Category: IssueCategoryIndex,
 					Type:     IssueFullTableScan,
-					Severity: SeverityNotice,
+					Severity: analysis.SeverityInfo,
 					Clause:   "PLAN",
 					Table:    tableNameO,
 					Message: ctx.Localize(OptSmallTableWarning, map[string]any{
@@ -103,14 +106,6 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		if len(covered) > 0 || (len(missing) == 0 && (pt.OrderFields.Len() > 0 || pt.GroupFields.Len() > 0)) {
 			// 已有索引覆盖，或没有缺失索引时，继续检查排序和分组。
 			result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes), pt)...)
-		}
-	}
-
-	// 应用 Severity/Priority 覆盖（内部 helper 函数无法直接访问 BaseRule）
-	for _, issue := range result.Issues {
-		issue.Severity = r.GetSeverity(issue.Type, issue.Severity)
-		for _, sug := range issue.Suggestions {
-			sug.Priority = r.GetPriority(issue.Type, sug.Priority)
 		}
 	}
 

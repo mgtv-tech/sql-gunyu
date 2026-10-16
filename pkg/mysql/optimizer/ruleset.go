@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
 type StatementClass string
@@ -15,15 +17,15 @@ const (
 )
 
 type RuleDescriptor struct {
-	Name             string           `json:"name"`
-	Parent           string           `json:"parent"`
-	Category         IssueCategory    `json:"category"`
-	Tags             []string         `json:"tags"`
-	StatementClasses []StatementClass `json:"statement_classes"`
-	DefaultSeverity  Severity         `json:"default_severity"`
-	Source           AnalysisSource   `json:"source"`
-	Requires         AnalyzerRequires `json:"requires"`
-	IssueTypes       []IssueType      `json:"issue_types"`
+	Name             string            `json:"name"`
+	Parent           string            `json:"parent"`
+	Category         IssueCategory     `json:"category"`
+	Tags             []string          `json:"tags"`
+	StatementClasses []StatementClass  `json:"statement_classes"`
+	DefaultSeverity  analysis.Severity `json:"default_severity"`
+	Source           AnalysisSource    `json:"source"`
+	Requires         AnalyzerRequires  `json:"requires"`
+	IssueTypes       []IssueType       `json:"issue_types"`
 }
 type RuleFilter struct {
 	Names            []string
@@ -31,8 +33,8 @@ type RuleFilter struct {
 	Categories       []IssueCategory
 	Tags             []string
 	StatementClasses []StatementClass
-	Severities       []Severity
-	MinSeverity      *Severity
+	Severities       []analysis.Severity
+	MinSeverity      *analysis.Severity
 	Sources          []AnalysisSource
 	Requires         AnalyzerRequires
 }
@@ -122,7 +124,7 @@ func DefaultRuleCatalog() []RuleDescriptor {
 			if p == "where_audit" || p == "join_static" || p == "table_index" || p == "join" {
 				classes = []StatementClass{StatementClassDQL, StatementClassDML}
 			}
-			out = append(out, RuleDescriptor{Name: p + "." + sub, Parent: p, Category: cat, Tags: tags, StatementClasses: classes, DefaultSeverity: SeverityWarning, Source: src, Requires: req})
+			out = append(out, RuleDescriptor{Name: p + "." + sub, Parent: p, Category: cat, Tags: tags, StatementClasses: classes, DefaultSeverity: analysis.SeverityWarning, Source: src, Requires: req})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -219,7 +221,7 @@ func hasSource(a []AnalysisSource, v AnalysisSource) bool {
 	return false
 }
 
-func hasSeverity(a []Severity, v Severity) bool {
+func hasSeverity(a []analysis.Severity, v analysis.Severity) bool {
 	for _, x := range a {
 		if x == v {
 			return true
@@ -314,7 +316,7 @@ func BuiltinRuleSet(name string) (*RuleSet, error) {
 		case "dql":
 			f.StatementClasses = []StatementClass{StatementClassDQL}
 		case "warning-plus":
-			s := SeverityWarning
+			s := analysis.SeverityWarning
 			f.MinSeverity = &s
 		}
 		return NewRuleSetFromFilter(name, f)

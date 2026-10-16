@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -17,10 +18,10 @@ func TestWhereAuditRuleCheckWhereIndex_UnknownTableIsConservative(t *testing.T) 
 	}
 
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta:       &db.TableMeta{Name: "users"},
@@ -36,6 +37,18 @@ func TestWhereAuditRuleCheckWhereIndex_UnknownTableIsConservative(t *testing.T) 
 	}
 }
 
+func TestWhereAuditNoWhereSeverityUsesConfiguredDiagnosticPolicy(t *testing.T) {
+	ctx := coordinationContext(t, "SELECT id FROM users", []string{"id"}, nil, "")
+	ctx.DiagnosticPolicy = analysis.DefaultDiagnosticPolicy()
+	ctx.DiagnosticPolicy.Thresholds.LargeTableRows = 20
+	ctx.TableInfos[tableKey("users")].Meta.Rows = 20
+
+	issues := (&WhereAuditRule{}).checkNoWhere(ctx)
+	if len(issues) != 1 || issues[0].Severity != analysis.SeverityError {
+		t.Fatalf("no-WHERE issues=%+v, want configured large boundary to produce Error", issues)
+	}
+}
+
 func TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabled(t *testing.T) {
 	sql := "SELECT * FROM users WHERE age = 1"
 	tidbStmt, err := parser.ParseOneStmt(sql)
@@ -43,17 +56,18 @@ func TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabl
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 
-	cfg := DefaultOptimizeConfig()
-	cfg.DisabledRules = map[string]bool{
+	rulePolicy := DefaultRulePolicy()
+	rulePolicy.DisabledRules = map[string]bool{
 		"where_audit.check_index_val_type": true,
 	}
 	ctx := &AnalyzeContext{
-		SQL:         sql,
-		Stmt:        parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language:    "en",
-		Config:      cfg,
-		VTable:      &explain.VirtualTable{},
-		ExplainJSON: &explain.ExplainResult{},
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		RulePolicy:         rulePolicy,
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             &explain.VirtualTable{},
+		ExplainJSON:        &explain.ExplainResult{},
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{
@@ -81,18 +95,19 @@ func TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled(t *test
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 
-	cfg := DefaultOptimizeConfig()
-	cfg.DisabledRules = map[string]bool{
+	rulePolicy := DefaultRulePolicy()
+	rulePolicy.DisabledRules = map[string]bool{
 		"table_index":                      true,
 		"where_audit.check_index_val_type": true,
 	}
 	ctx := &AnalyzeContext{
-		SQL:         sql,
-		Stmt:        parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language:    "en",
-		Config:      cfg,
-		VTable:      &explain.VirtualTable{},
-		ExplainJSON: &explain.ExplainResult{},
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		RulePolicy:         rulePolicy,
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             &explain.VirtualTable{},
+		ExplainJSON:        &explain.ExplainResult{},
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {
 				Meta: &db.TableMeta{
@@ -185,10 +200,10 @@ func TestWhereAuditRuleCheckCompareNullKeepsNullSafeForms(t *testing.T) {
 				t.Fatalf("parse SQL failed: %v", err)
 			}
 			ctx := &AnalyzeContext{
-				SQL:      test.sql,
-				Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-				Language: "en",
-				Config:   DefaultOptimizeConfig(),
+				SQL:                test.sql,
+				Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+				Language:           "en",
+				OptimizationConfig: DefaultOptimizationConfig(),
 			}
 			issues := (&WhereAuditRule{}).checkCompareNull(ctx, collectWhereExprs(ctx.Stmt))
 			if got := hasIssue(issues, IssueWhereCompareNull); got != test.wantIssue {
@@ -206,8 +221,8 @@ func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, i
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 
-	cfg := DefaultOptimizeConfig()
-	cfg.DisabledRules = map[string]bool{
+	rulePolicy := DefaultRulePolicy()
+	rulePolicy.DisabledRules = map[string]bool{
 		"where_audit.no_where":               true,
 		"where_audit.like_fuzzy_match":       true,
 		"where_audit.like_no_wildcard":       true,
@@ -219,7 +234,7 @@ func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, i
 		"where_audit.combine_index_leftmost": true,
 	}
 	if disableIndexInvalidOp {
-		cfg.DisabledRules["where_audit.index_invalid_op"] = true
+		rulePolicy.DisabledRules["where_audit.index_invalid_op"] = true
 	}
 
 	meta := &db.TableMeta{
@@ -246,11 +261,12 @@ func newWhereAuditOpAnalyzeContext(t *testing.T, sql string, columns []string, i
 	}
 
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Schema:   "test",
-		Config:   cfg,
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		Schema:             "test",
+		RulePolicy:         rulePolicy,
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"users": {Meta: meta},
 		}),
@@ -322,8 +338,8 @@ func TestWhereAuditRuleAnalyze_DNFAttachesConjunctFacts(t *testing.T) {
 func TestWhereAuditRuleAnalyze_ReportsEachNegationAndLeadingLike(t *testing.T) {
 	sql := "SELECT * FROM users WHERE name LIKE '%a%' AND status NOT IN (1, 2) AND city NOT LIKE 'x%'"
 	ctx := newWhereAuditOpAnalyzeContext(t, sql, []string{"name", "status", "city"}, nil, true)
-	ctx.Config.DisabledRules["where_audit.like_fuzzy_match"] = false
-	ctx.Config.DisabledRules["where_audit.index_invalid_not"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.like_fuzzy_match"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.index_invalid_not"] = false
 	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
 	if got := countIssueType(issues, IssueWhereLikeFuzzyMatch); got != 1 {
 		t.Fatalf("leading LIKE count = %d, want 1 (issues=%+v)", got, issues)
@@ -336,7 +352,7 @@ func TestWhereAuditRuleAnalyze_ReportsEachNegationAndLeadingLike(t *testing.T) {
 func TestWhereAuditRuleAnalyze_FunctionOnlyDoesNotReportMissingIndex(t *testing.T) {
 	sql := "SELECT * FROM users WHERE DATE(create_time) = '2023-01-01'"
 	ctx := newWhereAuditOpAnalyzeContext(t, sql, []string{"create_time"}, []string{"create_time"}, false)
-	ctx.Config.DisabledRules["where_audit.check_has_index"] = false
+	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
 	if got := countIssueType(issues, IssueWhereOpOnColumn); got != 1 {
 		t.Fatalf("expected function fact, got %+v", issues)
@@ -386,7 +402,7 @@ func TestClassifyConditionFactDoesNotTreatEqualityAsArithmetic(t *testing.T) {
 
 func TestWhereAuditRuleAnalyze_DNFReportsMissingIndexAndLeftmost(t *testing.T) {
 	missing := newWhereAuditOpAnalyzeContext(t, "SELECT * FROM users WHERE age = 1", []string{"age"}, nil, false)
-	missing.Config.DisabledRules["where_audit.check_has_index"] = false
+	missing.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	issues := (&WhereAuditRule{}).Analyze(missing).Issues
 	if got := countIssueType(issues, IssueWhereCheckHasIndex); got != 1 {
 		t.Fatalf("DNF missing index count = %d, want 1 (issues=%+v)", got, issues)
@@ -402,8 +418,8 @@ func TestWhereAuditRuleAnalyze_DNFReportsMissingIndexAndLeftmost(t *testing.T) {
 			{IndexName: "idx_name_city", ColumnName: "city", ColumnNameL: "city", SeqInIndex: 2},
 		},
 	})
-	leftmost.Config.DisabledRules["where_audit.combine_index_leftmost"] = false
-	leftmost.Config.DisabledRules["where_audit.check_has_index"] = true
+	leftmost.RulePolicy.DisabledRules["where_audit.combine_index_leftmost"] = false
+	leftmost.RulePolicy.DisabledRules["where_audit.check_has_index"] = true
 	issues = (&WhereAuditRule{}).Analyze(leftmost).Issues
 	if got := countIssueType(issues, IssueWhereCombineIndexLeft); got != 1 {
 		t.Fatalf("DNF leftmost count = %d, want 1 (issues=%+v)", got, issues)
@@ -476,8 +492,8 @@ func TestWhereAuditRuleAnalyze_CombineIndexLeftmostChecksEachORConjunct(t *testi
 		t.Run(test.name, func(t *testing.T) {
 			ctx := newWhereAuditOpAnalyzeContext(t, test.sql, test.columns, nil, false)
 			attachUsersCompositeIndex(t, ctx, "idx_name_city", []string{"name", "city"})
-			ctx.Config.DisabledRules["where_audit.combine_index_leftmost"] = false
-			ctx.Config.DisabledRules["where_audit.check_has_index"] = true
+			ctx.RulePolicy.DisabledRules["where_audit.combine_index_leftmost"] = false
+			ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = true
 			issues := (&WhereAuditRule{}).Analyze(ctx).Issues
 			got := countIssueType(issues, IssueWhereCombineIndexLeft)
 			if got != test.wantCount {
@@ -532,10 +548,10 @@ func TestWhereAuditRuleAnalyze_WithoutVirtualTableSkipsPredicateShapeRules(t *te
 		t.Fatalf("parse SQL failed: %v", err)
 	}
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}
 	issues := (&WhereAuditRule{}).Analyze(ctx).Issues
 	if got := countIssueType(issues, IssueWhereOpOnColumn) + countIssueType(issues, IssueWhereLikeFuzzyMatch) + countIssueType(issues, IssueWhereIndexInvalidNot); got != 0 {

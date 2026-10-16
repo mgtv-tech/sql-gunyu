@@ -740,6 +740,23 @@ var (
 // ==================== Index Optimization Scenario Messages ====================
 
 var (
+	OptWhatIfBelowRecommendationThresholdReason = &i18n.Message{
+		ID:    "OptWhatIfBelowRecommendationThresholdReason",
+		Other: "The candidate improved modeled whole-query efficiency by {{.ImprovementPercent}}%, below the {{.ThresholdPercent}}% recommendation threshold, so it was not made actionable.",
+	}
+	OptWhatIfCandidateIndexNotUsedReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateIndexNotUsedReason",
+		Other: "The candidate index was not used by a retained Logical IR plan under the current metadata, statistics, and model coverage, so it was not selected.",
+	}
+	OptWhatIfLowCardinalityCandidateIndexNotUsedReason = &i18n.Message{
+		ID:    "OptWhatIfLowCardinalityCandidateIndexNotUsedReason",
+		Other: "The candidate index was not used by the retained Logical IR plan. Current statistics show low cardinality for {{.Column}} ({{.Cardinality}} distinct value(s) across {{.Rows}} rows, {{.SelectivityPercent}}% distinctness), so the model retained the baseline access path.",
+	}
+	OptWhatIfBaselineCostNotImprovedReason = &i18n.Message{
+		ID:    "OptWhatIfBaselineCostNotImprovedReason",
+		Other: "The candidate index was used by an evaluated Logical IR plan, but its modeled whole-query cost did not improve on the baseline cost, so it was not selected.",
+	}
+
 	OptMissingIndexMessage = &i18n.Message{
 		ID:    "OptMissingIndexMessage",
 		Other: "WHERE conditions on table {{.Table}} lack index coverage, recommend creating index",

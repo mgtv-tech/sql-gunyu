@@ -3,13 +3,14 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
 // DMLRule DML 语句审计规则
 // 检查 INSERT/UPDATE 是否显式设置自增列、SELECT FOR UPDATE 锁等
-type DMLRule struct{ BaseRule }
+type DMLRule struct{}
 
 func (r *DMLRule) Name() string { return "dml" }
 func (r *DMLRule) SubRules() []string {
@@ -60,7 +61,7 @@ func (r *DMLRule) checkInsertRequireColumns(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategoryDML,
 		Type:        IssueInsertRequireCols,
-		Severity:    r.GetSeverity(IssueInsertRequireCols, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "INSERT",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -156,7 +157,7 @@ func (r *DMLRule) checkInsertAutoIncrement(ctx *AnalyzeContext) []*Issue {
 			Source:      SourceAST,
 			Category:    IssueCategoryDML,
 			Type:        IssueInsertAutoIncrement,
-			Severity:    r.GetSeverity(IssueInsertAutoIncrement, SeverityWarning),
+			Severity:    analysis.SeverityWarning,
 			Clause:      clause,
 			Database:    key.Database,
 			Table:       tableName,
@@ -192,7 +193,7 @@ func (r *DMLRule) checkLockUpdate(ctx *AnalyzeContext) []*Issue {
 			Source:      SourceAST,
 			Category:    IssueCategoryDML,
 			Type:        IssueLockUpdate,
-			Severity:    r.GetSeverity(IssueLockUpdate, SeverityWarning),
+			Severity:    analysis.SeverityWarning,
 			Clause:      "LOCK",
 			Table:       tableName,
 			ExplainLine: -1,
@@ -240,7 +241,7 @@ func (r *DMLRule) checkUpdateDeleteNoWhere(ctx *AnalyzeContext) []*Issue {
 		Source:      SourceAST,
 		Category:    IssueCategoryDML,
 		Type:        IssueUpdateDeleteNoWhere,
-		Severity:    r.GetSeverity(IssueUpdateDeleteNoWhere, SeverityError),
+		Severity:    analysis.SeverityCritical,
 		Clause:      "WHERE",
 		Table:       tableName,
 		ExplainLine: -1,

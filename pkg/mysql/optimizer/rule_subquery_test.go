@@ -3,8 +3,43 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 )
+
+func TestSubqueryRuleToJoinCandidateSeverity(t *testing.T) {
+	ctx := &AnalyzeContext{
+		SQL:      "SELECT id FROM users WHERE role_id IN (SELECT id FROM roles WHERE active = 1)",
+		Stmt:     parseOptimizerTestStatement(t, "SELECT id FROM users WHERE role_id IN (SELECT id FROM roles WHERE active = 1)"),
+		Language: "en",
+	}
+
+	issues := (&SubqueryRule{}).checkSubqueryToJoin(ctx)
+	issue := findIssueInSlice(issues, IssueSubqueryToJoin)
+	if issue == nil {
+		t.Fatalf("expected issue type %s", IssueSubqueryToJoin)
+	}
+	if issue.Severity != analysis.SeverityInfo {
+		t.Fatalf("severity = %v, want %v", issue.Severity, analysis.SeverityInfo)
+	}
+}
+
+func TestSubqueryRuleToJoinCandidateSkipsUnsafeOrNonSubqueryForms(t *testing.T) {
+	tests := []string{
+		"SELECT id FROM users WHERE role_id NOT IN (SELECT id FROM roles)",
+		"SELECT id FROM users WHERE role_id IN (1, 2, 3)",
+	}
+
+	for _, sqlText := range tests {
+		t.Run(sqlText, func(t *testing.T) {
+			ctx := &AnalyzeContext{SQL: sqlText, Stmt: parseOptimizerTestStatement(t, sqlText), Language: "en"}
+			issues := (&SubqueryRule{}).checkSubqueryToJoin(ctx)
+			if hasIssue(issues, IssueSubqueryToJoin) {
+				t.Fatalf("did not expect issue type %s", IssueSubqueryToJoin)
+			}
+		})
+	}
+}
 
 func TestExplainPrimaryTableName(t *testing.T) {
 	tests := []struct {

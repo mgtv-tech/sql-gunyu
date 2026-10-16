@@ -8,7 +8,7 @@ import (
 )
 
 func TestForbiddenFunctionsConfigUsesPostgreSQLNameNormalization(t *testing.T) {
-	agent, err := NewAnalysisAgent(context.Background(), "", WithForbiddenFunctions("Pg_Catalog.LoWeR", `"App"."Mixed.Name"`))
+	agent, err := NewAnalysisAgent(context.Background(), "", WithAgentConfig(testAgentConfigWithForbiddenFunctions("Pg_Catalog.LoWeR", `"App"."Mixed.Name"`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestForbiddenFunctionsPreserveIdentifierBoundaries(t *testing.T) {
 		{`"App"."Mixed.Name"`, `SELECT "App"."Mixed.Name"(), "App.Mixed"."Name"()`},
 	} {
 		t.Run(tc.blocked, func(t *testing.T) {
-			agent, err := NewAnalysisAgent(context.Background(), "", WithForbiddenFunctions(tc.blocked))
+			agent, err := NewAnalysisAgent(context.Background(), "", WithAgentConfig(testAgentConfigWithForbiddenFunctions(tc.blocked)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ func TestForbiddenFunctionsPreserveIdentifierBoundaries(t *testing.T) {
 func TestForbiddenFunctionsConfigRejectsInvalidNames(t *testing.T) {
 	for _, name := range []string{"", "lower(); SELECT pg_sleep", "a + b"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewAnalysisAgent(context.Background(), "", WithForbiddenFunctions(name)); err == nil {
+			if _, err := NewAnalysisAgent(context.Background(), "", WithAgentConfig(testAgentConfigWithForbiddenFunctions(name))); err == nil {
 				t.Fatal("expected invalid forbidden function name")
 			}
 		})

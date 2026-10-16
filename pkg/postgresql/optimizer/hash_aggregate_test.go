@@ -17,13 +17,13 @@ func TestHashAggregateStrategyWidthSpill(t *testing.T) {
 		severity              analysis.Severity
 	}{
 		{"input boundary", "Hashed", "", 10000, 10, 8, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},
-		{"below boundary", "Hashed", "", 9999, 10, 8, "", ""},
+		{"below boundary", "Hashed", "", 9999, 10, 8, "", analysis.SeverityInfo},
 		{"wide payload boundary", "Hashed", "", 8192, 8192, 8192, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},
-		{"wide below boundary", "Hashed", "", 8192, 8192, 8191, "", ""},
+		{"wide below boundary", "Hashed", "", 8192, 8192, 8191, "", analysis.SeverityInfo},
 		{"mixed grouping sets", "Mixed", "", 10000, 10, 8, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},
-		{"sorted legacy", "Sorted", "", 10000, 10, 8, "PG.LARGE_AGGREGATION", analysis.SeverityWarning},
+		{"sorted legacy", "Sorted", "", 10000, 10, 8, "PG.LARGE_AGGREGATION", analysis.SeverityError},
 		{"small proven spill", "Hashed", `,"Actual Loops":1,"Disk Usage":1`, 1, 1, 8, "PG.HASH_BATCH_SPILL", analysis.SeverityWarning},
-		{"large batch spill dedup", "Hashed", `,"Actual Loops":1,"HashAgg Batches":2`, 10000, 100, 8, "PG.HASH_BATCH_SPILL", analysis.SeverityWarning},
+		{"large batch spill dedup", "Hashed", `,"Actual Loops":1,"HashAgg Batches":2`, 10000, 100, 8, "PG.HASH_BATCH_SPILL", analysis.SeverityError},
 		{"unexecuted spill ignored", "Hashed", `,"Actual Loops":0,"Disk Usage":1`, 10000, 100, 8, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},
 		{"inclusive temp not proof", "Hashed", `,"Actual Loops":1,"Temp Written Blocks":1000`, 10000, 100, 8, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},
 		{"malformed optional spill", "Hashed", `,"Actual Loops":1,"Disk Usage":"100"`, 10000, 100, 8, "PG.LARGE_AGGREGATION", analysis.SeverityInfo},

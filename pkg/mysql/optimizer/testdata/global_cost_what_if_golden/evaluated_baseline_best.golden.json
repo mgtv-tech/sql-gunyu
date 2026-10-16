@@ -69,6 +69,33 @@
       "name": "SQL_GUNYU_INTERNAL",
       "unit": "INTERNAL_COST_UNIT"
     },
+    "rejected_suggestions": [
+      {
+        "code": "LOW_CARDINALITY_CANDIDATE_INDEX_NOT_USED",
+        "evidence": {
+          "columns": [
+            {
+              "cardinality": 1,
+              "column": "status",
+              "selectivity": 0.00001
+            }
+          ],
+          "table_rows": 100000
+        },
+        "reason": "The candidate index was not used by the retained Logical IR plan. Current statistics show low cardinality for status (1 distinct value(s) across 100000 rows, 0.001% distinctness), so the model retained the baseline access path.",
+        "reason_ref": {
+          "args": {
+            "Cardinality": 1,
+            "Column": "status",
+            "Rows": 100000,
+            "SelectivityPercent": "0.001"
+          },
+          "default": "The candidate index was not used by the retained Logical IR plan. Current statistics show low cardinality for {{.Column}} ({{.Cardinality}} distinct value(s) across {{.Rows}} rows, {{.SelectivityPercent}}% distinctness), so the model retained the baseline access path.",
+          "id": "OptWhatIfLowCardinalityCandidateIndexNotUsedReason"
+        },
+        "suggestion_id": "SUG_STATUS"
+      }
+    ],
     "scope": "WHOLE_QUERY",
     "status": "EVALUATED_BASELINE_BEST",
     "warnings": [

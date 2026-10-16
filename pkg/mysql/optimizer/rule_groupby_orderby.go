@@ -3,6 +3,7 @@ package optimizer
 import (
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -10,7 +11,7 @@ import (
 
 // GroupByOrderByRule GROUP BY / ORDER BY 写法规则
 // 通过 AST 分析 GROUP BY 和 ORDER BY 子句的写法问题
-type GroupByOrderByRule struct{ BaseRule }
+type GroupByOrderByRule struct{}
 
 func (r *GroupByOrderByRule) Name() string { return "groupby_orderby" }
 func (r *GroupByOrderByRule) SubRules() []string {
@@ -89,7 +90,7 @@ func (r *GroupByOrderByRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 // checkGroupByTooManyItems GROUP BY 列数过多
 func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
-	maxColsNotice := ctx.Config.MaxGroupByColumnsNotice
+	maxColsNotice := ctx.rulePolicy().MaxGroupByColumnsNotice
 	if maxColsNotice <= 0 {
 		maxColsNotice = 3
 	}
@@ -97,16 +98,16 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		return nil
 	}
 
-	maxColsWarning := ctx.Config.MaxGroupByColumnsWarning
+	maxColsWarning := ctx.rulePolicy().MaxGroupByColumnsWarning
 	if maxColsWarning <= 0 {
 		maxColsWarning = 5
 	}
 
 	maxCols := maxColsNotice
-	severity := SeverityNotice
+	severity := analysis.SeverityNotice
 	if len(sel.GroupBy.Items) >= maxColsWarning {
 		maxCols = maxColsWarning
-		severity = SeverityWarning
+		severity = analysis.SeverityWarning
 	}
 	tableName := extractFirstTableName(sel)
 	return []*Issue{{
@@ -114,7 +115,7 @@ func (r *GroupByOrderByRule) checkGroupByTooManyItems(ctx *AnalyzeContext, sel *
 		Source:      SourceAST,
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByTooManyItems,
-		Severity:    r.GetSeverity(IssueGroupByTooManyItems, severity),
+		Severity:    severity,
 		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -174,7 +175,7 @@ func (r *GroupByOrderByRule) checkGroupByDiffTable(ctx *AnalyzeContext, sel *par
 		Source:      SourceAST,
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByDiffTable,
-		Severity:    r.GetSeverity(IssueGroupByDiffTable, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "GROUP_BY",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -197,7 +198,7 @@ func (r *GroupByOrderByRule) checkGroupByConstOrOrdinal(ctx *AnalyzeContext, sel
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueGroupByConstOrOrdinal,
-				Severity:    r.GetSeverity(IssueGroupByConstOrOrdinal, SeverityWarning),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "GROUP_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
@@ -222,7 +223,7 @@ func (r *GroupByOrderByRule) checkGroupByNoOrderBy(ctx *AnalyzeContext, sel *par
 		Source:      SourceAST,
 		Category:    IssueCategorySortGrp,
 		Type:        IssueGroupByNoOrderBy,
-		Severity:    r.GetSeverity(IssueGroupByNoOrderBy, SeverityNotice),
+		Severity:    analysis.SeverityNotice,
 		Clause:      "GROUP_BY",
 		Table:       extractFirstTableName(sel),
 		ExplainLine: -1,
@@ -241,7 +242,7 @@ func (r *GroupByOrderByRule) checkGroupByNondeterministic(ctx *AnalyzeContext, s
 
 // checkOrderByTooManyItems ORDER BY 列数过多
 func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
-	maxColsNotice := ctx.Config.MaxOrderByColumnsNotice
+	maxColsNotice := ctx.rulePolicy().MaxOrderByColumnsNotice
 	if maxColsNotice <= 0 {
 		maxColsNotice = 3
 	}
@@ -249,15 +250,15 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		return nil
 	}
 
-	maxColsWarning := ctx.Config.MaxOrderByColumnsWarning
+	maxColsWarning := ctx.rulePolicy().MaxOrderByColumnsWarning
 	if maxColsWarning <= 0 {
 		maxColsWarning = 5
 	}
 
-	severity := SeverityNotice
+	severity := analysis.SeverityNotice
 	maxCols := maxColsNotice
 	if len(sel.OrderBy.Items) >= maxColsWarning {
-		severity = SeverityWarning
+		severity = analysis.SeverityWarning
 		maxCols = maxColsWarning
 	}
 	tableName := extractFirstTableName(sel)
@@ -266,7 +267,7 @@ func (r *GroupByOrderByRule) checkOrderByTooManyItems(ctx *AnalyzeContext, sel *
 		Source:      SourceAST,
 		Category:    IssueCategorySortGrp,
 		Type:        IssueOrderByTooManyItems,
-		Severity:    r.GetSeverity(IssueOrderByTooManyItems, severity),
+		Severity:    severity,
 		Clause:      "ORDER_BY",
 		Table:       tableName,
 		ExplainLine: -1,
@@ -318,7 +319,7 @@ func (r *GroupByOrderByRule) newOrderingOpIssue(ctx *AnalyzeContext, sel *parser
 		Source:       SourceAST,
 		Category:     IssueCategorySortGrp,
 		Type:         issueType,
-		Severity:     r.GetSeverity(issueType, SeverityWarning),
+		Severity:     analysis.SeverityWarning,
 		Clause:       clause,
 		Table:        fallbackTable,
 		ExplainLine:  -1,
@@ -372,7 +373,7 @@ func (r *GroupByOrderByRule) checkOrderByConstItem(ctx *AnalyzeContext, sel *par
 			Source:      SourceAST,
 			Category:    IssueCategorySortGrp,
 			Type:        IssueOrderByConstItem,
-			Severity:    r.GetSeverity(IssueOrderByConstItem, SeverityWarning),
+			Severity:    analysis.SeverityNotice,
 			Clause:      "ORDER_BY",
 			Table:       tableName,
 			ExplainLine: -1,
@@ -409,7 +410,7 @@ func (r *GroupByOrderByRule) checkOrderByNotColumn(ctx *AnalyzeContext, sel *par
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByNotColumn,
-				Severity:    r.GetSeverity(IssueOrderByNotColumn, SeverityNotice),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "ORDER_BY",
 				Table:       tableName,
 				ExplainLine: -1,
@@ -451,7 +452,7 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByMixedAscDesc,
-				Severity:    r.GetSeverity(IssueOrderByMixedAscDesc, SeverityWarning),
+				Severity:    analysis.SeverityNotice,
 				Clause:      "ORDER_BY",
 				Table:       extractFirstTableName(sel),
 				ExplainLine: -1,
@@ -468,7 +469,7 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 
 // checkOrderByColumnLength ORDER BY 列字符长度过大（需要表信息）
 func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *parser.SelectStmt) []*Issue {
-	maxLen := ctx.Config.OrderByMaxColumnLength
+	maxLen := ctx.rulePolicy().OrderByMaxColumnLength
 	if maxLen <= 0 {
 		maxLen = 255
 	}
@@ -539,7 +540,7 @@ func (r *GroupByOrderByRule) checkOrderByColumnLength(ctx *AnalyzeContext, sel *
 				Source:      SourceAST,
 				Category:    IssueCategorySortGrp,
 				Type:        IssueOrderByColumnLength,
-				Severity:    r.GetSeverity(IssueOrderByColumnLength, SeverityWarning),
+				Severity:    analysis.SeverityWarning,
 				Clause:      "ORDER_BY",
 				Table:       tableName,
 				Columns:     []string{col.GetColumnNameO()},

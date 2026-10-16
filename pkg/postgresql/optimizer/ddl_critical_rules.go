@@ -2,7 +2,6 @@ package optimizer
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
@@ -17,9 +16,18 @@ import (
 // AST-proven intent is still reported while catalog-dependent detail is marked
 // unknown. The function never renders an action.
 func AnalyzeCriticalDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
+	return AnalyzeCriticalDDLWithPolicies(statement, catalog, language, messages, DefaultRulePolicy(), analysis.DefaultDiagnosticPolicy())
+}
+
+// AnalyzeCriticalDDLWithPolicies reviews one DDL statement using immutable rule
+// and diagnostic policy snapshots.
+func AnalyzeCriticalDDLWithPolicies(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog, rulePolicy RulePolicy, diagnosticPolicy analysis.DiagnosticPolicy) []*analysis.Issue {
 	if statement == nil {
 		return nil
 	}
+	rules := resolvedRulePolicy(rulePolicy)
+	policy := resolvedDiagnosticPolicy(diagnosticPolicy)
+	thresholds := policy.Thresholds
 	var issues []*analysis.Issue
 	switch statement.Kind {
 	case parser.DDLTruncate:
@@ -39,15 +47,17 @@ func AnalyzeCriticalDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog
 	default:
 		issues = append(issues, analyzeGovernanceDDL(statement, catalog, language, messages)...)
 	}
-	issues = append(issues, analyzeWarningDDL(statement, catalog, language, messages)...)
-	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
+	issues = append(issues, analyzeWarningDDL(statement, catalog, language, messages, thresholds)...)
 	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
 		issue.Suggestions = []*analysis.Suggestion{localizedSuggestion(
 			issue.Rule+".REVIEW", analysis.SuggestionConfiguration, messages, language,
 			criticalDDLReviewSummaryMessage, nil, criticalDDLReviewReasonMessage, nil,
 		)}
 	}
-	return issues
+	return finalizeIssues(issues, rules, policy.Severity)
 }
 
 func analyzeTruncateDDL(statement *parser.DDLStatement, catalog *pgdb.DDLCatalog, language string, messages *sqli18n.Catalog) []*analysis.Issue {
@@ -337,7 +347,37 @@ func ddlIssue(rule string, source analysis.IssueSource, clause, schema, table, c
 	messages *sqli18n.Catalog, language string, description *goi18n.Message, data map[string]any) *analysis.Issue {
 	return describe(&analysis.Issue{
 		Rule: rule, Source: source, Category: "SAFETY", Type: strings.TrimPrefix(rule, "PG."),
-		Severity: analysis.SeverityCritical, Clause: clause, Schema: schema, Table: table, Column: column,
+		Severity: defaultDDLSeverity(rule), Clause: clause, Schema: schema, Table: table, Column: column,
 		Location: analysisLocation(location),
 	}, messages, language, description, data)
+}
+
+func defaultDDLSeverity(rule string) analysis.Severity {
+	switch rule {
+	case "PG.RENAME_COLUMN",
+		"PG.RENAME_TABLE",
+		"PG.TABLE_WITHOUT_PRIMARY_KEY",
+		"PG.PRIMARY_KEY_TOO_WIDE",
+		"PG.INDEX_KEY_COUNT_EXCEEDS",
+		"PG.REFRESH_MATVIEW_BLOCKING",
+		"PG.DOMAIN_CONSTRAINT_BLOCKING",
+		"PG.ADD_VOLATILE_DEFAULT_REWRITE",
+		"PG.ADD_GENERATED_STORED_REWRITE",
+		"PG.CONSTRAINT_MISSING_NOT_VALID",
+		"PG.DETACH_PARTITION_NOT_CONCURRENTLY",
+		"PG.ATTACH_PARTITION_WITHOUT_BOUND_CHECK",
+		"PG.RLS_OWNER_BYPASS",
+		"PG.FOREIGN_KEY_ACTION_RISK",
+		"PG.FOREIGN_KEY_WITHOUT_CHILD_INDEX",
+		"PG.GRANT_TO_PUBLIC",
+		"PG.PUBLIC_EXECUTE_SECURITY_DEFINER",
+		"PG.TIME_WITH_TIME_ZONE",
+		"PG.MONEY_TYPE",
+		"PG.TRANSACTION_NESTING",
+		"PG.MIGRATION_TIMEOUT_MISSING",
+		"PG.VALIDATE_CONSTRAINT_REQUIRED":
+		return analysis.SeverityWarning
+	default:
+		return analysis.SeverityCritical
+	}
 }

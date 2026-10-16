@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -334,15 +335,15 @@ func (r *WhereAuditRule) newWhereConditionIssue(ctx *AnalyzeContext, cond dnfCon
 		// Start at Notice like the other A-class facts; the coordinator raises it
 		// to Warning only once metadata and EXPLAIN show the blocked index
 		// (design 5.1 / 7.2).
-		issue.Severity = r.GetSeverity(IssueWhereLikeFuzzyMatch, SeverityNotice)
+		issue.Severity = analysis.SeverityNotice
 		issue.Message, issue.MessageRef = localized(ctx, OptWhereLikeFuzzyMatchMessage, nil)
 		issue.Detail, issue.DetailRef = localized(ctx, OptWhereLikeFuzzyMatchDetail, nil)
 	case IssueWhereIndexInvalidNot:
-		issue.Severity = r.GetSeverity(IssueWhereIndexInvalidNot, SeverityNotice)
+		issue.Severity = analysis.SeverityNotice
 		issue.Message, issue.MessageRef = localized(ctx, OptWhereIndexInvalidNotMessage, nil)
 		issue.Detail, issue.DetailRef = localized(ctx, OptWhereIndexInvalidNotDetail, nil)
 	default:
-		issue.Severity = r.GetSeverity(IssueWhereOpOnColumn, SeverityNotice)
+		issue.Severity = analysis.SeverityNotice
 		issue.Message, issue.MessageRef = localized(ctx, OptWhereOpOnColumnMessage, args)
 		issue.Detail, issue.DetailRef = localized(ctx, OptWhereOpOnColumnDetail, args)
 	}
@@ -367,7 +368,7 @@ func newWhereConditionFact(cond dnfCondition, issue *Issue) conditionFact {
 		Expression:      expressionText(cond.Expr),
 		Kind:            cond.Kind,
 		Column:          cond.Column,
-		InitialSeverity: SeverityNotice,
+		InitialSeverity: analysis.SeverityNotice,
 		DNFOverflow:     vt != nil && vt.WhereDNF != nil && vt.WhereDNF.Overflow,
 		Bound:           relationBindingComplete(vt),
 	}
@@ -482,7 +483,7 @@ func (r *WhereAuditRule) hasIndexIssueFromDNF(ctx *AnalyzeContext, vt *explain.V
 		Columns:     unique,
 		Category:    IssueCategoryIndex,
 		Type:        IssueWhereCheckHasIndex,
-		Severity:    r.GetSeverity(IssueWhereCheckHasIndex, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		ExplainLine: -1,
 		Message:     ctx.Localize(OptWhereCheckHasIndexMessage, args),
 		MessageRef:  NewMessageRef(OptWhereCheckHasIndexMessage, args),
@@ -612,7 +613,7 @@ func (r *WhereAuditRule) combineIndexLeftmostIssue(ctx *AnalyzeContext, vt *expl
 		Source:      SourceAST,
 		Category:    IssueCategoryIndex,
 		Type:        IssueWhereCombineIndexLeft,
-		Severity:    r.GetSeverity(IssueWhereCombineIndexLeft, SeverityWarning),
+		Severity:    analysis.SeverityWarning,
 		Clause:      "WHERE",
 		ExplainLine: -1,
 		Message:     ctx.Localize(message, nil),

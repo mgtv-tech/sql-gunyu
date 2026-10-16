@@ -23,9 +23,9 @@ func TestSanitizeIndexColumns(t *testing.T) {
 
 func TestSimpleIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}
 	issue := &Issue{
 		ID:      "EXP001",
@@ -92,10 +92,10 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 	}
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language:   "en",
-			Schema:     testRelationDatabase(),
-			Config:     DefaultOptimizeConfig(),
-			TableInfos: keyedTableInfos(map[string]*db.TableInfo{"logs": tableInfo}),
+			Language:           "en",
+			Schema:             testRelationDatabase(),
+			OptimizationConfig: DefaultOptimizationConfig(),
+			TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"logs": tableInfo}),
 		},
 	}
 	candidate := &candidateIndex{
@@ -128,8 +128,8 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 func TestBuildIndexSuggestion_RejectsUnknownPhysicalColumn(t *testing.T) {
 	ctx := &AdvisorContext{
 		AnalyzeContext: &AnalyzeContext{
-			Language: "en",
-			Config:   DefaultOptimizeConfig(),
+			Language:           "en",
+			OptimizationConfig: DefaultOptimizationConfig(),
 		},
 	}
 	tableInfo := mockIndexCandidateTableInfo("order_items", 100000, map[string]int64{
@@ -173,8 +173,8 @@ func TestCandidateIndexesForConjunct_EnumeratesRangeLeadingAlternatives(t *testi
 			}
 
 			ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
-				Language: "en",
-				Config:   DefaultOptimizeConfig(),
+				Language:           "en",
+				OptimizationConfig: DefaultOptimizationConfig(),
 			}}
 			candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, []*explain.Conjunct{conjunct}, nil)
 			if len(warnings) != 0 {
@@ -225,13 +225,13 @@ func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
 		"price": 35415,
 	})
 	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
-		SQL:        sql,
-		Stmt:       stmt,
-		Schema:     testRelationDatabase(),
-		VTable:     pt,
-		TableInfos: keyedTableInfos(map[string]*db.TableInfo{"order_items": tableInfo}),
-		Language:   "en",
-		Config:     DefaultOptimizeConfig(),
+		SQL:                sql,
+		Stmt:               stmt,
+		Schema:             testRelationDatabase(),
+		VTable:             pt,
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"order_items": tableInfo}),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}}
 	issues := handleMissingIndexByNew(ctx, pt, tableInfo, pt.WhereDNF.Conjuncts, nil)
 	if len(issues) != 1 {
@@ -311,9 +311,9 @@ func TestJoinRuleCheckJoinIndex_DedupIssueColumns(t *testing.T) {
 	pt.JoinFields.Add(explain.NewVirtualField(newJoinCol("created_at"), explain.VFieldJoinOn))
 
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
@@ -362,9 +362,9 @@ func TestJoinRuleCheckJoinIndex_DedupSameColumnsAcrossJoinIDs(t *testing.T) {
 	addJoinField(2, "b")
 
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
@@ -420,9 +420,9 @@ func TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered(t *testing.T) {
 	addJoinField(4, "d")
 
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				ColIndexes: map[string][]*db.TableIndexInfo{},
@@ -472,9 +472,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered(t *testing
 
 	idxA := newTableIndexInfo("idx_a", "logs", "a")
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxA},
@@ -521,9 +521,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinRequiresOneCompletePrefix(t *test
 	idxAB := newTableIndexInfo("idx_a_b", "logs", "a", "b")
 	idxBC := newTableIndexInfo("idx_b_c", "logs", "b", "c")
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxAB, idxBC},
@@ -574,9 +574,9 @@ func TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentO
 
 	idxBA := newTableIndexInfo("idx_b_a", "logs", "b", "a")
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Schema:   testRelationDatabase(),
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Indexes: []*db.TableIndexInfo{idxBA},

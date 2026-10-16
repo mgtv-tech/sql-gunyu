@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
@@ -73,7 +74,7 @@ type conditionFact struct {
 	Expression           string
 	Kind                 conditionFactKind
 	Column               string
-	InitialSeverity      Severity
+	InitialSeverity      analysis.Severity
 	ExistingIndexColumns []string
 	DNFOverflow          bool
 	Bound                bool
@@ -506,7 +507,7 @@ func factKey(fact conditionFact) string {
 }
 
 func upgradeBlockedCondition(ctx *AnalyzeContext, issue *Issue, fact conditionFact, assessment accessAssessment) bool {
-	if issue.Severity > SeverityWarning {
+	if issue.Severity > analysis.SeverityWarning {
 		return false
 	}
 	indexName := firstNonEmpty(strings.Join(assessment.BlockedIndexes, ", "), strings.Join(fact.ExistingIndexColumns, ", "))
@@ -520,8 +521,8 @@ func upgradeBlockedCondition(ctx *AnalyzeContext, issue *Issue, fact conditionFa
 	args := map[string]any{"Expression": expr, "Index": indexName}
 	detail, detailRef := localized(ctx, OptWhereBlockedExistingIndexDetail, args)
 	changed := false
-	if issue.Severity < SeverityWarning {
-		issue.Severity = SeverityWarning
+	if issue.Severity < analysis.SeverityWarning {
+		issue.Severity = analysis.SeverityWarning
 		changed = true
 	}
 	if issue.DetailRef == nil || issue.DetailRef.ID != OptWhereBlockedExistingIndexDetail.ID {
@@ -533,7 +534,7 @@ func upgradeBlockedCondition(ctx *AnalyzeContext, issue *Issue, fact conditionFa
 }
 
 func noteServedIndex(ctx *AnalyzeContext, issue *Issue, assessment accessAssessment) bool {
-	if issue.Severity > SeverityNotice {
+	if issue.Severity > analysis.SeverityNotice {
 		return false
 	}
 	indexName := strings.Join(assessment.ServingIndexes, ", ")

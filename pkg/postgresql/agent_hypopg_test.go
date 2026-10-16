@@ -89,7 +89,7 @@ func TestHypoPGDisabledNeverCallsProvider(t *testing.T) {
 func agentWhatIfFixture(t *testing.T, mode HypoPGMode) (*AnalysisAgent, pgdb.PlanningContext, pgdb.PlanningIdentity, *pgexplain.NativePlan, []*pgdb.Relation, []pgoptimizer.RelationCandidates) {
 	t.Helper()
 	options := defaultAgentOptions()
-	options.hypoPGMode = mode
+	options.agentConfig.OptimizationConfig.HypoPGMode = mode
 	agent, err := newAnalysisAgentForVersion(options, "17.10", 170010)
 	if err != nil {
 		t.Fatal(err)

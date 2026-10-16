@@ -1,6 +1,9 @@
 package mysql
 
 import (
+	"fmt"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -21,11 +24,60 @@ type agentOptions struct {
 	language          string
 	translationFiles  []string
 	localeCatalog     *sqli18n.Catalog
-	optimizeConfig    *optimizer.OptimizeConfig
+	agentConfig       AgentConfig
 	tableCache        *db.TableInfoCacheConfig
 	optimizationCache *cost.OptimizationCacheConfig
 	ruleSet           *optimizer.RuleSet
 	ruleSetErr        error
+}
+
+// AgentConfig groups the immutable policies used by a MySQL Agent. NewAgent
+// resolves defaults, validates every component, and freezes a defensive copy
+// before opening a database connection.
+type AgentConfig struct {
+	DiagnosticPolicy   analysis.DiagnosticPolicy
+	RulePolicy         optimizer.RulePolicy
+	OptimizationConfig optimizer.OptimizationConfig
+}
+
+// DefaultAgentConfig returns a fresh MySQL Agent configuration.
+func DefaultAgentConfig() AgentConfig {
+	return AgentConfig{
+		DiagnosticPolicy:   analysis.DefaultDiagnosticPolicy(),
+		RulePolicy:         optimizer.DefaultRulePolicy().Clone(),
+		OptimizationConfig: optimizer.DefaultOptimizationConfig().Clone(),
+	}
+}
+
+// Clone returns a defensive deep copy suitable for caller mutation.
+func (config AgentConfig) Clone() AgentConfig {
+	return AgentConfig{
+		DiagnosticPolicy:   config.DiagnosticPolicy.Clone(),
+		RulePolicy:         config.RulePolicy.Clone(),
+		OptimizationConfig: config.OptimizationConfig.Clone(),
+	}
+}
+
+// Resolve validates all policy groups and fills unspecified values from their
+// respective defaults.
+func (config AgentConfig) Resolve() (AgentConfig, error) {
+	diagnosticPolicy, err := config.DiagnosticPolicy.Resolve()
+	if err != nil {
+		return AgentConfig{}, fmt.Errorf("invalid MySQL diagnostic policy: %w", err)
+	}
+	rulePolicy, err := config.RulePolicy.Resolve()
+	if err != nil {
+		return AgentConfig{}, fmt.Errorf("invalid MySQL rule policy: %w", err)
+	}
+	optimizationConfig, err := config.OptimizationConfig.Resolve()
+	if err != nil {
+		return AgentConfig{}, fmt.Errorf("invalid MySQL optimization configuration: %w", err)
+	}
+	return AgentConfig{
+		DiagnosticPolicy:   diagnosticPolicy.Clone(),
+		RulePolicy:         rulePolicy.Clone(),
+		OptimizationConfig: optimizationConfig.Clone(),
+	}, nil
 }
 
 type requestOptions struct {
@@ -83,7 +135,7 @@ func WithRequestBuiltinRuleSet(name string) RequestOption {
 func defaultOptions() *agentOptions {
 	return &agentOptions{
 		language:          "en",
-		optimizeConfig:    optimizer.DefaultOptimizeConfig(),
+		agentConfig:       DefaultAgentConfig(),
 		tableCache:        db.DefaultTableInfoCacheConfig(),
 		optimizationCache: cost.DefaultOptimizationCacheConfig(),
 	}
@@ -162,12 +214,11 @@ func WithRequestLanguage(lang string) RequestOption {
 	}
 }
 
-// WithOptimizeConfig sets the optimizer configuration
-func WithOptimizeConfig(cfg *optimizer.OptimizeConfig) Option {
+// WithAgentConfig sets all MySQL diagnostic, rule, and optimization policies.
+// The caller may safely mutate config after this call.
+func WithAgentConfig(config AgentConfig) Option {
 	return func(o *agentOptions) {
-		if cfg != nil {
-			o.optimizeConfig = cfg
-		}
+		o.agentConfig = config.Clone()
 	}
 }
 

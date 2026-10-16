@@ -31,7 +31,7 @@ func TestDefaultRuleCatalogSubRuleTags(t *testing.T) {
 }
 
 func TestDefaultRegistryRegistersStaticAndDynamicRules(t *testing.T) {
-	reg := DefaultRegistryWithConfig(nil)
+	reg := DefaultRegistry()
 	got := map[string]AnalyzerRequires{}
 	for _, rule := range reg.Rules() {
 		got[rule.Name()] = rule.Requires()

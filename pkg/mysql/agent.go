@@ -49,7 +49,11 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	if options.ruleSetErr != nil {
 		return nil, options.ruleSetErr
 	}
-
+	config, err := options.agentConfig.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	options.agentConfig = config.Clone()
 	// An empty explicit option keeps the DSN database as the initial default.
 	if options.schema == "" {
 		options.schema = getSchemaFromDSN(dsn)
@@ -78,9 +82,13 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	}
 
 	agent := &Agent{
-		opts:             options,
-		db:               connector,
-		optimizer:        optimizer.NewOptimizerWithConfig(options.optimizeConfig),
+		opts: options,
+		db:   connector,
+		optimizer: optimizer.NewOptimizerWithPolicies(
+			config.RulePolicy,
+			config.OptimizationConfig,
+			config.DiagnosticPolicy,
+		),
 		catalog:          catalog,
 		defaultDatabase:  options.schema,
 		canonicalizer:    canonicalizer,

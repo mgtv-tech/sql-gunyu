@@ -22,8 +22,9 @@ Agent.Analyze / AnalyzeStatic
 已有能力：
 
 - 稳定规则名，粒度为父规则 + 子规则，例如 `sql_style.select_star`、`table_index.full_scan`。
-- Agent 级黑名单：`OptimizeConfig.DisabledRules`。
-- 按 `IssueType` 覆盖严重级别 / 建议优先级：`RuleConfig`。
+- Agent 级黑名单：`RulePolicy.DisabledRules`。
+- 按 `IssueType` 覆盖建议优先级：`RulePolicy.PriorityOverrides`；最终严重级别覆盖由
+  `DiagnosticPolicy` 负责。
 - Issue 上已有 `Category`、`Severity`、`Source`。
 
 缺口：
@@ -54,7 +55,7 @@ Agent.Analyze / AnalyzeStatic
 - 库内保存、命名冲突检测、多租户模板仓库。
 - 任意布尔表达式树（第一版固定「轴间 AND、轴内 OR」）。
 - 按某次 SQL 跑出来的 Issue 再过滤（运行时结果不能决定集合成员）。
-- 把阈值、`ForbiddenFunctions`、`RuleConfig` 塞进规则集。规则集只回答「跑哪些规则」。
+- 把阈值、`ForbiddenFunctions`、`RulePolicy` 塞进规则集。规则集只回答「跑哪些规则」。
 - 为每个规则集克隆 Optimizer / Registry。
 - 实现 HTTP 路由。若服务层暴露接口，应引用本文类型，自行定义鉴权、租户和存储。
 
@@ -101,7 +102,7 @@ type RuleDescriptor struct {
     Category         IssueCategory     // 与 Issue.Category 对齐
     Tags             []string          // 受控词表，见 4.4
     StatementClasses []StatementClass  // 该规则适用的语句种类，可多选
-    DefaultSeverity  Severity          // 目录声明的默认级别
+    DefaultSeverity  analysis.Severity // 目录声明的默认级别
     Source           AnalysisSource    // AST 或 EXPLAIN
     Requires         AnalyzerRequires  // AST / Explain / Both
     IssueTypes       []IssueType       // 可能产出的类型
@@ -180,7 +181,7 @@ Analyze 时不要按当前语句类型再裁剪规则集。模板声明跑哪些
 原因：
 
 - 部分 Issue 会按表大小、行数、阈值升降级（如 JOIN 全表扫描、GROUP BY 列数）。
-- `RuleConfig.SeverityOverrides` 可覆盖展示级别。
+- `DiagnosticPolicy.Severity.Overrides` 可在合并去重后覆盖最终展示级别。
 
 规则集成员必须稳定。过滤使用目录默认级别；覆盖后的级别只影响 Issue 展示，不改变「跑不跑」。
 
@@ -201,8 +202,8 @@ type RuleFilter struct {
     Categories       []IssueCategory   // 轴内 OR
     Tags             []string          // 轴内 OR
     StatementClasses []StatementClass  // 轴内 OR，含即匹配
-    Severities       []Severity        // 精确枚举
-    MinSeverity      *Severity         // >= 该级别
+    Severities       []analysis.Severity // 精确枚举
+    MinSeverity      *analysis.Severity  // >= 该级别
     Sources          []AnalysisSource  // 轴内 OR
     Requires         AnalyzerRequires  // 0 表示不限
 }
@@ -261,7 +262,7 @@ func BuiltinRuleSet(name string) (*RuleSet, error)
 rs, err := optimizer.NewRuleSetFromFilter("dql-index-warn", optimizer.RuleFilter{
     Tags:             []string{"index"},
     StatementClasses: []optimizer.StatementClass{optimizer.StatementClassDQL},
-    MinSeverity:      ptr(optimizer.SeverityWarning),
+    MinSeverity:      ptr(analysis.SeverityWarning),
 })
 
 // B. 条件 + 排除
@@ -328,7 +329,7 @@ type RuleSet struct {
 
 ### 8.1 配置位置
 
-不把规则集写进 `OptimizeConfig` 的阈值段，避免和 `DisabledRules` 语义纠缠。选择器作为分析上下文的一部分：
+不把规则集写进 `RulePolicy`，避免和 `DisabledRules` 语义纠缠。选择器作为分析上下文的一部分：
 
 ```go
 // AnalyzeContext / analyzeOptions
@@ -358,7 +359,7 @@ WithRequestRuleSet
   > WithRequestRuleFilter
   > Agent WithRuleSet
   > 默认全开
-然后始终再减去 OptimizeConfig.DisabledRules
+然后始终再减去 RulePolicy.DisabledRules
 ```
 
 `Explain` 不运行规则，忽略规则集选项。
@@ -433,16 +434,17 @@ RulesUsed   []string `json:"rules_used,omitempty"` // 实际启用的子规则�
 
 ## 9. 与现有配置的关系
 
-四层正交：
+五层正交：
 
 ```text
 RuleSet / RuleFilter     → 哪些规则运行
-DisabledRules            → 再减去哪些
-RuleConfig               → 跑出来的 Issue 级别与建议优先级
-OptimizeConfig 阈值      → 规则内部是否触发
+RulePolicy.DisabledRules → 再减去哪些
+RulePolicy               → 规则专属阈值、禁止函数与建议优先级
+DiagnosticPolicy         → 三类行数证据阈值与最终严重级别
+OptimizationConfig       → 候选、成本收益、搜索预算与 trace
 ```
 
-规则集不是第二份 `OptimizeConfig`。`WithOptimizeConfig` 继续负责阈值、搜索预算、trace、黑名单和严重级别覆盖。
+规则集不是第二份配置对象。Agent 通过 `WithAgentConfig` 一次性冻结三类配置，规则集只负责白名单选择。
 
 默认行为：不传规则集 = 现在的「全开 − DisabledRules」。
 
@@ -485,7 +487,7 @@ result, err := agent.Analyze(ctx, sql, mysql.WithRequestRuleSet(rs))
 result, err = agent.Analyze(ctx, sql, mysql.WithRequestRuleFilter(optimizer.RuleFilter{
     Tags:             []string{"index"},
     StatementClasses: []optimizer.StatementClass{optimizer.StatementClassDQL},
-    MinSeverity:      ptr(optimizer.SeverityWarning),
+    MinSeverity:      ptr(analysis.SeverityWarning),
 }))
 
 agent, err := mysql.NewAgent(ctx, dsn, mysql.WithRuleSet(styleSet))
@@ -606,7 +608,7 @@ agent.Analyze(ctx, sql, mysql.WithRequestRuleSet(indexSet))  // 本次改索引
 rules := agent.ListRules()
 
 // 2. 按条件创建一个快照规则集。
-minSeverity := optimizer.SeverityWarning
+minSeverity := analysis.SeverityWarning
 indexSet, err := optimizer.NewRuleSetFromFilter("dql-index-warn", optimizer.RuleFilter{
     Tags:             []string{"index"},
     StatementClasses: []optimizer.StatementClass{optimizer.StatementClassDQL},

@@ -29,7 +29,7 @@ func TestORIndexSuggestionsStayCombinableAfterDedup(t *testing.T) {
 		t.Fatalf("merge key still collapses the two OR indexes: %s", issues[0].MergeKey())
 	}
 
-	ctx.Config.EnableOptimizationTrace = true
+	ctx.OptimizationConfig.EnableOptimizationTrace = true
 	evaluation := computeWhatIfEvaluation(ctx, issues)
 	if evaluation == nil {
 		t.Fatal("expected a what-if evaluation")
@@ -106,17 +106,17 @@ func buildORIndexMergeContext(t *testing.T, sqlText string) (*explain.VirtualTab
 		{Name: "no_index_col_a", NameL: "no_index_col_a", DataType: "int"},
 		{Name: "no_index_col_b", NameL: "no_index_col_b", DataType: "int"},
 	}
-	config := DefaultOptimizeConfig()
+	config := DefaultOptimizationConfig()
 	config.MinColumnSelectivity = 0
 	ctx := &AnalyzeContext{
-		SQL:          sqlText,
-		Stmt:         stmt,
-		Language:     "en",
-		Schema:       testRelationDatabase(),
-		VTable:       vtable,
-		AllPhyTables: vtable.AllPhysicalTables(),
-		TableInfos:   keyedTableInfos(map[string]*db.TableInfo{"users": info}),
-		Config:       config,
+		SQL:                sqlText,
+		Stmt:               stmt,
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		VTable:             vtable,
+		AllPhyTables:       vtable.AllPhysicalTables(),
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"users": info}),
+		OptimizationConfig: config,
 	}
 	return pt, ctx, info
 }

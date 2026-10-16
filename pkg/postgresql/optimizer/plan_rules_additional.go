@@ -40,7 +40,7 @@ func (rule largeAggregationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_AGGREGATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "LARGE_AGGREGATION", Severity: analysis.SeverityWarning, Clause: "PLAN",
+			Type: "LARGE_AGGREGATION", Severity: aggregationInputSeverity(ctx, inputRows), Clause: "PLAN",
 		}, ctx.Catalog, ctx.Language, largeAggregationDescriptionMessage, map[string]any{"Rows": inputRows}))
 	})
 	return issues
@@ -72,7 +72,7 @@ func (rule largeMaterializationRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_MATERIALIZATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "LARGE_MATERIALIZATION", Severity: analysis.SeverityWarning, Clause: "PLAN",
+			Type: "LARGE_MATERIALIZATION", Severity: materializationSeverity(ctx, node.PlanRows), Clause: "PLAN",
 		}, ctx.Catalog, ctx.Language, largeMaterializationDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues

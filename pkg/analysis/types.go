@@ -1,5 +1,11 @@
 package analysis
 
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
+
 // Engine identifies the SQL engine that produced a result.
 type Engine string
 
@@ -176,17 +182,75 @@ const (
 	IssueSourceCombined IssueSource = "COMBINED"
 )
 
-// Severity is the stable importance level of an issue.
-type Severity string
+// Severity is the stable importance level of an issue. Its numeric values are
+// part of the public JSON and OpenAPI contract.
+type Severity int
 
 const (
-	// SeverityInfo is informational.
-	SeverityInfo Severity = "INFO"
-	// SeverityWarning recommends attention without proving immediate harm.
-	SeverityWarning Severity = "WARNING"
-	// SeverityCritical identifies a high-impact, strongly evidenced issue.
-	SeverityCritical Severity = "CRITICAL"
+	// SeverityInfo reports neutral facts and exploratory findings.
+	SeverityInfo Severity = iota
+	// SeverityNotice reports non-blocking style and convention findings.
+	SeverityNotice
+	// SeverityWarning reports risks that should be corrected.
+	SeverityWarning
+	// SeverityError reports strongly evidenced defects that block release.
+	SeverityError
+	// SeverityCritical reports destructive or logically incorrect behavior.
+	SeverityCritical
 )
+
+// String returns the stable uppercase label for a severity value.
+func (s Severity) String() string {
+	switch s {
+	case SeverityInfo:
+		return "INFO"
+	case SeverityNotice:
+		return "NOTICE"
+	case SeverityWarning:
+		return "WARNING"
+	case SeverityError:
+		return "ERROR"
+	case SeverityCritical:
+		return "CRITICAL"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// Valid reports whether s is one of the canonical severity values.
+func (s Severity) Valid() bool {
+	return s >= SeverityInfo && s <= SeverityCritical
+}
+
+// MarshalJSON emits the canonical integer representation. Invalid in-memory
+// values fail instead of leaking an unsupported severity onto the wire.
+func (s Severity) MarshalJSON() ([]byte, error) {
+	if !s.Valid() {
+		return nil, fmt.Errorf("analysis: severity value %d is outside [0,4]", s)
+	}
+	return json.Marshal(int(s))
+}
+
+// UnmarshalJSON accepts only the canonical integer representation.
+func (s *Severity) UnmarshalJSON(data []byte) error {
+	if s == nil {
+		return fmt.Errorf("analysis: unmarshal severity into nil receiver")
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return fmt.Errorf("analysis: severity must be an integer from 0 through 4")
+	}
+	var numeric int
+	if err := json.Unmarshal(data, &numeric); err != nil {
+		return fmt.Errorf("analysis: severity must be an integer from 0 through 4: %w", err)
+	}
+	value := Severity(numeric)
+	if !value.Valid() {
+		return fmt.Errorf("analysis: severity value %d is outside [0,4]", value)
+	}
+	*s = value
+	return nil
+}
 
 // Location identifies a byte range and its one-based display coordinates.
 // Byte offsets use the original UTF-8 SQL input.
@@ -245,12 +309,13 @@ type RelationRef struct {
 
 // Suggestion explains a recommendation and optionally carries a safe action.
 type Suggestion struct {
-	ID      string         `json:"id,omitempty"`
-	Type    SuggestionType `json:"type"`
-	Summary string         `json:"summary"`
-	Reason  string         `json:"reason,omitempty"`
-	Target  *RelationRef   `json:"target,omitempty"`
-	Action  *Action        `json:"action,omitempty"`
+	ID       string         `json:"id,omitempty"`
+	Type     SuggestionType `json:"type"`
+	Priority int            `json:"priority,omitempty"`
+	Summary  string         `json:"summary"`
+	Reason   string         `json:"reason,omitempty"`
+	Target   *RelationRef   `json:"target,omitempty"`
+	Action   *Action        `json:"action,omitempty"`
 	// SummaryRef identifies the message template that produced Summary.
 	SummaryRef *MessageRef `json:"summary_ref,omitempty"`
 	// ReasonRef identifies the message template that produced Reason.

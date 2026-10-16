@@ -29,6 +29,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestworkload"
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	gunyuoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
@@ -236,9 +237,13 @@ func main() {
 	if err != nil {
 		exitf("open gorm: %v", err)
 	}
-	auditConfig := gunyuoptimizer.DefaultOptimizeConfig()
+	auditConfig := gunyuoptimizer.DefaultOptimizationConfig()
 	auditConfig.EnableOptimizationTrace = true
-	analyzer := gunyuoptimizer.NewOptimizerWithConfig(auditConfig)
+	analyzer := gunyuoptimizer.NewOptimizerWithPolicies(
+		*gunyuoptimizer.DefaultRulePolicy(),
+		*auditConfig,
+		analysis.DefaultDiagnosticPolicy(),
+	)
 
 	if cleanupOnly {
 		if err := dropGCIndexes(ctx, sqlDB, cfg.DBName); err != nil {

@@ -59,6 +59,27 @@ func TestRegistryDeduplicatesAndSortsIndependentOfRegistrationOrder(t *testing.T
 	}
 }
 
+func TestFinalizeIssuesAppliesTypeOverridesAfterDeduplication(t *testing.T) {
+	first := &analysis.Issue{
+		Rule: "PG.TEST", Type: "TEST", Severity: analysis.SeverityWarning,
+		Suggestions: []*analysis.Suggestion{{Type: analysis.SuggestionRewrite, Summary: "first", Priority: 1}},
+	}
+	duplicate := &analysis.Issue{
+		Rule: "PG.TEST", Type: "TEST", Severity: analysis.SeverityInfo,
+		Suggestions: []*analysis.Suggestion{{Type: analysis.SuggestionRewrite, Summary: "duplicate", Priority: 2}},
+	}
+	rules := DefaultRulePolicy()
+	rules.PriorityOverrides["PG.TEST"] = 3
+	rules.PriorityOverrides["TEST"] = 9
+	issues := finalizeIssues([]*analysis.Issue{first, duplicate}, rules, analysis.SeverityPolicy{Overrides: map[string]analysis.Severity{
+		"PG.TEST": analysis.SeverityInfo,
+		"TEST":    analysis.SeverityCritical,
+	}})
+	if len(issues) != 1 || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Priority != 9 || issues[0].Severity != analysis.SeverityCritical {
+		t.Fatalf("post-dedup overrides = %#v", issues)
+	}
+}
+
 func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 	registry := NewDefaultRegistry()
 	if registry == nil || len(registry.rules) != 141 {
@@ -91,12 +112,12 @@ func TestAdditionalPlanRulesPositiveNegativeBoundaryAndTranslations(t *testing.T
 		{
 			name: "large aggregate", rule: "PG.LARGE_AGGREGATION",
 			positive: `{"Node Type":"Aggregate","Plan Rows":100,"Total Cost":500,"Plans":[{"Node Type":"Seq Scan","Schema":"public","Relation Name":"events","Plan Rows":10000,"Total Cost":400}]}`,
-			boundary: `{"Node Type":"Aggregate","Plan Rows":100,"Total Cost":500,"Plans":[{"Node Type":"Seq Scan","Schema":"public","Relation Name":"events","Plan Rows":9999,"Total Cost":400}]}`,
+			boundary: `{"Node Type":"Aggregate","Plan Rows":100,"Total Cost":500,"Plans":[{"Node Type":"Seq Scan","Schema":"public","Relation Name":"events","Plan Rows":999,"Total Cost":400}]}`,
 		},
 		{
 			name: "large materialize", rule: "PG.LARGE_MATERIALIZATION",
 			positive: `{"Node Type":"Materialize","Plan Rows":10000,"Total Cost":700,"Plans":[{"Node Type":"Index Scan","Schema":"public","Relation Name":"events","Index Name":"events_id_idx","Plan Rows":10000,"Total Cost":600}]}`,
-			boundary: `{"Node Type":"Materialize","Plan Rows":9999,"Total Cost":700}`,
+			boundary: `{"Node Type":"Materialize","Plan Rows":999,"Total Cost":700}`,
 		},
 		{
 			name: "high cost subplan", rule: "PG.HIGH_COST_SUBPLAN",
@@ -111,7 +132,7 @@ func TestAdditionalPlanRulesPositiveNegativeBoundaryAndTranslations(t *testing.T
 		{
 			name: "high nested loop", rule: "PG.HIGH_NESTED_LOOP",
 			positive: `{"Node Type":"Nested Loop","Plan Rows":10000,"Total Cost":800}`,
-			boundary: `{"Node Type":"Nested Loop","Plan Rows":9999,"Total Cost":800}`,
+			boundary: `{"Node Type":"Nested Loop","Plan Rows":999,"Total Cost":800}`,
 		},
 	}
 	catalog, err := locale.NewCatalog()

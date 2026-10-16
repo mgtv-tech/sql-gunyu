@@ -19,10 +19,10 @@ const normalizedCorrelatedScalarSubquery = "selectavg(e2.score)fromemployeesase2
 func TestSubqueryRulePreservesCorrelatedScalarSubqueryText(t *testing.T) {
 	stmt := parseOptimizerTestStatement(t, correlatedScalarSubquerySQL)
 	issues := (&SubqueryRule{}).checkNoScalarSubquery(&AnalyzeContext{
-		SQL:      correlatedScalarSubquerySQL,
-		Stmt:     stmt,
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                correlatedScalarSubquerySQL,
+		Stmt:               stmt,
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 	})
 
 	var scalarIssue *Issue
@@ -58,10 +58,10 @@ func TestSubqueryRulePreservesCorrelatedScalarSubqueryText(t *testing.T) {
 func TestSubqueryRulePreservesSelectScalarSubqueryText(t *testing.T) {
 	stmt := parseOptimizerTestStatement(t, selectScalarSubquerySQL)
 	issues := (&SubqueryRule{}).checkNoScalarSubquery(&AnalyzeContext{
-		SQL:      selectScalarSubquerySQL,
-		Stmt:     stmt,
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		SQL:                selectScalarSubquerySQL,
+		Stmt:               stmt,
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 	})
 
 	for _, issue := range issues {
@@ -90,11 +90,11 @@ func TestSubqueryRuleChineseActionUsesNewlinesAndCompleteSQL(t *testing.T) {
 	}
 	stmt := parseOptimizerTestStatement(t, correlatedScalarSubquerySQL)
 	issues := (&SubqueryRule{}).checkNoScalarSubquery(&AnalyzeContext{
-		SQL:      correlatedScalarSubquerySQL,
-		Stmt:     stmt,
-		Language: "zh-CN",
-		Catalog:  catalog,
-		Config:   DefaultOptimizeConfig(),
+		SQL:                correlatedScalarSubquerySQL,
+		Stmt:               stmt,
+		Language:           "zh-CN",
+		Catalog:            catalog,
+		OptimizationConfig: DefaultOptimizationConfig(),
 	})
 
 	var actionSQL string
@@ -189,14 +189,14 @@ func TestCorrelatedScalarSubqueryProducesIndexCandidateAndWhatIf(t *testing.T) {
 		t.Fatalf("inner EXPLAIN access = %#v, want e2 with 100000 rows examined", innerAccess)
 	}
 	ctx := &AnalyzeContext{
-		SQL:          correlatedScalarSubquerySQL,
-		Stmt:         stmt,
-		Schema:       testRelationDatabase(),
-		VTable:       vtable,
-		AllPhyTables: vtable.AllPhysicalTables(),
-		TableInfos:   keyedTableInfos(map[string]*db.TableInfo{"employees": info}),
-		Language:     "en",
-		Config:       DefaultOptimizeConfig(),
+		SQL:                correlatedScalarSubquerySQL,
+		Stmt:               stmt,
+		Schema:             testRelationDatabase(),
+		VTable:             vtable,
+		AllPhyTables:       vtable.AllPhysicalTables(),
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"employees": info}),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}
 
 	issues := (&TableIndexRule{}).Analyze(ctx).Issues

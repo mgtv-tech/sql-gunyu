@@ -37,7 +37,7 @@ func TestAdditionalStaticRulesPositiveNegativeAndBoundaryCases(t *testing.T) {
 		{name: "limit exceeds int32 boundary", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10000000000", rule: "PG.LIMIT_EXCEEDS", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "limit at threshold", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10000", rule: "PG.LIMIT_EXCEEDS"},
 		{name: "large offset warning", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 50001", rule: "PG.LARGE_OFFSET", want: true, wantSeverity: analysis.SeverityWarning},
-		{name: "large offset critical", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 500001", rule: "PG.LARGE_OFFSET", want: true, wantSeverity: analysis.SeverityCritical},
+		{name: "large offset error", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 500001", rule: "PG.LARGE_OFFSET", want: true, wantSeverity: analysis.SeverityError},
 		{name: "offset at threshold", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 50000", rule: "PG.LARGE_OFFSET"},
 		{name: "for update", sql: "SELECT id FROM accounts WHERE id = 1 FOR UPDATE", rule: "PG.ROW_LOCKING", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "for share boundary", sql: "SELECT id FROM accounts WHERE id = 1 FOR SHARE NOWAIT", rule: "PG.ROW_LOCKING", want: true, wantSeverity: analysis.SeverityWarning},
@@ -135,16 +135,16 @@ func TestPredicateStaticRulesPositiveNegativeAndBoundaryCases(t *testing.T) {
 		{name: "leading underscore ILIKE", sql: "SELECT id FROM accounts WHERE code ILIKE '_admin'", rule: "PG.LEADING_WILDCARD_LIKE", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "trailing wildcard negative", sql: "SELECT id FROM accounts WHERE email LIKE 'admin%'", rule: "PG.LEADING_WILDCARD_LIKE"},
 		{name: "escaped leading wildcard boundary", sql: `SELECT id FROM accounts WHERE code LIKE E'\\%admin'`, rule: "PG.LEADING_WILDCARD_LIKE"},
-		{name: "LIKE no wildcard", sql: "SELECT id FROM accounts WHERE email LIKE 'admin@example.com'", rule: "PG.LIKE_WITHOUT_WILDCARD", want: true, wantSeverity: analysis.SeverityWarning},
-		{name: "ILIKE no wildcard", sql: "SELECT id FROM accounts WHERE email ILIKE 'ADMIN'", rule: "PG.LIKE_WITHOUT_WILDCARD", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "LIKE no wildcard", sql: "SELECT id FROM accounts WHERE email LIKE 'admin@example.com'", rule: "PG.LIKE_WITHOUT_WILDCARD", want: true, wantSeverity: analysis.SeverityNotice},
+		{name: "ILIKE no wildcard", sql: "SELECT id FROM accounts WHERE email ILIKE 'ADMIN'", rule: "PG.LIKE_WITHOUT_WILDCARD", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "LIKE wildcard negative", sql: "SELECT id FROM accounts WHERE email LIKE 'admin%'", rule: "PG.LIKE_WITHOUT_WILDCARD"},
 		{name: "constant true predicate", sql: "SELECT id FROM accounts WHERE 1 = 1", rule: "PG.CONSTANT_PREDICATE", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "constant false DML predicate", sql: "DELETE FROM accounts WHERE 1 = 0", rule: "PG.CONSTANT_PREDICATE", want: true, wantSeverity: analysis.SeverityCritical},
 		{name: "projection constant comparison negative", sql: "SELECT 1 = 1 FROM accounts WHERE id = 1", rule: "PG.CONSTANT_PREDICATE"},
 		{name: "column comparison negative", sql: "SELECT id FROM accounts WHERE id = 1", rule: "PG.CONSTANT_PREDICATE"},
-		{name: "padded string literal", sql: "SELECT id FROM accounts WHERE status = ' active '", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "padded string literal", sql: "SELECT id FROM accounts WHERE status = ' active '", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "ordinary string literal", sql: "SELECT id FROM accounts WHERE status = 'active'", rule: "PG.STRING_LITERAL_PADDING"},
-		{name: "projection padded string", sql: "SELECT ' active ' FROM accounts WHERE id = 1", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "projection padded string", sql: "SELECT ' active ' FROM accounts WHERE id = 1", rule: "PG.STRING_LITERAL_PADDING", want: true, wantSeverity: analysis.SeverityNotice},
 	}
 
 	for _, tt := range tests {
@@ -214,12 +214,12 @@ func TestGroupingOrderingAndStatementStaticRules(t *testing.T) {
 		want         bool
 		wantSeverity analysis.Severity
 	}{
-		{name: "SQL length exceeds", sql: longSQL, rule: "PG.SQL_TOO_LONG", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "SQL length exceeds", sql: longSQL, rule: "PG.SQL_TOO_LONG", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "ordinary SQL length", sql: "SELECT id FROM accounts WHERE id = 1", rule: "PG.SQL_TOO_LONG"},
-		{name: "group notice boundary", sql: "SELECT a, b, c, count(*) FROM metrics GROUP BY a, b, c", rule: "PG.GROUP_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "group notice boundary", sql: "SELECT a, b, c, count(*) FROM metrics GROUP BY a, b, c", rule: "PG.GROUP_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "group warning boundary", sql: "SELECT a, b, c, d, e, count(*) FROM metrics GROUP BY a, b, c, d, e", rule: "PG.GROUP_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "group below boundary", sql: "SELECT a, b, count(*) FROM metrics GROUP BY a, b", rule: "PG.GROUP_BY_TOO_MANY"},
-		{name: "order notice boundary", sql: "SELECT a, b, c FROM metrics ORDER BY a, b, c", rule: "PG.ORDER_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "order notice boundary", sql: "SELECT a, b, c FROM metrics ORDER BY a, b, c", rule: "PG.ORDER_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "order warning boundary", sql: "SELECT a, b, c, d, e FROM metrics ORDER BY a, b, c, d, e", rule: "PG.ORDER_BY_TOO_MANY", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "order below boundary", sql: "SELECT a, b FROM metrics ORDER BY a, b", rule: "PG.ORDER_BY_TOO_MANY"},
 		{name: "group function", sql: "SELECT lower(region), count(*) FROM metrics GROUP BY lower(region)", rule: "PG.GROUP_BY_EXPRESSION", want: true, wantSeverity: analysis.SeverityWarning},
@@ -230,7 +230,7 @@ func TestGroupingOrderingAndStatementStaticRules(t *testing.T) {
 		{name: "order column negative", sql: "SELECT region FROM metrics ORDER BY region", rule: "PG.ORDER_BY_EXPRESSION"},
 		{name: "order random", sql: "SELECT id FROM metrics ORDER BY random()", rule: "PG.ORDER_BY_RANDOM", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "random projection negative", sql: "SELECT random() FROM metrics ORDER BY id", rule: "PG.ORDER_BY_RANDOM"},
-		{name: "group ordinal", sql: "SELECT region, count(*) FROM metrics GROUP BY 1", rule: "PG.GROUP_BY_CONSTANT_OR_ORDINAL", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "group ordinal", sql: "SELECT region, count(*) FROM metrics GROUP BY 1", rule: "PG.GROUP_BY_CONSTANT_OR_ORDINAL", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "group explicit column", sql: "SELECT region, count(*) FROM metrics GROUP BY region", rule: "PG.GROUP_BY_CONSTANT_OR_ORDINAL"},
 	}
 
@@ -319,7 +319,7 @@ func TestSubqueryRelationAndDMLStaticRules(t *testing.T) {
 		{name: "NOT IN list negative", sql: "SELECT id FROM accounts WHERE owner_id NOT IN (1, 2)", rule: "PG.NOT_IN_SUBQUERY_NULL_SEMANTICS"},
 		{name: "too many relations", sql: "SELECT a.id FROM a, b, c, d WHERE a.id = b.id AND b.id = c.id AND c.id = d.id", rule: "PG.TOO_MANY_RELATIONS", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "relation threshold", sql: "SELECT a.id FROM a, b, c WHERE a.id = b.id AND b.id = c.id", rule: "PG.TOO_MANY_RELATIONS"},
-		{name: "repeated relation", sql: "SELECT a.id FROM accounts a JOIN accounts b ON b.parent_id = a.id", rule: "PG.REPEATED_RELATION", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "repeated relation", sql: "SELECT a.id FROM accounts a JOIN accounts b ON b.parent_id = a.id", rule: "PG.REPEATED_RELATION", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "same relation nested blocks negative", sql: "SELECT a.id FROM accounts a WHERE EXISTS (SELECT 1 FROM accounts b WHERE b.parent_id = a.id)", rule: "PG.REPEATED_RELATION"},
 		{name: "update from", sql: "UPDATE accounts a SET status = s.status FROM staging s WHERE a.id = s.id", rule: "PG.MULTI_RELATION_DML", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "delete using", sql: "DELETE FROM accounts a USING stale s WHERE a.id = s.id", rule: "PG.MULTI_RELATION_DML", want: true, wantSeverity: analysis.SeverityWarning},
@@ -497,9 +497,9 @@ func TestPredicateAliasAndOffsetStaticRules(t *testing.T) {
 		{name: "duplicate relation alias", sql: "SELECT x.id FROM accounts x JOIN events x ON x.account_id = x.id", rule: "PG.DUPLICATE_RELATION_ALIAS", want: true, wantSeverity: analysis.SeverityCritical},
 		{name: "unique relation aliases", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = a.id", rule: "PG.DUPLICATE_RELATION_ALIAS"},
 		{name: "same alias nested blocks negative", sql: "SELECT a.id FROM accounts a WHERE EXISTS (SELECT 1 FROM events a WHERE a.account_id = 1)", rule: "PG.DUPLICATE_RELATION_ALIAS"},
-		{name: "redundant relation alias", sql: "SELECT accounts.id FROM accounts accounts", rule: "PG.REDUNDANT_RELATION_ALIAS", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "redundant relation alias", sql: "SELECT accounts.id FROM accounts accounts", rule: "PG.REDUNDANT_RELATION_ALIAS", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "different relation alias negative", sql: "SELECT a.id FROM accounts a", rule: "PG.REDUNDANT_RELATION_ALIAS"},
-		{name: "ordinary OFFSET pagination", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 1", rule: "PG.OFFSET_PAGINATION", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "ordinary OFFSET pagination", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 1", rule: "PG.OFFSET_PAGINATION", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "OFFSET zero boundary", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 0", rule: "PG.OFFSET_PAGINATION"},
 		{name: "large OFFSET handled by specialized rule", sql: "SELECT id FROM accounts ORDER BY id LIMIT 10 OFFSET 50001", rule: "PG.OFFSET_PAGINATION"},
 	}
@@ -567,19 +567,19 @@ func TestJoinAndGroupingStaticRules(t *testing.T) {
 		want         bool
 		wantSeverity analysis.Severity
 	}{
-		{name: "explicit cross join", sql: "SELECT a.id FROM accounts a CROSS JOIN events e", rule: "PG.CROSS_JOIN", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "explicit cross join", sql: "SELECT a.id FROM accounts a CROSS JOIN events e", rule: "PG.CROSS_JOIN", want: true, wantSeverity: analysis.SeverityError},
 		{name: "qualified inner join negative", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = a.id", rule: "PG.CROSS_JOIN"},
 		{name: "natural join boundary", sql: "SELECT id FROM accounts NATURAL JOIN events", rule: "PG.CROSS_JOIN"},
-		{name: "unqualified join column", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = id", rule: "PG.UNQUALIFIED_JOIN_COLUMN", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "unqualified join column", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = id", rule: "PG.UNQUALIFIED_JOIN_COLUMN", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "qualified join columns negative", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = a.id", rule: "PG.UNQUALIFIED_JOIN_COLUMN"},
 		{name: "unqualified where column boundary", sql: "SELECT a.id FROM accounts a JOIN events e ON e.account_id = a.id WHERE status = 'active'", rule: "PG.UNQUALIFIED_JOIN_COLUMN"},
 		{name: "group by different relations", sql: "SELECT a.status, e.kind FROM accounts a JOIN events e ON e.account_id = a.id GROUP BY a.status, e.kind", rule: "PG.GROUP_BY_DIFFERENT_RELATIONS", want: true, wantSeverity: analysis.SeverityWarning},
 		{name: "group by same relation negative", sql: "SELECT a.status, a.kind FROM accounts a GROUP BY a.status, a.kind", rule: "PG.GROUP_BY_DIFFERENT_RELATIONS"},
 		{name: "unqualified group boundary", sql: "SELECT a.status, kind FROM accounts a JOIN events e ON e.account_id = a.id GROUP BY a.status, kind", rule: "PG.GROUP_BY_DIFFERENT_RELATIONS"},
-		{name: "order by literal constant", sql: "SELECT id FROM accounts ORDER BY 'fixed'", rule: "PG.ORDER_BY_CONSTANT", want: true, wantSeverity: analysis.SeverityWarning},
+		{name: "order by literal constant", sql: "SELECT id FROM accounts ORDER BY 'fixed'", rule: "PG.ORDER_BY_CONSTANT", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "order by positional ordinal negative", sql: "SELECT id FROM accounts ORDER BY 1", rule: "PG.ORDER_BY_CONSTANT"},
 		{name: "order by column negative", sql: "SELECT id FROM accounts ORDER BY id", rule: "PG.ORDER_BY_CONSTANT"},
-		{name: "mixed order directions", sql: "SELECT id, created_at FROM accounts ORDER BY created_at DESC, id ASC", rule: "PG.MIXED_ORDER_DIRECTIONS", want: true, wantSeverity: analysis.SeverityInfo},
+		{name: "mixed order directions", sql: "SELECT id, created_at FROM accounts ORDER BY created_at DESC, id ASC", rule: "PG.MIXED_ORDER_DIRECTIONS", want: true, wantSeverity: analysis.SeverityNotice},
 		{name: "single order direction negative", sql: "SELECT id, created_at FROM accounts ORDER BY created_at DESC, id DESC", rule: "PG.MIXED_ORDER_DIRECTIONS"},
 		{name: "single term boundary", sql: "SELECT id FROM accounts ORDER BY id DESC", rule: "PG.MIXED_ORDER_DIRECTIONS"},
 	}

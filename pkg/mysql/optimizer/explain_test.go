@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"encoding/json"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -89,7 +90,7 @@ func TestAnalyzeExplainRowsCustomThresholds(t *testing.T) {
 			Filtered: 19,
 		},
 	}
-	cfg := &OptimizeConfig{
+	cfg := &RulePolicy{
 		ExplainThresholds: &ExplainThresholdConfig{
 			RowsMax:        300000,
 			FilterMaxRows:  300000,
@@ -106,8 +107,64 @@ func TestAnalyzeExplainRowsCustomThresholds(t *testing.T) {
 	}
 }
 
+func TestAnalyzeExplainRowsPreservesRuleMessageRefs(t *testing.T) {
+	ctx := &db.DBContext{Language: "en"}
+	rows := analyzeExplainRows(ctx, []ExplainRow{{
+		AccessType: ExplainString{RawValue: "ALL"},
+		Extra:      ExplainString{RawValue: "Using temporary; Using filesort"},
+		Rows:       ExplainInt64{RawValue: 200000},
+	}}, nil)
+
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	assertExplainRuleMessageRef(t, rows[0].AccessType.Results, "SQLExplainAccessTypeAllWarning")
+	assertExplainRuleMessageRef(t, rows[0].Extra.Results, "SQLExplainExtraWarningUsingTemporary")
+	assertExplainRuleMessageRef(t, rows[0].Extra.Results, "SQLExplainExtraWarningUsingFilesort")
+	assertExplainRuleMessageRef(t, rows[0].Rows.Results, "SQLExplainRowsTooManyRows")
+}
+
+func TestExplainRuleResultMessageRefJSONCompatibility(t *testing.T) {
+	encoded, err := json.Marshal(ExplainRuleResult{
+		Msg:        "full scan",
+		MessageRef: &MessageRef{ID: "SQLExplainAccessTypeAllWarning", Default: "Full table scan warning"},
+		Level:      ExplainRuleLevelError,
+	})
+	if err != nil {
+		t.Fatalf("marshal explain rule result: %v", err)
+	}
+	var roundTrip ExplainRuleResult
+	if err := json.Unmarshal(encoded, &roundTrip); err != nil {
+		t.Fatalf("unmarshal explain rule result: %v", err)
+	}
+	if roundTrip.MessageRef == nil || roundTrip.MessageRef.ID != "SQLExplainAccessTypeAllWarning" {
+		t.Fatalf("message ref = %#v, want stable rule message ID", roundTrip.MessageRef)
+	}
+
+	var legacy ExplainRuleResult
+	if err := json.Unmarshal([]byte(`{"msg":"legacy warning","level":3}`), &legacy); err != nil {
+		t.Fatalf("unmarshal legacy explain rule result: %v", err)
+	}
+	if legacy.MessageRef != nil || legacy.Msg != "legacy warning" || legacy.Level != ExplainRuleLevelError {
+		t.Fatalf("legacy result = %#v, want backward-compatible decode", legacy)
+	}
+}
+
+func assertExplainRuleMessageRef(t *testing.T, results []*ExplainRuleResult, messageID string) {
+	t.Helper()
+	for _, result := range results {
+		if result != nil && result.MessageRef != nil && result.MessageRef.ID == messageID {
+			if result.Msg == "" || result.MessageRef.Default == "" {
+				t.Fatalf("message reference %q lacks rendered or default text: %#v", messageID, result)
+			}
+			return
+		}
+	}
+	t.Fatalf("message reference %q not found in %#v", messageID, results)
+}
+
 func TestResolveExplainThresholdsFallback(t *testing.T) {
-	cfg := &OptimizeConfig{
+	cfg := &RulePolicy{
 		ExplainThresholds: &ExplainThresholdConfig{
 			RowsMax:        0,
 			FilterMaxRows:  -1,

@@ -115,12 +115,14 @@ import (
 
 func main() {
 	ctx := context.Background()
+	config := postgresql.DefaultAgentConfig()
+	config.RulePolicy.ForbiddenFunctions = []string{"pg_catalog.pg_sleep"}
+	config.OptimizationConfig.HypoPGMode = postgresql.HypoPGPreferred
 	agent, err := postgresql.NewAnalysisAgent(
 		ctx,
 		os.Getenv("SQL_GUNYU_POSTGRES_TEST_DSN"),
 		postgresql.WithLanguage("zh"),
-		// postgresql.WithForbiddenFunctions("pg_catalog.pg_sleep"), // 可选策略
-		// postgresql.WithHypoPG(postgresql.HypoPGPreferred), // 显式启用
+		postgresql.WithAgentConfig(config),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -138,7 +140,7 @@ func main() {
 }
 ```
 
-空 DSN 可用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。`AnalyzeRuntimePlan` 也可离线使用，只消费调用方提供的 JSON EXPLAIN（包括可选运行时字段），不会执行计划所代表的 SQL。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。`WithForbiddenFunctions` 提供按 PostgreSQL identifier 规范化的精确静态策略，默认列表为空。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
+空 DSN 可用于 `AnalyzeStatic`；它不会连接数据库、读取 metadata 或执行 EXPLAIN。`AnalyzeRuntimePlan` 也可离线使用，只消费调用方提供的 JSON EXPLAIN（包括可选运行时字段），不会执行计划所代表的 SQL。connected `Analyze`/`Explain` 仅接受 PostgreSQL 16/17，先验证单条且非参数化的 SQL，再读取 catalog/statistics，并只执行不带 `ANALYZE` 的 EXPLAIN。`AgentConfig.RulePolicy.ForbiddenFunctions` 提供按 PostgreSQL identifier 规范化的精确静态策略，默认列表为空。HypoPG 是通过同一 PostgreSQL 连接探测的扩展，不是独立数据库或独立 DSN。HypoPG 默认关闭；`HypoPGPreferred` 失败时会从 internal baseline 完整重算，`HypoPGRequired` 则返回 provider error。
 
 PostgreSQL 新增 `AnalyzeDDLBatch(ctx, sql, ...)`，用于审查有序迁移脚本中的事务、CONCURRENTLY、enum、RLS 顺序、lock/statement timeout、嵌套 BEGIN 以及 NOT VALID 后续 VALIDATE，且不放宽 `Analyze`/`AnalyzeDDL` 的单语句契约。`AnalyzeDDL(ctx, sql, ...)` 审查单条 DDL 或治理语句：TRUNCATE（含 CASCADE）、DROP TABLE/DATABASE/INDEX 及其他 DROP CASCADE、VACUUM FULL、COPY、CLUSTER、GRANT、SET lock/statement timeout、CREATE/ALTER DOMAIN、CREATE TABLE（含普通 logged 表）、CREATE INDEX、REFRESH MATERIALIZED VIEW、CREATE FUNCTION/PROCEDURE、CREATE EXTENSION、RENAME TABLE/COLUMN，以及 ALTER TABLE 中 ADD COLUMN、SET NOT NULL、ATTACH/DETACH PARTITION、SET TABLESPACE、ENABLE/FORCE RLS、删除列或约束、修改列类型、SET LOGGED/UNLOGGED、添加 PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY。空 DSN 使用语法证据；connected agent 补充关系身份、约束、依赖、分区键和类型转换的只读 catalog 证据。该入口不会执行输入 DDL，也不会对其运行 EXPLAIN，建议不含可执行 action。COPY PROGRAM 不回显命令。DROP DATABASE 只报告语句意图，不枚举数据库对象。详见[规则范围与限制](docs/postgresql_sql_rules.md)。
 
@@ -210,6 +212,8 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 | `plan_changed` | baseline/candidate 的物理计划摘要是否不同 |
 | `selected_suggestions` | 整查询搜索最终保留的建议 ID |
 | `used_suggested_indexes` | candidate 计划实际使用的虚拟索引；未使用的建议索引不会列出 |
+| `candidate_indexes` | 整查询搜索考虑过的虚拟索引，包括最终未被采纳的候选 |
+| `rejected_suggestions` | 未进入 `selected_suggestions` 的候选索引。每项包含稳定拒绝码 `code`、本地化 `reason`、可重新渲染的 `reason_ref`，以及表行数、基数、区分度等统计 `evidence`。这些仅是 Logical IR 模型结论，不代表 MySQL 实际执行计划或实测运行性能 |
 | `constraint_changes` | 最终选中的结构化 Hint 删除操作 |
 | `baseline_constraints` / `candidate_constraints` | 两侧 Hint 约束空间的确定性指纹，只建议比较是否相等 |
 | `warnings` / `unsupported` | 降低可信度的条件，以及内部模型无法覆盖的结构 |
@@ -266,7 +270,7 @@ func (a *Agent) Close()
 - `mysql.WithDefaultDatabase(database string)`：设置 Agent 默认 database；`WithSchema` 是兼容别名
 - `mysql.WithCharset(charset string)`：覆盖字符集
 - `mysql.WithCollation(collation string)`：覆盖排序规则
-- `mysql.WithOptimizeConfig(cfg *optimizer.OptimizeConfig)`：覆盖默认优化参数
+- `mysql.WithAgentConfig(config mysql.AgentConfig)`：统一配置不可变的诊断策略、规则策略和优化算法参数
 - `mysql.WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig)`：配置进程级分层表统计缓存（Base/Sample 两层）
 - `mysql.WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig)`：配置进程级 what-if 计划缓存及可选持久化路径
 - `mysql.WithRequestDatabase(database string)`：覆盖单次请求中未限定物理表的默认 database
@@ -277,15 +281,39 @@ func (a *Agent) Close()
 ## 自定义规则与阈值
 
 ```go
-cfg := optimizer.DefaultOptimizeConfig()
-cfg.MaxSQLLength = 4096
-cfg.MaxWhereInItems = 50
-cfg.DisabledRules = map[string]bool{
+config := mysql.DefaultAgentConfig()
+config.RulePolicy.MaxSQLLength = 4096
+config.RulePolicy.MaxWhereInItems = 50
+config.RulePolicy.DisabledRules = map[string]bool{
 	"sql_style.select_star": true, // 示例：关闭某条规则
 }
+config.RulePolicy.PriorityOverrides[optimizer.IssueFullTableScan] = 9
+config.OptimizationConfig.MaxGlobalCandidates = 6
+config.DiagnosticPolicy.Thresholds.LargeTableRows = 50_000
+config.DiagnosticPolicy.Thresholds.LargeScanRows = 5_000
+config.DiagnosticPolicy.Thresholds.LargeSortRows = 20_000
+config.DiagnosticPolicy.Severity.Overrides["FULL_TABLE_SCAN"] = analysis.SeverityCritical
 
-agent, err := mysql.NewAgent(ctx, dsn, mysql.WithOptimizeConfig(cfg))
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithAgentConfig(config))
 ```
+
+两种数据库适配器统一采用三段职责：
+
+- `DiagnosticPolicy` 只负责 `LargeTableRows`、`LargeScanRows`、`LargeSortRows` 和最终 Severity 覆盖。
+- 方言 `RulePolicy` 负责禁用规则、禁止函数、规则专属阈值和建议 Priority 覆盖。
+- 方言 `OptimizationConfig` 负责候选生成、成本收益阈值、搜索预算、Trace 及可选优化 provider。
+
+三个行数阈值均为包含式下界。阈值为零时，Agent 创建阶段从
+`DefaultDiagnosticPolicy()` 补默认值；负数阈值或超出 `0..4` 的严重级别覆盖会直接拒绝。
+构造器会保存防御性深拷贝，调用者之后修改原对象不会影响已创建 Agent 及其任何请求。该策略是
+单 Agent 全局配置，不是进程级全局变量。覆盖 key 可使用稳定的 Issue Type 或 Rule 名；同时命中时
+Type 优先。纯 AST 规则不得推断表规模，按规模升降级必须来自 metadata、EXPLAIN 或调用方提供的
+runtime plan 证据。
+
+Agent 构造阶段会先解析默认值、完整校验、深拷贝 map/slice/pointer 并冻结快照，然后才连接数据库。
+Severity 的统一顺序是：规则基础级别 → metadata/EXPLAIN/runtime 动态定级 → 合并去重 →
+`DiagnosticPolicy` 最终覆盖。本次配置 API 重构明确不保留旧的分散 Option、`OptimizeConfig` 或
+`RuleConfig` 兼容入口。
 
 说明：
 

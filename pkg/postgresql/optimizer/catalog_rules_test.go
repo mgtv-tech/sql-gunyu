@@ -183,7 +183,7 @@ func TestCatalogJoinColumnTypeMismatchFamilies(t *testing.T) {
 }
 
 func TestCatalogSelectWithoutFilterEvidence(t *testing.T) {
-	rule := selectWithoutFilterRule{minimumRows: 1000}
+	rule := selectWithoutFilterRule{minimumTableRows: 1000, minimumScanRows: 500}
 	for _, tt := range []struct {
 		name   string
 		mutate func(*AnalyzeContext)
@@ -196,7 +196,8 @@ func TestCatalogSelectWithoutFilterEvidence(t *testing.T) {
 		{"unknown cardinality", func(c *AnalyzeContext) { c.Relations[0].Tuples = -1 }, false},
 		{"NaN cardinality", func(c *AnalyzeContext) { c.Relations[0].Tuples = math.NaN() }, false},
 		{"infinite cardinality", func(c *AnalyzeContext) { c.Relations[0].Tuples = math.Inf(1) }, false},
-		{"small scan", func(c *AnalyzeContext) { c.Plan.Root.PlanRows = 999 }, false},
+		{"at scan threshold", func(c *AnalyzeContext) { c.Plan.Root.PlanRows = 500 }, true},
+		{"small scan", func(c *AnalyzeContext) { c.Plan.Root.PlanRows = 499 }, false},
 		{"index scan", func(c *AnalyzeContext) { c.Plan.Root.NodeType = "Index Scan" }, false},
 		{"wrong relation", func(c *AnalyzeContext) { c.Plan.Root.Relation = "accounts" }, false},
 		{"parallel scan", func(c *AnalyzeContext) { c.Plan.Root.NodeType = "Parallel Seq Scan" }, true},
@@ -477,7 +478,7 @@ func TestCatalogColumnResolutionRejectsIncompleteAndDuplicateNamespaces(t *testi
 func BenchmarkCatalogRules(b *testing.B) {
 	registry := NewRegistry(
 		orderByWideValueRule{minimumRows: 1000, minimumWidth: 256},
-		joinColumnTypeMismatchRule{}, selectWithoutFilterRule{minimumRows: 1000},
+		joinColumnTypeMismatchRule{}, selectWithoutFilterRule{minimumTableRows: 1000, minimumScanRows: 1000},
 		joinColumnWithoutIndexRule{minimumRows: 1000, minimumWork: 10000},
 		jsonbGINCandidateRule{minimumRows: 1000}, collationMismatchRule{},
 	)
@@ -515,7 +516,7 @@ func TestCatalogRulesLocalizationAndRequirements(t *testing.T) {
 	}{
 		{orderByWideValueRule{minimumRows: 1000, minimumWidth: 256}, catalogTestWide(), "PGOrderByWideValueDescription", RequiresBoth},
 		{joinColumnTypeMismatchRule{}, types, "PGJoinColumnTypeMismatchDescription", RequiresAST},
-		{selectWithoutFilterRule{minimumRows: 1000}, catalogTestContext(), "PGSelectWithoutFilterDescription", RequiresBoth},
+		{selectWithoutFilterRule{minimumTableRows: 1000, minimumScanRows: 1000}, catalogTestContext(), "PGSelectWithoutFilterDescription", RequiresBoth},
 		{joinColumnWithoutIndexRule{minimumRows: 1000, minimumWork: 10000}, catalogTestJoin(), "PGJoinColumnWithoutIndexDescription", RequiresBoth},
 		{jsonbGINCandidateRule{minimumRows: 1000}, catalogTestJSONB(), "PGJSONBGINCandidateDescription", RequiresBoth},
 		{collationMismatchRule{}, collation, "PGCollationMismatchDescription", RequiresAST},

@@ -96,7 +96,7 @@ func TestEmptyRelationRefDatabaseOmitsJSONField(t *testing.T) {
 }
 
 func TestIndexSpecUsesRelationDatabaseNotRequestDefault(t *testing.T) {
-	ctx := &AnalyzeContext{Language: "en", Schema: "db_default", Config: DefaultOptimizeConfig()}
+	ctx := &AnalyzeContext{Language: "en", Schema: "db_default", OptimizationConfig: DefaultOptimizationConfig()}
 	issue := &Issue{ID: "EXP001", Database: "db_a", Table: "users", Columns: []string{"id"}}
 	sugs := simpleIndexSuggestion(ctx, "users", issue)
 	if len(sugs) != 1 || sugs[0].Index == nil {

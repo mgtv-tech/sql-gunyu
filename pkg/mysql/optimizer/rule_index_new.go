@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -41,13 +42,13 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	supportsDescIdx := ctx.DBCtx != nil && ctx.DBCtx.Version.GEV8()
 
 	// 1. 提取 conjunct 中的列分类
-	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Catalog, ctx.Config)
+	cc, warnings := classifyColumnsFromConjunct(conjunct, pt, tableInfo, tableNameL, ctx.Language, ctx.Catalog, ctx.OptimizationConfig)
 	if cc == nil || (len(cc.eqCols) == 0 && len(cc.inCols) == 0 && len(cc.rangeCols) == 0) {
 		// 如果cc为nil且有warnings，warnings是IssueNotSuitableForIndex，则将warning的Severity改高优先级
 		if cc == nil && len(warnings) > 0 {
 			for _, warning := range warnings {
 				if warning.Type == IssueNotSuitableForIndex {
-					warning.Severity = SeverityWarning
+					warning.Severity = analysis.SeverityWarning
 				}
 			}
 		}
@@ -65,10 +66,10 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	costCtx := buildCostContext(ctx)
 	var candidates []*candidateIndex
 	for _, variant := range rangeLeadingVariants(cc, tableInfo) {
-		esrCols, esrCoveringCols := generateESRCandidate(pt, variant, ctx.Config, supportsDescIdx, tableRows)
+		esrCols, esrCoveringCols := generateESRCandidate(pt, variant, ctx.OptimizationConfig, supportsDescIdx, tableRows)
 		var ersCols, ersCoveringCols []string
 		if (len(variant.sortCols) > 0 || len(variant.groupCols) > 0) && len(variant.rangeCols) > 0 {
-			ersCols, ersCoveringCols = generateERSCandidate(pt, variant, ctx.Config, supportsDescIdx, tableRows)
+			ersCols, ersCoveringCols = generateERSCandidate(pt, variant, ctx.OptimizationConfig, supportsDescIdx, tableRows)
 		}
 		esrCols = append(esrCols, esrCoveringCols...)
 		ersCols = append(ersCols, ersCoveringCols...)
@@ -87,7 +88,7 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 				variantCandidates = append(variantCandidates, candidate)
 			}
 		}
-		if len(variantCandidates) == 2 && significantCostGap(variantCandidates[0].fastCost, variantCandidates[1].fastCost, ctx.Config) {
+		if len(variantCandidates) == 2 && significantCostGap(variantCandidates[0].fastCost, variantCandidates[1].fastCost, ctx.OptimizationConfig) {
 			if variantCandidates[0].fastCost <= variantCandidates[1].fastCost {
 				variantCandidates = variantCandidates[:1]
 			} else {
@@ -236,8 +237,8 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// Phase 6: 贪心集合覆盖——选择最少的索引覆盖所有 CNF，且无冗余
 	maxIndexes := 3
-	if ctx.Config != nil && ctx.Config.MaxNewIndexesPerTable > 0 {
-		maxIndexes = ctx.Config.MaxNewIndexesPerTable
+	if ctx.OptimizationConfig != nil && ctx.OptimizationConfig.MaxNewIndexesPerTable > 0 {
+		maxIndexes = ctx.OptimizationConfig.MaxNewIndexesPerTable
 	}
 	allCandidates = greedySetCover(allCandidates, len(conjuncts), maxIndexes)
 
@@ -448,7 +449,7 @@ func buildCostContext(ctx *AdvisorContext) *cost.CostContext {
 
 // significantCostGap 判断两个成本之间是否存在显著差距
 // 差距 >= 2*MinImprovementPercent 时认为显著
-func significantCostGap(costA, costB float64, config *OptimizeConfig) bool {
+func significantCostGap(costA, costB float64, config *OptimizationConfig) bool {
 	minCost := math.Min(costA, costB)
 	maxCost := math.Max(costA, costB)
 	if minCost <= 0 {
@@ -648,8 +649,8 @@ func mergeByCommonPrefix(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	maxCols := 10
-	if ctx.Config != nil && ctx.Config.MaxIndexColumns > 0 {
-		maxCols = ctx.Config.MaxIndexColumns
+	if ctx.OptimizationConfig != nil && ctx.OptimizationConfig.MaxIndexColumns > 0 {
+		maxCols = ctx.OptimizationConfig.MaxIndexColumns
 	}
 
 	costCtx := buildCostContext(ctx)
@@ -768,7 +769,7 @@ func mergeByCommonPrefix(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 			// 2f. 快速估算合并候选的成本
 			//     对每个覆盖的 CNF 分别估算，取最差（最大）成本
-			mergedFastCost, mergedSel := estimateMergedCost(costCtx, mergedCols, conjuncts, tableNameL, pt, tableInfo, ctx.Config)
+			mergedFastCost, mergedSel := estimateMergedCost(costCtx, mergedCols, conjuncts, tableNameL, pt, tableInfo, ctx.OptimizationConfig)
 			if mergedFastCost <= 0 {
 				skipPrefixes[bestGroup.key] = true
 				continue
@@ -941,7 +942,7 @@ func isDuplicateCandidate(mergedCols []string, candidates []*candidateIndex, rem
 // 返回最差成本和对应的选择性
 func estimateMergedCost(costCtx *cost.CostContext, mergedCols []string,
 	conjuncts []*explain.Conjunct, tableNameL string,
-	pt *explain.VirtualTable, tableInfo *db.TableInfo, config *OptimizeConfig) (float64, float64) {
+	pt *explain.VirtualTable, tableInfo *db.TableInfo, config *OptimizationConfig) (float64, float64) {
 
 	coveredCNFs := computeCandidateCNFCoverage(mergedCols, conjuncts, tableNameL)
 	if len(coveredCNFs) < 2 {
@@ -1037,10 +1038,10 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// 必须放在同一个 Issue 中，避免全局搜索同时创建多个相似索引。
 	if len(uncoveredCNFs) == 1 {
 		issueType := IssueFullTableScan
-		severity := SeverityError
+		severity := analysis.SeverityError
 		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
 			issueType = IssueOptIndexScan
-			severity = SeverityWarning
+			severity = analysis.SeverityWarning
 		}
 		issue := buildMissingIndexIssue(tableNameO, []int{0}, lang, ctx.Catalog, issueType, severity)
 		for _, candidate := range passed {
@@ -1059,10 +1060,10 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	for _, c := range passed {
 		issueType := IssueFullTableScan
-		severity := SeverityError
+		severity := analysis.SeverityError
 		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
 			issueType = IssueOptIndexScan
-			severity = SeverityWarning
+			severity = analysis.SeverityWarning
 		}
 
 		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, ctx.Catalog, issueType, severity)
@@ -1102,7 +1103,7 @@ func stampCombinableIndexIssue(issue *Issue, columns []string) {
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue
-func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, catalog *sqli18n.Catalog, issueType IssueType, severity Severity) *Issue {
+func buildMissingIndexIssue(tableNameO string, coversCNFs []int, lang string, catalog *sqli18n.Catalog, issueType IssueType, severity analysis.Severity) *Issue {
 	messageArgs := map[string]interface{}{"Table": tableNameO}
 	detailArgs := map[string]interface{}{"Count": len(coversCNFs)}
 	return &Issue{
@@ -1128,12 +1129,12 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 	}
 	tableNameL := ""
 	issueType := IssueMissingIndexBlocked
-	severity := SeverityError
+	severity := analysis.SeverityError
 	if pt != nil {
 		tableNameL = pt.GetRealNameL()
-		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() && ctx != nil && ctx.Config != nil &&
-			pt.TableAccess.RowsExaminedPerScan >= ctx.Config.FullScanRowThreshold {
-			severity = SeverityCritical
+		if pt.TableAccess != nil && pt.TableAccess.AccessIsAll() &&
+			fullScanEvidenceRows(ctx, pt) >= criticalFullScanRows(ctx) {
+			severity = analysis.SeverityCritical
 		}
 	}
 	missingCols := collectUncoveredColumns(uncoveredCNFs, tableNameL)
@@ -1167,6 +1168,37 @@ func buildMissingIndexBlockedIssue(ctx *AdvisorContext, pt *explain.VirtualTable
 		Detail:     detail,
 		DetailRef:  detailRef,
 	}
+}
+
+func fullScanEvidenceRows(ctx *AdvisorContext, pt *explain.VirtualTable) int64 {
+	if pt == nil {
+		return 0
+	}
+	rows := int64(0)
+	if pt.TableAccess != nil {
+		rows = pt.TableAccess.RowsExaminedPerScan
+	}
+	if ctx != nil && ctx.AnalyzeContext != nil {
+		if tableInfo := ctx.TableInfoOf(pt); tableInfo != nil && tableInfo.GetTableRows() > rows {
+			rows = tableInfo.GetTableRows()
+		}
+	}
+	return rows
+}
+
+func criticalFullScanRows(ctx *AdvisorContext) int64 {
+	if ctx != nil && ctx.AnalyzeContext != nil {
+		policy := resolvedDiagnosticPolicy(ctx.AnalyzeContext.DiagnosticPolicy)
+		if policy.Thresholds.LargeTableRows > policy.Thresholds.LargeScanRows {
+			return policy.Thresholds.LargeTableRows
+		}
+		return policy.Thresholds.LargeScanRows
+	}
+	policy := analysis.DefaultDiagnosticPolicy()
+	if policy.Thresholds.LargeTableRows > policy.Thresholds.LargeScanRows {
+		return policy.Thresholds.LargeTableRows
+	}
+	return policy.Thresholds.LargeScanRows
 }
 
 func accessTypeOf(pt *explain.VirtualTable) string {

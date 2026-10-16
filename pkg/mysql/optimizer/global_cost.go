@@ -25,7 +25,16 @@ type globalIndexCandidate struct {
 	Table        string
 	Columns      []string
 	Index        *db.VirtualIndex
+	TableRows    int64
+	Evidence     *IndexEvidence
 	HintChanges  []SuggestionHintChange
+}
+
+type globalCandidateSearchEvaluation struct {
+	Candidate *globalIndexCandidate
+	Plan      *cost.QueryPlanEstimate
+	Valid     bool
+	Used      bool
 }
 
 // globalCandidateGroup contains mutually related candidates produced for one
@@ -38,14 +47,15 @@ type globalCandidateGroup struct {
 // globalSearchResult captures the best legal design and enough diagnostics to
 // explain which designs were accepted or rejected.
 type globalSearchResult struct {
-	Valid         bool
-	BestPlan      *cost.QueryPlanEstimate
-	Selected      []*globalIndexCandidate
-	Evaluated     []*globalIndexCandidate
-	Warnings      []string
-	Unsupported   []string
-	DesignTraces  []DesignTrace
-	RejectedPlans []RejectedPlan
+	Valid                bool
+	BestPlan             *cost.QueryPlanEstimate
+	Selected             []*globalIndexCandidate
+	Evaluated            []*globalIndexCandidate
+	Warnings             []string
+	Unsupported          []string
+	DesignTraces         []DesignTrace
+	RejectedPlans        []RejectedPlan
+	CandidateEvaluations []globalCandidateSearchEvaluation
 }
 
 // computeWhatIfEvaluation orchestrates whole-query candidate search and returns
@@ -107,7 +117,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	// for the baseline. The returned plan is still an internal estimate, not a
 	// promise that MySQL will pick the same native plan after DDL.
 	search := searchBestGlobalDesign(goCtx, backend, logicalQuery, baselineDesign, baselineConstraints,
-		groups, ctx.Config, beforeModel)
+		groups, ctx.OptimizationConfig, beforeModel)
 	if !search.Valid || search.BestPlan == nil {
 		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, search.Warnings...), search.Unsupported)
 	}
@@ -123,8 +133,8 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 
 	trace := buildOptimizationTrace(ctx, backend, beforeModel, afterModel, search)
 	minImprovement := 0.0
-	if ctx.Config != nil {
-		minImprovement = ctx.Config.MinImprovementPercent
+	if ctx.OptimizationConfig != nil {
+		minImprovement = ctx.OptimizationConfig.MinImprovementPercent
 	}
 	evaluatedDesign := search.Selected
 	recommendedCandidates := evaluatedDesign
@@ -135,7 +145,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	}
 	afterConstraints := constraintsWithCandidates(baselineConstraints, evaluatedDesign)
 	evaluation := buildWhatIfEvaluation(ctx, beforeModel, afterModel, search.Evaluated, evaluatedDesign, recommendedCandidates,
-		minImprovement, lowImprovement, trace,
+		search.CandidateEvaluations, minImprovement, lowImprovement, trace,
 		baselineConstraints, afterConstraints)
 	evaluation.Warnings = uniqueGlobalStrings(append(append(evaluation.Warnings, candidateWarnings...), search.Warnings...))
 	evaluation.Unsupported = uniqueGlobalStrings(append(evaluation.Unsupported, search.Unsupported...))
@@ -226,6 +236,12 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 				}
 				candidate.Columns = columns
 				candidate.Index = index
+				candidate.Evidence = buildIndexEvidence(info, columns)
+				if info.Stats != nil && info.Stats.TotalRows > 0 {
+					candidate.TableRows = info.Stats.TotalRows
+				} else if info.Meta != nil {
+					candidate.TableRows = info.Meta.Rows
+				}
 			}
 			if hasHintAction {
 				// Hint mutations must reference a structured hint discovered in the
@@ -343,7 +359,7 @@ func existingIndexCovers(indexes []*db.VirtualIndex, columns []string) bool {
 // returns the cheapest internal plan found within configured search limits.
 func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, query *cost.LogicalQuery,
 	baseline *cost.PhysicalDesign, baselineConstraints *cost.PlanConstraints,
-	groups []globalCandidateGroup, config *OptimizeConfig,
+	groups []globalCandidateGroup, config *OptimizationConfig,
 	before *cost.QueryPlanEstimate) globalSearchResult {
 
 	// The defaults keep exhaustive enumeration bounded for ordinary requests.
@@ -400,6 +416,7 @@ func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, que
 				options.PlanConstraints = constraints
 				plan, err = backend.Optimize(ctx, query, design, options)
 				if err != nil || plan == nil || !plan.Valid {
+					recordGlobalCandidateSearchEvaluations(&best, selected, plan, false)
 					if traceEnabled && len(best.DesignTraces) < maxTraceEntries {
 						best.DesignTraces = append(best.DesignTraces, designTraceForPlan(fingerprint, selected, plan, false, "not_evaluable"))
 					}
@@ -409,6 +426,7 @@ func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, que
 			}
 			if len(selected) > 0 {
 				best.Evaluated = appendGlobalEvaluatedCandidates(best.Evaluated, selected...)
+				recordGlobalCandidateSearchEvaluations(&best, selected, plan, true)
 			}
 			if traceEnabled && len(best.DesignTraces) < maxTraceEntries {
 				best.DesignTraces = append(best.DesignTraces, designTraceForPlan(fingerprint, selected, plan, true, ""))
@@ -453,7 +471,7 @@ func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, que
 func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, query *cost.LogicalQuery,
 	baseline *cost.PhysicalDesign, baselineConstraints *cost.PlanConstraints,
 	groups []globalCandidateGroup, maxPerTable int,
-	before *cost.QueryPlanEstimate, config *OptimizeConfig) globalSearchResult {
+	before *cost.QueryPlanEstimate, config *OptimizationConfig) globalSearchResult {
 
 	result := globalSearchResult{Valid: true, BestPlan: before, Warnings: []string{"candidate count exceeded exhaustive-search limit; marginal-gain greedy search was used"}}
 	traceEnabled, maxTraceEntries := false, 128
@@ -491,9 +509,11 @@ func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, q
 				options.PlanConstraints = constraints
 				plan, err := backend.Optimize(ctx, query, design, options)
 				if err != nil || plan == nil || !plan.Valid {
+					recordGlobalCandidateSearchEvaluations(&result, selected, plan, false)
 					continue
 				}
 				result.Evaluated = appendGlobalEvaluatedCandidates(result.Evaluated, candidate)
+				recordGlobalCandidateSearchEvaluations(&result, selected, plan, true)
 				if traceEnabled && len(result.DesignTraces) < maxTraceEntries {
 					result.DesignTraces = append(result.DesignTraces,
 						designTraceForPlan(globalScenarioFingerprint(design, constraints), selected, plan, true, ""))
@@ -514,6 +534,57 @@ func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, q
 		}
 	}
 	return retainUsedCandidates(result)
+}
+
+func recordGlobalCandidateSearchEvaluations(result *globalSearchResult, candidates []*globalIndexCandidate,
+	plan *cost.QueryPlanEstimate, valid bool) {
+	if result == nil {
+		return
+	}
+	for _, candidate := range candidates {
+		if candidate == nil {
+			continue
+		}
+		evaluation := globalCandidateSearchEvaluation{
+			Candidate: candidate,
+			Plan:      plan,
+			Valid:     valid,
+			Used:      valid && globalCandidateUsedByPlan(candidate, plan),
+		}
+		index := -1
+		for i := range result.CandidateEvaluations {
+			if result.CandidateEvaluations[i].Candidate == candidate {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			result.CandidateEvaluations = append(result.CandidateEvaluations, evaluation)
+			continue
+		}
+		current := result.CandidateEvaluations[index]
+		if (!current.Valid && valid) ||
+			(current.Valid && valid && plan != nil && current.Plan != nil &&
+				(plan.TotalCost+1e-9 < current.Plan.TotalCost ||
+					(math.Abs(plan.TotalCost-current.Plan.TotalCost) <= 1e-9 && evaluation.Used && !current.Used))) {
+			result.CandidateEvaluations[index] = evaluation
+		}
+	}
+}
+
+func globalCandidateUsedByPlan(candidate *globalIndexCandidate, plan *cost.QueryPlanEstimate) bool {
+	if candidate == nil || plan == nil {
+		return false
+	}
+	if candidate.Index == nil {
+		return len(candidate.HintChanges) > 0
+	}
+	for _, index := range plan.UsedIndexes {
+		if strings.EqualFold(index.Table, candidate.Table) && strings.EqualFold(index.Name, candidate.Index.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // designWithCandidates clones the baseline design and adds only the virtual
@@ -662,7 +733,8 @@ func finalizeGlobalSearchTrace(result globalSearchResult) globalSearchResult {
 // buildWhatIfEvaluation assembles one public comparison without rewriting or
 // calibrating the internal baseline and candidate costs.
 func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.QueryPlanEstimate,
-	evaluatedCandidates, evaluatedDesign, selected []*globalIndexCandidate, recommendationThreshold float64, lowImprovement bool,
+	evaluatedCandidates, evaluatedDesign, selected []*globalIndexCandidate,
+	candidateSearchEvaluations []globalCandidateSearchEvaluation, recommendationThreshold float64, lowImprovement bool,
 	trace *OptimizationTrace,
 	beforeConstraints, afterConstraints *cost.PlanConstraints) *WhatIfEvaluation {
 
@@ -765,6 +837,8 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	if lowImprovement {
 		recommendationThresholdOutput = recommendationThreshold
 	}
+	rejectedSuggestions := buildWhatIfRejectedSuggestions(ctx, beforeModel, afterModel, candidateSearchEvaluations,
+		evaluatedDesign, selected, recommendationThreshold, lowImprovement)
 	return &WhatIfEvaluation{
 		Status:                         status,
 		Scope:                          ScopeWholeQuery,
@@ -776,6 +850,7 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 		Alignment:                      alignment,
 		PlanChanged:                    beforeModel.PlanDigest != afterModel.PlanDigest,
 		SelectedSuggestions:            append([]string(nil), selectedIDs...),
+		RejectedSuggestions:            rejectedSuggestions,
 		UsedSuggestedIndexes:           append([]string(nil), usedNames...),
 		CandidateIndexes:               append([]WhatIfCandidateIndex(nil), candidateIndexes...),
 		RecommendationThresholdPercent: recommendationThresholdOutput,
@@ -787,12 +862,104 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	}
 }
 
+func buildWhatIfRejectedSuggestions(ctx *AnalyzeContext, beforeModel, afterModel *cost.QueryPlanEstimate,
+	searchEvaluations []globalCandidateSearchEvaluation, evaluatedDesign, selected []*globalIndexCandidate,
+	recommendationThreshold float64, lowImprovement bool) []WhatIfSuggestionRejection {
+	selectedSet := make(map[*globalIndexCandidate]bool, len(selected))
+	for _, candidate := range selected {
+		selectedSet[candidate] = true
+	}
+	evaluatedSet := make(map[*globalIndexCandidate]bool, len(evaluatedDesign))
+	for _, candidate := range evaluatedDesign {
+		evaluatedSet[candidate] = true
+	}
+	result := make([]WhatIfSuggestionRejection, 0, len(searchEvaluations))
+	for _, searchEvaluation := range searchEvaluations {
+		candidate := searchEvaluation.Candidate
+		if candidate == nil || candidate.Index == nil || selectedSet[candidate] {
+			continue
+		}
+		rejection := WhatIfSuggestionRejection{
+			SuggestionID: candidate.SuggestionID,
+			Evidence:     cloneWhatIfIndexEvidence(candidate.Evidence),
+		}
+		var messageArgs map[string]any
+		message := OptWhatIfBaselineCostNotImprovedReason
+		switch {
+		case lowImprovement && evaluatedSet[candidate]:
+			rejection.Code = WhatIfRejectionBelowRecommendationThreshold
+			message = OptWhatIfBelowRecommendationThresholdReason
+			messageArgs = map[string]any{
+				"ImprovementPercent": formatWhatIfPercent(improvementPercent(beforeModel.TotalCost, afterModel.TotalCost)),
+				"ThresholdPercent":   formatWhatIfPercent(recommendationThreshold),
+			}
+		case !searchEvaluation.Valid || !searchEvaluation.Used:
+			rejection.Code = WhatIfRejectionCandidateIndexNotUsed
+			message = OptWhatIfCandidateIndexNotUsedReason
+			if args, ok := lowCardinalityCandidateReason(ctx, candidate); ok {
+				rejection.Code = WhatIfRejectionLowCardinalityIndexNotUsed
+				message = OptWhatIfLowCardinalityCandidateIndexNotUsedReason
+				messageArgs = args
+			}
+		default:
+			rejection.Code = WhatIfRejectionBaselineCostNotImproved
+		}
+		rejection.Reason, rejection.ReasonRef = localized(ctx, message, messageArgs)
+		result = append(result, rejection)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		return result[i].SuggestionID < result[j].SuggestionID
+	})
+	return result
+}
+
+func lowCardinalityCandidateReason(ctx *AnalyzeContext, candidate *globalIndexCandidate) (map[string]any, bool) {
+	if candidate == nil || candidate.Evidence == nil || candidate.Evidence.TableRows <= 0 || len(candidate.Evidence.Columns) == 0 {
+		return nil, false
+	}
+	threshold := 0.0
+	if ctx != nil && ctx.OptimizationConfig != nil {
+		threshold = ctx.OptimizationConfig.MinColumnSelectivity
+	}
+	column := candidate.Evidence.Columns[0]
+	if column.Cardinality <= 0 || column.Selectivity < 0 {
+		return nil, false
+	}
+	if threshold <= 0 {
+		// A disabled rule threshold should not erase explanatory evidence. Use
+		// the default only as a conservative diagnostic cutoff.
+		threshold = DefaultOptimizationConfig().MinColumnSelectivity
+	}
+	if threshold <= 0 || column.Selectivity >= threshold {
+		return nil, false
+	}
+	return map[string]any{
+		"Column":             column.Column,
+		"Cardinality":        column.Cardinality,
+		"Rows":               candidate.Evidence.TableRows,
+		"SelectivityPercent": formatWhatIfPercent(column.Selectivity * 100),
+	}, true
+}
+
+func cloneWhatIfIndexEvidence(evidence *IndexEvidence) *IndexEvidence {
+	if evidence == nil {
+		return nil
+	}
+	cloned := &IndexEvidence{TableRows: evidence.TableRows}
+	cloned.Columns = append(cloned.Columns, evidence.Columns...)
+	return cloned
+}
+
+func formatWhatIfPercent(value float64) string {
+	return fmt.Sprintf("%.6g", value)
+}
+
 // buildOptimizationTrace collects optional debugging data for why the global
 // search picked a design. It is intentionally gated by config because traces can
 // be verbose and are not needed for normal audit output.
 func buildOptimizationTrace(ctx *AnalyzeContext, backend *cost.InternalWhatIfBackend,
 	before, after *cost.QueryPlanEstimate, search globalSearchResult) *OptimizationTrace {
-	if ctx == nil || ctx.Config == nil || !ctx.Config.EnableOptimizationTrace {
+	if ctx == nil || ctx.OptimizationConfig == nil || !ctx.OptimizationConfig.EnableOptimizationTrace {
 		return nil
 	}
 	stats := backend.CacheStats()
@@ -1540,7 +1707,7 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 		Warnings:    uniqueGlobalStrings(warnings),
 		Unsupported: uniqueGlobalStrings(unsupported),
 	}
-	if ctx != nil && ctx.Config != nil && ctx.Config.EnableOptimizationTrace {
+	if ctx != nil && ctx.OptimizationConfig != nil && ctx.OptimizationConfig.EnableOptimizationTrace {
 		evaluation.Trace = &OptimizationTrace{
 			StatsSources: collectGlobalStatsTrace(ctx.EnsureTableInfos()),
 			Validation: ValidationTrace{

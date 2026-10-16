@@ -100,8 +100,8 @@ func TestJoinRuleCheckJoinIndexByCTEExecutionMode(t *testing.T) {
 	rule := &JoinRule{}
 
 	ctxInline := &AnalyzeContext{
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 		CTE: &CTESemantics{
 			refEntry: map[*explain.VirtualTable]*CTEEntry{
 				ref: &CTEEntry{ExecMode: CTEExecInlined, Def: cteDef},
@@ -113,8 +113,8 @@ func TestJoinRuleCheckJoinIndexByCTEExecutionMode(t *testing.T) {
 	}
 
 	ctxMat := &AnalyzeContext{
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
 		CTE: &CTESemantics{
 			refEntry: map[*explain.VirtualTable]*CTEEntry{
 				ref: &CTEEntry{ExecMode: CTEExecMaterialized, Def: cteDef},
@@ -148,12 +148,12 @@ func TestSubqueryRuleCheckNotInNullWithCTEColumnResolution(t *testing.T) {
 	root.CTEDefs = []*explain.VirtualTable{cteDef}
 
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
-		VTable:   root,
-		CTE:      BuildCTESemantics(root, nil),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             root,
+		CTE:                BuildCTESemantics(root, nil),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Meta: &db.TableMeta{
@@ -194,12 +194,12 @@ func TestSubqueryRuleCheckNotInNullSkipsNonNullableCTEColumn(t *testing.T) {
 	root.CTEDefs = []*explain.VirtualTable{cteDef}
 
 	ctx := &AnalyzeContext{
-		SQL:      sql,
-		Stmt:     parser.ConvertTiDBStmtToCustom(tidbStmt),
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
-		VTable:   root,
-		CTE:      BuildCTESemantics(root, nil),
+		SQL:                sql,
+		Stmt:               parser.ConvertTiDBStmtToCustom(tidbStmt),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             root,
+		CTE:                BuildCTESemantics(root, nil),
 		TableInfos: keyedTableInfos(map[string]*db.TableInfo{
 			"logs": {
 				Meta: &db.TableMeta{

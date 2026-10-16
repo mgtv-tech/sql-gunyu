@@ -21,7 +21,7 @@ func (rule sqlTooLongRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	}
 	return []*analysis.Issue{describe(&analysis.Issue{
 		Rule: "PG.SQL_TOO_LONG", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-		Type: "SQL_TOO_LONG", Severity: analysis.SeverityWarning, Clause: "STATEMENT",
+		Type: "SQL_TOO_LONG", Severity: analysis.SeverityNotice, Clause: "STATEMENT",
 		Location: analysisLocation(ctx.Statement.Location),
 		Suggestions: []*analysis.Suggestion{localizedSuggestion(
 			"PG.SQL_TOO_LONG.REVIEW_GENERATION", analysis.SuggestionRewrite, ctx.Catalog, ctx.Language,
@@ -33,7 +33,7 @@ func (rule sqlTooLongRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 }
 
 type groupByTooManyRule struct {
-	infoThreshold    int
+	noticeThreshold  int
 	warningThreshold int
 }
 
@@ -42,12 +42,12 @@ func (groupByTooManyRule) SubRules() []string        { return []string{"PG.GROUP
 func (groupByTooManyRule) Requirements() Requirement { return RequiresAST }
 func (rule groupByTooManyRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return tooManyClauseIssues(ctx, "PG.GROUP_BY_TOO_MANY", "GROUP_BY_TOO_MANY", ctx.Statement.GroupByTerms,
-		rule.infoThreshold, rule.warningThreshold, groupByTooManyDescriptionMessage,
+		rule.noticeThreshold, rule.warningThreshold, groupByTooManyDescriptionMessage,
 		"PG.GROUP_BY_TOO_MANY.REVIEW_KEYS", groupByTooManySummaryMessage, groupByTooManyReasonMessage)
 }
 
 type orderByTooManyRule struct {
-	infoThreshold    int
+	noticeThreshold  int
 	warningThreshold int
 }
 
@@ -56,7 +56,7 @@ func (orderByTooManyRule) SubRules() []string        { return []string{"PG.ORDER
 func (orderByTooManyRule) Requirements() Requirement { return RequiresAST }
 func (rule orderByTooManyRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return tooManyClauseIssues(ctx, "PG.ORDER_BY_TOO_MANY", "ORDER_BY_TOO_MANY", ctx.Statement.OrderByTerms,
-		rule.infoThreshold, rule.warningThreshold, orderByTooManyDescriptionMessage,
+		rule.noticeThreshold, rule.warningThreshold, orderByTooManyDescriptionMessage,
 		"PG.ORDER_BY_TOO_MANY.REVIEW_KEYS", orderByTooManySummaryMessage, orderByTooManyReasonMessage)
 }
 
@@ -64,12 +64,12 @@ func tooManyClauseIssues(
 	ctx *AnalyzeContext,
 	ruleName, issueType string,
 	terms []parser.ClauseTerm,
-	infoThreshold, warningThreshold int,
+	noticeThreshold, warningThreshold int,
 	descriptionMessage *goi18n.Message,
 	suggestionID string,
 	summaryMessage, reasonMessage *goi18n.Message,
 ) []*analysis.Issue {
-	if infoThreshold <= 0 {
+	if noticeThreshold <= 0 {
 		return nil
 	}
 	byBlock := make(map[int][]parser.ClauseTerm)
@@ -84,11 +84,11 @@ func tooManyClauseIssues(
 	issues := make([]*analysis.Issue, 0)
 	for _, blockID := range blockIDs {
 		blockTerms := byBlock[blockID]
-		if len(blockTerms) < infoThreshold {
+		if len(blockTerms) < noticeThreshold {
 			continue
 		}
-		severity := analysis.SeverityInfo
-		threshold := infoThreshold
+		severity := analysis.SeverityNotice
+		threshold := noticeThreshold
 		if warningThreshold > 0 && len(blockTerms) >= warningThreshold {
 			severity = analysis.SeverityWarning
 			threshold = warningThreshold
@@ -214,7 +214,7 @@ func (groupByConstantOrOrdinalRule) Analyze(ctx *AnalyzeContext) []*analysis.Iss
 		schema, table := relationForQueryBlock(ctx.Statement, term.QueryBlockID)
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.GROUP_BY_CONSTANT_OR_ORDINAL", Source: analysis.IssueSourceAST, Category: "MAINTAINABILITY",
-			Type: "GROUP_BY_CONSTANT_OR_ORDINAL", Severity: analysis.SeverityWarning, Clause: "GROUP_BY",
+			Type: "GROUP_BY_CONSTANT_OR_ORDINAL", Severity: analysis.SeverityNotice, Clause: "GROUP_BY",
 			Schema: schema, Table: table, Location: analysisLocation(term.Location),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(

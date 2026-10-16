@@ -74,7 +74,7 @@ func buildGlobalCostContext(t *testing.T, sql string, tableInfos map[string]*db.
 			RowsExaminedPerScan: 100000,
 			RowsProducedPerJoin: 10,
 		},
-		Config: DefaultOptimizeConfig(),
+		OptimizationConfig: DefaultOptimizationConfig(),
 	}
 }
 

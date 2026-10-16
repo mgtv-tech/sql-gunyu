@@ -332,7 +332,7 @@ func (rule naturalJoinSchemaCouplingRule) Analyze(ctx *AnalyzeContext) []*analys
 		if keyText == "" {
 			keyText = "(none)"
 		}
-		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityWarning, right, strings.Join(keys, ", "),
+		issues = append(issues, queryJoinFactIssue(ctx, fact, rule.Name(), "MAINTAINABILITY", analysis.SeverityNotice, right, strings.Join(keys, ", "),
 			naturalJoinSchemaCouplingDescriptionMessage, map[string]any{"JoinType": fact.JoinType, "Keys": keyText},
 			naturalJoinSchemaCouplingSummaryMessage, naturalJoinSchemaCouplingReasonMessage))
 	}

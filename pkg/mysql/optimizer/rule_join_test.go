@@ -143,9 +143,9 @@ func TestJoinRuleAnalyzeKeepsUnmatchedJoinTablesAndUsesExplainLines(t *testing.T
 	root.WhereSubs = append(root.WhereSubs, sub)
 
 	ctx := &AnalyzeContext{
-		Language: "en",
-		Config:   DefaultOptimizeConfig(),
-		VTable:   root,
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             root,
 		ExplainJSON: &explain.ExplainResult{
 			QueryBlock: &explain.ExplainQueryBlock{
 				NestedLoop: []*explain.ExplainNestedLoopItem{
@@ -234,15 +234,16 @@ func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[str
 	root.AddChild(left)
 	root.AddChild(right)
 
-	cfg := DefaultOptimizeConfig()
-	cfg.DisabledRules = disabledRules
+	rulePolicy := DefaultRulePolicy()
+	rulePolicy.DisabledRules = disabledRules
 
 	return &AnalyzeContext{
-		Language:    "en",
-		Schema:      testRelationDatabase(),
-		Config:      cfg,
-		VTable:      root,
-		ExplainJSON: &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
-		TableInfos:  keyedTableInfos(tableInfos),
+		Language:           "en",
+		Schema:             testRelationDatabase(),
+		RulePolicy:         rulePolicy,
+		OptimizationConfig: DefaultOptimizationConfig(),
+		VTable:             root,
+		ExplainJSON:        &explain.ExplainResult{QueryBlock: &explain.ExplainQueryBlock{}},
+		TableInfos:         keyedTableInfos(tableInfos),
 	}, right
 }

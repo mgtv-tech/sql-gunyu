@@ -134,6 +134,8 @@ components:
       properties:
         msg:
           type: string
+        message_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
         level:
           $ref: "#/components/schemas/ExplainRuleLevel"
 
@@ -482,9 +484,14 @@ components:
             type: string
         candidate_indexes:
           type: array
-          description: Hypothetical indexes used by the evaluated candidate plan, including below-threshold candidates.
+          description: Hypothetical indexes considered by whole-query search, including candidates that were not selected.
           items:
             $ref: "#/components/schemas/WhatIfCandidateIndex"
+        rejected_suggestions:
+          type: array
+          description: Candidate indexes not retained in selected_suggestions, with Logical IR model reasons and statistical evidence.
+          items:
+            $ref: "#/components/schemas/WhatIfSuggestionRejection"
         recommendation_threshold_percent:
           type: number
           format: double
@@ -538,6 +545,62 @@ components:
           type: array
           items:
             type: string
+
+    WhatIfSuggestionRejection:
+      type: object
+      description: |
+        Explains why one candidate index was not retained in selected_suggestions.
+        `code` is stable and language-neutral, `reason` is localized for display,
+        and `reason_ref` supports later re-rendering. The conclusion and evidence
+        belong only to the Logical IR model and do not prove MySQL's actual plan
+        choice or measured runtime performance.
+      required: [suggestion_id, code, reason]
+      properties:
+        suggestion_id:
+          type: string
+        code:
+          type: string
+          enum:
+            - CANDIDATE_INDEX_NOT_USED
+            - LOW_CARDINALITY_CANDIDATE_INDEX_NOT_USED
+            - BASELINE_COST_NOT_IMPROVED
+            - BELOW_RECOMMENDATION_THRESHOLD
+        reason:
+          type: string
+          description: Localized display explanation for the rejection.
+        reason_ref:
+          $ref: "#/components/schemas/AnalysisMessageRef"
+        evidence:
+          $ref: "#/components/schemas/WhatIfIndexEvidence"
+
+    WhatIfIndexEvidence:
+      type: object
+      required: [table_rows, columns]
+      properties:
+        table_rows:
+          type: integer
+          format: int64
+          minimum: 0
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/WhatIfIndexColumnEvidence"
+
+    WhatIfIndexColumnEvidence:
+      type: object
+      required: [column, cardinality, selectivity]
+      properties:
+        column:
+          type: string
+        cardinality:
+          type: integer
+          format: int64
+          minimum: 0
+        selectivity:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
 
     CostModelIdentity:
       type: object
@@ -965,6 +1028,9 @@ components:
         type:
           type: string
           enum: [REWRITE, INDEX, CONFIGURATION]
+        priority:
+          type: integer
+          description: Stable suggestion priority after dialect RulePolicy overrides.
         summary:
           type: string
         reason:
@@ -1014,8 +1080,7 @@ components:
         type:
           type: string
         severity:
-          type: string
-          enum: [INFO, WARNING, CRITICAL]
+          $ref: "#/components/schemas/Severity"
         clause:
           type: string
         schema:

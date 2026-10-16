@@ -3,6 +3,7 @@ package optimizer
 import (
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 )
 
@@ -33,7 +34,7 @@ func TestJoinCoordinationLeftJoinUpgradesOnlyExplainedSide(t *testing.T) {
 	issues := leftRightJoinFixture(t, "LEFT")
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("LEFT JOIN blocked ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].Table != "orders" || ops[0].TableAlias != "o" {
@@ -59,7 +60,7 @@ func TestJoinCoordinationRightJoinUpgradesOnlyExplainedSide(t *testing.T) {
 	issues := leftRightJoinFixture(t, "RIGHT")
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("RIGHT JOIN blocked ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].Table != "orders" || ops[0].TableAlias != "o" {
@@ -92,7 +93,7 @@ func TestJoinCoordinationArithmeticOnFactUpgrades(t *testing.T) {
 	issues := analyzeJoinCoordination(ctx)
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("arithmetic ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].Table != "users" || ops[0].TableAlias != "u" {
@@ -147,7 +148,7 @@ func TestJoinCoordinationSelfJoinBindsByAlias(t *testing.T) {
 	issues := analyzeJoinCoordination(ctx)
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("self-join ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].TableAlias != "u2" {
@@ -175,7 +176,7 @@ func TestJoinCoordinationNullCurrentKeyStillUpgrades(t *testing.T) {
 	issues := analyzeJoinCoordination(ctx)
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("NULL key ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].DetailRef == nil || ops[0].DetailRef.ID != OptJoinBlockedExistingIndexDetail.ID || ops[0].DetailRef.Args["Index"] != "idx_create_time" {
@@ -207,7 +208,7 @@ func TestJoinCoordinationOtherServingColumnDoesNotSuppressSymptoms(t *testing.T)
 	issues := analyzeJoinCoordination(ctx)
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked ON fact = %+v, want one Warning", ops)
 	}
 	// The partially served orders side keeps its access-path diagnosis, and the
@@ -258,7 +259,7 @@ func TestJoinCoordinationBothSidesUpgradeIndependently(t *testing.T) {
 	}
 	sides := map[string]bool{}
 	for _, issue := range ops {
-		if issue.Severity != SeverityWarning {
+		if issue.Severity != analysis.SeverityWarning {
 			t.Fatalf("both sides must upgrade: %+v", issue)
 		}
 		sides[issue.TableAlias] = true
@@ -287,7 +288,7 @@ func TestJoinCoordinationSameSideBufferAndScanBothSuppressed(t *testing.T) {
 	issues := analyzeJoinCoordination(ctx)
 
 	ops := issuesOfType(issues, IssueJoinOnOpCol)
-	if len(ops) != 1 || ops[0].Severity != SeverityWarning {
+	if len(ops) != 1 || ops[0].Severity != analysis.SeverityWarning {
 		t.Fatalf("blocked ON fact = %+v, want one Warning", ops)
 	}
 	if ops[0].AccessType != "ALL" || ops[0].Rows != 20000 {

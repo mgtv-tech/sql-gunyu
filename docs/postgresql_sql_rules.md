@@ -44,34 +44,34 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 
 | 名字 | 参考的 MySQL 规则 | 规则 | 来源 | 级别 | 状态与限制 |
 |---|---|---|---|---|---|
-| `PG.SELECT_STAR` | `JOIN.012` | SELECT/RETURNING 直接投影 `*` | AST | warning | 已实现；`count(*)` 不触发 |
+| `PG.SELECT_STAR` | `JOIN.012` | SELECT/RETURNING 直接投影 `*` | AST | notice | 已实现；`count(*)` 不触发 |
 | `PG.DML_WITHOUT_WHERE` | `WHERE.025`, `DML.003` | UPDATE/DELETE 没有 WHERE | AST | critical | 已实现；只报告 SQL 文本可证明的全范围 DML，不猜测影响行数 |
 | `PG.NULL_COMPARISON` | `WHERE.014` | 使用 `=`、`<>` 或 `!=` 与 NULL 比较 | AST | critical | 已实现；提示三值逻辑，不自动把谓词改为 `IS [NOT] NULL`，因为改写会改变结果集 |
 | `PG.IN_LIST_TOO_LARGE` | `WHERE.001` | IN/NOT IN 表达式列表超过阈值 | AST | warning | 已实现；默认阈值 100；只统计当前谓词查询块中的列表项 |
 | `PG.IN_SUBQUERY_WITHOUT_WHERE` | `WHERE.002` | IN/NOT IN 关系子查询没有 WHERE | AST | warning | 已实现；常量子查询、VALUES 和 set-operation 根不触发；只证明缺少过滤，不推断扫描成本 |
 | `PG.LEADING_WILDCARD_LIKE` | `WHERE.003` | LIKE/ILIKE 模式以 `%` 或 `_` 开头 | AST | warning | 已实现；不自动删除通配符；扩展和 operator class 建议需要 metadata |
-| `PG.LIKE_WITHOUT_WILDCARD` | `WHERE.004`, `WHERE.011` | LIKE/ILIKE 字面量没有通配符 | AST | warning | 已实现；不自动改写为等值，因为 ILIKE、collation 和 case-folding 语义可能不同 |
+| `PG.LIKE_WITHOUT_WILDCARD` | `WHERE.004`, `WHERE.011` | LIKE/ILIKE 字面量没有通配符 | AST | notice | 已实现；不自动改写为等值，因为 ILIKE、collation 和 case-folding 语义可能不同 |
 | `PG.CONSTANT_PREDICATE` | `WHERE.035`, `WHERE.036`, `DML.027` | 可证明恒真或恒假的整数/布尔比较谓词 | AST | warning/critical | 已实现；DML 根查询块为 critical；投影表达式不触发，不自动删除或反转谓词 |
-| `PG.STRING_LITERAL_PADDING` | `WHERE.017` | 谓词、投影、VALUES、SET、RETURNING 等 source string literal 有前导/尾随空白 | AST | info | 已实现；不输出字面量内容，不自动 trim；注释文本不触发 |
-| `PG.SQL_TOO_LONG` | MySQL `sql_style.sql_length` | SQL 文本字节数超过阈值 | AST | warning | 已实现；默认阈值 2048 bytes；不自动拆分语句，避免改变事务语义 |
-| `PG.GROUP_BY_TOO_MANY` | `GROUP/ORDER.002` | GROUP BY 项过多 | AST | info/warning | 已实现；默认 ≥3 为 info、≥5 为 warning；按查询块独立统计 |
-| `PG.ORDER_BY_TOO_MANY` | `GROUP/ORDER.005`, `GROUP/ORDER.010` | ORDER BY 项过多 | AST | info/warning | 已实现；默认 ≥3 为 info、≥5 为 warning；不会建议删除确定性 tie-breaker |
+| `PG.STRING_LITERAL_PADDING` | `WHERE.017` | 谓词、投影、VALUES、SET、RETURNING 等 source string literal 有前导/尾随空白 | AST | notice | 已实现；不输出字面量内容，不自动 trim；注释文本不触发 |
+| `PG.SQL_TOO_LONG` | MySQL `sql_style.sql_length` | SQL 文本字节数超过阈值 | AST | notice | 已实现；默认阈值 2048 bytes；不自动拆分语句，避免改变事务语义 |
+| `PG.GROUP_BY_TOO_MANY` | `GROUP/ORDER.002` | GROUP BY 项过多 | AST | notice/warning | 已实现；默认 ≥3 为 notice、≥5 为 warning；按查询块独立统计 |
+| `PG.ORDER_BY_TOO_MANY` | `GROUP/ORDER.005`, `GROUP/ORDER.010` | ORDER BY 项过多 | AST | notice/warning | 已实现；默认 ≥3 为 notice、≥5 为 warning；不会建议删除确定性 tie-breaker |
 | `PG.GROUP_BY_EXPRESSION` | `GROUP/ORDER.004` | GROUP BY 使用函数或表达式 | AST | warning | 已实现；只证明存在计算；表达式索引需要 metadata 和精确表达式证据 |
 | `PG.ORDER_BY_EXPRESSION` | `GROUP/ORDER.004`, `GROUP/ORDER.011` | ORDER BY 使用函数或表达式 | AST | warning | 已实现；`random()` 由专用规则报告；不直接推荐表达式索引 |
 | `PG.ORDER_BY_RANDOM` | `GROUP/ORDER.003` | ORDER BY random() | AST | warning | 已实现；不自动替换为 TABLESAMPLE 等不同采样语义 |
-| `PG.GROUP_BY_CONSTANT_OR_ORDINAL` | `GROUP/ORDER.013`, `GROUP/ORDER.016` | GROUP BY 使用常量或位置序号 | AST | warning | 已实现；解析投影含义前不生成自动改写 |
-| `PG.CROSS_JOIN` | `JOIN.007`, `JOIN.023` | 显式 CROSS JOIN 形成关系乘积 | AST | warning | 已实现；NATURAL、USING 和 CROSS JOIN LATERAL 不触发；不猜测连接谓词，实际规模需要 metadata/EXPLAIN |
-| `PG.UNQUALIFIED_JOIN_COLUMN` | `JOIN.004` | JOIN ON 中的列没有关系限定符 | AST | warning | 已实现；仅检查 JOIN qualification；无法确认列归属时不自动补别名 |
+| `PG.GROUP_BY_CONSTANT_OR_ORDINAL` | `GROUP/ORDER.013`, `GROUP/ORDER.016` | GROUP BY 使用常量或位置序号 | AST | notice | 已实现；解析投影含义前不生成自动改写 |
+| `PG.CROSS_JOIN` | `JOIN.007`, `JOIN.023` | 显式 CROSS JOIN 形成关系乘积 | AST | error | 已实现；NATURAL、USING 和 CROSS JOIN LATERAL 不触发；不猜测连接谓词，实际规模需要 metadata/EXPLAIN |
+| `PG.UNQUALIFIED_JOIN_COLUMN` | `JOIN.004` | JOIN ON 中的列没有关系限定符 | AST | notice | 已实现；仅检查 JOIN qualification；无法确认列归属时不自动补别名 |
 | `PG.GROUP_BY_DIFFERENT_RELATIONS` | `GROUP/ORDER.001`, `GROUP/ORDER.008` | GROUP BY 引用多个带限定符的关系 | AST | warning | 已实现；只报告可证明的限定列关系；聚合代价和方案需要 metadata/EXPLAIN |
-| `PG.ORDER_BY_CONSTANT` | `GROUP/ORDER.007`, `GROUP/ORDER.018` | ORDER BY 使用字面常量 | AST | warning | 已实现；PostgreSQL 整数位置序号不触发；不猜测预期排序列 |
-| `PG.MIXED_ORDER_DIRECTIONS` | `GROUP/ORDER.012`, `GROUP/ORDER.019` | ORDER BY 混用 ASC/DESC | AST | info | 已实现；仅为检查信号；PostgreSQL B-tree 可定义逐列方向，索引可用性需 metadata/EXPLAIN |
+| `PG.ORDER_BY_CONSTANT` | `GROUP/ORDER.007`, `GROUP/ORDER.018` | ORDER BY 使用字面常量 | AST | notice | 已实现；PostgreSQL 整数位置序号不触发；不猜测预期排序列 |
+| `PG.MIXED_ORDER_DIRECTIONS` | `GROUP/ORDER.012`, `GROUP/ORDER.019` | ORDER BY 混用 ASC/DESC | AST | notice | 已实现；仅为检查信号；PostgreSQL B-tree 可定义逐列方向，索引可用性需 metadata/EXPLAIN |
 | `PG.SUBQUERY_COUNT_EXCEEDS` | `子查询.007` | CTE、派生表和 SubLink 查询块总数超限 | AST | warning | 已实现；默认 >10；set-operation 分支和 INSERT source 不计为子查询 |
 | `PG.SUBQUERY_DEPTH_EXCEEDS` | `子查询.006` | 子查询嵌套深度超限 | AST | warning | 已实现；默认 >3；按 query-block origin 和 parent 计算 |
 | `PG.SUBQUERY_LIMIT` | `子查询.009`, `子查询.011` | 嵌套查询块使用 LIMIT/OFFSET/FETCH | AST | warning | 已实现；根查询和 set-operation 分支不触发；移动或删除限制可能改变基数、排序和 DML 目标行 |
 | `PG.SCALAR_SUBQUERY_PREDICATE` | `子查询.002` | 谓词中使用标量子查询 | AST | warning | 已实现；投影中的标量子查询不触发；执行频率和相关性需要 EXPLAIN |
 | `PG.NOT_IN_SUBQUERY_NULL_SEMANTICS` | `WHERE.005`, `子查询.003` | NOT IN 子查询的 NULL 三值逻辑 | AST；catalog 可抑制 | warning | 已完成核心检测与非空抑制；完整输出均为子查询块内精确绑定、无 NULL 扩展的直接列且 catalog `attnotnull` 时不报，支持复合列与相关过滤；缺证据仍提示，始终不生成 NOT EXISTS 改写 |
 | `PG.TOO_MANY_RELATIONS` | `JOIN.008` | 单个查询块关系引用过多 | AST | warning | 已实现；默认 >3；按 query block 统计，实际 planner 影响需结合 join_collapse_limit |
-| `PG.REPEATED_RELATION` | `JOIN.017` | 同一查询块重复引用同一关系 | AST | info | 已实现；跨查询块不触发；自连接可能必要，不自动合并 |
+| `PG.REPEATED_RELATION` | `JOIN.017` | 同一查询块重复引用同一关系 | AST | notice | 已实现；跨查询块不触发；自连接可能必要，不自动合并 |
 | `PG.MULTI_RELATION_DML` | `DML.014` | UPDATE FROM / DELETE USING | AST | warning | 已实现；提示来源唯一性、目标范围和锁语义，不自动改写 |
 | `PG.DML_SUBQUERY` | `DML.028` | UPDATE/DELETE 包含嵌套查询块 | AST | warning | 已实现；提示相关性、执行频率、目标范围和锁；不自动改写 JOIN |
 | `PG.NOT_IN_LIST_CONTAINS_NULL` | `WHERE.005`, `子查询.003` | NOT IN 表达式列表显式包含 NULL | AST | critical | 已实现；覆盖 `NOT (x IN (...))`；删除 NULL 也可能改变左值为 NULL 时的结果，不自动改写 |
@@ -89,59 +89,59 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 | `PG.COMPOSITE_INDEX_LEADING_COLUMN` | MySQL `combine_index_leftmost` | 已有普通多列 B-tree 的前导列未被支持的直接谓词约束 | AST + catalog，可由 EXPLAIN 抑制 | info | 已实现；WHERE 使用非前导键时按 alias 检查 WHERE/JOIN 前导约束；已有替代前缀、潜在其他方法/partial/expression 或匹配关系的索引/bitmap 访问时抑制；不自动补业务条件或重排索引 |
 | `PG.OR_DIFFERENT_RELATIONS` | `WHERE.010` | OR 分支引用多个带限定符的关系 | AST | warning | 已实现；无法确认关系归属时不触发；不自动改写 UNION，避免改变重复行、NULL、外连接和锁语义 |
 | `PG.DUPLICATE_RELATION_ALIAS` | `ALIAS.001` | 同一查询块重复声明关系别名 | AST | critical | 已实现；按查询块隔离；无法推断限定引用本应指向哪个关系 |
-| `PG.REDUNDANT_RELATION_ALIAS` | `ALIAS.002` | 关系别名与关系名完全相同 | AST | info | 已实现；仅为可维护性提示，不宣称性能收益 |
-| `PG.OFFSET_PAGINATION` | `LIMIT.004` | 使用普通正数 OFFSET 分页 | AST | info | 已实现；覆盖 1..50000，超过阈值由 `PG.LARGE_OFFSET` 报告；键集分页需要稳定唯一顺序和等价 NULL 顺序 |
+| `PG.REDUNDANT_RELATION_ALIAS` | `ALIAS.002` | 关系别名与关系名完全相同 | AST | notice | 已实现；仅为可维护性提示，不宣称性能收益 |
+| `PG.OFFSET_PAGINATION` | `LIMIT.004` | 使用普通正数 OFFSET 分页 | AST | notice | 已实现；覆盖 1..50000，超过阈值由 `PG.LARGE_OFFSET` 报告；键集分页需要稳定唯一顺序和等价 NULL 顺序 |
 | `PG.LIMIT_WITHOUT_ORDER` | `LIMIT.002` | LIMIT/OFFSET/FETCH 没有 ORDER BY | AST | warning | 已实现；`LIMIT ALL`/`LIMIT NULL` 不触发；覆盖嵌套查询块 |
 | `PG.LIMIT_EXCEEDS` | `LIMIT.001` | LIMIT/FETCH 字面量超过阈值 | AST | warning | 已实现；默认阈值 10000；非字面量不做静态数值推断 |
-| `PG.LARGE_OFFSET` | `LIMIT.003`, `LIMIT.004` | OFFSET 字面量过大 | AST | warning/critical | 已实现；默认 warning > 50000、critical > 500000；游标分页建议不生成自动 SQL |
+| `PG.LARGE_OFFSET` | `LIMIT.003`, `LIMIT.004` | OFFSET 字面量过大 | AST | warning/error | 已实现；默认 warning > 50000、error > 500000；游标分页建议不生成自动 SQL |
 | `PG.ROW_LOCKING` | `DML.002`, `事务.001` | SELECT 显式行锁 | AST | warning | 已实现；覆盖 `FOR UPDATE`、`FOR NO KEY UPDATE`、`FOR SHARE`、`FOR KEY SHARE` 及等待策略；不建议自动删除锁 |
 | `PG.INSERT_WITHOUT_COLUMNS` | `DML.006` | INSERT 数据源未显式列出目标列 | AST | warning | 已实现；`DEFAULT VALUES` 不触发；缺少 metadata 时不生成自动列列表 |
-| `PG.SEQUENTIAL_SCAN` | `执行计划.009` | 大基数 Seq/Parallel Seq Scan | EXPLAIN | warning | 已实现；estimated rows ≥ 1000；估算不是实际执行时间 |
-| `PG.EXPLICIT_SORT` | `执行计划.006` | 大基数 Sort/Incremental Sort | EXPLAIN | warning | 已实现；estimated rows ≥ 1000 |
-| `PG.HIGH_NESTED_LOOP` | `执行计划.005` | 大基数 Nested Loop | EXPLAIN | warning | 已实现；estimated rows ≥ 10000；需要结合内表访问路径验证 |
-| `PG.LARGE_AGGREGATION` | `执行计划.007`, `GROUP/ORDER.020` | 大输入或宽输出 hash aggregate；其他 Aggregate/Group | EXPLAIN | info / warning | Hashed/Mixed 输入 ≥ 10000 或分组数 × 行宽 ≥ 64 MiB 时 info；报告 strategy、输入、分组与输出载荷，非 hash-state 内存；已证实落盘交给 `PG.HASH_BATCH_SPILL` 去重。其他 strategy 保留原输入门槛和 warning |
-| `PG.LARGE_MATERIALIZATION` | `子查询.008`, `执行计划.007` | 大基数 Materialize 节点 | EXPLAIN | warning | 已实现；estimated rows ≥ 10000；物化可能是有益选择，不建议自动禁用 |
+| `PG.SEQUENTIAL_SCAN` | `执行计划.009` | Seq/Parallel Seq Scan | EXPLAIN 或 catalog + EXPLAIN | info/warning/error | 已实现；取 Plan Rows 与 catalog relation tuples 的较大值：catalog 证明的小表为 info，≥1000 为 warning，≥10000 为 error；无 catalog 且低于 1000 不报告；估算不是实际执行时间 |
+| `PG.EXPLICIT_SORT` | `执行计划.006` | 大基数 Sort/Incremental Sort | EXPLAIN | error | 已实现；默认 estimated rows 达到 `LargeSortRows`（10000）时报告 error |
+| `PG.HIGH_NESTED_LOOP` | `执行计划.005` | 大基数 Nested Loop | EXPLAIN | warning/error | 已实现；默认 estimated rows 达到 `LargeScanRows`（1000）时为 warning，达到 `LargeTableRows`（10000）时为 error；需要结合内表访问路径验证 |
+| `PG.LARGE_AGGREGATION` | `执行计划.007`, `GROUP/ORDER.020` | 大输入或宽输出 hash aggregate；其他 Aggregate/Group | EXPLAIN | info/warning/error | Hashed/Mixed 输入达到 `LargeScanRows`（默认 1000）或分组数 × 行宽 ≥64 MiB 时仍为探索性 info；报告 strategy、输入、分组与输出载荷，非 hash-state 内存；已证实落盘交给 `PG.HASH_BATCH_SPILL` 去重。其他 strategy 默认输入 1000..9999 为 warning，≥10000 为 error |
+| `PG.LARGE_MATERIALIZATION` | `子查询.008`, `执行计划.007` | 大基数 Materialize 节点 | EXPLAIN | warning/error | 已实现；默认 estimated rows 达到 `LargeScanRows`（1000）时为 warning，达到 `LargeTableRows`（10000）时为 error；物化可能是有益选择，不建议自动禁用 |
 | `PG.HIGH_COST_SUBPLAN` | `子查询.005`, `子查询.008`, `执行计划.008` | 高估算成本 SubPlan/InitPlan | EXPLAIN | warning | 已实现；native total cost > 1000；成本只在同一 PostgreSQL 配置和模型内有比较意义 |
 | `PG.LARGE_CTE_SCAN` | `子查询.008`, `执行计划.007` | 大基数 CTE Scan | EXPLAIN | warning | 已实现；estimated rows ≥ 1000；不自动内联或改写 CTE |
 | `PG.INDEX_RECOMMENDATION` | `执行计划.010`, `执行计划.013` | PostgreSQL B-tree/INCLUDE 候选 | AST + metadata + EXPLAIN | info | 已实现；partial/expression 证据不足时不输出 action；非 B-tree access method 降级 |
 | `PG.EXPRESSION_INDEX_CANDIDATE` | PostgreSQL 专属 | 直接 lower(text) 比较/排序 | AST + catalog + EXPLAIN | info | builtin IMMUTABLE/可见性、确定性 collation、宽度证据满足时生成 pg_catalog.lower + text_ops B-tree；函数 JOIN 两侧还需相同 text 类型和 collation |
 | `PG.PARTIAL_INDEX_CANDIDATE` | PostgreSQL 专属 | WHERE AND 蕴含 IS NULL / IS NOT NULL | AST + catalog + EXPLAIN | info | 同绑定固定宽度等值键、可空内建标量列及非过期统计子集 (0,30%]；predicate 不取当前业务字面量；不假设工作负载频率 |
 | `PG.TRGM_LIKE_CANDIDATE` | PostgreSQL 专属 | 前导通配 LIKE/ILIKE 的 trigram 候选 | AST + catalog + EXPLAIN | info | 至少三个连续字母/数字，确定性 text collation，扩展拥有且可访问的 gin_trgm_ops/gist_trgm_ops；分别给出备选而非同时创建指令 |
-| `PG.FORBIDDEN_FUNCTION` | MySQL `sql_style.forbid_func` | 配置禁止的 PostgreSQL 函数调用 | AST + config | warning | 已实现；`WithForbiddenFunctions` 按 PostgreSQL identifier 规范化后精确匹配；默认列表为空 |
-| `PG.GROUP_BY_WITHOUT_ORDER` | MySQL `groupby_no_order_by` | GROUP BY 查询块没有 ORDER BY | AST | info | 已实现；只提示输出顺序不受保证，不推断所需排序键 |
-| `PG.UNQUALIFIED_WHERE_COLUMN` | MySQL `where_col_no_alias` | 多关系 WHERE 使用未限定列 | AST | info | 已实现；USING/NATURAL 合并命名空间保守排除，不猜测所属关系 |
-| `PG.UNQUALIFIED_PROJECTION_COLUMN` | MySQL `field_no_alias` | 多关系 SELECT 投影使用未限定列 | AST | info | 已实现；仅维护性提示，不自动补别名 |
-| `PG.NEGATIVE_PREDICATE` | MySQL `index_invalid_not` | NOT LIKE/ILIKE、NOT IN、NOT BETWEEN | AST | info | 已实现；只提示复核选择率和访问路径，不声称索引必然失效 |
-| `PG.RECURSIVE_CTE_WITHOUT_GUARD` | MySQL `recursive_no_limit` | 递归项缺少可识别数值边界或 CYCLE | AST | info | 已实现；一般递归终止不可静态证明，外层 LIMIT 不作为终止证明 |
-| `PG.SCALAR_SUBQUERY_PROJECTION` | MySQL `no_scalar_subquery` | SELECT 投影包含标量子查询 | AST | info | 已实现；不声称逐行执行，保留空结果 NULL 与多行错误语义 |
-| `PG.IMPLICIT_CROSS_JOIN` | MySQL `join_static.no_condition` | 逗号关系列表形成可证明的无条件乘积 | AST | info | 已实现；只覆盖多个 plain relation 且无 WHERE/HAVING 的确定场景 |
+| `PG.FORBIDDEN_FUNCTION` | MySQL `sql_style.forbid_func` | 配置禁止的 PostgreSQL 函数调用 | AST + config | warning | 已实现；`AgentConfig.RulePolicy.ForbiddenFunctions` 按 PostgreSQL identifier 规范化后精确匹配；默认列表为空 |
+| `PG.GROUP_BY_WITHOUT_ORDER` | MySQL `groupby_no_order_by` | GROUP BY 查询块没有 ORDER BY | AST | notice | 已实现；只提示输出顺序不受保证，不推断所需排序键 |
+| `PG.UNQUALIFIED_WHERE_COLUMN` | MySQL `where_col_no_alias` | 多关系 WHERE 使用未限定列 | AST | notice | 已实现；USING/NATURAL 合并命名空间保守排除，不猜测所属关系 |
+| `PG.UNQUALIFIED_PROJECTION_COLUMN` | MySQL `field_no_alias` | 多关系 SELECT 投影使用未限定列 | AST | notice | 已实现；仅维护性提示，不自动补别名 |
+| `PG.NEGATIVE_PREDICATE` | MySQL `index_invalid_not` | NOT LIKE/ILIKE、NOT IN、NOT BETWEEN | AST | warning | 已实现；只提示复核选择率和访问路径，不声称索引必然失效 |
+| `PG.RECURSIVE_CTE_WITHOUT_GUARD` | MySQL `recursive_no_limit` | 递归项缺少可识别数值边界或 CYCLE | AST | warning | 已实现；一般递归终止不可静态证明，外层 LIMIT 不作为终止证明 |
+| `PG.SCALAR_SUBQUERY_PROJECTION` | MySQL `no_scalar_subquery` | SELECT 投影包含标量子查询 | AST | warning | 已实现；不声称逐行执行，保留空结果 NULL 与多行错误语义 |
+| `PG.IMPLICIT_CROSS_JOIN` | MySQL `join_static.no_condition` | 逗号关系列表形成可证明的无条件乘积 | AST | error | 已实现；只覆盖多个 plain relation 且无 WHERE/HAVING 的确定场景 |
 | `PG.SUBQUERY_TO_JOIN_CANDIDATE` | MySQL `subquery.to_join` | 简单正向 IN 的 semi-join 规划候选 | AST | info | 已实现；不生成普通 JOIN 改写，避免重复行放大；先检查 PostgreSQL 是否已转换 |
 | `PG.CTE_MATERIALIZED_SINGLE_REF` | PostgreSQL 专属 | 显式 MATERIALIZED CTE 只有一个可见引用 | AST | info | 已实现；同名 shadowing、自引用和多次引用保守排除，不自动移除 MATERIALIZED |
 | `PG.IDENTITY_COLUMN_EXPLICIT_VALUE` | MySQL `insert_autoincrement` | 显式写入 identity/owned-sequence 列 | AST + catalog | warning | 已实现；识别 DEFAULT、OVERRIDING USER/SYSTEM、VALUES/INSERT SELECT/UPDATE/ON CONFLICT |
 | `PG.PREDICATE_TYPE_MISMATCH` | MySQL `check_index_val_type`, `implicit_conversion` | 直接列与已知值类型族不兼容 | AST + catalog | warning | 已实现；unknown 字符串、domain、扩展类型及同族跨类型比较降级不报。无运算符的跨类型比较会在 PostgreSQL 规划期失败，connected `Analyze()` 不能把它当 EXPLAIN 证据 |
 | `PG.JOIN_COLUMN_TYPE_MISMATCH` | MySQL `on_col_type` | JOIN 直接列属于明确不同的内置类型族 | AST + catalog (+ EXPLAIN) | warning | 已实现；qualified JOIN 需要精确 native join condition，domain/extension 降级 |
-| `PG.ORDER_BY_WIDE_VALUE` | MySQL `orderby_column_length` | 大行数 Sort 对平均宽度较大的直接列排序 | AST + catalog + EXPLAIN | warning | 已实现；默认行数 1000、平均宽度 256 bytes 双阈值；表达式/ordinal 降级 |
-| `PG.SELECT_WITHOUT_FILTER` | MySQL `where_audit.no_where` | 大关系 SELECT 无 WHERE 且计划为 Seq Scan | AST + catalog + EXPLAIN | warning | 已实现；默认关系与扫描估算均不少于 1000 行；小表不报 |
-| `PG.JOIN_COLUMN_WITHOUT_INDEX` | MySQL `join.no_index`, `on_not_index` | Nested Loop 内侧重复大扫描且连接键无可用 B-tree 前缀 | AST + catalog + EXPLAIN | warning | 已实现；Hash/Merge Join、Materialize/Memoize、小内表和 partial/expression 不确定证据不报。真实 planner 常把小表物化到内侧，此时不触发 |
-| `PG.JSONB_GIN_CANDIDATE` | PostgreSQL 专属 | 大表 JSONB 支持运算符过滤缺少可证明适用的 GIN | AST + catalog + EXPLAIN | warning | 已实现；区分 jsonb_ops/jsonb_path_ops 覆盖；要求大 Seq Scan 估算行数；已有可证明适用的 GIN 时抑制；只诊断，不生成 DDL 或安装扩展 |
+| `PG.ORDER_BY_WIDE_VALUE` | MySQL `orderby_column_length` | 大行数 Sort 对平均宽度较大的直接列排序 | AST + catalog + EXPLAIN | warning | 已实现；默认行数达到 `LargeSortRows`（10000）且平均宽度达到 256 bytes；表达式/ordinal 降级 |
+| `PG.SELECT_WITHOUT_FILTER` | MySQL `where_audit.no_where` | 大关系 SELECT 无 WHERE 且计划为 Seq Scan | AST + catalog + EXPLAIN | warning | 已实现；默认关系估算达到 `LargeTableRows`（10000）且扫描估算达到 `LargeScanRows`（1000）；小表或小扫描不报 |
+| `PG.JOIN_COLUMN_WITHOUT_INDEX` | MySQL `join.no_index`, `on_not_index` | Nested Loop 内侧重复大扫描且连接键无可用 B-tree 前缀 | AST + catalog + EXPLAIN | warning | 已实现；默认内表达到 `LargeTableRows`（10000）且重复扫描工作量达到 `LargeScanRows`（1000）；Hash/Merge Join、Materialize/Memoize、小内表和 partial/expression 不确定证据不报。真实 planner 常把小表物化到内侧，此时不触发 |
+| `PG.JSONB_GIN_CANDIDATE` | PostgreSQL 专属 | 大表 JSONB 支持运算符过滤缺少可证明适用的 GIN | AST + catalog + EXPLAIN | warning | 已实现；区分 jsonb_ops/jsonb_path_ops 覆盖；要求关系与 Seq Scan 估算达到 `LargeTableRows`（默认 10000）；已有可证明适用的 GIN 时抑制；只诊断，不生成 DDL 或安装扩展 |
 | `PG.COLLATION_MISMATCH` | PostgreSQL 专属 | 直接比较列的非零 collation OID 明确不同 | AST + catalog | warning | 已实现；显式 COLLATE/表达式与未知类型降级，不生成转换改写。不依赖 EXPLAIN；PostgreSQL 仍可能插入 text cast 后完成规划 |
 | `PG.PARTITION_PRUNING_INEFFECTIVE` | PostgreSQL 专属 | Append 保留或启动多数 catalog 叶分区 | catalog + EXPLAIN/ANALYZE | warning | 已实现；递归 inventory 与 relation OID 证明分区归属，普通 UNION Append 不报 |
-| `PG.POOR_INDEX_SCAN_SELECTIVITY` | MySQL `poor_selectivity` | 索引访问估算返回关系的大比例行 | catalog + EXPLAIN | warning | 已实现；默认关系 >=10000、返回 >=1000、比例 >=30%；不推断索引全局冗余 |
-| `PG.LARGE_WINDOW_SORT` | PostgreSQL 专属 | WindowAgg 直接消费大 Sort/Incremental Sort | EXPLAIN | warning | 已实现；默认估算输入 >=10000；不把大排序表述为 spill |
-| `PG.HASH_JOIN_BUILD_SIDE_LARGE` | PostgreSQL 专属 | Hash Join build 输入估算行数或载荷较大 | EXPLAIN | warning | 已实现；默认 >=100000 行或 >=64 MiB 行宽载荷；载荷不等于实际 hash 内存 |
+| `PG.POOR_INDEX_SCAN_SELECTIVITY` | MySQL `poor_selectivity` | 索引访问估算返回关系的大比例行 | catalog + EXPLAIN | warning | 已实现；默认关系达到 `LargeTableRows`（10000）、返回达到 `LargeScanRows`（1000）、比例 >=30%；不推断索引全局冗余 |
+| `PG.LARGE_WINDOW_SORT` | PostgreSQL 专属 | WindowAgg 直接消费大 Sort/Incremental Sort | EXPLAIN | error | 已实现；估算输入达到 `LargeSortRows`（默认 10000）时报告 error；不把大排序表述为 spill |
+| `PG.HASH_JOIN_BUILD_SIDE_LARGE` | PostgreSQL 专属 | Hash Join build 输入估算行数或载荷较大 | EXPLAIN | warning | 已实现；默认达到 `LargeScanRows`（1000）或 >=64 MiB 行宽载荷；载荷不等于实际 hash 内存 |
 | `PG.INEFFICIENT_INDEX_FILTER` | PostgreSQL 专属 | Index Scan 后 Filter 丢弃比例和数量均高 | caller ANALYZE | warning | 已实现；>=90% 且 loops 归一化后 >=1000 行；只消费调用方计划 |
 | `PG.LOSSY_BITMAP_RECHECK` | PostgreSQL 专属 | lossy bitmap blocks 伴随大量 index recheck 丢弃 | caller ANALYZE | warning | 已实现；要求 lossy blocks 与 loops 归一化后 >=1000 行复检丢弃 |
-| `PG.SORT_DISK_SPILL` | PostgreSQL 专属 | Sort 使用 external method 或 Disk sort space | caller ANALYZE | warning | 已实现；不单独用 inclusive temp blocks 定位 spill，不建议全局提高 work_mem。PG16.14/17.10 已用 harness 捕获的 ANALYZE JSON 验证 `AnalyzeRuntimePlan` |
-| `PG.HASH_BATCH_SPILL` | PostgreSQL 专属 | Hash/HashAggregate 多批次或运行时 Disk Usage | caller ANALYZE | warning | 已实现；planned partitions 和 inherited temp I/O 不作为单独证据 |
+| `PG.SORT_DISK_SPILL` | PostgreSQL 专属 | Sort 使用 external method 或 Disk sort space | caller ANALYZE | warning/error | 已实现；Plan Rows 与 Actual Rows 较大值达到 `LargeSortRows`（默认 10000）时为 error，否则 warning；不单独用 inclusive temp blocks 定位 spill，不建议全局提高 work_mem。PG16.14/17.10 已用 harness 捕获的 ANALYZE JSON 验证 `AnalyzeRuntimePlan` |
+| `PG.HASH_BATCH_SPILL` | PostgreSQL 专属 | Hash/HashAggregate 多批次或运行时 Disk Usage | caller ANALYZE | warning/error | 已实现；输入、Plan Rows 与 Actual Rows 的有效较大值达到 `LargeScanRows`（默认 1000）时为 error，否则 warning；planned partitions 和 inherited temp I/O 不作为单独证据 |
 | `PG.CARDINALITY_MISESTIMATE` | PostgreSQL 专属 | 每次循环 actual/estimated rows 明显偏离 | caller ANALYZE | warning | 已实现；默认 >=10x 且绝对差 >=1000；排除 Limit/SubPlan 等不完整消费上下文 |
 | `PG.NESTED_LOOP_REPEATED_SCAN` | PostgreSQL 专属 | Nested Loop 内侧扫描高 loops 且每次工作量大 | caller ANALYZE | warning | 已实现；默认 >=10 loops、每次 >=1000 行；不把重复执行称为已证明相关 |
 | `PG.SUBPLAN_HIGH_LOOPS` | PostgreSQL 专属 | SubPlan/InitPlan 高频执行且累计包含式节点时间高 | caller ANALYZE | warning | 已实现；默认 >=100 loops、累计 >=1000 ms；不是 whole-query wall time |
-| `PG.FILTER_COLUMN_WITHOUT_USABLE_INDEX` | MySQL `WHERE.010`, `WHERE.012` | 大关系的高选择性过滤缺少可证明高效的索引搜索路径 | AST + catalog + EXPLAIN | warning | 已实现；关系估算 ≥10000、匹配扫描输出比例 ≤10%；原生 Filter 必须由同一绑定直接列的常量比较构成；并行估算归一化，partial/expression/其他索引方法或 opclass 不确定时抑制；不生成 DDL |
+| `PG.FILTER_COLUMN_WITHOUT_USABLE_INDEX` | MySQL `WHERE.010`, `WHERE.012` | 大关系的高选择性过滤缺少可证明高效的索引搜索路径 | AST + catalog + EXPLAIN | warning | 已实现；关系估算达到 `LargeTableRows`（默认 10000）、匹配扫描输出比例 ≤10%；原生 Filter 必须由同一绑定直接列的常量比较构成；并行估算归一化，partial/expression/其他索引方法或 opclass 不确定时抑制；不生成 DDL |
 | `PG.PARTITION_KEY_NOT_FILTERED` | MySQL `WHERE.034` | 缺少可证明可用于裁剪的分区键条件且计划保留全部叶分区 | AST + catalog + EXPLAIN | warning | 已实现；精确绑定普通列分区键、完整 inventory 和至少 2 个叶分区；RANGE 检查前导键、HASH 要求完整等值/NULL 键；有裁剪、未启动或不完整运行时证据时抑制；同根因优先于 `PG.PARTITION_PRUNING_INEFFECTIVE`；估算计划不冒充运行时结论 |
 | `PG.OR_TO_SCALAR_ARRAY_CANDIDATE` | MySQL `WHERE.029` | 同一绑定列的直接等值 OR 链风格候选 | AST + catalog | info | 已实现；精确绑定列、当前类型运算符签名及 `pg_catalog` 解析证据满足时，识别至少 2 个操作数的 OR 链；不生成 IN/ANY 改写或性能承诺 |
 | `PG.OUTER_JOIN_FILTER_REJECTS_NULLS` | MySQL `JOIN.016` | WHERE 排除外连接 NULL 扩展行 | AST + catalog | warning | 已实现；按 LEFT/RIGHT/FULL 的可空侧及 AND/OR 结构判断；NULL 测试或可证明的内建严格比较，未知运算符和作用域降级；不自动改 INNER JOIN |
-| `PG.MIXED_JOIN_SYNTAX` | MySQL `JOIN.019` | 同查询块混用逗号关系和显式 JOIN | AST | warning | 已实现；隔离嵌套查询和集合分支，不改变连接顺序或 ON 归属 |
-| `PG.NATURAL_JOIN_SCHEMA_COUPLING` | MySQL `JOIN.023` | NATURAL JOIN 隐式键依赖 schema | AST + catalog | warning | 已实现；直接物理关系两侧有完整列快照时列出当前公共列；未知派生输出和列别名列表降级；不生成 USING/ON |
+| `PG.MIXED_JOIN_SYNTAX` | MySQL `JOIN.019` | 同查询块混用逗号关系和显式 JOIN | AST | notice | 已实现；隔离嵌套查询和集合分支，不改变连接顺序或 ON 归属 |
+| `PG.NATURAL_JOIN_SCHEMA_COUPLING` | MySQL `JOIN.023` | NATURAL JOIN 隐式键依赖 schema | AST + catalog | notice | 已实现；直接物理关系两侧有完整列快照时列出当前公共列；未知派生输出和列别名列表降级；不生成 USING/ON |
 | `PG.UNUSED_OUTER_JOIN` | MySQL `JOIN.020` | 外连接可空关系未被自身 ON 以外引用 | AST + catalog | info | 已实现；检查投影、过滤、后续连接及隐式引用；区分唯一性已证明和仍可能放大重复行；不生成删除连接 action |
 | `PG.LIMIT_ORDER_NOT_UNIQUE` | MySQL `LIMIT.002` | 分页 ORDER BY 未包含可证明的唯一键 | AST + catalog | warning | 已实现；直接物理关系、明确排序列和完整 catalog；验证立即检查的复合唯一键、nullable UNIQUE、NULLS NOT DISTINCT、精确 opclass/collation 证据；JOIN、分组、继承等无法证明结果唯一性时降级，不猜测 tie-breaker |
 | `PG.REDUNDANT_GROUP_BY_EQUALITY` | MySQL `GROUP/ORDER.021` | 普通 GROUP BY 列被同块 WHERE 等值固定 | AST + catalog | info | 已实现；仅单查询块普通 SELECT，保留至少一个其他直接分组键，要求内建类型和可证明的运算符解析；含子查询/CTE、外连接、集合/分组集、易变表达式时降级，不输出改写 |
@@ -149,7 +149,7 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 | `PG.COUNT_NULLABLE_COLUMN` | MySQL `语句.012`, `语句.030` | count(col) 忽略 NULL 的语义提示 | AST + catalog | info | 已实现；明确 `pg_catalog.count` 的直接列，结合 catalog 可空性与外连接 NULL 扩展；未解析的同名函数降级，不替换为 count(*) |
 | `PG.NULLABLE_SUM_RESULT` | MySQL `语句.016`, `语句.031` | SUM 空输入或全 NULL 输入返回 NULL | AST + catalog | info | 已实现；明确 `pg_catalog.sum` 和内建直接输入类型；区分普通非空分组、FILTER、外连接可空侧及非空回退；窗口聚合及含 FILTER/内部 ORDER 的相关聚合降级，不自动添加 COALESCE |
 | `PG.REDUNDANT_DISTINCT` | MySQL `语句.020` | 单物理关系投影含可证明的 NULL 安全唯一键 | AST + catalog | info | 已实现；校验 valid/ready/live、立即检查唯一性、非 partial/expression 的完整唯一搜索键及精确 opclass/collation 证据；JOIN 放大、继承、分组集和未知输出降级，不输出去重改写 |
-| `PG.DUPLICATE_OUTPUT_ALIAS` | MySQL `语句.021` | 同 SELECT 列表重复显式输出别名 | AST | warning | 已实现；按 PostgreSQL 标识符规范化与 query block 隔离；不自动重命名输出字段 |
+| `PG.DUPLICATE_OUTPUT_ALIAS` | MySQL `语句.021` | 同 SELECT 列表重复显式输出别名 | AST | notice | 已实现；按 PostgreSQL 标识符规范化与 query block 隔离；不自动重命名输出字段 |
 | `PG.DATE_LITERAL_IMPLICIT_CAST` | MySQL `语句.026` | 日期时间列与未显式定型的字符串比较 | AST + catalog | warning | 已实现；只使用精确绑定的 date/timestamp/timestamptz 列及可证明的内建运算符解析，保留 DateStyle、TimeZone 与类型解析复核；不回显字面量，不生成转换 SQL |
 | `PG.DML_AFFECTED_ROWS_EXCEEDS` | MySQL `DML.010`, `DML.013`；Bytebase | UPDATE/DELETE 估算影响行数超过阈值 | AST + bound catalog + EXPLAIN | critical | 已实现；默认严格 >1000 行，按 query block 匹配唯一 ModifyTable 的直接输入，覆盖数据修改 CTE；不读 RETURNING 输出，不累加子扫描；UPDATE FROM/DELETE USING、多修改输入和歧义目标降级；估算不代表实际影响行数，不执行 DML |
 | `PG.TRUNCATE_STATEMENT` | MySQL `DML.017`, `安全.004` | TRUNCATE 数据删除与强锁风险 | AST；catalog 可增强 | critical | 已实现；通过 AnalyzeDDL 审查每个显式目标，说明事务可回滚但取得 ACCESS EXCLUSIVE 锁；不自动替换为 DELETE，隐式扩展范围仍需复核 |
@@ -181,7 +181,7 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 | `PG.REPLICA_IDENTITY_MISSING` | PostgreSQL 专属 | 发布表缺少 replica identity | catalog | critical | 已实现；无 publication 不报；DEFAULT+主键或 FULL/INDEX 抑制 |
 | `PG.WINDOW_ORDER_REQUIRED` | PostgreSQL 专属 | `row_number`、排名、lead/lag 等窗口函数没有窗口 ORDER BY | AST | warning | 已实现；只报告可证明缺少窗口 ORDER BY；不猜测业务排序键，不生成改写 |
 | `PG.WINDOW_FRAME_SURPRISE` | PostgreSQL 专属 | `last_value`/`nth_value` 使用隐式默认 frame | AST | warning | 已实现；默认 frame 终点是当前 peer group；显式 frame 不报；不自动补 frame |
-| `PG.WINDOW_PARTITION_TOO_LARGE` | PostgreSQL 专属 | WindowAgg 输入估算过大 | AST + EXPLAIN | warning | 已实现；默认输入 ≥10000 行；无 PARTITION BY 本身不报；估算不是 spill 或耗时 |
+| `PG.WINDOW_PARTITION_TOO_LARGE` | PostgreSQL 专属 | WindowAgg 输入估算过大 | AST + EXPLAIN | warning | 已实现；默认输入达到 `LargeSortRows`（10000）；无 PARTITION BY 本身不报；估算不是 spill 或耗时 |
 | `PG.LATERAL_HIGH_FREQUENCY` | PostgreSQL 专属 | LATERAL 被规划为高外侧基数 Nested Loop | AST + EXPLAIN | warning | 已实现；默认外侧 ≥1000 行；内侧 Index Scan 小点查不报；Hash/Merge Join 不报；不假定无法去相关 |
 | `PG.DATA_MODIFYING_CTE` | PostgreSQL 专属 | WITH 中包含 INSERT/UPDATE/DELETE/MERGE | AST | warning | 已实现；提示同一快照、执行一次和 RETURNING；不自动拆分事务 |
 | `PG.REUSED_MATERIALIZED_CTE` | PostgreSQL 专属 | 多次引用的 MATERIALIZED CTE 仍被 Filter | AST + EXPLAIN | warning | 已实现；要求引用 ≥2 且 CTE Scan 有 Filter；不自动移除 MATERIALIZED |
@@ -190,7 +190,7 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 | `PG.CTID_REFERENCE` | PostgreSQL 专属 | 应用 SQL 依赖 `ctid` 作为持久行标识 | AST | warning | 已实现；允许受控批处理场景说明；不自动改成主键 |
 | `PG.INSERT_SELECT_ROWS_EXCEEDS` | MySQL `DML.016`, `DML.023`；Bytebase | INSERT SELECT 估算写入行数超过阈值 | AST + EXPLAIN | warning | 已实现；默认严格 >1000 行；只匹配唯一 ModifyTable Insert 的 Outer 输入；VALUES 不报；估算不是实际写入行数，不执行 INSERT |
 | `PG.UPDATE_KEY_COLUMN` | MySQL `DML.015`, `DML.022`, `DML.026` | UPDATE 修改主键、唯一键或索引键 | AST + catalog | warning | 已实现；匹配 live/valid 普通索引键，不含 INCLUDE 与 expression index；提示 HOT、外键和 replica identity；不宣称死锁，不生成改写 |
-| `PG.DDL_ON_LARGE_RELATION` | MySQL `DDL.001`；Bytebase | 大表上的重写或强锁 DDL | AST + catalog | warning | 已实现；AnalyzeDDL；关系估算默认 ≥100000 行 |
+| `PG.DDL_ON_LARGE_RELATION` | MySQL `DDL.001`；Bytebase | 大表上的重写或强锁 DDL | AST + catalog | critical | 已实现；AnalyzeDDL；关系估算达到 `LargeTableRows`（默认 10000） |
 | `PG.RENAME_COLUMN` | MySQL `DDL.025` | 列重命名 | AST | warning | 已实现；AnalyzeDDL RENAME COLUMN；不生成改名 DDL |
 | `PG.RENAME_TABLE` | MySQL `DDL.025` | 表重命名 | AST | warning | 已实现；AnalyzeDDL RENAME；不生成改名 DDL |
 | `PG.TABLE_WITHOUT_PRIMARY_KEY` | MySQL `DDL.040` | 新表没有主键 | AST | warning | 已实现；AnalyzeDDL CREATE TABLE；允许无键表例外需人工复核 |
@@ -201,18 +201,18 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 | `PG.FOREIGN_KEY_WITHOUT_CHILD_INDEX` | MySQL `DDL.014` | 外键引用列缺索引证明 | AST | warning | 已实现；AnalyzeDDL ADD FOREIGN KEY；不证明已有二级索引 |
 | `PG.ADD_VOLATILE_DEFAULT_REWRITE` | Squawk | 现有表加 VOLATILE default 列 | AST | warning | 已实现；AnalyzeDDL ADD COLUMN |
 | `PG.ADD_GENERATED_STORED_REWRITE` | Squawk | 现有表加 stored generated column | AST | warning | 已实现；AnalyzeDDL ADD COLUMN |
-| `PG.SET_NOT_NULL_BLOCKING` | Squawk | 大表 SET NOT NULL | AST + catalog | warning | 已实现；大表默认 ≥10000 行 |
+| `PG.SET_NOT_NULL_BLOCKING` | Squawk | 大表 SET NOT NULL | AST + catalog | critical | 已实现；大表门槛使用 `LargeTableRows`（默认 10000） |
 | `PG.CONSTRAINT_MISSING_NOT_VALID` | Squawk | 大表 ADD CHECK/FK 未用 NOT VALID | AST + catalog | warning | 已实现；PK/UNIQUE 不套用 |
 | `PG.VALIDATE_CONSTRAINT_REQUIRED` | Squawk | NOT VALID 后无 VALIDATE | batch | warning | 已实现；AnalyzeDDLBatch |
-| `PG.UNIQUE_CONSTRAINT_BLOCKING_BUILD` | Squawk | 大表阻塞式唯一索引 | AST + catalog | warning | 已实现；非 CONCURRENTLY 的 UNIQUE |
-| `PG.CREATE_INDEX_NOT_CONCURRENTLY` | Squawk | 大表 CREATE INDEX 未 CONCURRENTLY | AST + catalog | warning | 已实现 |
-| `PG.DROP_INDEX_NOT_CONCURRENTLY` | Squawk | 大表 DROP INDEX 未 CONCURRENTLY | AST + catalog | warning | 已实现 |
-| `PG.REINDEX_NOT_CONCURRENTLY` | Squawk | REINDEX 未 CONCURRENTLY | AST + catalog | warning | 已实现 |
+| `PG.UNIQUE_CONSTRAINT_BLOCKING_BUILD` | Squawk | 大表阻塞式唯一索引 | AST + catalog | critical | 已实现；非 CONCURRENTLY 的 UNIQUE |
+| `PG.CREATE_INDEX_NOT_CONCURRENTLY` | Squawk | 大表 CREATE INDEX 未 CONCURRENTLY | AST + catalog | critical | 已实现 |
+| `PG.DROP_INDEX_NOT_CONCURRENTLY` | Squawk | 大表 DROP INDEX 未 CONCURRENTLY | AST + catalog | critical | 已实现 |
+| `PG.REINDEX_NOT_CONCURRENTLY` | Squawk | REINDEX 未 CONCURRENTLY | AST + catalog | critical | 已实现 |
 | `PG.DETACH_PARTITION_NOT_CONCURRENTLY` | Squawk | DETACH 未 CONCURRENTLY | AST | warning | 已实现 |
 | `PG.ATTACH_PARTITION_WITHOUT_BOUND_CHECK` | Squawk | ATTACH 前缺少边界 CHECK 证明 | AST | warning | 已实现；只提示可能扫描 |
 | `PG.REFRESH_MATVIEW_BLOCKING` | Squawk | REFRESH 未 CONCURRENTLY | AST | warning | 已实现 |
-| `PG.CLUSTER_BLOCKING` | Squawk | CLUSTER 重写与强锁 | AST | warning | 已实现 |
-| `PG.SET_TABLESPACE_REWRITE` | Squawk | SET TABLESPACE 重写 | AST | warning | 已实现 |
+| `PG.CLUSTER_BLOCKING` | Squawk | CLUSTER 重写与强锁 | AST | critical | 已实现 |
+| `PG.SET_TABLESPACE_REWRITE` | Squawk | SET TABLESPACE 重写 | AST | critical | 已实现 |
 | `PG.MIGRATION_TIMEOUT_MISSING` | Squawk | 迁移未设 timeout | batch | warning | 已实现；AnalyzeDDLBatch |
 | `PG.TRANSACTION_NESTING` | Squawk | 嵌套 BEGIN | batch | warning | 已实现 |
 | `PG.DOMAIN_CONSTRAINT_BLOCKING` | Squawk | domain 加约束 | AST | warning | 已实现 |
@@ -295,9 +295,18 @@ DQL/DML 与 catalog warning：
 
 ## 级别与证据边界
 
-级别是默认建议，可由部署策略覆盖：`critical` 表示可证明的结果错误、数据丢失、权限提升、迁移失败
-或高风险阻塞；`warning` 表示需要结合规模、负载、版本或业务语义复核；`info` 表示可维护性、可移植性
-或可配置的团队规范。不能仅因为 SQL 命中某种语法就推断查询一定慢。
+公共契约使用五级整数：`info=0` 表示中性事实或探索性候选；`notice=1` 表示非阻断的编码风格、
+可读性和团队规范；`warning=2` 表示静态风险或需要结合规模、负载、版本和业务语义整改的隐患；
+`error=3` 表示已有规模或计划证据支持的严重性能缺陷；`critical=4` 表示可证明的结果错误、破坏性
+数据变更、数据丢失、权限提升、迁移失败或高风险阻塞。默认级别可由部署策略覆盖，但不能仅因为
+SQL 命中某种语法就推断查询一定慢。
+
+“大表、大扫描、大排序”由 Agent 创建时的 `analysis.DiagnosticPolicy` 统一定义，不属于
+方言 `RulePolicy`。默认包含式下界依次为 10000、1000、10000 行；可通过
+`postgresql.WithAgentConfig` 中的 `DiagnosticPolicy` 修改。零值在构造时补默认值，负值非法；策略及 override map
+会深拷贝并冻结，对该 Agent 的所有请求生效，不使用包级可变全局变量。最终严重级别覆盖可按稳定
+Issue Type 或 Rule 名配置，同时命中时 Type 优先。
+处理顺序固定为规则基础级别、metadata/EXPLAIN/runtime 动态定级、合并去重、最终策略覆盖。
 
 证据层含义：`AST` 只使用 SQL 文本；`catalog` 使用类型、约束、索引、统计信息和表规模；`EXPLAIN`
 只使用 PostgreSQL 原生估算计划；`ANALYZE` 只消费调用方提供的既有 `EXPLAIN (ANALYZE, BUFFERS)`；

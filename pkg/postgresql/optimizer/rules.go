@@ -22,7 +22,7 @@ func (selectStarRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SELECT_STAR", Source: analysis.IssueSourceAST, Category: "READABILITY",
-			Type: "SELECT_STAR", Severity: analysis.SeverityWarning, Clause: expression.Clause,
+			Type: "SELECT_STAR", Severity: analysis.SeverityNotice, Clause: expression.Clause,
 			Location: &analysis.Location{
 				StartOffset: expression.Location.StartOffset, EndOffset: expression.Location.EndOffset,
 				Line: expression.Location.Line, Column: expression.Location.Column,
@@ -79,16 +79,22 @@ func (rule sequentialScanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if node.NodeType != "Seq Scan" && node.NodeType != "Parallel Seq Scan" {
 			return
 		}
-		if node.PlanRows < rule.minimumRows {
+		scannedRows := node.PlanRows
+		tableRows, catalogUsed := catalogRelationRows(ctx, node)
+		if scannedRows <= 0 && !catalogUsed || scannedRows < rule.minimumRows && !catalogUsed {
 			return
 		}
+		displayRows := scannedRows
+		if tableRows > displayRows {
+			displayRows = tableRows
+		}
 		issues = append(issues, describe(&analysis.Issue{
-			Rule: "PG.SEQUENTIAL_SCAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "SEQUENTIAL_SCAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
+			Rule: "PG.SEQUENTIAL_SCAN", Source: planIssueSource(catalogUsed), Category: "PERFORMANCE",
+			Type: "SEQUENTIAL_SCAN", Severity: sequentialScanSeverity(ctx, scannedRows, tableRows), Clause: "PLAN",
 			Schema: node.Schema, Table: node.Relation,
 		},
 			ctx.Catalog, ctx.Language, sequentialScanDescriptionMessage, map[string]any{
-				"Rows": node.PlanRows, "Table": normalizedTable(node),
+				"Rows": displayRows, "Table": normalizedTable(node),
 			}))
 	})
 	return issues
@@ -107,7 +113,7 @@ func (rule explicitSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.EXPLICIT_SORT", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "EXPLICIT_SORT", Severity: analysis.SeverityWarning, Clause: "ORDER BY",
+			Type: "EXPLICIT_SORT", Severity: explicitSortSeverity(ctx, node.PlanRows), Clause: "ORDER BY",
 		},
 			ctx.Catalog, ctx.Language, explicitSortDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})

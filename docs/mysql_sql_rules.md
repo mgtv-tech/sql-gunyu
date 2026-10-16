@@ -2,6 +2,12 @@
 
 总计 351 条规则。
 
+与表规模、扫描行数和排序行数有关的动态定级统一读取 Agent 创建时传入的
+`analysis.DiagnosticPolicy`。默认包含式下界分别为：大表 10000 行、大扫描 1000 行、大排序
+10000 行；可通过 `mysql.WithAgentConfig` 中的 `DiagnosticPolicy` 修改。纯 AST 规则不推断数据规模，只有 metadata、
+EXPLAIN 或 runtime plan 证据可触发按规模升降级。策略在 Agent 构造时校验并深拷贝冻结，不使用
+包级可变全局变量。
+
 | 名字 | 规则 | 说明 | 属性 | 级别 | 已实现 | 备注 |
 |---|---|---|---|---|---|---|
 | WHERE.001 | IN 列表值过多 | 对于包含大量值的 IN 子句，数据库可能无法有效地使用索引，导致全表扫描或全索引扫描。in条件为 %s，个数为 %s，阈值为 %s | WHERE | error | 是 |  |
@@ -17,7 +23,7 @@
 | WHERE.011 | WHERE条件中使用LIKE运算符时，需要使用% | like条件中没有使用通配符，建议将like改成等号，简单直接。where条件为 %s | WHERE | warn | 是 |  |
 | WHERE.012 | where条件中必须使用主键列或者索引列 | where条件中使用主键列或者索引列，查询才会有使用索引的可能，SQL为 %s | WHERE | error | 是 |  |
 | WHERE.013 | where条件中禁止使用嵌套子查询 | 嵌套子查询产生Using temporary，子查询结果集较大时会导致大量的磁盘IO。嵌套子查询为 %s | WHERE | warn | 是 |  |
-| WHERE.014 | 与 NULL 使用 = 或 != 比较 | sql中=NULL和<>NULL都会返回结果未知,返回结果与业务预期不符。SQL为 %s | WHERE | error | 是 |  |
+| WHERE.014 | 与 NULL 使用 = 或 != 比较 | sql中=NULL和<>NULL都会返回结果未知,返回结果与业务预期不符。SQL为 %s | WHERE | critical | 是 |  |
 | WHERE.015 | 使用反向查询 | 反向查询无法使用索引，SQL为 %s | WHERE | warn | 是 |  |
 | WHERE.016 | 多表关联，where条件中不同表的字段存在or | 当 OR 条件中涉及不同表的字段时，数据库在处理这些条件时很难有效使用索引，可能会产生笛卡尔积，建议使用union改写。where条件为 %s | WHERE | error | 是 |  |
 | WHERE.017 | 字符串值含前后空格 | 如果存入的字符串开头结尾包含空格，查询的条件不包含，会导致查不到结果，SQL为 %s | WHERE | error | 是 |  |
@@ -28,7 +34,7 @@
 | WHERE.022 | 组合索引最左前缀未使用 | 索引通常遵循最左前缀匹配原则，如果联合索引没有使用首字段，将导致索引失效。where 条件为 %s | WHERE | error | 是 |  |
 | WHERE.023 | 避免使用 FORCE INDEX 提示 | 让优化器自行选择 | WHERE |  | 是 |  |
 | WHERE.024 | 隐式类型转换 | 字符串列与数字值比较阻止索引使用 | WHERE |  | 是 |  |
-| WHERE.025 | UPDATE/DELETE 没有 WHERE 子句 | 意外批量修改，极其危险 | WHERE |  | 是 |  |
+| WHERE.025 | UPDATE/DELETE 没有 WHERE 子句 | 意外批量修改，极其危险 | WHERE | critical | 是 |  |
 | WHERE.026 | IS NULL 可能绕过索引 | 使用默认值替代 NULL | WHERE |  | 否 |  |
 | WHERE.027 | 不建议使用 HAVING 子句 | 不建议使用 HAVING 子句 | WHERE | warn | 否 |  |
 | WHERE.028 | 不建议在WHERE条件中使用与过滤字段不一致的数据类型 | 不建议在WHERE条件中使用与过滤字段不一致的数据类型 | WHERE | notice | 否 |  |
@@ -77,18 +83,18 @@
 | GROUP/ORDER.009 | order by 中出现非基于列的排序 | order by 中出现非基于列的排序，SQL为 %s | GROUP/ORDER | error | 是 |  |
 | GROUP/ORDER.010 | order by 字段数过多 | 过多的排序将严重影响性能，order by 个数为 %s，阈值为 %s，SQL为 %s | GROUP/ORDER | warn | 是 |  |
 | GROUP/ORDER.011 | 不建议ORDER BY 的条件为表达式 | 不建议ORDER BY 的条件为表达式 | GROUP/ORDER | warn | 是 |  |
-| GROUP/ORDER.012 | 不建议在 ORDER BY 语句中对多个不同条件使用不同方向的排序 | 不建议在 ORDER BY 语句中对多个不同条件使用不同方向的排序 | GROUP/ORDER | warn | 是 |  |
-| GROUP/ORDER.013 | 不建议对常量进行 GROUP BY | 不建议对常量进行 GROUP BY | GROUP/ORDER | warn | 是 |  |
+| GROUP/ORDER.012 | 不建议在 ORDER BY 语句中对多个不同条件使用不同方向的排序 | 不建议在 ORDER BY 语句中对多个不同条件使用不同方向的排序 | GROUP/ORDER | notice | 是 |  |
+| GROUP/ORDER.013 | 不建议对常量进行 GROUP BY | 不建议对常量进行 GROUP BY | GROUP/ORDER | notice | 是 |  |
 | GROUP/ORDER.014 | 建议为GROUP BY语句添加ORDER BY条件 | 建议为GROUP BY语句添加ORDER BY条件 | GROUP/ORDER | warn | 是 |  |
 | GROUP/ORDER.015 | 长字段排序 | 对长字段进行order by会产生较大的排序开销，增加磁盘IO，可能使用临时表导致内存增加，无法有效利用索引。长字段为 %s，字段类型为 %s | GROUP/ORDER | error | 是 |  |
-| GROUP/ORDER.016 | GROUP BY 使用常量/序号 | 脆弱且不可移植 | GROUP/ORDER |  | 是 |  |
+| GROUP/ORDER.016 | GROUP BY 使用常量/序号 | 脆弱且不可移植 | GROUP/ORDER | notice | 是 |  |
 | GROUP/ORDER.017 | GROUP BY 后应添加显式 ORDER BY | MySQL 不保证 GROUP BY 顺序 | GROUP/ORDER |  | 是 |  |
-| GROUP/ORDER.018 | ORDER BY 使用常量列 | 无意义的排序 | GROUP/ORDER |  | 是 |  |
-| GROUP/ORDER.019 | ORDER BY 混合 ASC/DESC | 阻止索引使用 | GROUP/ORDER |  | 是 |  |
+| GROUP/ORDER.018 | ORDER BY 使用常量列 | 无意义的排序 | GROUP/ORDER | notice | 是 |  |
+| GROUP/ORDER.019 | ORDER BY 混合 ASC/DESC | 阻止索引使用 | GROUP/ORDER | notice | 是 |  |
 | GROUP/ORDER.020 | 不建议使用文件排序 | 不建议使用文件排序 | GROUP/ORDER | error | 否 |  |
 | GROUP/ORDER.021 | 等值测试列上冗余 GROUP BY | 冗余分组 | GROUP/ORDER |  | 否 |  |
 | GROUP/ORDER.022 | 非确定性 GROUP BY | 非聚合列不在 GROUP BY 中返回不可预测值 | GROUP/ORDER |  | 否 |  |
-| 子查询.001 | IN 子查询可改写为 JOIN | JOIN 通常更高效 | 子查询 |  | 是 |  |
+| 子查询.001 | IN 子查询可改写为 JOIN | JOIN 通常更高效 | 子查询 | info | 是 | 探索性 semi-join 候选，不生成普通 JOIN 改写 |
 | 子查询.002 | WHERE 中的标量子查询 | 每次外部查询的每一行都需要执行一次标量子查询。这可能导致大量的计算开销，尤其是当外部查询返回大量行时。SQL为 %s | 子查询 | warn | 是 |  |
 | 子查询.003 | not in 子查询中有空值 | not in 子查询中有NULL，导致判断结果为空，条件为 %s | 子查询 | warn | 是 |  |
 | 子查询.004 | 不推荐使用子查询 | 子查询可能产生临时表存储查询结果，空间消耗较高。SQL为 %s | 子查询 | warn | 否 |  |
@@ -101,7 +107,7 @@
 | 子查询.011 | 派生表中不能使用 LIMIT | MySQL 限制 | 子查询 |  | 否 |  |
 | DML.001 | INSERT 显式设置自增列 | 让数据库生成自增值 | DML |  | 是 |  |
 | DML.002 | SELECT FOR UPDATE 锁警告 | 锁争用和死锁风险 | DML |  | 是 |  |
-| DML.003 | UPDATE/DELETE 没有 WHERE | 危险的批量操作 | DML |  | 部分 |  |
+| DML.003 | UPDATE/DELETE 没有 WHERE | 危险的批量操作 | DML | critical | 部分 |  |
 | DML.004 | INSERT ON DUPLICATE KEY UPDATE | 锁争用风险 | DML |  | 否 |  |
 | DML.005 | INSERT 列数必须匹配值数 | 基本完整性检查 | DML |  | 否 |  |
 | DML.006 | INSERT 必须指定列名 | 若插入没有显示列名，当表结构变化增删列或者列顺序变化后，导致数据不符合预期。SQL为 %s | DML | warn | 是 |  |
@@ -178,10 +184,10 @@
 | 执行计划.003 | JOIN 列无索引 | 被驱动表 JOIN 列缺索引 | 执行计划 |  | 是 |  |
 | 执行计划.004 | JOIN 被驱动表全表扫描 | 缺少连接列索引 | 执行计划 |  | 是 |  |
 | 执行计划.005 | JOIN 驱动表选择不当 | 驱动表远大于被驱动表 | 执行计划 |  | 是 |  |
-| 执行计划.006 | filesort 检测 | 额外排序开销（>10000行=Error） | 执行计划 |  | 是 |  |
+| 执行计划.006 | filesort 检测 | 额外排序开销（默认排序行数 ≥10000 为 error；阈值由 Agent 的 DiagnosticPolicy 配置） | 执行计划 | info/warning/error | 是 |  |
 | 执行计划.007 | 临时表检测 | GROUP BY/DISTINCT 等触发 | 执行计划 |  | 是 |  |
 | 执行计划.008 | 依赖子查询 | DEPENDENT SUBQUERY 每行执行 | 执行计划 |  | 是 |  |
-| 执行计划.009 | 全表扫描检测 | EXPLAIN type=ALL | 执行计划 |  | 部分 |  |
+| 执行计划.009 | 全表扫描检测 | EXPLAIN type=ALL | 执行计划 | info/warning/error/critical | 部分 | 小表为 info；按扫描规模升级，达到极大规模且索引建议被阻断时可升 critical |
 | 执行计划.010 | 新索引推荐（ESR/ERS） | 基于 DB2/DTA 算法推荐最优索引 | 执行计划 |  | 是 |  |
 | 执行计划.011 | 索引列隐式类型转换 | 阻止索引使用 | 执行计划 |  | 是 |  |
 | 执行计划.012 | 索引选择性差 | 索引扫描高百分比行（>30%） | 执行计划 |  | 是 |  |
