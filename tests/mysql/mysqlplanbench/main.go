@@ -581,6 +581,14 @@ func collectTableInfos(ctx context.Context, dbCtx *gunyudb.DBContext, schema str
 }
 
 func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, infos map[relation.Key]*gunyudb.TableInfo) (rawPlan, rawPlan, error) {
+	return internalRawWithOptions(ctx, dbCtx, c, infos, cost.DefaultGlobalOptimizeOptions())
+}
+
+func internalRawWithOptions(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, infos map[relation.Key]*gunyudb.TableInfo, options cost.OptimizeOptions) (rawPlan, rawPlan, error) {
+	return internalRawWithCandidates(ctx, dbCtx, c, infos, options, nil)
+}
+
+func internalRawWithCandidates(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, infos map[relation.Key]*gunyudb.TableInfo, options cost.OptimizeOptions, recorded []candidateIndexSnapshot) (rawPlan, rawPlan, error) {
 	stmt, err := parser.ParseOneStmt(c.SQL)
 	if err != nil {
 		return rawPlan{}, rawPlan{}, err
@@ -596,7 +604,7 @@ func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, inf
 	}
 	backend := cost.NewInternalWhatIfBackend(dbCtx, infos)
 	baseline := cost.NewPhysicalDesign(infos)
-	before, err := backend.Optimize(ctx, logical, baseline, cost.DefaultGlobalOptimizeOptions())
+	before, err := backend.Optimize(ctx, logical, baseline, options)
 	if err != nil {
 		return rawPlan{}, rawPlan{}, err
 	}
@@ -611,13 +619,27 @@ func internalRaw(ctx context.Context, dbCtx *gunyudb.DBContext, c benchCase, inf
 			return rawPlan{}, rawPlan{}, err
 		}
 		index.Name = spec.Name
+		if recorded != nil {
+			found := false
+			for _, input := range recorded {
+				if input.Table == spec.Table && input.Name == spec.Name && input.IsUnique == spec.Unique && equalStrings(input.Columns, spec.Columns) && input.Stats != nil {
+					stats := *input.Stats
+					index.Statistics = &stats
+					found = true
+					break
+				}
+			}
+			if !found {
+				return rawPlan{}, rawPlan{}, fmt.Errorf("missing recorded candidate input for %s.%s", spec.Table, spec.Name)
+			}
+		}
 		td := lookupDesignTable(candidate, infos, spec.Table)
 		if td == nil {
 			return rawPlan{}, rawPlan{}, fmt.Errorf("missing design for %s", spec.Table)
 		}
 		td.AddedIndexes = append(td.AddedIndexes, index)
 	}
-	after, err := backend.Optimize(ctx, logical, candidate, cost.DefaultGlobalOptimizeOptions())
+	after, err := backend.Optimize(ctx, logical, candidate, options)
 	if err != nil {
 		return rawPlan{}, rawPlan{}, err
 	}

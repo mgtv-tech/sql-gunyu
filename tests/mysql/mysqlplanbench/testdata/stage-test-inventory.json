@@ -1,0 +1,506 @@
+[
+  {
+    "id": "cost.composite_access_boundaries",
+    "source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "test": "TestCompositeAccessBoundaries",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3ACompositeAccessBoundaries",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.keeps_alternative_index_orders",
+    "source": "pkg/mysql/cost/join_access_alternatives_test.go",
+    "test": "TestKeepsAlternativeIndexOrders",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3AKeepsAlternativeIndexOrders",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.range_retains_buffered_scan",
+    "source": "pkg/mysql/cost/join_access_alternatives_test.go",
+    "test": "TestRangeRetainsBufferedScan",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3ARangeRetainsBufferedScan",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.cache_separates_access_inputs_and_copies_plans",
+    "source": "pkg/mysql/cost/access_cache_regression_test.go",
+    "test": "TestCacheSeparatesAccessInputsAndCopiesPlans",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3ACacheSeparatesAccessInputsAndCopiesPlans",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.residual_fetch_and_logical_rows",
+    "source": "pkg/mysql/cost/covering_access_regression_test.go",
+    "test": "TestResidualFetchAndLogicalRows",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3AResidualFetchAndLogicalRows",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.benchmark.access",
+    "source": "pkg/mysql/cost/access_evidence_bench_test.go",
+    "test": "BenchmarkAccessEvidence",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "BenchmarkPhase3AAccess",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "cost.benchmark.join_alternatives",
+    "source": "pkg/mysql/cost/access_evidence_bench_test.go",
+    "test": "BenchmarkJoinAccessAlternatives",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "BenchmarkPhase3AJoinAlternatives",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "cost.covering_requires_residual_columns",
+    "source": "pkg/mysql/cost/covering_access_regression_test.go",
+    "test": "TestCoveringRequiresResidualColumns",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3ACoveringRequiresResidualColumns",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.range_endpoint_order",
+    "source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "test": "TestRangeEndpointOrder",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3ARangeEndpointOrder",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.join_covering_includes_bound_predicates",
+    "source": "pkg/mysql/cost/join_access_alternatives_test.go",
+    "test": "TestJoinCoveringIncludesBoundPredicates",
+    "previous_source": "pkg/mysql/cost/phase3a_access_test.go",
+    "previous_test": "TestPhase3AJoinCoveringIncludesBoundPredicates",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.benchmark.whole_query",
+    "source": "pkg/mysql/cost/whole_query_work_bench_test.go",
+    "test": "BenchmarkWholeQueryWorkAccounting",
+    "previous_source": "pkg/mysql/cost/phase3c_bench_test.go",
+    "previous_test": "BenchmarkPhase3CWholeQuery",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "cost.derived_work_rows_saturate",
+    "source": "pkg/mysql/cost/whole_query_work_test.go",
+    "test": "TestDerivedWorkRowsSaturate",
+    "previous_source": "pkg/mysql/cost/phase3c_whole_query_test.go",
+    "previous_test": "TestPhase3CDerivedWorkRowsSaturate",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.concurrent_accounting_modes",
+    "source": "pkg/mysql/cost/whole_query_work_test.go",
+    "test": "TestConcurrentAccountingModes",
+    "previous_source": "pkg/mysql/cost/phase3c_whole_query_test.go",
+    "previous_test": "TestPhase3CConcurrentAccountingModes",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.aggregate_boundaries",
+    "source": "pkg/mysql/cost/whole_query_work_test.go",
+    "test": "TestAggregateBoundaries",
+    "previous_source": "pkg/mysql/cost/phase3c_whole_query_test.go",
+    "previous_test": "TestPhase3CAggregateBoundaries",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.operator_accounting_equations",
+    "source": "pkg/mysql/cost/whole_query_work_test.go",
+    "test": "TestOperatorAccountingEquations",
+    "previous_source": "pkg/mysql/cost/phase3c_whole_query_test.go",
+    "previous_test": "TestPhase3COperatorAccountingEquations",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.work_cache_isolated_from_display_cost",
+    "source": "pkg/mysql/cost/work_access_test.go",
+    "test": "TestWorkCacheIsolatedFromDisplayCost",
+    "previous_source": "pkg/mysql/cost/phase3d_access_test.go",
+    "previous_test": "TestPhase3DWorkCacheIsolatedFromDisplayCost",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.work_covering_uses_stored_leaf_width",
+    "source": "pkg/mysql/cost/work_access_test.go",
+    "test": "TestWorkCoveringUsesStoredLeafWidth",
+    "previous_source": "pkg/mysql/cost/phase3d_access_test.go",
+    "previous_test": "TestPhase3DWorkCoveringUsesStoredLeafWidth",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.work_intersects_bounds_without_dropping_residuals",
+    "source": "pkg/mysql/cost/work_access_test.go",
+    "test": "TestWorkIntersectsBoundsWithoutDroppingResiduals",
+    "previous_source": "pkg/mysql/cost/phase3d_access_test.go",
+    "previous_test": "TestPhase3DWorkIntersectsBoundsWithoutDroppingResiduals",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.work_access_uses_skew_and_retains_broad_paths",
+    "source": "pkg/mysql/cost/work_access_test.go",
+    "test": "TestWorkAccessUsesSkewAndRetainsBroadPaths",
+    "previous_source": "pkg/mysql/cost/phase3d_access_test.go",
+    "previous_test": "TestPhase3DWorkAccessUsesSkewAndRetainsBroadPaths",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.logical_rows_stay_within_base",
+    "source": "pkg/mysql/cost/work_access_test.go",
+    "test": "TestLogicalRowsStayWithinBase",
+    "previous_source": "pkg/mysql/cost/phase3d_access_test.go",
+    "previous_test": "TestPhase3DLogicalRowsStayWithinBase",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.parameterized_lookup_does_not_combine_disjunctive_bindings",
+    "source": "pkg/mysql/cost/join_predicate_regression_test.go",
+    "test": "TestParameterizedLookupDoesNotCombineDisjunctiveBindings",
+    "previous_source": "pkg/mysql/cost/phase3d_join_predicate_test.go",
+    "previous_test": "TestParameterizedLookupDoesNotCombineDisjunctiveBindings",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.pushdown_keeps_complete_disjunction",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestPushdownKeepsCompleteDisjunction",
+    "previous_source": "pkg/mysql/explain/phase3a_predicate_test.go",
+    "previous_test": "TestPhase3APushdownKeepsCompleteDisjunction",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.pushdown_preserves_overflow",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestPushdownPreservesOverflow",
+    "previous_source": "pkg/mysql/explain/phase3a_predicate_test.go",
+    "previous_test": "TestPhase3APushdownPreservesOverflow",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.outer_join_and_occurrence_dependencies",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestOuterJoinAndOccurrenceDependencies",
+    "previous_source": "pkg/mysql/explain/phase3a_predicate_test.go",
+    "previous_test": "TestPhase3AOuterJoinAndOccurrenceDependencies",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.rejections_separate_invalid_and_unused_evidence",
+    "source": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "test": "TestRejectionsSeparateInvalidAndUnusedEvidence",
+    "previous_source": "pkg/mysql/optimizer/phase1_rejection_test.go",
+    "previous_test": "TestPhase1RejectionsSeparateInvalidAndUnusedEvidence",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.combination_does_not_disprove_independent_benefit",
+    "source": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "test": "TestCombinationDoesNotDisproveIndependentBenefit",
+    "previous_source": "pkg/mysql/optimizer/phase1_rejection_test.go",
+    "previous_test": "TestPhase1CombinationDoesNotDisproveIndependentBenefit",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.scoped_rejections_survive_request_language_override",
+    "source": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "test": "TestScopedRejectionsSurviveRequestLanguageOverride",
+    "previous_source": "pkg/mysql/optimizer/phase1_rejection_test.go",
+    "previous_test": "TestPhase1ScopedRejectionsSurviveRequestLanguageOverride",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.benchmark.rejection_diagnostics",
+    "source": "pkg/mysql/optimizer/candidate_rejection_bench_test.go",
+    "test": "BenchmarkCandidateRejectionDiagnostics",
+    "previous_source": "pkg/mysql/optimizer/phase1_rejection_test.go",
+    "previous_test": "BenchmarkPhase1RejectionDiagnostics",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "optimizer.rejection_codes_remain_in_open_api",
+    "source": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "test": "TestRejectionCodesRemainInOpenAPI",
+    "previous_source": "pkg/mysql/optimizer/phase1_rejection_test.go",
+    "previous_test": "TestPhase1RejectionCodesRemainInOpenAPI",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.union_four_physical_designs",
+    "source": "pkg/mysql/optimizer/union_design_regression_test.go",
+    "test": "TestUnionPhysicalDesignsPreserveBaselineAndRows",
+    "previous_source": "pkg/mysql/optimizer/phase1_union_investigation_test.go",
+    "previous_test": "TestPhase1UnionFourPhysicalDesigns",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.independent_evidence_survives_unused_combination",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestIndependentEvidenceSurvivesUnusedCombination",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2IndependentEvidenceSurvivesUnusedCombination",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.benchmark.bounded_design_search",
+    "source": "pkg/mysql/optimizer/global_search_bench_test.go",
+    "test": "BenchmarkGlobalSearchDecisions",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "BenchmarkPhase2Search",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "optimizer.bounded_search_decisions",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestBoundedSearchDecisions",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2BoundedSearchDecisions",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.combination_eligibility_and_exact_action_set",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestCombinationEligibilityAndExactActionSet",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2CombinationEligibilityAndExactActionSet",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.qualified_usage_and_occurrence_provenance",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestQualifiedUsageAndOccurrenceProvenance",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2QualifiedUsageAndOccurrenceProvenance",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.cancellation_and_determinism",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestCancellationAndDeterminism",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2CancellationAndDeterminism",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.admission_ignores_deprecated_distinctness",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestAdmissionIgnoresDeprecatedDistinctness",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2AdmissionIgnoresDeprecatedDistinctness",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.derived_producer_accounting_is_not_recommendation_evidence",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestDerivedProducerAccountingIsNotRecommendationEvidence",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2DerivedProducerAccountingIsNotRecommendationEvidence",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.compact_usage_preserves_query_blocks",
+    "source": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "test": "TestCompactUsagePreservesQueryBlocks",
+    "previous_source": "pkg/mysql/optimizer/phase2_decisions_test.go",
+    "previous_test": "TestPhase2CompactUsagePreservesQueryBlocks",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.public_independent_and_selected_designs",
+    "source": "pkg/mysql/optimizer/candidate_scenarios_public_test.go",
+    "test": "TestPublicIndependentAndSelectedDesigns",
+    "previous_source": "pkg/mysql/optimizer/phase2_public_test.go",
+    "previous_test": "TestPhase2PublicIndependentAndSelectedDesigns",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.same_issue_complementary_design",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestSameIssueComplementaryDesign",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BSameIssueComplementaryDesign",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.actual_orindexes_share_diagnostic",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestActualORIndexesShareDiagnostic",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BActualORIndexesShareDiagnostic",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.merged_sources_and_public_round_trip",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestMergedSourcesAndPublicRoundTrip",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BMergedSourcesAndPublicRoundTrip",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.combination_legality_and_budget",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestCombinationLegalityAndBudget",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BCombinationLegalityAndBudget",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.pattern_literal_and_predicate_order_independence",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestPatternLiteralAndPredicateOrderIndependence",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BPatternLiteralAndPredicateOrderIndependence",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.benchmark.candidate_design_search",
+    "source": "pkg/mysql/optimizer/candidate_combination_search_bench_test.go",
+    "test": "BenchmarkComplementaryIndexSearch",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "BenchmarkPhase3BSearch",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "optimizer.narrow_candidate_survives_existing_prefix",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestNarrowCandidateSurvivesExistingPrefix",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BNarrowCandidateSurvivesExistingPrefix",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.unknown_key_stops_fast_selectivity",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestUnknownKeyStopsFastSelectivity",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BUnknownKeyStopsFastSelectivity",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.motivating_candidate_matrix",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestMotivatingCandidateMatrix",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BMotivatingCandidateMatrix",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.merged_beneficial_candidate",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestMergedBeneficialCandidate",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BMergedBeneficialCandidate",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.retains_narrow_and_covering_alternatives",
+    "source": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "test": "TestRetainsNarrowAndCoveringAlternatives",
+    "previous_source": "pkg/mysql/optimizer/phase3b_candidates_test.go",
+    "previous_test": "TestPhase3BRetainsNarrowAndCoveringAlternatives",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.benchmark.collection",
+    "source": "pkg/mysql/optimizer/candidate_generation_bench_test.go",
+    "test": "BenchmarkCandidateCollection",
+    "previous_source": "pkg/mysql/optimizer/phase3b_generation_bench_test.go",
+    "previous_test": "BenchmarkPhase3BCollection",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "optimizer.benchmark.generation",
+    "source": "pkg/mysql/optimizer/candidate_generation_bench_test.go",
+    "test": "BenchmarkCandidateGeneration",
+    "previous_source": "pkg/mysql/optimizer/phase3b_generation_bench_test.go",
+    "previous_test": "BenchmarkPhase3BGeneration",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "optimizer.whole_query_accounting",
+    "source": "pkg/mysql/optimizer/whole_query_work_test.go",
+    "test": "TestWholeQueryAccounting",
+    "previous_source": "pkg/mysql/optimizer/phase3c_whole_query_test.go",
+    "previous_test": "TestPhase3CWholeQueryAccounting",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "mysqlplanbench.qualification",
+    "source": "tests/mysql/mysqlplanbench/qualification_integration_test.go",
+    "test": "TestIndexDesignQualification",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_real_test.go",
+    "previous_test": "TestPhase3DQualification",
+    "disposition": "live_only"
+  },
+  {
+    "id": "mysqlplanbench.replay",
+    "source": "tests/mysql/mysqlplanbench/qualification_integration_test.go",
+    "test": "TestRecordedDesignReplay",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_real_test.go",
+    "previous_test": "TestPhase3DReplay",
+    "disposition": "private_replay"
+  },
+  {
+    "id": "mysqlplanbench.qualification_cleanup_failure_is_not_success",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationCleanupFailureIsNotSuccess",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_fixture_test.go",
+    "previous_test": "TestPhase3DCleanupFailureIsNotSuccess",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_design_contracts",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationDesignContracts",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_fixture_test.go",
+    "previous_test": "TestPhase3DFixtureContract",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_replay_requires_exact_unique_cases",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationReplayRequiresExactUniqueCases",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_plan_test.go",
+    "previous_test": "TestPhase3DReplayMatrixRequiresExactUniqueCases",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_candidate_inputs_round_trip",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationCandidateInputsRoundTrip",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_plan_test.go",
+    "previous_test": "TestPhase3DRecordedCandidateInputsRoundTrip",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_branch_index_attribution",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationBranchIndexAttribution",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_plan_test.go",
+    "previous_test": "TestPhase3DBranchIndexAttribution",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_rejects_unowned_and_complex_actions",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationRejectsUnownedAndComplexActions",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_public_test.go",
+    "previous_test": "TestPhase3DApprovedIndexesRejectUnownedAndComplexActions",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_measurement_rejects_changed_results",
+    "source": "tests/mysql/mysqlplanbench/qualification_measure_test.go",
+    "test": "TestQualificationMeasurementRejectsChangedResults",
+    "previous_source": "tests/mysql/mysqlplanbench/phase3d_measure_test.go",
+    "previous_test": "TestPhase3DMeasureRejectsChangedResults",
+    "disposition": "offline_contract"
+  }
+]

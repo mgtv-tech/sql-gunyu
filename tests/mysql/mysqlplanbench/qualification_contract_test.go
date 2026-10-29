@@ -1,0 +1,202 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestQualificationCleanupFailureIsNotSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		dropError bool
+		remaining int
+		fail      bool
+	}{
+		{"clean", false, 0, false}, {"drop_failed", true, 0, true}, {"leftovers", false, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			drop := mock.ExpectExec("DROP TABLE IF EXISTS p3d_items")
+			if tc.dropError {
+				drop.WillReturnError(fmt.Errorf("injected cleanup failure"))
+			} else {
+				drop.WillReturnResult(sqlmock.NewResult(0, 0))
+			}
+			mock.ExpectExec("DROP TABLE IF EXISTS p3d_orders").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery("SELECT COUNT").WithArgs("sql_gunyu_phase3d_test").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(tc.remaining))
+			err = qualificationCleanup(context.Background(), conn, "sql_gunyu_phase3d_test")
+			if (err != nil) != tc.fail {
+				t.Fatalf("cleanup error=%v expected failure=%t", err, tc.fail)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Permanent IDs describe design intent, not a claim of native plan adoption.
+var qualificationDesignIDs = map[string]string{
+	"low_ndv_covering":   "cost.design.low_ndv_covering",
+	"high_ndv_unhelpful": "cost.design.high_ndv_broad_range",
+	"skew_noncovering":   "cost.design.skew_noncovering",
+	"skew_covering":      "cost.design.skew_covering",
+	"join_branch_a":      "cost.design.join_range_branch",
+	"join_branch_b":      "cost.design.join_lookup_branch",
+	"union_sku":          "cost.design.union_lookup",
+	"union_price":        "cost.design.union_range",
+	"union_both":         "cost.design.union_two_indexes",
+	"union_composite":    "cost.design.union_composite",
+	"complement_sku":     "cost.design.complement_lookup",
+	"complement_price":   "cost.design.complement_range",
+	"complement_both":    "cost.design.complement_two_indexes",
+}
+
+func TestQualificationDesignContracts(t *testing.T) {
+	cases := qualificationCases()
+	if len(cases) != 13 || len(qualificationDesignIDs) != len(cases) {
+		t.Fatal("qualification matrix changed")
+	}
+	seen := make(map[string]bool)
+	for _, c := range cases {
+		id := qualificationDesignIDs[c.ID]
+		if id == "" || seen[id] {
+			t.Fatalf("missing or duplicate permanent design ID for %s", c.ID)
+		}
+		seen[id] = true
+		t.Run(id, func(t *testing.T) {
+			if _, err := parser.ParseOneStmt(c.SQL); err != nil {
+				t.Fatalf("%s: %v", c.ID, err)
+			}
+			if len(c.CandidateIndexes) == 0 || len(c.CandidateIndexes) > 2 {
+				t.Fatal("unbounded or empty design")
+			}
+		})
+	}
+	for _, table := range []string{qualificationOrders, qualificationItems} {
+		if _, err := parser.ParseOneStmt(qualificationInsert(table, 1, 200)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestQualificationReplayRequiresExactUniqueCases(t *testing.T) {
+	for _, count := range []int{10, 13} {
+		cases := qualificationCases()[:count]
+		if !qualificationReplayMatrixComplete(cases) {
+			t.Fatal("supported historical matrix was rejected")
+		}
+		cases[1] = cases[0]
+		if qualificationReplayMatrixComplete(cases) {
+			t.Fatal("duplicate cases hid missing evidence")
+		}
+	}
+	if qualificationReplayMatrixComplete(qualificationCases()[:11]) {
+		t.Fatal("partial matrix was accepted")
+	}
+}
+
+func TestQualificationCandidateInputsRoundTrip(t *testing.T) {
+	info := replayTestTableInfo()
+	infos := relationTableInfosFromBare(map[string]*gunyudb.TableInfo{"gc_users": info})
+	c := benchCase{Tables: []string{"gc_users"}, SQL: "SELECT id FROM gc_users WHERE city = 'city_0042'", CandidateIndexes: []benchIndex{{Table: "gc_users", Name: "idx_city", Columns: []string{"city"}}}}
+	_, inputs, err := captureReplayInputs(c, infos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, before, err := internalRawWithCandidates(context.Background(), nil, c, infos, cost.RecommendationOptimizeOptions(), inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []candidateIndexSnapshot
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	_, after, err := internalRawWithCandidates(context.Background(), nil, c, infos, cost.RecommendationOptimizeOptions(), decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.TotalCost != after.TotalCost || before.PlanDigest != after.PlanDigest {
+		t.Fatal("recorded candidate inputs changed during JSON round trip")
+	}
+	decoded[0].Columns = []string{"id"}
+	if _, _, err := internalRawWithCandidates(context.Background(), nil, c, infos, cost.RecommendationOptimizeOptions(), decoded); err == nil {
+		t.Fatal("mismatched physical candidate inputs were accepted")
+	}
+}
+
+func TestQualificationBranchIndexAttribution(t *testing.T) {
+	c := qualificationCases()[7]
+	leaf := func(index string) *cost.PlanNode {
+		node := &cost.PlanNode{Operator: cost.PlanTableScan, Details: map[string]any{"alias": "i"}}
+		if index != "" {
+			node.UsedIndexes = []cost.IndexRef{{Table: qualificationItems, Name: index}}
+		}
+		return node
+	}
+	nativeLeaf := func(index string) any { return map[string]any{"table_name": "i", "key": index} }
+	native := mysqlPlan{UsedKeys: []string{"p3d_price"}, Raw: map[string]any{"query_block": map[string]any{"union_result": map[string]any{"query_specifications": []any{nativeLeaf("p3d_price"), nativeLeaf("")}}}}}
+	for _, swapped := range []bool{false, true} {
+		children := []*cost.PlanNode{leaf("p3d_price"), leaf("")}
+		if swapped {
+			children[0], children[1] = children[1], children[0]
+		}
+		internal := rawPlan{UsedIndexes: []cost.IndexRef{{Table: qualificationItems, Name: "p3d_price"}}, Root: &cost.PlanNode{Operator: cost.PlanUnionDistinct, Children: children}}
+		if got := qualificationIndexUsageMatches(c, internal, native); got == swapped {
+			t.Fatalf("branch attribution match=%t swapped=%t", got, swapped)
+		}
+	}
+}
+
+func TestQualificationRejectsUnownedAndComplexActions(t *testing.T) {
+	for _, mutation := range []string{"none", "schema", "table", "name", "column", "prefix", "unique", "candidate_only"} {
+		t.Run(mutation, func(t *testing.T) {
+			report := &analysis.AnalyzeResult{Tables: []analysis.TableSnapshot{{ID: "table", Identity: analysis.RelationIdentity{Schema: "fixture", Name: qualificationItems}}}}
+			index := &analysis.IndexDefinition{Name: "idx_p3d_items_price", Method: "BTREE", PredicateStatus: "NOT_APPLICABLE", Keys: []analysis.IndexKeyPart{{Column: "price", Direction: "ASC"}}}
+			report.Recommendations = []analysis.Recommendation{{Actions: []analysis.RecommendedAction{{Kind: "INDEX", Target: analysis.SQLTarget{TableID: "table"}, Definition: analysis.ActionPayload{Index: index}, Execution: analysis.ActionExecution{Availability: "AVAILABLE"}}}}}
+			switch mutation {
+			case "schema":
+				report.Tables[0].Identity.Schema = "other"
+			case "table":
+				report.Tables[0].Identity.Name = "other"
+			case "name":
+				index.Name = "unowned"
+			case "column":
+				index.Keys[0].Column = "other"
+			case "prefix":
+				n := int64(3)
+				index.Keys[0].PrefixLength = &n
+			case "unique":
+				b := true
+				index.Unique = &b
+			case "candidate_only":
+				report.Recommendations = nil
+				report.Assessment.Candidates = []analysis.CandidateReport{{Kind: "INDEX"}}
+			}
+			got, err := qualificationApprovedIndexes(report, "fixture")
+			if mutation == "none" {
+				if err != nil || len(got) != 1 || got[0].Columns[0] != "price" {
+					t.Fatalf("approved index lost: %v", err)
+				}
+			} else if err == nil {
+				t.Fatal("unsafe recommendation was accepted")
+			}
+		})
+	}
+}
