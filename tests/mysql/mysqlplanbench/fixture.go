@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestworkload"
+	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -149,18 +150,19 @@ type candidateIndexSnapshot struct {
 }
 
 type replayExpectation struct {
-	InternalBeforeCost     float64  `json:"internal_before_cost"`
-	InternalAfterCost      float64  `json:"internal_after_cost"`
-	BeforePlanDigest       string   `json:"before_plan_digest"`
-	AfterPlanDigest        string   `json:"after_plan_digest"`
-	BeforeOutputRows       int64    `json:"before_output_rows"`
-	AfterOutputRows        int64    `json:"after_output_rows"`
-	InternalUsedCandidates []string `json:"internal_used_candidate_indexes,omitempty"`
-	MySQLCostUnavailable   bool     `json:"mysql_cost_unavailable,omitempty"`
-	DirectionMatch         bool     `json:"direction_match"`
-	IndexUsageMatch        bool     `json:"index_usage_match"`
-	OutputRowsEqual        bool     `json:"output_rows_equal"`
-	MaxModelCostDriftPct   float64  `json:"max_model_cost_drift_pct"`
+	DatabaseVersions       *testdbversion.Constraint `json:"database_versions,omitempty"`
+	InternalBeforeCost     float64                   `json:"internal_before_cost"`
+	InternalAfterCost      float64                   `json:"internal_after_cost"`
+	BeforePlanDigest       string                    `json:"before_plan_digest"`
+	AfterPlanDigest        string                    `json:"after_plan_digest"`
+	BeforeOutputRows       int64                     `json:"before_output_rows"`
+	AfterOutputRows        int64                     `json:"after_output_rows"`
+	InternalUsedCandidates []string                  `json:"internal_used_candidate_indexes,omitempty"`
+	MySQLCostUnavailable   bool                      `json:"mysql_cost_unavailable,omitempty"`
+	DirectionMatch         bool                      `json:"direction_match"`
+	IndexUsageMatch        bool                      `json:"index_usage_match"`
+	OutputRowsEqual        bool                      `json:"output_rows_equal"`
+	MaxModelCostDriftPct   float64                   `json:"max_model_cost_drift_pct"`
 }
 
 type replayReport struct {
@@ -343,7 +345,12 @@ func buildReplayFixture(ctx context.Context, env environment, result caseResult)
 	}
 	mysqlUsed := mysqlUsedCandidateIndexes(fixture.MySQLAfter.Accesses, fixture.Case.CandidateIndexes)
 	internalUsed := internalUsedCandidateIndexes(after.UsedIndexes, fixture.Case.CandidateIndexes)
+	databaseVersion, err := testdbversion.Parse(testdbversion.MySQL, env.MySQL)
+	if err != nil {
+		return replayFixture{}, fmt.Errorf("capture MySQL version: %w", err)
+	}
 	fixture.Expected = replayExpectation{
+		DatabaseVersions:       &testdbversion.Constraint{Exact: databaseVersion.Canonical()},
 		InternalBeforeCost:     before.TotalCost,
 		InternalAfterCost:      after.TotalCost,
 		BeforePlanDigest:       before.PlanDigest,
@@ -416,6 +423,9 @@ func loadReplayFixture(path string) (replayFixture, error) {
 	if fixture.Version != replayFixtureVersion {
 		return replayFixture{}, fmt.Errorf("fixture %s has version %d, want %d", path, fixture.Version, replayFixtureVersion)
 	}
+	if err := validateReplayFixtureVersion(path, fixture); err != nil {
+		return replayFixture{}, err
+	}
 	validatedCase, err := mysqltestworkload.ValidateCase(fixture.Case)
 	if err != nil {
 		return replayFixture{}, fmt.Errorf("fixture %s has invalid workload case: %w", path, err)
@@ -459,6 +469,35 @@ func loadReplayFixture(path string) (replayFixture, error) {
 		}
 	}
 	return fixture, nil
+}
+
+func validateReplayFixtureVersion(path string, fixture replayFixture) error {
+	version, err := testdbversion.Parse(testdbversion.MySQL, fixture.Source.MySQLVersion)
+	if err != nil {
+		return fmt.Errorf("fixture %s has invalid source version: %w", path, err)
+	}
+	if fixture.Expected.DatabaseVersions != nil {
+		matches, err := fixture.Expected.DatabaseVersions.Match(testdbversion.MySQL, fixture.Source.MySQLVersion)
+		if err != nil {
+			return fmt.Errorf("fixture %s has invalid expectation version constraint: %w", path, err)
+		}
+		if !matches {
+			return fmt.Errorf("fixture %s expectation does not apply to captured MySQL %s", path, version.Canonical())
+		}
+	}
+
+	directory := filepath.Base(filepath.Dir(path))
+	if !strings.HasPrefix(directory, "mysql-") {
+		if fixture.Expected.DatabaseVersions == nil {
+			return fmt.Errorf("fixture %s must declare database_versions outside a versioned mysql-* directory", path)
+		}
+		return nil
+	}
+	want := strings.TrimPrefix(directory, "mysql-")
+	if want != version.Canonical() {
+		return fmt.Errorf("fixture %s captured MySQL %s but is stored under %s", path, version.Canonical(), directory)
+	}
+	return nil
 }
 
 func optimizeReplayPlans(ctx context.Context, fixture replayFixture) (*cost.QueryPlanEstimate, *cost.QueryPlanEstimate, error) {

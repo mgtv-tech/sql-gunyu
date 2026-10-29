@@ -65,7 +65,10 @@ missing, duplicate, or stale fixture case IDs.
   generated column.
 - New fixtures should be generated with `mysqlplanbench -record-fixtures` so
   the exact sanitized model input and derived candidate-index statistics are
-  captured together.
+  captured together. New captures bind `expected.database_versions` to the
+  normalized exact server version. Legacy version-2 fixtures remain bound by
+  `source.mysql_version` and their `mysql-<version>` directory; replay rejects
+  a mismatch instead of reusing another patch or major version's expectations.
 
 The historical curated-statistics replay records six reviewed model/MySQL
 differences instead of hiding them: `GCX-Q-02`, `GCX-Q-03`, `GCX-SG-02`,
@@ -88,6 +91,9 @@ Run all committed fixtures without MySQL:
 ```bash
 go run ./tests/mysql/mysqlplanbench \
   -replay-fixtures tests/mysql/workloads/fixtures/mysql-8.0.45
+
+# Equivalent version-selecting Make target. A missing version directory fails.
+make test-mysql-fixtures MYSQL_FIXTURE_VERSION=8.0.45
 ```
 
 Do not mechanically rewrite fixtures after a model change. Review plan,

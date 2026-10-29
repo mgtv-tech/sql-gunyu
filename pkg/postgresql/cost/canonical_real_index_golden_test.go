@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
+	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	pginternal "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/internal"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
@@ -22,6 +23,8 @@ import (
 const canonicalPG17PhysicalReplayGoldenFile = "canonical_pg17_physical_replay.golden.json"
 const canonicalPG17PhysicalReplayInputFile = "canonical_pg17_physical_replay.input.json"
 const canonicalPhysicalReplayFormatVersion = 3
+const canonicalPG17DatabaseVersion = "17.10"
+const canonicalPG17Profile = "postgresql/17/v1"
 
 const (
 	canonicalPG17CalibrationMaxErrorPercent     = 30.0
@@ -32,7 +35,7 @@ const (
 )
 
 func canonicalPG17PhysicalReplayFixturePath(name string) string {
-	return filepath.Join("..", "..", "..", "tests", "postgresql", "workloads", "fixtures", "postgresql-17.10", name)
+	return filepath.Join("..", "..", "..", "tests", "postgresql", "workloads", "fixtures", "postgresql-"+canonicalPG17DatabaseVersion, name)
 }
 
 type canonicalPhysicalReplayInput struct {
@@ -202,6 +205,15 @@ func TestCanonicalPG17CalibrationGateRejectsOutlierWithoutGoldenComparison(t *te
 	*report.Cases[0].Candidates[0].RelativeErrorPct = canonicalPG17CalibrationMaxErrorPercent + 0.01
 	if err := validateCanonicalPG17Calibration(report); err == nil {
 		t.Fatal("calibration gate accepted an outlier without consulting the golden")
+	}
+}
+
+func TestCanonicalPhysicalReplayRejectsDifferentPostgreSQLVersion(t *testing.T) {
+	if err := validateCanonicalPhysicalReplayVersion(canonicalPhysicalReplayInput{PostgreSQLVersion: canonicalPG17DatabaseVersion}); err != nil {
+		t.Fatalf("matching PostgreSQL fixture version rejected: %v", err)
+	}
+	if err := validateCanonicalPhysicalReplayVersion(canonicalPhysicalReplayInput{PostgreSQLVersion: "16.12"}); err == nil {
+		t.Fatal("PG16 input was accepted against PG17 expectations")
 	}
 }
 
@@ -465,7 +477,7 @@ func newCanonicalPhysicalReplayCapture(version string, settings pginternal.Setti
 		oidMap: oidMap,
 		input: canonicalPhysicalReplayInput{
 			FormatVersion:     canonicalPhysicalReplayFormatVersion,
-			PostgreSQLVersion: version, Profile: "postgresql/17/v1",
+			PostgreSQLVersion: version, Profile: canonicalPG17Profile,
 			ModelRevision: pgprofile.CostModelRevision, Settings: settings,
 			BaseRelations: normalized,
 		},
@@ -828,8 +840,11 @@ func readCanonicalPhysicalReplayInput(t *testing.T) canonicalPhysicalReplayInput
 
 func validateCanonicalPhysicalReplayInput(t *testing.T, input canonicalPhysicalReplayInput) {
 	t.Helper()
-	if input.FormatVersion != canonicalPhysicalReplayFormatVersion || input.Profile != "postgresql/17/v1" || input.ModelRevision != pgprofile.CostModelRevision {
+	if input.FormatVersion != canonicalPhysicalReplayFormatVersion || input.Profile != canonicalPG17Profile || input.ModelRevision != pgprofile.CostModelRevision {
 		t.Fatalf("PG17 physical replay input identity is invalid: format=%d profile=%s revision=%s", input.FormatVersion, input.Profile, input.ModelRevision)
+	}
+	if err := validateCanonicalPhysicalReplayVersion(input); err != nil {
+		t.Fatal(err)
 	}
 	if len(input.BaseRelations) == 0 || len(input.Cases) != 112 {
 		t.Fatalf("PG17 physical replay input has relations=%d cases=%d", len(input.BaseRelations), len(input.Cases))
@@ -891,6 +906,20 @@ func validateCanonicalPhysicalReplayInput(t *testing.T, input canonicalPhysicalR
 	if candidates != 53 {
 		t.Fatalf("PG17 physical replay input candidates=%d want=53", candidates)
 	}
+}
+
+func validateCanonicalPhysicalReplayVersion(input canonicalPhysicalReplayInput) error {
+	matches, err := (testdbversion.Constraint{Exact: canonicalPG17DatabaseVersion}).Match(
+		testdbversion.PostgreSQL,
+		input.PostgreSQLVersion,
+	)
+	if err != nil {
+		return fmt.Errorf("PG17 physical replay database version is invalid: %w", err)
+	}
+	if !matches {
+		return fmt.Errorf("PG17 physical replay database version=%q, want exact fixture version %s", input.PostgreSQLVersion, canonicalPG17DatabaseVersion)
+	}
+	return nil
 }
 
 func marshalCanonicalPhysicalReplayInput(t *testing.T, input canonicalPhysicalReplayInput) []byte {

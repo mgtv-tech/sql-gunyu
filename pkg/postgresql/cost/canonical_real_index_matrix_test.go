@@ -117,7 +117,7 @@ type canonicalPlanNodeReport struct {
 }
 
 // TestCanonicalPG17InternalProviderAgainstRealIndexes compares every
-// canonical SQL baseline with PostgreSQL 17 and creates each declared index
+// canonical SQL baseline with the registered PostgreSQL 17.10 fixture version and creates each declared index
 // physically before capturing its native candidate plan and recollecting the
 // physical index metadata for an internal replay. It never executes EXPLAIN
 // ANALYZE or submitted DML and does not initialize HypoPG.
@@ -165,6 +165,9 @@ func TestCanonicalPG17InternalProviderAgainstRealIndexes(t *testing.T) {
 	}
 	if versionNum/10000 != 17 {
 		t.Fatalf("canonical real-index matrix is PG17-only; connected major=%d", versionNum/10000)
+	}
+	if err := validateCanonicalPhysicalReplayVersion(canonicalPhysicalReplayInput{PostgreSQLVersion: version}); err != nil {
+		t.Fatalf("canonical real-index matrix requires the exact registered capture version: %v", err)
 	}
 	cleanupCanonicalRealIndexSchema(t, database)
 	t.Cleanup(func() { cleanupCanonicalRealIndexSchema(t, database) })

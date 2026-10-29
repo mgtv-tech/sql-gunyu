@@ -16,6 +16,8 @@ The normal Golden test is completely offline:
 ```bash
 go test ./pkg/postgresql/cost \
   -run '^TestCanonicalPG17PhysicalReplayGolden$' -count=1
+
+make test-postgresql-fixtures POSTGRES_FIXTURE_VERSION=17.10
 ```
 
 The test implementation remains in `pkg/postgresql/cost` because the replay
@@ -23,6 +25,11 @@ must exercise the package's unexported physical-plan model. Keeping that
 assertion close to the model avoids adding a testing-only public API; keeping
 the captured evidence here preserves the same workload/fixture boundary used
 by MySQL.
+
+The replay validates the exact normalized server version as well as the
+`postgresql/17/v1` profile and model revision. A PostgreSQL 16 capture cannot
+use PostgreSQL 17 expectations; it requires a separate versioned fixture set
+and test profile.
 
 Only the opt-in connected PG17.10 matrix may refresh these files. Review every
 plan, cost, status, candidate identity, and metadata/statistics change before

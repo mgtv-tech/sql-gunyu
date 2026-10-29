@@ -14,6 +14,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
+	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 )
@@ -223,6 +224,9 @@ func TestReplayFixtureOmitsSamplesAndReplaysDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if fixture.Expected.DatabaseVersions == nil || fixture.Expected.DatabaseVersions.Exact != "8.0.45" {
+		t.Fatalf("fixture expectation is not bound to captured MySQL version: %#v", fixture.Expected.DatabaseVersions)
+	}
 	directory := t.TempDir()
 	if err := writeReplayFixture(directory, fixture); err != nil {
 		t.Fatal(err)
@@ -245,6 +249,22 @@ func TestReplayFixtureOmitsSamplesAndReplaysDeterministically(t *testing.T) {
 	report := replayOneFixture(context.Background(), loaded)
 	if len(report.Errors) > 0 {
 		t.Fatalf("replay errors: %v", report.Errors)
+	}
+}
+
+func TestReplayFixtureVersionIdentity(t *testing.T) {
+	legacy := replayFixture{Source: replayFixtureSource{MySQLVersion: "8.0.45-0ubuntu0.24.04.1"}}
+	if err := validateReplayFixtureVersion(filepath.Join(t.TempDir(), "mysql-8.0.45", "case.json"), legacy); err != nil {
+		t.Fatalf("matching legacy fixture directory rejected: %v", err)
+	}
+	if err := validateReplayFixtureVersion(filepath.Join(t.TempDir(), "mysql-8.4.3", "case.json"), legacy); err == nil {
+		t.Fatal("fixture stored under a different MySQL version was accepted")
+	}
+
+	versioned := legacy
+	versioned.Expected.DatabaseVersions = &testdbversion.Constraint{MinInclusive: "8.4.0", MaxExclusive: "9.0.0"}
+	if err := validateReplayFixtureVersion(filepath.Join(t.TempDir(), "case.json"), versioned); err == nil {
+		t.Fatal("expectation range that excludes the captured MySQL version was accepted")
 	}
 }
 
