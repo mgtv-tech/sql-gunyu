@@ -84,3 +84,41 @@ func TestTableInfoAccessorCaches(t *testing.T) {
 	require.NotNil(t, autoCol)
 	assert.Equal(t, "id", autoCol.NameL)
 }
+
+func TestGetVirtualIndexesKeepsMetadataFlagsWithoutStatistics(t *testing.T) {
+	stats := &IndexStats{IsPrimary: false, IsUnique: true, Cardinality: 3}
+	info := &TableInfo{Indexes: []*TableIndexInfo{
+		nil,
+		{Stats: stats},
+		{Meta: &TableIndexMeta{Table: "users", Name: "PRIMARY", Columns: []*IndexColMeta{
+			nil,
+			{ColumnName: "ID", ColumnNameL: "id", IsPrimary: true, IsUnique: true},
+		}}},
+		{Meta: &TableIndexMeta{Table: "users", Name: "idx_city", Columns: []*IndexColMeta{
+			{ColumnName: "City", IsUnique: false},
+		}}},
+		{Meta: &TableIndexMeta{Table: "users", Name: "idx_email", Columns: []*IndexColMeta{
+			{ColumnName: "email", ColumnNameL: "email"},
+		}}, Stats: stats},
+	}}
+
+	var got []*VirtualIndex
+	require.NotPanics(t, func() { got = info.GetVirtualIndexes() })
+	require.Len(t, got, 3)
+
+	assert.True(t, got[0].IsPrimary)
+	assert.True(t, got[0].IsUnique)
+	assert.Nil(t, got[0].Statistics)
+	assert.Equal(t, []string{"id"}, got[0].ColumnsL)
+	assert.True(t, got[0].ContainsColumn("id"))
+
+	assert.False(t, got[1].IsPrimary)
+	assert.False(t, got[1].IsUnique)
+	assert.Nil(t, got[1].Statistics)
+	assert.Equal(t, []string{"city"}, got[1].ColumnsL)
+
+	assert.False(t, got[2].IsPrimary)
+	assert.True(t, got[2].IsUnique)
+	assert.Same(t, stats, got[2].Statistics)
+	assert.Equal(t, int64(3), got[2].Statistics.Cardinality)
+}

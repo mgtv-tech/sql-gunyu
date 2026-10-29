@@ -55,12 +55,25 @@ type IndexDiveEstimator struct {
 	diveLimit int
 }
 
+// IndexDiveLimit returns the eq_range_index_dive_limit that gates index dives
+// for tableInfo. A positive TableStats.EqRangeIndexDiveLimit wins. Otherwise
+// MySQL 5.6 statistics use 10 and every other version uses 200. Index dives
+// apply only when the number of equality ranges is strictly below this limit.
+func IndexDiveLimit(tableInfo *TableInfo) int {
+	if tableInfo != nil && tableInfo.Stats != nil {
+		if tableInfo.Stats.EqRangeIndexDiveLimit > 0 {
+			return tableInfo.Stats.EqRangeIndexDiveLimit
+		}
+		if tableInfo.Stats.MySQLVersion.BeforeMySQL57() {
+			return EqRangeIndexDiveLimit56
+		}
+	}
+	return EqRangeIndexDiveLimit
+}
+
 // NewIndexDiveEstimator 创建一个新的 IndexDiveEstimator
 func NewIndexDiveEstimator(tableInfo *TableInfo) *IndexDiveEstimator {
-	return &IndexDiveEstimator{
-		tableInfo: tableInfo,
-		diveLimit: EqRangeIndexDiveLimit,
-	}
+	return NewIndexDiveEstimatorWithLimit(tableInfo, IndexDiveLimit(tableInfo))
 }
 
 // NewIndexDiveEstimatorWithLimit 创建带有自定义阈值的 IndexDiveEstimator

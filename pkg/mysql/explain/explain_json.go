@@ -1,5 +1,11 @@
 package explain
 
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
+
 // ==============================================================================
 // EXPLAIN FORMAT=JSON 结构体定义
 // ==============================================================================
@@ -243,12 +249,123 @@ type ExplainJsonTableAccess struct {
 	// FirstMatch 半连接首次匹配优化
 	// Semi-join 的 FirstMatch 优化策略
 	// 用于 EXISTS 子查询的优化
-	FirstMatch string `json:"first_match,omitempty"`
+	FirstMatch FlexibleString `json:"first_match,omitempty"`
 
 	// MaterializedFromSubquery 物化的子查询
 	// 表示该表是从子查询物化而来的临时表
 	// 子查询结果被存储在临时表中以提高性能
 	MaterializedFromSubquery *ExplainJsonMaterializedSubquery `json:"materialized_from_subquery,omitempty"`
+
+	// MySQL 5.6 uses rows instead of rows_examined_per_scan and does not
+	// provide rows_produced_per_join. Keep that wire-format detail private so
+	// callers only see the normalized table-access contract.
+	legacyRows                 int64
+	legacyRowsPresent          bool
+	rowsExaminedPerScanPresent bool
+	rowsProducedPerJoinPresent bool
+	filteredPresent            bool
+}
+
+// UnmarshalJSON accepts both quoted and numeric filtered percentages while
+// preserving the public string representation used by existing callers.
+// It also accepts the MySQL 5.6 string form of using_temporary_table while
+// keeping the public field a bool.
+func (table *ExplainJsonTableAccess) UnmarshalJSON(data []byte) error {
+	type tableAccessAlias ExplainJsonTableAccess
+	decoded := tableAccessAlias{}
+	payload := struct {
+		*tableAccessAlias
+		Filtered            json.RawMessage `json:"filtered"`
+		UsingTemporaryTable json.RawMessage `json:"using_temporary_table"`
+		LegacyRows          *int64          `json:"rows"`
+		RowsExaminedPerScan *int64          `json:"rows_examined_per_scan"`
+		RowsProducedPerJoin *int64          `json:"rows_produced_per_join"`
+	}{
+		tableAccessAlias: &decoded,
+	}
+
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
+	}
+	*table = ExplainJsonTableAccess(decoded)
+	if payload.LegacyRows != nil {
+		table.legacyRows = *payload.LegacyRows
+		table.legacyRowsPresent = true
+	}
+	if payload.RowsExaminedPerScan != nil {
+		table.RowsExaminedPerScan = *payload.RowsExaminedPerScan
+		table.rowsExaminedPerScanPresent = true
+	}
+	if payload.RowsProducedPerJoin != nil {
+		table.RowsProducedPerJoin = *payload.RowsProducedPerJoin
+		table.rowsProducedPerJoinPresent = true
+	}
+	usingTemporaryTable, err := decodeUsingTemporaryTable(payload.UsingTemporaryTable)
+	if err != nil {
+		return err
+	}
+	table.UsingTemporaryTable = usingTemporaryTable
+	if len(payload.Filtered) == 0 {
+		return nil
+	}
+
+	filtered, present, err := decodeJSONNumberString(payload.Filtered)
+	if err != nil {
+		return fmt.Errorf("decode filtered: %w", err)
+	}
+	if present {
+		table.Filtered = filtered
+		table.filteredPresent = true
+	}
+	return nil
+}
+
+// decodeUsingTemporaryTable normalizes MySQL JSON EXPLAIN's temporary-table
+// flag. Current versions emit a boolean. MySQL 5.6 emits the string
+// "for update" on a table node when a single-table UPDATE modifies the used
+// key and therefore materializes a temporary table. Null and absence mean the
+// flag is off. Other strings and JSON types are rejected.
+func decodeUsingTemporaryTable(data []byte) (bool, error) {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return false, nil
+	}
+	if data[0] == '"' {
+		var value string
+		if err := json.Unmarshal(data, &value); err != nil {
+			return false, fmt.Errorf("decode using_temporary_table: %w", err)
+		}
+		if value == "for update" {
+			return true, nil
+		}
+		return false, fmt.Errorf("decode using_temporary_table: unsupported string %q", value)
+	}
+
+	var value bool
+	if err := json.Unmarshal(data, &value); err != nil {
+		return false, fmt.Errorf("decode using_temporary_table: expected a JSON boolean or string: %w", err)
+	}
+	return value, nil
+}
+
+func decodeJSONNumberString(data []byte) (string, bool, error) {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return "", false, nil
+	}
+	if data[0] == '"' {
+		var value string
+		if err := json.Unmarshal(data, &value); err != nil {
+			return "", false, err
+		}
+		return value, true, nil
+	}
+
+	var value json.Number
+	if err := json.Unmarshal(data, &value); err != nil {
+		return "", false, fmt.Errorf("expected a JSON string or number: %w", err)
+	}
+	return value.String(), true, nil
 }
 
 // NestedLoopItem 嵌套循环连接项
@@ -564,4 +681,32 @@ type ExplainJsonUnionQuerySpecification struct {
 	// ExplainJsonQueryBlock 该查询的查询块
 	// 包含 UNION 中某个 SELECT 语句的完整执行计划
 	ExplainJsonQueryBlock *ExplainJsonQueryBlock `json:"query_block,omitempty"`
+}
+
+// FlexibleString 兼容 MySQL EXPLAIN JSON 中既可能为 string 又可能为 bool 的字段
+type FlexibleString string
+
+func (s *FlexibleString) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	if data[0] == '"' {
+		var str string
+		if err := json.Unmarshal(data, &str); err != nil {
+			return err
+		}
+		*s = FlexibleString(str)
+		return nil
+	}
+	var b bool
+	if err := json.Unmarshal(data, &b); err == nil {
+		if b {
+			*s = "true"
+		} else {
+			*s = ""
+		}
+		return nil
+	}
+	*s = FlexibleString(string(data))
+	return nil
 }

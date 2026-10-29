@@ -28,13 +28,13 @@ func CollectTableInfoWithOptions(ctx context.Context, db *gorm.DB, database, tab
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
 func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
 	// Get table metadata
-	tableMeta, err := GetTableMeta(ctx, db, database, table)
+	tableMeta, err := getTableMeta(ctx, db, database, table, &version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
 	indexMetaMap := tableMeta.Indexes
 	indexMeta := indexMetaMap.Values()
-	pageConfig, err := GetPageConfig(ctx, db, database, table, tableMeta.Rows)
+	pageConfig, err := getPageConfig(ctx, db, database, table, tableMeta.Rows, &version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get page config: %w", err)
 	}
@@ -106,6 +106,7 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	// Get server/session cost inputs used by access-path selection.
 	bufferPoolSize := getBufferPoolSize(ctx, db)
 	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
+	diveLimit := eqRangeIndexDiveLimit(ctx, db, &version)
 
 	// Build result
 	stats := &TableStats{
@@ -116,15 +117,16 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		RowsPerPage:  rowsPerPage,
 		SampledPages: len(pageSamples),
 		//SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
-		MySQLVersion:      version,
-		BufferPoolSize:    bufferPoolSize,
-		JoinBufferSize:    joinBufferSize,
-		ReadRndBufferSize: readRndBufferSize,
-		Columns:           columnStats,
-		columnsMap:        collections.NewMap[string, *ColumnStats](),
-		Histograms:        histograms,
-		PageSamples:       pageSamples, // Save raw samples for composite index cardinality calculation
-		OptimizerSwitches: GetOptimizerSwitches(db),
+		MySQLVersion:          version,
+		BufferPoolSize:        bufferPoolSize,
+		JoinBufferSize:        joinBufferSize,
+		ReadRndBufferSize:     readRndBufferSize,
+		EqRangeIndexDiveLimit: diveLimit,
+		Columns:               columnStats,
+		columnsMap:            collections.NewMap[string, *ColumnStats](),
+		Histograms:            histograms,
+		PageSamples:           pageSamples, // Save raw samples for composite index cardinality calculation
+		OptimizerSwitches:     GetOptimizerSwitchesFor(db, &version),
 	}
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
@@ -155,14 +157,20 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		})
 	}
 
-	return buildTableInfo(tableMeta, stats, pageConfig, columns, indexes), nil
+	info := buildTableInfo(tableMeta, stats, pageConfig, columns, indexes)
+	collectCreateTableDefinition(ctx, db, database, table, info)
+	return info, nil
 }
 
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
 // If histogramConfig is nil, it will be read from database or use defaults
 func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, table string) (*TableInfo, error) {
+	return collectTableInfoWithoutStats(ctx, db, database, table, nil)
+}
+
+func collectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, table string, version *util.MySQLVersion) (*TableInfo, error) {
 	// Get table metadata
-	tableMeta, err := GetTableMeta(ctx, db, database, table)
+	tableMeta, err := getTableMeta(ctx, db, database, table, version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
@@ -183,7 +191,9 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 		})
 	})
 
-	return buildTableInfo(tableMeta, nil, nil, columns, indexes), nil
+	info := buildTableInfo(tableMeta, nil, nil, columns, indexes)
+	collectCreateTableDefinition(ctx, db, database, table, info)
+	return info, nil
 }
 
 func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *gorm.DB, meta *TableInfo, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
@@ -262,6 +272,7 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	}
 	bufferPoolSize := getBufferPoolSize(ctx, db)
 	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
+	diveLimit := eqRangeIndexDiveLimit(ctx, db, &version)
 	stats := &TableStats{
 		Database:     meta.Meta.Schema,
 		Table:        meta.Meta.Name,
@@ -270,15 +281,16 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		RowsPerPage:  rowsPerPage,
 		SampledPages: len(pageSamples),
 		//SamplingMethod: describeSamplingMethod(samplingIndex, version, samplingMethod),
-		MySQLVersion:      version,
-		BufferPoolSize:    bufferPoolSize,
-		JoinBufferSize:    joinBufferSize,
-		ReadRndBufferSize: readRndBufferSize,
-		Columns:           columnStats,
-		columnsMap:        collections.NewMap[string, *ColumnStats](),
-		Histograms:        histograms,
-		PageSamples:       pageSamples, // Save raw samples for composite index cardinality calculation
-		OptimizerSwitches: GetOptimizerSwitches(db),
+		MySQLVersion:          version,
+		BufferPoolSize:        bufferPoolSize,
+		JoinBufferSize:        joinBufferSize,
+		ReadRndBufferSize:     readRndBufferSize,
+		EqRangeIndexDiveLimit: diveLimit,
+		Columns:               columnStats,
+		columnsMap:            collections.NewMap[string, *ColumnStats](),
+		Histograms:            histograms,
+		PageSamples:           pageSamples, // Save raw samples for composite index cardinality calculation
+		OptimizerSwitches:     GetOptimizerSwitchesFor(db, &version),
 	}
 
 	// Convert metadata indexes to IndexStats
@@ -312,7 +324,26 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		})
 	}
 
-	return buildTableInfo(tableMeta, stats, pageConfig, columns, indexes), nil
+	info := buildTableInfo(tableMeta, stats, pageConfig, columns, indexes)
+	info.CreateTableSQL = meta.CreateTableSQL
+	info.CreateTableError = meta.CreateTableError
+	return info, nil
+}
+
+func collectCreateTableDefinition(ctx context.Context, database *gorm.DB, schema, table string, info *TableInfo) {
+	if info == nil || database == nil {
+		return
+	}
+	definition, err := ShowCreateTableSQL(ctx, database, schema, table)
+	if err != nil {
+		info.CreateTableError = err.Error()
+		return
+	}
+	if strings.TrimSpace(definition) == "" {
+		info.CreateTableError = "SHOW CREATE TABLE returned no definition"
+		return
+	}
+	info.CreateTableSQL = definition
 }
 
 // calculateColumnStatsFromPages computes statistics by simulating MySQL's algorithm:
@@ -574,9 +605,42 @@ func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, in
 	return settings.JoinBufferSize, settings.ReadRndBufferSize
 }
 
-// DefaultOptimizerSwitches returns the default optimizer switch settings
-// matching MySQL 8.0 defaults
+// eqRangeIndexDiveLimit reads @@eq_range_index_dive_limit. A missing or
+// non-positive value falls back to 10 for MySQL before 5.7 and 200 otherwise,
+// including unknown versions. The server value wins when the query succeeds.
+func eqRangeIndexDiveLimit(ctx context.Context, database *gorm.DB, version *util.MySQLVersion) int {
+	fallback := EqRangeIndexDiveLimit
+	if version != nil && version.BeforeMySQL57() {
+		fallback = EqRangeIndexDiveLimit56
+	}
+	if database == nil {
+		return fallback
+	}
+	var limit int64
+	err := database.WithContext(ctx).Raw("SELECT @@eq_range_index_dive_limit").Scan(&limit).Error
+	if err != nil || limit <= 0 {
+		return fallback
+	}
+	return int(limit)
+}
+
+// DefaultOptimizerSwitches returns MySQL 8.0 default optimizer_switch values.
+// Unknown versions and non-MySQL servers use this baseline.
 func DefaultOptimizerSwitches() *OptimizerSwitches {
+	return mysql80OptimizerSwitches()
+}
+
+// DefaultOptimizerSwitchesFor returns the optimizer_switch baseline for version.
+// MySQL versions before 5.7 use the MySQL 5.6.23 defaults. Unknown versions,
+// MariaDB, and MySQL 5.7+ keep the MySQL 8.0 defaults.
+func DefaultOptimizerSwitchesFor(version *util.MySQLVersion) *OptimizerSwitches {
+	if version != nil && version.BeforeMySQL57() {
+		return mysql56OptimizerSwitches()
+	}
+	return mysql80OptimizerSwitches()
+}
+
+func mysql80OptimizerSwitches() *OptimizerSwitches {
 	return &OptimizerSwitches{
 		ConditionFanoutFilter:   true, // ON by default in MySQL 5.7+ and 8.0+
 		IndexMerge:              true,
@@ -598,34 +662,70 @@ func DefaultOptimizerSwitches() *OptimizerSwitches {
 	}
 }
 
-// GetOptimizerSwitches reads the current optimizer_switch settings from MySQL
-// Returns default settings if database query fails
-func GetOptimizerSwitches(db *gorm.DB) *OptimizerSwitches {
-	switches := DefaultOptimizerSwitches()
+// mysql56OptimizerSwitches matches the MySQL 5.6.23 optimizer_switch baseline.
+// Switches introduced after 5.6 stay off unless the server string sets them.
+func mysql56OptimizerSwitches() *OptimizerSwitches {
+	return &OptimizerSwitches{
+		ConditionFanoutFilter:   false,
+		IndexMerge:              true,
+		IndexMergeUnion:         true,
+		IndexMergeSort:          true,
+		IndexMergeIntersection:  true,
+		EngineConditionPushdown: true,
+		IndexConditionPushdown:  true,
+		MRR:                     true,
+		MRRCostBased:            true,
+		BatchedKeyAccess:        false,
+		BlockNestedLoop:         true,
+		UseInvisibleIndexes:     false,
+		SkipScan:                false,
+		HashJoin:                false,
+		Subquery:                true,
+		DerivedMerge:            false,
+		PreferOrderingIndex:     false,
+	}
+}
 
+// GetOptimizerSwitches reads optimizer_switch using the MySQL 8.0 baseline.
+// Returns default settings if the database query fails.
+func GetOptimizerSwitches(db *gorm.DB) *OptimizerSwitches {
+	return GetOptimizerSwitchesFor(db, nil)
+}
+
+// GetOptimizerSwitchesFor reads optimizer_switch and overlays only the flags
+// present in the server string onto the baseline for version.
+func GetOptimizerSwitchesFor(db *gorm.DB, version *util.MySQLVersion) *OptimizerSwitches {
+	switches := DefaultOptimizerSwitchesFor(version)
 	if db == nil {
 		return switches
 	}
 
-	// Query optimizer_switch from database
 	var optimizerSwitch string
 	err := db.Raw("SELECT @@optimizer_switch").Row().Scan(&optimizerSwitch)
 	if err != nil {
 		return switches
 	}
-
-	// Parse the optimizer_switch string
-	// Format: "switch1=on,switch2=off,switch3=on,..."
-	return ParseOptimizerSwitch(optimizerSwitch)
+	applyOptimizerSwitchString(switches, optimizerSwitch)
+	return switches
 }
 
-// ParseOptimizerSwitch parses the optimizer_switch string from MySQL
-// and returns an OptimizerSwitches struct
+// ParseOptimizerSwitch parses an optimizer_switch string onto the MySQL 8.0
+// baseline. Only flags present in switchStr change that baseline.
 func ParseOptimizerSwitch(switchStr string) *OptimizerSwitches {
-	switches := DefaultOptimizerSwitches()
+	return ParseOptimizerSwitchFor(switchStr, nil)
+}
 
-	if switchStr == "" {
-		return switches
+// ParseOptimizerSwitchFor parses an optimizer_switch string onto the baseline
+// selected by version. Flags absent from switchStr keep that baseline.
+func ParseOptimizerSwitchFor(switchStr string, version *util.MySQLVersion) *OptimizerSwitches {
+	switches := DefaultOptimizerSwitchesFor(version)
+	applyOptimizerSwitchString(switches, switchStr)
+	return switches
+}
+
+func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
+	if switches == nil || switchStr == "" {
+		return
 	}
 
 	// Parse each switch setting
@@ -681,8 +781,6 @@ func ParseOptimizerSwitch(switchStr string) *OptimizerSwitches {
 			switches.PreferOrderingIndex = value
 		}
 	}
-
-	return switches
 }
 
 // splitOptSwitches splits the optimizer_switch string by comma

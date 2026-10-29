@@ -5,10 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 func TestDBContext_GetTableInfoBase_UsesMetadataOnly(t *testing.T) {
@@ -100,6 +102,74 @@ func TestDBContext_GetTableInfoBase_UsesMetadataOnly(t *testing.T) {
 	require.NotNil(t, info.GetAutoIncrementColumn())
 	assert.Equal(t, "id", info.GetAutoIncrementColumn().NameL)
 
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDBContextGetTableInfoBaseOmitsGenerationExpressionOnMySQL56(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT.*FROM information_schema.SCHEMATA").
+		WithArgs("test_db").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"CATALOG_NAME", "SCHEMA_NAME", "DEFAULT_CHARACTER_SET_NAME", "DEFAULT_COLLATION_NAME", "SQL_PATH",
+		}).AddRow("def", "test_db", "utf8", "utf8_general_ci", nil))
+	createTime := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"table_catalog", "table_schema", "table_name", "table_type",
+			"engine", "version", "row_format", "table_rows",
+			"avg_row_length", "data_length", "max_data_length", "index_length",
+			"data_free", "auto_increment", "create_time", "update_time",
+			"check_time", "table_collation", "checksum", "create_options",
+			"table_comment",
+		}).AddRow("def", "test_db", "users", "BASE TABLE",
+			"InnoDB", 10, "Dynamic", 10000,
+			100, 1000000, 0, 500000,
+			0, 10001, createTime, nil,
+			nil, "utf8_general_ci", nil, "",
+			"user table"))
+	mock.ExpectQuery("SELECT.*FROM information_schema.PARTITIONS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"PARTITION_NAME", "PARTITION_METHOD", "PARTITION_EXPRESSION", "PARTITION_DESCRIPTION",
+			"PARTITION_ORDINAL_POSITION", "TABLE_ROWS", "DATA_LENGTH", "INDEX_LENGTH",
+		}).AddRow(nil, nil, nil, nil, nil, 10000, 1000000, 500000))
+	mock.ExpectQuery(`COLUMN_COMMENT\s+FROM information_schema.columns`).
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME",
+			"ORDINAL_POSITION", "COLUMN_DEFAULT", "is_nullable", "DATA_TYPE",
+			"CHARACTER_MAXIMUM_LENGTH", "CHARACTER_OCTET_LENGTH",
+			"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
+			"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
+			"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
+		}).AddRow("def", "test_db", "users", "id",
+			1, nil, false, "bigint",
+			nil, nil, 20, 0, nil,
+			nil, nil, "bigint(20) unsigned",
+			"PRI", "auto_increment", "select,insert,update", ""))
+	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
+		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow(SysVarInnonDBStatsPersist, "OFF"))
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY",
+		}).AddRow("PRIMARY", "id", true, true, 1, 10000))
+
+	dbCtx := &DBContext{
+		Context:     context.Background(),
+		db:          db,
+		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+		sysVarCache: collections.NewMap[string, string](),
+		kvCache:     collections.NewMap[string, any](),
+		Version:     util.ParseVersion("5.6.51"),
+	}
+	info, err := dbCtx.GetTableInfoBase("test_db", "users")
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	require.NotNil(t, info.GetAutoIncrementColumn())
+	assert.Equal(t, "id", info.GetAutoIncrementColumn().NameL)
+	assert.Empty(t, info.Meta.Columns[0].GenerationExpression)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

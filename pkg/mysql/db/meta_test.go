@@ -2,15 +2,19 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"github.com/DATA-DOG/go-sqlmock"
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 // newMockDB creates a new mock database for testing
@@ -397,4 +401,153 @@ func TestColumnDataType_GetType(t *testing.T) {
 			assert.Equal(t, tt.expected, col.GetType())
 		})
 	}
+}
+
+func TestInformationSchemaGenerationExpressionAvailability(t *testing.T) {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{version: "5.6.51", want: false},
+		{version: "5.7.5", want: false},
+		{version: "5.7.6", want: true},
+		{version: "5.7.44", want: true},
+		{version: "8.0.32", want: true},
+		{version: "10.1.48-MariaDB", want: false},
+		{version: "10.2.4-MariaDB", want: false},
+		{version: "10.2.5-MariaDB", want: true},
+		{version: "10.6.18-MariaDB-0ubuntu0.22.04.1-log", want: true},
+		{version: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			version := util.ParseVersion(tt.version)
+			assert.Equal(t, tt.want, informationSchemaHasGenerationExpression(&version))
+		})
+	}
+	assert.False(t, informationSchemaHasGenerationExpression(nil))
+}
+
+func TestMissingGenerationExpressionColumn(t *testing.T) {
+	missing := &mysqldriver.MySQLError{Number: 1054, Message: "Unknown column 'GENERATION_EXPRESSION' in 'field list'"}
+	assert.True(t, missingGenerationExpressionColumn(missing))
+	assert.True(t, missingGenerationExpressionColumn(fmt.Errorf("Error 1054 (42S22): Unknown column 'GENERATION_EXPRESSION' in 'field list'")))
+
+	otherColumn := &mysqldriver.MySQLError{Number: 1054, Message: "Unknown column 'SRS_ID' in 'field list'"}
+	assert.False(t, missingGenerationExpressionColumn(otherColumn))
+	assert.False(t, missingGenerationExpressionColumn(fmt.Errorf("Error 1146 (42S02): Table 'information_schema.columns' doesn't exist")))
+	assert.False(t, missingGenerationExpressionColumn(nil))
+}
+
+func TestGetTableColumnMetaReadsGenerationExpressionWhenSupported(t *testing.T) {
+	db, mock := newMockDB(t)
+	version := util.ParseVersion("5.7.44")
+	mock.ExpectQuery(`GENERATION_EXPRESSION\s+FROM information_schema.columns`).
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME",
+			"ORDINAL_POSITION", "COLUMN_DEFAULT", "is_nullable", "DATA_TYPE",
+			"CHARACTER_MAXIMUM_LENGTH", "CHARACTER_OCTET_LENGTH",
+			"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
+			"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
+			"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
+			"GENERATION_EXPRESSION",
+		}).AddRow("def", "test_db", "users", "full_name",
+			1, nil, true, "varchar",
+			255, 765, nil, nil, nil,
+			"utf8mb4", "utf8mb4_general_ci", "varchar(255)",
+			"", "VIRTUAL GENERATED", "select,insert,update", "",
+			"concat(`first_name`,' ',`last_name`)"))
+
+	cols, err := getTableColumnMeta(context.Background(), db, "test_db", "users", &version)
+	require.NoError(t, err)
+	require.Len(t, cols, 1)
+	assert.Equal(t, "concat(`first_name`,' ',`last_name`)", cols[0].GenerationExpression)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetTableMetaOmitsGenerationExpressionOnMySQL56(t *testing.T) {
+	db, mock := newMockDB(t)
+	version := util.ParseVersion("5.6.51")
+	createTime := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"table_catalog", "table_schema", "table_name", "table_type",
+			"engine", "version", "row_format", "table_rows",
+			"avg_row_length", "data_length", "max_data_length", "index_length",
+			"data_free", "auto_increment", "create_time", "update_time",
+			"check_time", "table_collation", "checksum", "create_options",
+			"table_comment",
+		}).AddRow("def", "test_db", "users", "BASE TABLE",
+			"InnoDB", 10, "Dynamic", 10000,
+			100, 1000000, 0, 500000,
+			0, 10001, createTime, nil,
+			nil, "utf8_general_ci", nil, "",
+			"user table"))
+	mock.ExpectQuery("SELECT.*FROM information_schema.PARTITIONS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"PARTITION_NAME", "PARTITION_METHOD", "PARTITION_EXPRESSION", "PARTITION_DESCRIPTION",
+			"PARTITION_ORDINAL_POSITION", "TABLE_ROWS", "DATA_LENGTH", "INDEX_LENGTH",
+		}).AddRow(nil, nil, nil, nil, nil, 10000, 1000000, 500000))
+	mock.ExpectQuery(`COLUMN_COMMENT\s+FROM information_schema.columns`).
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME",
+			"ORDINAL_POSITION", "COLUMN_DEFAULT", "is_nullable", "DATA_TYPE",
+			"CHARACTER_MAXIMUM_LENGTH", "CHARACTER_OCTET_LENGTH",
+			"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
+			"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
+			"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
+		}).AddRow("def", "test_db", "users", "id",
+			1, nil, false, "bigint",
+			nil, nil, 20, 0, nil,
+			nil, nil, "bigint(20)",
+			"PRI", "auto_increment", "select,insert,update", ""))
+	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
+		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).
+			AddRow(SysVarInnonDBStatsPersist, "OFF"))
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY",
+		}).AddRow("PRIMARY", "id", true, true, 1, 10000))
+
+	meta, err := getTableMeta(context.Background(), db, "test_db", "users", &version)
+	require.NoError(t, err)
+	require.Len(t, meta.Columns, 1)
+	assert.Equal(t, "id", meta.Columns[0].Name)
+	assert.Empty(t, meta.Columns[0].GenerationExpression)
+	assert.True(t, meta.Columns[0].PrimaryKey)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetTableColumnMetaFallsBackWhenGenerationExpressionIsMissing(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`GENERATION_EXPRESSION\s+FROM information_schema.columns`).
+		WithArgs("test_db", "users").
+		WillReturnError(fmt.Errorf("Error 1054 (42S22): Unknown column 'GENERATION_EXPRESSION' in 'field list'"))
+	mock.ExpectQuery(`COLUMN_COMMENT\s+FROM information_schema.columns`).
+		WithArgs("test_db", "users").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"TABLE_CATALOG", "TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME",
+			"ORDINAL_POSITION", "COLUMN_DEFAULT", "is_nullable", "DATA_TYPE",
+			"CHARACTER_MAXIMUM_LENGTH", "CHARACTER_OCTET_LENGTH",
+			"NUMERIC_PRECISION", "NUMERIC_SCALE", "DATETIME_PRECISION",
+			"CHARACTER_SET_NAME", "COLLATION_NAME", "COLUMN_TYPE",
+			"COLUMN_KEY", "EXTRA", "PRIVILEGES", "COLUMN_COMMENT",
+		}).AddRow("def", "test_db", "users", "id",
+			1, nil, false, "bigint",
+			nil, nil, 20, 0, nil,
+			nil, nil, "bigint(20)",
+			"PRI", "auto_increment", "select,insert,update", ""))
+
+	cols, err := GetTableColumnMeta(context.Background(), db, "test_db", "users")
+	require.NoError(t, err)
+	require.Len(t, cols, 1)
+	assert.Equal(t, "id", cols[0].Name)
+	assert.Empty(t, cols[0].GenerationExpression)
+	assert.True(t, cols[0].AutoIncrement)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

@@ -36,6 +36,12 @@ type TableInfo struct {
 	CompositeIndexCols map[string][]*TableIndexInfo
 	Indexes            []*TableIndexInfo
 
+	// CreateTableSQL is the server-returned SHOW CREATE TABLE definition.
+	// Collection is best-effort so metadata analysis can continue when the
+	// connected account cannot read the definition.
+	CreateTableSQL   string
+	CreateTableError string
+
 	columnNames       []string
 	columnNamesL      []string
 	primaryKeyColumns []string
@@ -301,31 +307,56 @@ func (ti *TableInfo) GetPageConfig() *PageConfig {
 }
 
 func TableIndexesInfo2VirtualIndexes(indexes []*TableIndexInfo) []*VirtualIndex {
-	virtualIndexes := make([]*VirtualIndex, 0)
+	virtualIndexes := make([]*VirtualIndex, 0, len(indexes))
 	for _, idx := range indexes {
-		virtualIndexes = append(virtualIndexes, tableIndexInfo2VirtualIndex(idx))
+		if converted := tableIndexInfo2VirtualIndex(idx); converted != nil {
+			virtualIndexes = append(virtualIndexes, converted)
+		}
 	}
 	return virtualIndexes
 }
 
+// tableIndexInfo2VirtualIndex keeps an existing index usable when statistics
+// were not collected. Uniqueness then comes from index metadata. The statistics
+// pointer stays nil so callers cannot treat missing cardinality as zero.
 func tableIndexInfo2VirtualIndex(idx *TableIndexInfo) *VirtualIndex {
-	colsL := make([]string, len(idx.Meta.Columns))
-	colsO := make([]string, len(idx.Meta.Columns))
-	for i, col := range idx.Meta.Columns {
-		colsL[i] = col.ColumnNameL
-		colsO[i] = col.ColumnName
+	if idx == nil || idx.Meta == nil {
+		return nil
 	}
-	columnSet := collections.NewSetFromSlice(colsL)
-
+	colsL := make([]string, 0, len(idx.Meta.Columns))
+	colsO := make([]string, 0, len(idx.Meta.Columns))
+	isPrimary := strings.EqualFold(idx.Meta.Name, "PRIMARY")
+	isUnique := isPrimary
+	for _, col := range idx.Meta.Columns {
+		if col == nil {
+			continue
+		}
+		nameL := col.ColumnNameL
+		if nameL == "" {
+			nameL = strings.ToLower(col.ColumnName)
+		}
+		colsL = append(colsL, nameL)
+		colsO = append(colsO, col.ColumnName)
+		if col.IsPrimary {
+			isPrimary = true
+		}
+		if col.IsUnique {
+			isUnique = true
+		}
+	}
+	if idx.Stats != nil {
+		isPrimary = idx.Stats.IsPrimary
+		isUnique = idx.Stats.IsUnique
+	}
 	return &VirtualIndex{
 		TableO:     idx.Meta.Table,
 		TableL:     strings.ToLower(idx.Meta.Table),
 		Name:       idx.Meta.Name,
 		ColumnsL:   colsL,
 		ColumnsO:   colsO,
-		columnSet:  columnSet,
-		IsPrimary:  idx.Stats.IsPrimary,
-		IsUnique:   idx.Stats.IsUnique,
+		columnSet:  collections.NewSetFromSlice(colsL),
+		IsPrimary:  isPrimary,
+		IsUnique:   isUnique,
 		Statistics: idx.Stats,
 		Exist:      true,
 	}
@@ -823,12 +854,16 @@ type TableStats struct {
 	BufferPoolSize    int64 // InnoDB buffer pool size from innodb_buffer_pool_size
 	JoinBufferSize    int64 // join_buffer_size used by BKA batching
 	ReadRndBufferSize int64 // read_rnd_buffer_size used as the MRR row-id buffer budget
-	Columns           []*ColumnStats
-	columnsMap        *collections.Map[string, *ColumnStats]
-	Indexes           []*IndexStats         // Index information
-	Histograms        map[string]*Histogram // MySQL 8.0+ only
-	PageSamples       []*PageSample         // Raw sampled data for composite index cardinality calculation; treat as read-only when sourced from cache
-	OptimizerSwitches *OptimizerSwitches    // MySQL optimizer switch settings
+	// EqRangeIndexDiveLimit is the server eq_range_index_dive_limit captured
+	// with these statistics. Zero means it was not captured; IndexDiveLimit
+	// then uses 10 for MySQL 5.6 statistics and 200 otherwise.
+	EqRangeIndexDiveLimit int
+	Columns               []*ColumnStats
+	columnsMap            *collections.Map[string, *ColumnStats]
+	Indexes               []*IndexStats         // Index information
+	Histograms            map[string]*Histogram // MySQL 8.0+ only
+	PageSamples           []*PageSample         // Raw sampled data for composite index cardinality calculation; treat as read-only when sourced from cache
+	OptimizerSwitches     *OptimizerSwitches    // MySQL optimizer switch settings
 }
 
 func (ts *TableStats) GetPageSamples() []*PageSample {

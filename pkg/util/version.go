@@ -38,6 +38,16 @@ func (mv *MySQLVersion) IsMariaDB() bool {
 	return mv.MySQLDBType == 2
 }
 
+// BeforeMySQL57 reports whether mv is a known MySQL release older than 5.7.
+// MariaDB and unknown or invalid versions return false so callers keep the
+// MySQL 5.7/8.0 behavior.
+func (mv *MySQLVersion) BeforeMySQL57() bool {
+	if mv == nil || !mv.IsValid() || !mv.IsMySQL() {
+		return false
+	}
+	return mv.Major < 5 || (mv.Major == 5 && mv.Minor < 7)
+}
+
 // MariaDB : 10.6.18-MariaDB-0ubuntu0.22.04.1-log
 // MySQL   : 8.0.32 or 8.0.45-0ubuntu0.24.04.1
 

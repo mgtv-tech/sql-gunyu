@@ -3,13 +3,17 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 const (
@@ -58,6 +62,21 @@ const (
 )
 
 func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) ([]*TableColumnMeta, error) {
+	return getTableColumnMeta(ctx, db, schema, table, nil)
+}
+
+func getTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string, version *util.MySQLVersion) ([]*TableColumnMeta, error) {
+	// Unknown servers still try the 5.7+ column, then retry without it. A known
+	// older server skips the column so MySQL 5.6 does not log Error 1054.
+	includeGeneration := version == nil || !version.IsValid() || informationSchemaHasGenerationExpression(version)
+	cols, err := scanTableColumnMeta(ctx, db, schema, table, includeGeneration)
+	if err != nil && includeGeneration && missingGenerationExpressionColumn(err) {
+		return scanTableColumnMeta(ctx, db, schema, table, false)
+	}
+	return cols, err
+}
+
+func scanTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string, includeGenerationExpression bool) ([]*TableColumnMeta, error) {
 
 	type tableColumnMeta struct {
 		TableCatalog           string         `db:"TABLE_CATALOG"`
@@ -84,10 +103,7 @@ func GetTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string) 
 	}
 
 	dbCols := []*tableColumnMeta{}
-	query := `SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, GENERATION_EXPRESSION 
-				FROM information_schema.columns 
-				WHERE table_schema = ? AND table_name = ? 
-				ORDER BY ORDINAL_POSITION`
+	query := columnMetaSelectSQL(includeGenerationExpression)
 	if err := db.WithContext(ctx).Raw(query, schema, table).Scan(&dbCols).Error; err != nil {
 		return nil, err
 	}
@@ -158,6 +174,10 @@ func getColumnDataType(columnType string) string {
 }
 
 func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*TableMeta, error) {
+	return getTableMeta(ctx, db, schema, table, nil)
+}
+
+func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, version *util.MySQLVersion) (*TableMeta, error) {
 
 	type tableMeta struct {
 		TableCatalog   string         `db:"TABLE_CATALOG"`
@@ -222,7 +242,7 @@ func GetTableMeta(ctx context.Context, db *gorm.DB, schema, table string) (*Tabl
 		return nil, fmt.Errorf("failed to get partition metadata: %w", err)
 	}
 
-	meta.Columns, err = GetTableColumnMeta(ctx, db, schema, table)
+	meta.Columns, err = getTableColumnMeta(ctx, db, schema, table, version)
 	if err != nil {
 		return nil, err
 	}
@@ -475,4 +495,57 @@ func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table s
 	}
 
 	return indexes, nil
+}
+
+const columnMetaSelectWithGeneration = "" +
+	"SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, " +
+	"IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, " +
+	"NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, " +
+	"COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, GENERATION_EXPRESSION " +
+	"FROM information_schema.columns " +
+	"WHERE table_schema = ? AND table_name = ? " +
+	"ORDER BY ORDINAL_POSITION"
+
+func columnMetaSelectSQL(includeGenerationExpression bool) string {
+	if includeGenerationExpression {
+		return columnMetaSelectWithGeneration
+	}
+	return strings.Replace(columnMetaSelectWithGeneration, ", GENERATION_EXPRESSION", "", 1)
+}
+
+// informationSchemaHasGenerationExpression reports whether
+// information_schema.COLUMNS.GENERATION_EXPRESSION exists.
+// MySQL added it in 5.7.6 with generated columns. MariaDB added
+// IS_GENERATED and GENERATION_EXPRESSION in 10.2.5.
+func informationSchemaHasGenerationExpression(version *util.MySQLVersion) bool {
+	if version == nil || !version.IsValid() {
+		return false
+	}
+	if version.IsMariaDB() {
+		return mysqlVersionAtLeast(version, 10, 2, 5)
+	}
+	return mysqlVersionAtLeast(version, 5, 7, 6)
+}
+
+func mysqlVersionAtLeast(version *util.MySQLVersion, major, minor, patch int) bool {
+	if version.Major != major {
+		return version.Major > major
+	}
+	if version.Minor != minor {
+		return version.Minor > minor
+	}
+	return version.Patch >= patch
+}
+
+func missingGenerationExpressionColumn(err error) bool {
+	if err == nil {
+		return false
+	}
+	var driverErr *mysqldriver.MySQLError
+	if errors.As(err, &driverErr) {
+		return driverErr.Number == 1054 && strings.Contains(strings.ToUpper(driverErr.Message), "GENERATION_EXPRESSION")
+	}
+	text := strings.ToUpper(err.Error())
+	return strings.Contains(text, "GENERATION_EXPRESSION") &&
+		(strings.Contains(text, "1054") || strings.Contains(text, "UNKNOWN COLUMN"))
 }

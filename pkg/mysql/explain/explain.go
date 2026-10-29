@@ -2,6 +2,7 @@ package explain
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -463,7 +464,10 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 		UsingFilesort:       table.UsingFilesort,
 		UsingTemporaryTable: table.UsingTemporaryTable,
 		InsertMethod:        table.InsertMethod,
-		FirstMatch:          table.FirstMatch,
+		FirstMatch:          string(table.FirstMatch),
+	}
+	if !table.rowsExaminedPerScanPresent && table.legacyRowsPresent {
+		ta.RowsExaminedPerScan = table.legacyRows
 	}
 	if len(table.AttachedSubqueries) > 0 {
 		ta.attachedSubqueries = make([]*ExplainAttachedSubquery, 0, len(table.AttachedSubqueries))
@@ -485,11 +489,22 @@ func convertTableAccess(table *ExplainJsonTableAccess) *ExplainTableAccess {
 		}
 	}
 
-	// 转换 Filtered 字段，从 string 转为 float64
+	// Filtered is a percentage in every supported MySQL JSON format. Guard
+	// malformed values before they reach cost and API models.
 	if table.Filtered != "" {
 		if filtered, err := strconv.ParseFloat(table.Filtered, 64); err == nil {
-			ta.Filtered = filtered
+			if !math.IsNaN(filtered) && !math.IsInf(filtered, 0) {
+				ta.Filtered = math.Max(0, math.Min(100, filtered))
+			}
 		}
+	}
+	if table.legacyRowsPresent && !table.rowsExaminedPerScanPresent &&
+		!table.rowsProducedPerJoinPresent && table.filteredPresent {
+		produced := math.Round(float64(ta.RowsExaminedPerScan) * ta.Filtered / 100)
+		if produced > math.MaxInt64 {
+			produced = math.MaxInt64
+		}
+		ta.RowsProducedPerJoin = int64(produced)
 	}
 
 	// 转换 CostInfo 字段

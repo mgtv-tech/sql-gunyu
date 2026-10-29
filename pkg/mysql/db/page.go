@@ -6,6 +6,8 @@ import (
 	"math"
 
 	"gorm.io/gorm"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 const (
@@ -22,8 +24,15 @@ const (
 	MinRowLength = 10
 )
 
-// GetPageConfig retrieves InnoDB page configuration and calculates dynamic page metrics
+// GetPageConfig retrieves InnoDB page configuration and calculates dynamic page metrics.
+// The version is unknown, so @@innodb_fill_factor is still queried and a missing
+// variable is ignored. Known MySQL versions before 5.7 use getPageConfig, which
+// skips that variable and keeps DefaultFillFactor.
 func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64) (*PageConfig, error) {
+	return getPageConfig(ctx, db, database, tableName, totalRows, nil)
+}
+
+func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64, version *util.MySQLVersion) (*PageConfig, error) {
 	config := &PageConfig{
 		PageSize:   DefaultPageSize,
 		FillFactor: DefaultFillFactor,
@@ -37,11 +46,14 @@ func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 		config.PageSize = pageSize
 	}
 
-	// Get fill factor from system variable (MySQL 8.0+)
-	var fillFactorPercent int64
-	err = db.WithContext(ctx).Raw("SELECT @@innodb_fill_factor").Scan(&fillFactorPercent).Error
-	if err == nil && fillFactorPercent > 0 {
-		config.FillFactor = float64(fillFactorPercent) / 100.0
+	// innodb_fill_factor exists on MySQL 5.7+. MySQL 5.6 has no such variable;
+	// unknown versions and MariaDB still query it and ignore errors.
+	if version == nil || !version.BeforeMySQL57() {
+		var fillFactorPercent int64
+		err = db.WithContext(ctx).Raw("SELECT @@innodb_fill_factor").Scan(&fillFactorPercent).Error
+		if err == nil && fillFactorPercent > 0 {
+			config.FillFactor = float64(fillFactorPercent) / 100.0
+		}
 	}
 
 	// Get table-specific metrics from INFORMATION_SCHEMA

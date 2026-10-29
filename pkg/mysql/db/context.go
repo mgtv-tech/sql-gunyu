@@ -189,7 +189,7 @@ func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, er
 		ctx.schemaCache.Set(key.Database, scm)
 	}
 
-	meta, err := GetTableMeta(ctx.Context, ctx.db, schemaName, tableName)
+	meta, err := getTableMeta(ctx.Context, ctx.db, schemaName, tableName, &ctx.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInf
 		}
 
 		if detail == tableInfoDetailBase {
-			return CollectTableInfoWithoutStats(ctx.Context, ctx.db, schemaName, tableName)
+			return collectTableInfoWithoutStats(ctx.Context, ctx.db, schemaName, tableName, &ctx.Version)
 		}
 		return CollectTableInfoWithVersion(ctx.Context, ctx.db, schemaName, tableName, ctx.Version)
 	}
