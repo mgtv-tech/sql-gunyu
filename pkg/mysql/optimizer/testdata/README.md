@@ -15,7 +15,9 @@ excluded because it duplicates structured fields and is not a model contract.
 It covers improved and baseline-best evaluations plus explicit no-candidate,
 unsupported-SQL, and unavailable-statistics results. Issues are intentionally
 empty in these snapshots so localized diagnostic text cannot create unrelated
-contract churn.
+contract churn. Every snapshot includes `candidate_outcome`: the candidate
+funnel, bounded-search coverage, terminal decision records, and relation/statistics
+evidence remain reviewable for recommendations and non-recommendations alike.
 
 ## Run
 
@@ -38,7 +40,9 @@ retained baseline. Not-evaluable results must keep model estimates at zero and
 must not claim that baseline alignment was attempted. Evaluated candidate
 snapshots also assert stable rejection codes and localized-message references.
 Selected suggestions are absent from `rejected_suggestions`, while rejected
-candidates preserve statistical evidence where available.
+candidates preserve statistical evidence where available. Candidate-outcome
+counts, candidate flags, summary decisions, and co-candidate design context must
+remain consistent with those compatibility projections.
 
 ## Review and update
 

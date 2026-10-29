@@ -192,7 +192,9 @@ func TestAgentAnalyzeStaticUsesAgentCatalogAndRequestLanguage(t *testing.T) {
 	translationFile := filepath.Join(dir, "zh.toml")
 	content := `
 [OptSelectStarMessage]
-other = "Agent AST 自定义提示"
+other = "Custom agent title"
+[OptSelectStarDetail]
+other = "Custom agent detail"
 `
 	if err := os.WriteFile(translationFile, []byte(content), 0o644); err != nil {
 		t.Fatalf("write translation file: %v", err)
@@ -214,15 +216,19 @@ other = "Agent AST 自定义提示"
 		t.Fatalf("AnalyzeStatic() error = %v", err)
 	}
 
-	msg := ""
+	title, detail := "", ""
 	for _, issue := range result.Issues {
-		if issue != nil && issue.Type == optimizer.IssueSelectStar {
-			msg = issue.Message
+		if issue != nil && issue.Code == string(optimizer.IssueSelectStar) {
+			title = issue.Title.Text
+			detail = issue.Description.Text
 			break
 		}
 	}
-	if msg != "Agent AST 自定义提示" {
-		t.Fatalf("AnalyzeStatic() message = %q, want custom translation", msg)
+	if title != "Custom agent title" {
+		t.Fatalf("AnalyzeStatic() title = %q, want custom title translation", title)
+	}
+	if detail != "Custom agent detail" {
+		t.Fatalf("AnalyzeStatic() detail = %q, want custom detail translation", detail)
 	}
 }
 
@@ -261,7 +267,7 @@ func TestAgentAnalyzeStaticLanguageSelectionIsOffline(t *testing.T) {
 			}
 			message := ""
 			for _, issue := range result.Issues {
-				if issue != nil && issue.Type == optimizer.IssueSelectStar {
+				if issue != nil && issue.Code == string(optimizer.IssueSelectStar) {
 					message = issue.Message
 					break
 				}
@@ -269,7 +275,7 @@ func TestAgentAnalyzeStaticLanguageSelectionIsOffline(t *testing.T) {
 			if !strings.Contains(message, test.wantText) {
 				t.Fatalf("SELECT_STAR message=%q, want text %q", message, test.wantText)
 			}
-			if result.NativeExplain != nil || result.WhatIf != nil {
+			if result.Assessment.NativePlan != nil || len(result.Assessment.Evaluations) != 0 {
 				t.Fatalf("static analysis unexpectedly returned connected evidence: %#v", result)
 			}
 		})

@@ -227,7 +227,11 @@ func describe(issue *analysis.Issue, catalog *sqli18n.Catalog, language string, 
 	if issue == nil {
 		return nil
 	}
-	issue.Description, issue.DescriptionRef = localized(catalog, language, message, data)
+	text, ref := localized(catalog, language, message, data)
+	issue.Description, issue.DescriptionRef = analysis.Message{Text: text}, ref
+	if issue.DescriptionRef != nil {
+		issue.Description.Ref = *issue.DescriptionRef
+	}
 	return issue
 }
 
@@ -294,50 +298,34 @@ func RenderResult(result *analysis.AnalyzeResult, catalog *sqli18n.Catalog, lang
 	if result == nil {
 		return nil
 	}
-	rendered := *result
+	rendered := result.Clone()
+	rendered.RenderMessages(lang, func(ref analysis.MessageRef, language string) string {
+		return RenderMessage(catalog, language, &ref)
+	})
 	rendered.Language = lang
-	if len(result.Issues) == 0 {
-		return &rendered
-	}
-	issues := make([]*analysis.Issue, 0, len(result.Issues))
-	for _, issue := range result.Issues {
+	for _, issue := range rendered.Issues {
 		if issue == nil {
-			issues = append(issues, nil)
 			continue
 		}
-		clone := *issue
-		if clone.DescriptionRef != nil {
-			clone.Description = RenderMessage(catalog, lang, clone.DescriptionRef)
+		if issue.DescriptionRef != nil {
+			issue.Description.Text = RenderMessage(catalog, lang, issue.DescriptionRef)
 		}
-		if len(issue.Suggestions) > 0 {
-			suggestions := make([]*analysis.Suggestion, 0, len(issue.Suggestions))
-			for _, suggestion := range issue.Suggestions {
-				if suggestion == nil {
-					suggestions = append(suggestions, nil)
-					continue
-				}
-				suggestionClone := *suggestion
-				if suggestionClone.SummaryRef != nil {
-					suggestionClone.Summary = RenderMessage(catalog, lang, suggestionClone.SummaryRef)
-				}
-				if suggestionClone.ReasonRef != nil {
-					suggestionClone.Reason = RenderMessage(catalog, lang, suggestionClone.ReasonRef)
-				}
-				if suggestion.Action != nil {
-					actionClone := *suggestion.Action
-					if actionClone.ExplanationRef != nil {
-						actionClone.Explanation = RenderMessage(catalog, lang, actionClone.ExplanationRef)
-					}
-					suggestionClone.Action = &actionClone
-				}
-				suggestions = append(suggestions, &suggestionClone)
+		for _, suggestion := range issue.Suggestions {
+			if suggestion == nil {
+				continue
 			}
-			clone.Suggestions = suggestions
+			if suggestion.SummaryRef != nil {
+				suggestion.Summary = RenderMessage(catalog, lang, suggestion.SummaryRef)
+			}
+			if suggestion.ReasonRef != nil {
+				suggestion.Reason = RenderMessage(catalog, lang, suggestion.ReasonRef)
+			}
+			if action := suggestion.Action; action != nil && action.ExplanationRef != nil {
+				action.Explanation = RenderMessage(catalog, lang, action.ExplanationRef)
+			}
 		}
-		issues = append(issues, &clone)
 	}
-	rendered.Issues = issues
-	return &rendered
+	return rendered
 }
 
 // sortedMessageIDs lists the registered template IDs. It exists for tests and

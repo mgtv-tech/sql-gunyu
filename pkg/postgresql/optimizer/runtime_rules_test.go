@@ -108,11 +108,11 @@ func TestRuntimeRulesReviewedFixtures(t *testing.T) {
 				t.Fatalf("positive issues=%#v", issues)
 			}
 			issue := issues[0]
-			if issue.Rule != tt.rule.Name() || issue.Type != strings.TrimPrefix(tt.rule.Name(), "PG.") || issue.Source != analysis.IssueSourceExplain || issue.Category != "PERFORMANCE" || issue.Severity != analysis.SeverityWarning || !strings.HasPrefix(issue.Clause, "PLAN:") || issue.Location != nil || len(issue.Suggestions) != 0 || issue.Description == "" {
+			if issue.Rule != tt.rule.Name() || issue.Type != strings.TrimPrefix(tt.rule.Name(), "PG.") || issue.Source != analysis.IssueSourceExplain || issue.Category != "PERFORMANCE" || issue.Severity != analysis.SeverityWarning || !strings.HasPrefix(issue.Clause, "PLAN:") || issue.Location != nil || len(issue.Suggestions) != 0 || issue.Description.Text == "" {
 				t.Fatalf("semantic fields=%+v", issue)
 			}
-			if strings.Contains(issue.Description, "<no value>") {
-				t.Fatalf("unresolved message fields: %s", issue.Description)
+			if strings.Contains(issue.Description.Text, "<no value>") {
+				t.Fatalf("unresolved message fields: %s", issue.Description.Text)
 			}
 			walkPlan(positivePlan.Root, func(node *explain.PlanNode) { delete(node.NativeAttrs, "Actual Loops") })
 			if got := registry.Analyze(&AnalyzeContext{Plan: positivePlan}); len(got) != 0 {
@@ -204,8 +204,8 @@ func TestRuntimeMessagesFallbackAndRequestCatalogOverride(t *testing.T) {
 	catalog := sqli18n.NewCatalog()
 	en := registry.Analyze(&AnalyzeContext{Plan: plan, Catalog: catalog})[0]
 	fallback := registry.Analyze(&AnalyzeContext{Plan: plan, Catalog: catalog, Language: "zh-CN"})[0]
-	if fallback.Description != en.Description || !strings.Contains(en.Description, "external sort") {
-		t.Fatalf("fallback: %q / %q", en.Description, fallback.Description)
+	if fallback.Description.Text != en.Description.Text || !strings.Contains(en.Description.Text, "external sort") {
+		t.Fatalf("fallback: %q / %q", en.Description.Text, fallback.Description.Text)
 	}
 	// In-memory translation proves request-level selection without editing locales.
 	fsys := fstest.MapFS{"zh.toml": &fstest.MapFile{Data: []byte("[PGSortDiskSpillDescription]\nother = \"ZH runtime {{.Loops}}\"\n")}}
@@ -215,8 +215,8 @@ func TestRuntimeMessagesFallbackAndRequestCatalogOverride(t *testing.T) {
 	}
 	zh := registry.Analyze(&AnalyzeContext{Plan: plan, Catalog: custom, Language: "zh-CN"})[0]
 	override := registry.Analyze(&AnalyzeContext{Plan: plan, Catalog: custom, Language: "en"})[0]
-	if zh.Description != "ZH runtime 1" || override.Description != en.Description {
-		t.Fatalf("request language: %q / %q", zh.Description, override.Description)
+	if zh.Description.Text != "ZH runtime 1" || override.Description.Text != en.Description.Text {
+		t.Fatalf("request language: %q / %q", zh.Description.Text, override.Description.Text)
 	}
 }
 

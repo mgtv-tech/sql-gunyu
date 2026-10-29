@@ -60,6 +60,209 @@
         "table": "orders"
       }
     ],
+    "candidate_outcome": {
+      "candidates": [
+        {
+          "candidate_id": "SUG_STATUS",
+          "columns": [
+            "status"
+          ],
+          "database": "test",
+          "decision_code": "CANDIDATE_INDEX_NOT_USED",
+          "disposition": "EVALUATED_NOT_ACTIONABLE",
+          "evaluated": true,
+          "evaluation": {
+            "cost_ratio": 1,
+            "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_status(status)|constraints=",
+            "output_rows": 100000,
+            "plan_digest": "bea8aa6c96a15277",
+            "rows_examined": 100000,
+            "scope": "WHOLE_QUERY",
+            "total_cost": 10250
+          },
+          "evidence": {
+            "columns": [
+              {
+                "cardinality": 1,
+                "column": "status",
+                "selectivity": 0.00001
+              }
+            ],
+            "table_rows": 100000
+          },
+          "independent_evaluation": {
+            "actions": [
+              {
+                "candidate_id": "SUG_STATUS",
+                "database": "test",
+                "index": {
+                  "columns": [
+                    "status"
+                  ],
+                  "database": "test",
+                  "name": "idx_orders_status",
+                  "suggestion_id": "SUG_STATUS",
+                  "table": "orders"
+                },
+                "table": "orders"
+              }
+            ],
+            "baseline_design_fingerprint": "4:test6:orders:",
+            "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_status(status)|constraints=",
+            "limitations": [
+              "cardinality confidence is based on table statistics and heuristic predicate estimates"
+            ],
+            "model": {
+              "name": "SQL_GUNYU_INTERNAL",
+              "unit": "INTERNAL_COST_UNIT",
+              "version": "whole-query-work-v3"
+            },
+            "plan": {
+              "access_method": "ALL",
+              "accesses": [
+                {
+                  "access_method": "ALL",
+                  "alias": "orders",
+                  "database": "test",
+                  "physical_table": "orders",
+                  "plan_path": "root",
+                  "rows_examined": 100000
+                }
+              ],
+              "output_rows": 100000,
+              "plan_digest": "bea8aa6c96a15277",
+              "root_operator": "TABLE_SCAN",
+              "rows_examined": 100000,
+              "total_cost": 10250
+            },
+            "statistics_identity": "6e47a37755165871",
+            "status": "EVALUATED",
+            "used_candidate_ids": []
+          },
+          "index": {
+            "columns": [
+              "status"
+            ],
+            "database": "test",
+            "name": "idx_orders_status",
+            "suggestion_id": "SUG_STATUS",
+            "table": "orders"
+          },
+          "issue_id": "IDX_STATUS",
+          "kind": "INDEX",
+          "reason": "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan is identical to the baseline (plan digest bea8aa6c96a15277) and does not use the index. Candidate cost 10250, baseline cost 10250, cost ratio 1, and modeled rows examined 100000. This recorded scenario did not select the candidate index; it does not prove that the index has no benefit outside this model and statistics.",
+          "reason_ref": {
+            "args": {
+              "BaselineCost": "10250",
+              "CandidateCost": "10250",
+              "CostRatio": "1",
+              "PlanDigest": "bea8aa6c96a15277",
+              "RowsExamined": 100000
+            },
+            "default": "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan is identical to the baseline (plan digest {{.PlanDigest}}) and does not use the index. Candidate cost {{.CandidateCost}}, baseline cost {{.BaselineCost}}, cost ratio {{.CostRatio}}, and modeled rows examined {{.RowsExamined}}. This recorded scenario did not select the candidate index; it does not prove that the index has no benefit outside this model and statistics.",
+            "id": "OptWhatIfCandidateIndexNotUsedSamePlanReason"
+          },
+          "recommended": false,
+          "selected": false,
+          "stage_reached": "RECOMMENDATION",
+          "submitted": true,
+          "suggestion_id": "SUG_STATUS",
+          "table": "orders",
+          "used": false,
+          "valid": true
+        }
+      ],
+      "counts": {
+        "candidates_evaluated": 1,
+        "candidates_generated": 1,
+        "candidates_recommended": 0,
+        "candidates_selected": 0,
+        "candidates_submitted": 1,
+        "candidates_used": 0,
+        "opportunities_found": 1,
+        "relations_examined": 1
+      },
+      "decision": "NOT_RECOMMENDED",
+      "primary_disposition": "EVALUATED_NOT_ACTIONABLE",
+      "reasons": [],
+      "recommendation_threshold_percent": 5.26,
+      "relations": [
+        {
+          "columns": [
+            {
+              "cardinality": 1,
+              "column": "status",
+              "selectivity": 0.00001
+            }
+          ],
+          "database": "test",
+          "statistics": {
+            "confidence": 0.65,
+            "rows_per_page": 100,
+            "source": "TABLE_STATISTICS",
+            "status": "AVAILABLE",
+            "table_rows": 100000,
+            "total_pages": 1000,
+            "version": "6e47a37755165871"
+          },
+          "table": "orders",
+          "table_structure": {
+            "database": "test",
+            "diagnostic": {
+              "code": "TABLE_DEFINITION_UNAVAILABLE",
+              "database": "test",
+              "message": "SHOW CREATE TABLE definition was not collected",
+              "table": "orders"
+            },
+            "status": "UNAVAILABLE",
+            "table": "orders"
+          }
+        }
+      ],
+      "search": {
+        "candidate_limit": 8,
+        "design_limit": 4096,
+        "designs_attempted": 1,
+        "designs_evaluated": 1,
+        "strategy": "EXHAUSTIVE",
+        "truncated": false
+      },
+      "selected_design": {
+        "actions": [],
+        "baseline_design_fingerprint": "4:test6:orders:",
+        "design_fingerprint": "4:test6:orders:|constraints=",
+        "limitations": [
+          "cardinality confidence is based on table statistics and heuristic predicate estimates"
+        ],
+        "model": {
+          "name": "SQL_GUNYU_INTERNAL",
+          "unit": "INTERNAL_COST_UNIT",
+          "version": "whole-query-work-v3"
+        },
+        "plan": {
+          "access_method": "ALL",
+          "accesses": [
+            {
+              "access_method": "ALL",
+              "alias": "orders",
+              "database": "test",
+              "physical_table": "orders",
+              "plan_path": "root",
+              "rows_examined": 100000
+            }
+          ],
+          "output_rows": 100000,
+          "plan_digest": "bea8aa6c96a15277",
+          "root_operator": "TABLE_SCAN",
+          "rows_examined": 100000,
+          "total_cost": 10250
+        },
+        "statistics_identity": "6e47a37755165871",
+        "status": "EVALUATED",
+        "used_candidate_ids": []
+      },
+      "summary_code": "BASELINE_PLAN_RETAINED"
+    },
     "change": {
       "cost_ratio": 1,
       "predicted_speedup_ratio": 1
@@ -67,11 +270,12 @@
     "confidence": 0.65,
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
-      "unit": "INTERNAL_COST_UNIT"
+      "unit": "INTERNAL_COST_UNIT",
+      "version": "whole-query-work-v3"
     },
     "rejected_suggestions": [
       {
-        "code": "LOW_CARDINALITY_CANDIDATE_INDEX_NOT_USED",
+        "code": "CANDIDATE_INDEX_NOT_USED",
         "evidence": {
           "columns": [
             {
@@ -82,22 +286,29 @@
           ],
           "table_rows": 100000
         },
-        "reason": "The candidate index was not used by the retained Logical IR plan. Current statistics show low cardinality for status (1 distinct value(s) across 100000 rows, 0.001% distinctness), so the model retained the baseline access path.",
+        "reason": "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan is identical to the baseline (plan digest bea8aa6c96a15277) and does not use the index. Candidate cost 10250, baseline cost 10250, cost ratio 1, and modeled rows examined 100000. This recorded scenario did not select the candidate index; it does not prove that the index has no benefit outside this model and statistics.",
         "reason_ref": {
           "args": {
-            "Cardinality": 1,
-            "Column": "status",
-            "Rows": 100000,
-            "SelectivityPercent": "0.001"
+            "BaselineCost": "10250",
+            "CandidateCost": "10250",
+            "CostRatio": "1",
+            "PlanDigest": "bea8aa6c96a15277",
+            "RowsExamined": 100000
           },
-          "default": "The candidate index was not used by the retained Logical IR plan. Current statistics show low cardinality for {{.Column}} ({{.Cardinality}} distinct value(s) across {{.Rows}} rows, {{.SelectivityPercent}}% distinctness), so the model retained the baseline access path.",
-          "id": "OptWhatIfLowCardinalityCandidateIndexNotUsedReason"
+          "default": "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan is identical to the baseline (plan digest {{.PlanDigest}}) and does not use the index. Candidate cost {{.CandidateCost}}, baseline cost {{.BaselineCost}}, cost ratio {{.CostRatio}}, and modeled rows examined {{.RowsExamined}}. This recorded scenario did not select the candidate index; it does not prove that the index has no benefit outside this model and statistics.",
+          "id": "OptWhatIfCandidateIndexNotUsedSamePlanReason"
         },
         "suggestion_id": "SUG_STATUS"
       }
     ],
     "scope": "WHOLE_QUERY",
     "status": "EVALUATED_BASELINE_BEST",
+    "warning_refs": [
+      {
+        "default": "cardinality confidence is based on table statistics and heuristic predicate estimates",
+        "id": "OptWhatIfCardinalityHeuristic"
+      }
+    ],
     "warnings": [
       "cardinality confidence is based on table statistics and heuristic predicate estimates"
     ]

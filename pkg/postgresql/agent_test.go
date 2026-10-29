@@ -50,7 +50,7 @@ func TestNewAnalysisAgentOfflineSkeleton(t *testing.T) {
 	}
 
 	staticResult, err := agent.AnalyzeStatic(context.Background(), "SELECT 1")
-	if err != nil || staticResult == nil || staticResult.Status != analysis.AnalysisStatusComplete {
+	if err != nil || staticResult == nil || staticResult.Summary.Status != analysis.AnalysisStatusComplete {
 		t.Fatalf("offline static analysis result=%#v error=%v", staticResult, err)
 	}
 	_, err = agent.Explain(context.Background(), "SELECT 1")

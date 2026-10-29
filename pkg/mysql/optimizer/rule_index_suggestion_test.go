@@ -204,6 +204,110 @@ func (p indexSuggestionColumnProvider) GetPrimaryKeyColumns(_, _ string) []strin
 	return nil
 }
 
+type streamRuntimeColumnProvider struct{}
+
+func (streamRuntimeColumnProvider) GetTableColumns(_, table string) []string {
+	if table != "stream_runtime_log" {
+		return nil
+	}
+	return []string{"id", "created_at", "app_name", "stream_id", "frame", "send_bytes", "recv_bytes", "kbps_send_30", "kbps_recv_30"}
+}
+
+func (streamRuntimeColumnProvider) GetPrimaryKeyColumns(_, table string) []string {
+	if table == "stream_runtime_log" {
+		return []string{"id"}
+	}
+	return nil
+}
+
+func TestHandleMissingIndex_RetainsSelectiveCompositeOfLowDistinctRatioColumns(t *testing.T) {
+	const sql = "SELECT * FROM stream_runtime_log WHERE app_name = 'live_test-100001' AND stream_id = 'ZVjlJ1' ORDER BY id DESC LIMIT 2"
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse SQL: %v", err)
+	}
+	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	pt, err := explain.NewVirtualTableBuilder().
+		WithDefaultDatabase(testRelationDatabase()).
+		WithColumnProvider(streamRuntimeColumnProvider{}).
+		BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build virtual table: %v", err)
+	}
+	pt.TableAccess = &explain.ExplainTableAccess{AccessType: "index", RowsExaminedPerScan: 2}
+
+	tableInfo := mockIndexCandidateTableInfo("stream_runtime_log", 3_000_000, map[string]int64{
+		"id":        3_000_000,
+		"app_name":  100,
+		"stream_id": 1000,
+	})
+	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+		SQL:                sql,
+		Stmt:               stmt,
+		Schema:             testRelationDatabase(),
+		VTable:             pt,
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"stream_runtime_log": tableInfo}),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+	}}
+
+	issues := handleMissingIndexByNew(ctx, pt, tableInfo, pt.WhereDNF.Conjuncts, nil)
+	if len(issues) != 1 || len(issues[0].Suggestions) != 1 {
+		t.Fatalf("issues = %#v, want one actionable composite-index suggestion", issues)
+	}
+	suggestion := issues[0].Suggestions[0]
+	if got, want := suggestion.IndexColumns, []string{"stream_id", "app_name"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("index columns = %v, want %v", got, want)
+	}
+	if len(suggestion.Actions) != 1 || !strings.Contains(suggestion.Actions[0].SQL, "(`stream_id`, `app_name`)") {
+		t.Fatalf("actions = %#v, want executable composite-index DDL", suggestion.Actions)
+	}
+}
+
+func TestHandleMissingIndex_AdmitsLowDistinctRatioCompositeForEvaluation(t *testing.T) {
+	const sql = "SELECT id FROM events WHERE enabled = 1 AND status = 'ready'"
+	tidbStmt, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse SQL: %v", err)
+	}
+	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
+	pt, err := explain.NewVirtualTableBuilder().WithDefaultDatabase(testRelationDatabase()).WithColumnProvider(indexSuggestionColumnProvider{
+		"events": {"id", "enabled", "status"},
+	}).BuildVirtualTable(stmt)
+	if err != nil {
+		t.Fatalf("build virtual table: %v", err)
+	}
+	pt.TableAccess = &explain.ExplainTableAccess{AccessType: "ALL", RowsExaminedPerScan: 3_000_000}
+
+	tableInfo := mockIndexCandidateTableInfo("events", 3_000_000, map[string]int64{
+		"id":      3_000_000,
+		"enabled": 2,
+		"status":  4,
+	})
+	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+		SQL:                sql,
+		Stmt:               stmt,
+		Schema:             testRelationDatabase(),
+		VTable:             pt,
+		TableInfos:         keyedTableInfos(map[string]*db.TableInfo{"events": tableInfo}),
+		Language:           "en",
+		OptimizationConfig: DefaultOptimizationConfig(),
+	}}
+
+	issues := handleMissingIndexByNew(ctx, pt, tableInfo, pt.WhereDNF.Conjuncts, nil)
+	if len(issues) != 1 || issues[0].Type != IssueFullTableScan || len(issues[0].Suggestions) == 0 {
+		t.Fatalf("legal low-NDV composite must reach evaluation: %+v", issues)
+	}
+	got := make([][]string, 0, len(issues[0].Suggestions))
+	for _, suggestion := range issues[0].Suggestions {
+		got = append(got, suggestion.IndexColumns)
+	}
+	want := [][]string{{"status", "enabled"}, {"status", "enabled", "id"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("narrow and covering columns=%v, want %v", got, want)
+	}
+}
+
 func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
 	const sql = "SELECT sku, SUM(qty * price) AS item_total FROM order_items WHERE qty >= 2 AND price >= 10 GROUP BY sku ORDER BY item_total DESC LIMIT 50"
 	tidbStmt, err := parser.ParseOneStmt(sql)
@@ -246,6 +350,9 @@ func TestHandleMissingIndex_AggregateAliasAndRangeAlternatives(t *testing.T) {
 		"qty,price,sku": false,
 	}
 	for _, suggestion := range issues[0].Suggestions {
+		if strings.Contains(suggestion.Reason, "eliminates filesort") || strings.Contains(suggestion.Reason, "filtered via ICP") {
+			t.Fatalf("aggregate ordering was incorrectly satisfied: %s", suggestion.Reason)
+		}
 		columns := strings.ToLower(strings.Join(suggestion.IndexColumns, ","))
 		if strings.Contains(columns, "item_total") || strings.Contains(suggestion.Actions[0].SQL, "item_total") {
 			t.Fatalf("aggregate alias leaked into executable suggestion: %#v", suggestion)

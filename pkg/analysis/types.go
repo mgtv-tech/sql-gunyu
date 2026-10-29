@@ -182,8 +182,8 @@ const (
 	IssueSourceCombined IssueSource = "COMBINED"
 )
 
-// Severity is the stable importance level of an issue. Its numeric values are
-// part of the public JSON and OpenAPI contract.
+// Severity keeps a stable 0..4 Go rank. Public JSON uses the uppercase label,
+// matching the refactored analysis/v2 contract.
 type Severity int
 
 const (
@@ -198,6 +198,23 @@ const (
 	// SeverityCritical reports destructive or logically incorrect behavior.
 	SeverityCritical
 )
+
+// Level returns the stable numeric rank. Invalid severity values return -1.
+func (severity Severity) Level() int {
+	if !severity.Valid() {
+		return -1
+	}
+	return int(severity)
+}
+
+// SeverityFromLevel converts the stable 0..4 numeric rank to Severity.
+func SeverityFromLevel(level int) (Severity, bool) {
+	severity := Severity(level)
+	if !severity.Valid() {
+		return SeverityInfo, false
+	}
+	return severity, true
+}
 
 // String returns the stable uppercase label for a severity value.
 func (s Severity) String() string {
@@ -222,33 +239,39 @@ func (s Severity) Valid() bool {
 	return s >= SeverityInfo && s <= SeverityCritical
 }
 
-// MarshalJSON emits the canonical integer representation. Invalid in-memory
-// values fail instead of leaking an unsupported severity onto the wire.
-func (s Severity) MarshalJSON() ([]byte, error) {
-	if !s.Valid() {
-		return nil, fmt.Errorf("analysis: severity value %d is outside [0,4]", s)
+// MarshalJSON preserves the stable public string representation.
+func (severity Severity) MarshalJSON() ([]byte, error) {
+	if severity.Level() < 0 {
+		return nil, fmt.Errorf("invalid severity value: %d", severity)
 	}
-	return json.Marshal(int(s))
+	return json.Marshal(severity.String())
 }
 
-// UnmarshalJSON accepts only the canonical integer representation.
-func (s *Severity) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("analysis: unmarshal severity into nil receiver")
+// UnmarshalJSON accepts only the five stable public strings. Numeric JSON is
+// rejected even though Severity uses an integer representation in Go.
+func (severity *Severity) UnmarshalJSON(data []byte) error {
+	if severity == nil {
+		return fmt.Errorf("unmarshal severity into nil receiver")
 	}
-	data = bytes.TrimSpace(data)
-	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
-		return fmt.Errorf("analysis: severity must be an integer from 0 through 4")
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	var value string
+	if err := decoder.Decode(&value); err != nil {
+		return fmt.Errorf("severity must be one of INFO, NOTICE, WARNING, ERROR, CRITICAL: %w", err)
 	}
-	var numeric int
-	if err := json.Unmarshal(data, &numeric); err != nil {
-		return fmt.Errorf("analysis: severity must be an integer from 0 through 4: %w", err)
+	switch value {
+	case "INFO":
+		*severity = SeverityInfo
+	case "NOTICE":
+		*severity = SeverityNotice
+	case "WARNING":
+		*severity = SeverityWarning
+	case "ERROR":
+		*severity = SeverityError
+	case "CRITICAL":
+		*severity = SeverityCritical
+	default:
+		return fmt.Errorf("invalid severity %q", value)
 	}
-	value := Severity(numeric)
-	if !value.Valid() {
-		return fmt.Errorf("analysis: severity value %d is outside [0,4]", value)
-	}
-	*s = value
 	return nil
 }
 
@@ -322,25 +345,6 @@ type Suggestion struct {
 	ReasonRef *MessageRef `json:"reason_ref,omitempty"`
 }
 
-// Issue is an engine-neutral diagnostic summary. Rule evidence and triggering
-// logic remain engine-specific.
-type Issue struct {
-	Rule        string      `json:"rule"`
-	Source      IssueSource `json:"source"`
-	Category    string      `json:"category"`
-	Type        string      `json:"type"`
-	Severity    Severity    `json:"severity"`
-	Clause      string      `json:"clause,omitempty"`
-	Schema      string      `json:"schema,omitempty"`
-	Table       string      `json:"table,omitempty"`
-	Column      string      `json:"column,omitempty"`
-	Location    *Location   `json:"location,omitempty"`
-	Description string      `json:"description"`
-	// DescriptionRef identifies the message template that produced Description.
-	DescriptionRef *MessageRef   `json:"description_ref,omitempty"`
-	Suggestions    []*Suggestion `json:"suggestions,omitempty"`
-}
-
 // NativeRelationAccess summarizes access to one relation in a native plan.
 type NativeRelationAccess struct {
 	Schema        string `json:"schema,omitempty"`
@@ -351,36 +355,37 @@ type NativeRelationAccess struct {
 	EstimatedRows int64  `json:"estimated_rows"`
 }
 
-// NativeExplainSummary contains stable display facts, not an engine planner IR.
+// NativeExplainSummary contains stable display facts, not a planner IR.
 type NativeExplainSummary struct {
-	Engine        Engine                 `json:"engine"`
-	EngineVersion string                 `json:"engine_version"`
-	TotalCost     float64                `json:"total_cost"`
+	Engine        Engine `json:"engine"`
+	EngineVersion string `json:"engine_version"`
+	// TotalCost is nil when the engine did not report a native cost.
+	TotalCost     *float64               `json:"total_cost,omitempty"`
 	RootNodeType  string                 `json:"root_node_type"`
 	EstimatedRows int64                  `json:"estimated_rows"`
 	Relations     []NativeRelationAccess `json:"relations,omitempty"`
 	Limitations   []Diagnostic           `json:"limitations,omitempty"`
 }
 
-// WhatIfStatus describes whether a whole-query comparison is usable.
+// WhatIfStatus describes whether a comparison is usable.
 type WhatIfStatus string
 
 const (
-	// WhatIfComplete means all selected candidates were comparably evaluated.
+	// WhatIfComplete means all selected candidates were evaluated.
 	WhatIfComplete WhatIfStatus = "COMPLETE"
-	// WhatIfPartial means some candidates were skipped or confidence degraded.
+	// WhatIfPartial means some candidates were skipped.
 	WhatIfPartial WhatIfStatus = "PARTIAL"
-	// WhatIfNotEvaluable means no safe comparison could be made.
+	// WhatIfNotEvaluable means no safe comparison was possible.
 	WhatIfNotEvaluable WhatIfStatus = "NOT_EVALUABLE"
 )
 
-// CostScope identifies the scope of comparable cost estimates.
+// CostScope identifies the scope of comparable estimates.
 type CostScope string
 
 const (
 	// CostScopeWholeQuery identifies full-query plan costs.
 	CostScopeWholeQuery CostScope = "WHOLE_QUERY"
-	// CostScopeAccessPath identifies a local relation access-path cost.
+	// CostScopeAccessPath identifies a local access-path cost.
 	CostScopeAccessPath CostScope = "ACCESS_PATH"
 )
 
@@ -409,7 +414,7 @@ const (
 	ConfidenceLow Confidence = "LOW"
 )
 
-// CostModelIdentity defines the exact context in which costs are comparable.
+// CostModelIdentity defines the context in which costs are comparable.
 type CostModelIdentity struct {
 	Engine                  Engine       `json:"engine"`
 	Provider                CostProvider `json:"provider"`
@@ -434,40 +439,207 @@ type CostEstimate struct {
 	Reason     string     `json:"reason,omitempty"`
 }
 
+// LogicalRewriteDiff summarizes the semantic shape changed by one candidate.
+type LogicalRewriteDiff struct {
+	AddedPredicates    int `json:"added_predicates,omitempty"`
+	RemovedPredicates  int `json:"removed_predicates,omitempty"`
+	MovedPredicates    int `json:"moved_predicates,omitempty"`
+	CopiedPredicates   int `json:"copied_predicates,omitempty"`
+	ResidualPredicates int `json:"residual_predicates,omitempty"`
+	ChangedRelations   int `json:"changed_relations,omitempty"`
+	ChangedExpressions int `json:"changed_expressions,omitempty"`
+}
+
+// CostInterpretation defines the only valid interpretation of a relative cost
+// comparison. It prevents clients from treating model ratios as native planner
+// costs or measured runtime.
+type CostInterpretation string
+
+const (
+	// CostInterpretationRelativeLogicalIRModelOnly means the values compare two
+	// alternatives only inside one identical Logical IR model and evidence snapshot.
+	CostInterpretationRelativeLogicalIRModelOnly CostInterpretation = "RELATIVE_LOGICAL_IR_MODEL_ONLY"
+	// CostInterpretationRelativeInternalModelOnly means the values compare two
+	// alternatives only inside one identical sql-gunyu internal model.
+	CostInterpretationRelativeInternalModelOnly CostInterpretation = "RELATIVE_INTERNAL_MODEL_ONLY"
+	// CostInterpretationRelativeNativePlannerCostOnly means the values compare
+	// native planner estimates in one identical planning context. They are not
+	// measured execution time.
+	CostInterpretationRelativeNativePlannerCostOnly CostInterpretation = "RELATIVE_NATIVE_PLANNER_COST_ONLY"
+)
+
+// CostLimitationCode is a stable machine-readable boundary on cost results.
+type CostLimitationCode string
+
+const (
+	// CostLimitationNotMySQLNativeCost means the values are not MySQL query_cost.
+	CostLimitationNotMySQLNativeCost CostLimitationCode = "not_mysql_native_cost"
+	// CostLimitationNotPostgreSQLNativeCost means the values are not PostgreSQL
+	// native planner costs.
+	CostLimitationNotPostgreSQLNativeCost CostLimitationCode = "not_postgresql_native_cost"
+	// CostLimitationNotDatabasePlanPrediction means the result does not predict
+	// which physical plan the database will select.
+	CostLimitationNotDatabasePlanPrediction CostLimitationCode = "not_database_plan_prediction"
+	// CostLimitationNotRuntimePrediction means the result does not predict latency.
+	CostLimitationNotRuntimePrediction CostLimitationCode = "not_runtime_prediction"
+	// CostLimitationHypotheticalIndexOnly means the planner evaluated a
+	// hypothetical index rather than a physically created index.
+	CostLimitationHypotheticalIndexOnly CostLimitationCode = "hypothetical_index_only"
+	// CostLimitationNotPhysicalIndexValidation means the result does not prove
+	// how a physically built index behaves under execution.
+	CostLimitationNotPhysicalIndexValidation CostLimitationCode = "not_physical_index_validation"
+	// CostLimitationNoPartitionPruningCost means partition selection and pruning
+	// are outside the current Logical IR cost comparison.
+	CostLimitationNoPartitionPruningCost CostLimitationCode = "no_partition_pruning_cost"
+	// CostLimitationNoIndexMergeCost means native index-merge access is outside
+	// the current Logical IR physical access model.
+	CostLimitationNoIndexMergeCost CostLimitationCode = "no_index_merge_cost"
+	// CostLimitationNoJoinOrderSearch means the comparison costs the bound join
+	// tree but does not enumerate alternative join orders.
+	CostLimitationNoJoinOrderSearch CostLimitationCode = "no_join_order_search"
+	// CostLimitationNoDMLMaintenanceCost means write amplification, index
+	// maintenance, locking, and logging costs are not modeled for DML.
+	CostLimitationNoDMLMaintenanceCost CostLimitationCode = "no_dml_maintenance_cost"
+	// CostLimitationPartialPartitionPruningCost means only explicit partition
+	// selection backed by per-partition row evidence is modeled.
+	CostLimitationPartialPartitionPruningCost CostLimitationCode = "partial_partition_pruning_cost"
+	// CostLimitationPartialIndexMergeCost means only AND intersections of
+	// independently useful indexes are modeled.
+	CostLimitationPartialIndexMergeCost CostLimitationCode = "partial_index_merge_cost"
+	// CostLimitationBoundedJoinOrderSearch means deterministic inner-join
+	// reordering is searched while outer joins and Apply remain barriers.
+	CostLimitationBoundedJoinOrderSearch CostLimitationCode = "bounded_join_order_search"
+	// CostLimitationPartialDMLMaintenanceCost means the model includes row and
+	// index maintenance work but not locking, logging, triggers, or cascades.
+	CostLimitationPartialDMLMaintenanceCost CostLimitationCode = "partial_dml_maintenance_cost"
+)
+
+// LogicalIRCostLimitations returns the stable boundaries required on every
+// Logical IR model comparison. A new slice is returned for safe caller mutation.
+func LogicalIRCostLimitations() []CostLimitationCode {
+	return []CostLimitationCode{
+		CostLimitationNotMySQLNativeCost,
+		CostLimitationNotDatabasePlanPrediction,
+		CostLimitationNotRuntimePrediction,
+	}
+}
+
+// PostgreSQLInternalCostLimitations returns the stable boundaries required on
+// every PostgreSQL internal-model comparison.
+func PostgreSQLInternalCostLimitations() []CostLimitationCode {
+	return []CostLimitationCode{
+		CostLimitationNotPostgreSQLNativeCost,
+		CostLimitationNotDatabasePlanPrediction,
+		CostLimitationNotRuntimePrediction,
+	}
+}
+
+// PostgreSQLNativeHypoPGLimitations returns the stable boundaries required on
+// every PostgreSQL native/HypoPG comparison.
+func PostgreSQLNativeHypoPGLimitations() []CostLimitationCode {
+	return []CostLimitationCode{
+		CostLimitationNotRuntimePrediction,
+		CostLimitationHypotheticalIndexOnly,
+		CostLimitationNotPhysicalIndexValidation,
+	}
+}
+
+// LogicalRewriteCostComparison is a comparable whole-query estimate in one
+// declared model. It is neither a plan choice nor a runtime prediction.
+type LogicalRewriteCostComparison struct {
+	Provider                  CostProvider         `json:"provider"`
+	ModelIdentity             CostModelIdentity    `json:"model_identity"`
+	Scope                     CostScope            `json:"scope"`
+	AnalysisIdentity          string               `json:"analysis_identity"`
+	LogicalQueryFingerprint   string               `json:"logical_query_fingerprint"`
+	CatalogIdentity           string               `json:"catalog_identity"`
+	StatisticsIdentity        string               `json:"statistics_identity"`
+	Baseline                  CostEstimate         `json:"baseline"`
+	Candidate                 CostEstimate         `json:"candidate"`
+	Status                    WhatIfStatus         `json:"status"`
+	ReasonCode                string               `json:"reason_code,omitempty"`
+	Reason                    string               `json:"reason,omitempty"`
+	ModelCostRatio            *float64             `json:"model_cost_ratio,omitempty"`
+	ModelCostReductionPercent *float64             `json:"model_cost_reduction_percent,omitempty"`
+	Interpretation            CostInterpretation   `json:"interpretation"`
+	Limitations               []CostLimitationCode `json:"limitations"`
+}
+
+// LogicalRewriteAttempt describes one independently evaluated rewrite.
+type LogicalRewriteAttempt struct {
+	AttemptID            string                        `json:"attempt_id"`
+	Strategy             string                        `json:"strategy"`
+	Selected             bool                          `json:"selected,omitempty"`
+	Qualified            bool                          `json:"qualified"`
+	NoSemanticChange     bool                          `json:"no_semantic_change,omitempty"`
+	Executable           bool                          `json:"executable"`
+	SQL                  string                        `json:"sql,omitempty"`
+	SafetyStatus         string                        `json:"safety_status"`
+	QualificationReasons []string                      `json:"qualification_reasons,omitempty"`
+	DiffSummary          LogicalRewriteDiff            `json:"diff_summary"`
+	BaselineFingerprint  string                        `json:"baseline_fingerprint"`
+	CandidateFingerprint string                        `json:"candidate_fingerprint"`
+	CostComparison       *LogicalRewriteCostComparison `json:"cost_comparison,omitempty"`
+	EvidenceIdentities   []string                      `json:"evidence_identities,omitempty"`
+	Limitations          []string                      `json:"limitations,omitempty"`
+}
+
+// LogicalRewriteReport exposes rewrite candidates without runtime claims.
+type LogicalRewriteReport struct {
+	QueryFingerprint  string                  `json:"query_fingerprint"`
+	SelectedAttemptID string                  `json:"selected_attempt_id,omitempty"`
+	Attempts          []LogicalRewriteAttempt `json:"attempts"`
+}
+
 // CandidateCost summarizes one structured candidate design and its cost.
 type CandidateCost struct {
-	ID                   string        `json:"id"`
-	Design               string        `json:"design"`
-	Estimate             *CostEstimate `json:"estimate,omitempty"`
-	CostRatio            float64       `json:"cost_ratio,omitempty"`
-	CostReductionPercent float64       `json:"cost_reduction_percent,omitempty"`
-	Status               WhatIfStatus  `json:"status"`
-	Reason               string        `json:"reason,omitempty"`
-	SuggestionIDs        []string      `json:"suggestion_ids,omitempty"`
+	ID       string        `json:"id"`
+	Design   string        `json:"design"`
+	Estimate *CostEstimate `json:"estimate,omitempty"`
+	// CostRatio and CostReductionPercent are the legacy model comparison
+	// fields. New reports expose the explicitly scoped pointers below.
+	CostRatio                 float64              `json:"cost_ratio,omitempty"`
+	CostReductionPercent      float64              `json:"cost_reduction_percent,omitempty"`
+	ModelCostRatio            *float64             `json:"model_cost_ratio,omitempty"`
+	ModelCostReductionPercent *float64             `json:"model_cost_reduction_percent,omitempty"`
+	Interpretation            CostInterpretation   `json:"interpretation,omitempty"`
+	Limitations               []CostLimitationCode `json:"limitations,omitempty"`
+	Status                    WhatIfStatus         `json:"status"`
+	Reason                    string               `json:"reason,omitempty"`
+	SuggestionIDs             []string             `json:"suggestion_ids,omitempty"`
 }
 
 // WhatIfEvaluation is a whole-query comparison within one provider identity.
 type WhatIfEvaluation struct {
-	Status               WhatIfStatus      `json:"status"`
-	Scope                CostScope         `json:"scope"`
-	Provider             CostProvider      `json:"provider"`
-	ModelIdentity        CostModelIdentity `json:"model_identity"`
-	Baseline             *CostEstimate     `json:"baseline,omitempty"`
-	Candidates           []CandidateCost   `json:"candidates,omitempty"`
-	CostRatio            float64           `json:"cost_ratio,omitempty"`
-	CostReductionPercent float64           `json:"cost_reduction_percent,omitempty"`
-	Confidence           Confidence        `json:"confidence,omitempty"`
-	SelectedSuggestions  []string          `json:"selected_suggestions,omitempty"`
-	Warnings             []Diagnostic      `json:"warnings,omitempty"`
-	Unsupported          []Diagnostic      `json:"unsupported,omitempty"`
+	Status                  WhatIfStatus      `json:"status"`
+	Scope                   CostScope         `json:"scope"`
+	Provider                CostProvider      `json:"provider"`
+	ModelIdentity           CostModelIdentity `json:"model_identity"`
+	AnalysisIdentity        string            `json:"analysis_identity,omitempty"`
+	LogicalQueryFingerprint string            `json:"logical_query_fingerprint,omitempty"`
+	CatalogIdentity         string            `json:"catalog_identity,omitempty"`
+	StatisticsIdentity      string            `json:"statistics_identity,omitempty"`
+	Baseline                *CostEstimate     `json:"baseline,omitempty"`
+	Candidates              []CandidateCost   `json:"candidates,omitempty"`
+	// CostRatio and CostReductionPercent are compatibility model summaries.
+	CostRatio                 float64              `json:"cost_ratio,omitempty"`
+	CostReductionPercent      float64              `json:"cost_reduction_percent,omitempty"`
+	ModelCostRatio            *float64             `json:"model_cost_ratio,omitempty"`
+	ModelCostReductionPercent *float64             `json:"model_cost_reduction_percent,omitempty"`
+	Interpretation            CostInterpretation   `json:"interpretation,omitempty"`
+	Limitations               []CostLimitationCode `json:"limitations,omitempty"`
+	Confidence                Confidence           `json:"confidence,omitempty"`
+	SelectedSuggestions       []string             `json:"selected_suggestions,omitempty"`
+	Warnings                  []Diagnostic         `json:"warnings,omitempty"`
+	Unsupported               []Diagnostic         `json:"unsupported,omitempty"`
 }
 
-// AnalyzeResult is the stable public summary returned by Agent analysis.
-type AnalyzeResult struct {
-	SQL           string `json:"sql"`
-	Engine        Engine `json:"engine"`
-	EngineVersion string `json:"engine_version,omitempty"`
-	// Language records the language used to materialize the message text.
+// LegacyAnalyzeResult is the prior flat engine result. New public callers use
+// AnalyzeResult in report.go and receive an evidence-bound summary.
+type LegacyAnalyzeResult struct {
+	SQL            string                `json:"sql"`
+	Engine         Engine                `json:"engine"`
+	EngineVersion  string                `json:"engine_version,omitempty"`
 	Language       string                `json:"language,omitempty"`
 	Database       string                `json:"database,omitempty"`
 	Profile        VersionProfile        `json:"profile"`
@@ -481,8 +653,135 @@ type AnalyzeResult struct {
 	Unsupported    []Diagnostic          `json:"unsupported,omitempty"`
 }
 
+// LegacyOptimizeResult is the prior internal MySQL optimizer dump retained for
+// callers that have not migrated to the current public report.
+type LegacyOptimizeResult struct {
+	SQL            string                `json:"sql"`
+	Database       string                `json:"database,omitempty"`
+	Language       string                `json:"language,omitempty"`
+	Status         AnalysisStatus        `json:"status"`
+	Issues         []*Issue              `json:"issues,omitempty"`
+	NativeExplain  *NativeExplainSummary `json:"native_explain,omitempty"`
+	WhatIf         *WhatIfEvaluation     `json:"what_if,omitempty"`
+	TablesAnalyzed []RelationRef         `json:"tables_analyzed,omitempty"`
+	Warnings       []Diagnostic          `json:"warnings,omitempty"`
+	Unsupported    []Diagnostic          `json:"unsupported,omitempty"`
+}
+
+// RawMySQLCostModelIdentity mirrors the MySQL internal cost identity without
+// introducing an analysis-to-optimizer dependency.
+type RawMySQLCostModelIdentity struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	Unit    string `json:"unit"`
+}
+
+// RawMySQLRelationRef identifies one physical MySQL relation.
+type RawMySQLRelationRef struct {
+	Database string
+	Table    string
+}
+
+// RawMySQLIssue is the neutral projection input for one MySQL rule finding.
+type RawMySQLIssue struct {
+	ID, Rule, Clause, Database, Table, TableAlias string
+	Source, Type, Category, PlanPath              string
+	Severity                                      Severity
+	Columns                                       []string
+	QueryBlockID                                  int
+	StartOffset, EndOffset                        int
+	StartLine, StartColumn                        int
+	Message                                       string
+	MessageRef                                    *MessageRef
+	Suggestions                                   []*RawMySQLSuggestion
+}
+
+// RawMySQLSuggestion is the projection input for one MySQL recommendation.
+type RawMySQLSuggestion struct {
+	ID, Message    string
+	MessageRef     *MessageRef
+	Index          *RawMySQLIndexSpec
+	HasIndexAction bool
+}
+
+// RawMySQLIndexSpec is the projection input for one index design.
+type RawMySQLIndexSpec struct {
+	Table, Name, Method string
+	Unique              bool
+	KeyParts            []RawMySQLIndexKeyPart
+	CoveringColumns     []string
+}
+
+// RawMySQLIndexKeyPart is one ordered index key.
+type RawMySQLIndexKeyPart struct{ Column string }
+
+// RawMySQLAccess is the projection input for one modeled or native access.
+type RawMySQLAccess struct {
+	Table, Database, PhysicalTable, Alias, PlanPath, AccessMethod, IndexUsed string
+	QueryBlockID                                                             int
+	RowsExamined, OutputRows                                                 int64
+	BindingStatus                                                            string
+}
+
+// RawMySQLNativePlan is the projection input for native EXPLAIN evidence.
+type RawMySQLNativePlan struct {
+	EngineVersion string
+	QueryCost     *float64
+	Accesses      []RawMySQLAccess
+}
+
+// RawMySQLPlan is the projection input for one internal model plan.
+type RawMySQLPlan struct {
+	PlanDigest               string
+	TotalCost, StartupCost   float64
+	OutputRows, RowsExamined int64
+	RootOperator             string
+	Accesses                 []RawMySQLAccess
+}
+
+// RawMySQLWhatIf is the projection input for one whole-query comparison.
+type RawMySQLWhatIf struct {
+	Model               RawMySQLCostModelIdentity
+	Status, Scope       string
+	Baseline            RawMySQLPlan
+	Candidate           RawMySQLPlan
+	Change              RawMySQLCostChange
+	Warnings            []RawMySQLWhatIfWarning
+	SelectedSuggestions []string
+	RejectedSuggestions []RawMySQLRejectedSuggestion
+	CandidateIndexes    []string
+}
+
+// RawMySQLCostChange is the relative change within one declared model.
+type RawMySQLCostChange struct {
+	CostRatio, CostReductionPercent float64
+}
+
+// RawMySQLWhatIfWarning is a non-fatal comparison limitation.
+type RawMySQLWhatIfWarning struct {
+	Code, Message string
+}
+
+// RawMySQLRejectedSuggestion identifies one rejected physical design.
+type RawMySQLRejectedSuggestion struct {
+	SuggestionID string `json:"suggestion_id"`
+}
+
+// RawMySQLStructure records the availability of one table definition.
+type RawMySQLStructure struct {
+	Database, Table, CreateTableSQL string
+}
+
+// RawMySQLDiagnostic is a non-fatal analysis limitation.
+type RawMySQLDiagnostic struct {
+	Code, Message, Database, Table string
+}
+
 // ExplainResult is the stable public summary returned by Agent.Explain.
 type ExplainResult struct {
+	// Rows retains traditional native EXPLAIN fields without a physical binding claim.
+	Rows          []NativeExplainRow    `json:"rows,omitempty"`
 	SQL           string                `json:"sql"`
 	Engine        Engine                `json:"engine"`
 	EngineVersion string                `json:"engine_version,omitempty"`
@@ -493,4 +792,36 @@ type ExplainResult struct {
 	NativeExplain *NativeExplainSummary `json:"native_explain,omitempty"`
 	Warnings      []Diagnostic          `json:"warnings,omitempty"`
 	Unsupported   []Diagnostic          `json:"unsupported,omitempty"`
+}
+
+// ExplainFieldAnalysis contains localized diagnostics for a native plan field.
+type ExplainFieldAnalysis struct {
+	ToolTip string               `json:"tool_tip,omitempty"`
+	Results []ExplainFieldResult `json:"results,omitempty"`
+}
+
+// ExplainFieldResult preserves the diagnostic severity emitted by the engine.
+type ExplainFieldResult struct {
+	Message  string   `json:"message"`
+	Severity Severity `json:"severity"`
+}
+
+// NativeExplainRow is a traditional plan row, not an executable recommendation.
+type NativeExplainRow struct {
+	Issues        []ExplainFieldResult            `json:"issues,omitempty"`
+	Partitions    string                          `json:"partitions,omitempty"`
+	Ref           []string                        `json:"ref,omitempty"`
+	Extra         string                          `json:"extra,omitempty"`
+	Scalability   string                          `json:"scalability,omitempty"`
+	FieldAnalysis map[string]ExplainFieldAnalysis `json:"field_analysis,omitempty"`
+	ID            int                             `json:"id"`
+	SelectType    string                          `json:"select_type"`
+	RelationLabel string                          `json:"relation_label"`
+	BindingStatus string                          `json:"binding_status"`
+	NativeMethod  string                          `json:"native_method"`
+	PossibleKeys  []string                        `json:"possible_keys"`
+	IndexUsed     string                          `json:"index_used,omitempty"`
+	KeyLength     string                          `json:"key_length,omitempty"`
+	RowsExamined  int64                           `json:"rows_examined"`
+	Filtered      float64                         `json:"filtered"`
 }

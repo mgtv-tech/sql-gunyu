@@ -22,15 +22,156 @@
     "candidate": {
       "total_cost": 0
     },
+    "candidate_outcome": {
+      "candidates": [
+        {
+          "candidate_id": "SUG_TENANT",
+          "columns": [
+            "tenant_id"
+          ],
+          "database": "test",
+          "decision_code": "NOT_EVALUABLE_STATS",
+          "disposition": "INSUFFICIENT_EVIDENCE",
+          "evaluated": false,
+          "evidence": {
+            "columns": [
+              {
+                "cardinality": 1000,
+                "column": "tenant_id",
+                "selectivity": 0.01
+              }
+            ],
+            "table_rows": 100000
+          },
+          "independent_evaluation": {
+            "actions": [],
+            "model": {
+              "name": "",
+              "unit": ""
+            },
+            "status": "NOT_EVALUATED",
+            "used_candidate_ids": []
+          },
+          "index": {
+            "columns": [
+              "tenant_id"
+            ],
+            "database": "test",
+            "name": "idx_orders_tenant_id",
+            "suggestion_id": "SUG_TENANT",
+            "table": "orders"
+          },
+          "issue_id": "IDX_TENANT",
+          "kind": "INDEX",
+          "reason": "The candidate design could not be reliably evaluated. Recorded model limitation: partition missing is absent from metadata. This does not establish that the index has no benefit.",
+          "reason_ref": {
+            "args": {
+              "Reason": "partition missing is absent from metadata"
+            },
+            "default": "The candidate design could not be reliably evaluated. Recorded model limitation: {{.Reason}}. This does not establish that the index has no benefit.",
+            "id": "OptWhatIfCandidateEvaluationUnsupportedReason"
+          },
+          "recommended": false,
+          "selected": false,
+          "stage_reached": "COLLECTION",
+          "submitted": true,
+          "suggestion_id": "SUG_TENANT",
+          "table": "orders",
+          "used": false,
+          "valid": false
+        }
+      ],
+      "counts": {
+        "candidates_evaluated": 0,
+        "candidates_generated": 1,
+        "candidates_recommended": 0,
+        "candidates_selected": 0,
+        "candidates_submitted": 1,
+        "candidates_used": 0,
+        "opportunities_found": 1,
+        "relations_examined": 1
+      },
+      "decision": "NOT_EVALUABLE",
+      "primary_disposition": "INSUFFICIENT_EVIDENCE",
+      "reasons": [
+        {
+          "code": "WHAT_IF_EVIDENCE_UNAVAILABLE",
+          "disposition": "INSUFFICIENT_EVIDENCE",
+          "message": "partition missing is absent from metadata",
+          "message_ref": {
+            "args": {
+              "Partition": "missing"
+            },
+            "default": "partition {{.Partition}} is absent from metadata",
+            "id": "OptWhatIfPartitionAbsent"
+          },
+          "next_action_code": "CHECK_METADATA_AND_STATISTICS",
+          "stage": "DISCOVERY"
+        }
+      ],
+      "recommendation_threshold_percent": 5.26,
+      "relations": [
+        {
+          "columns": [
+            {
+              "cardinality": 1000,
+              "column": "tenant_id",
+              "selectivity": 0.01
+            }
+          ],
+          "database": "test",
+          "statistics": {
+            "confidence": 0.65,
+            "rows_per_page": 100,
+            "source": "TABLE_STATISTICS",
+            "status": "AVAILABLE",
+            "table_rows": 100000,
+            "total_pages": 1000,
+            "version": "950057da9ab41ba6"
+          },
+          "table": "orders",
+          "table_structure": {
+            "database": "test",
+            "diagnostic": {
+              "code": "TABLE_DEFINITION_UNAVAILABLE",
+              "database": "test",
+              "message": "SHOW CREATE TABLE definition was not collected",
+              "table": "orders"
+            },
+            "status": "UNAVAILABLE",
+            "table": "orders"
+          }
+        }
+      ],
+      "search": {
+        "candidate_limit": 8,
+        "design_limit": 4096,
+        "designs_attempted": 0,
+        "designs_evaluated": 0,
+        "strategy": "NOT_STARTED",
+        "truncated": false
+      },
+      "summary_code": "CANDIDATE_EVIDENCE_MISSING"
+    },
     "change": {},
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
-      "unit": "INTERNAL_COST_UNIT"
+      "unit": "INTERNAL_COST_UNIT",
+      "version": "whole-query-work-v3"
     },
     "scope": "WHOLE_QUERY",
     "status": "NOT_EVALUABLE_STATS",
     "unsupported": [
       "partition missing is absent from metadata"
+    ],
+    "unsupported_refs": [
+      {
+        "args": {
+          "Partition": "missing"
+        },
+        "default": "partition {{.Partition}} is absent from metadata",
+        "id": "OptWhatIfPartitionAbsent"
+      }
     ]
   }
 }

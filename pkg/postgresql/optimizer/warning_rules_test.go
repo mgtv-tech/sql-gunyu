@@ -96,8 +96,8 @@ func TestTriggerExecutionOverheadPositiveNegativeAndLanguage(t *testing.T) {
 	}
 	assertNoExecutableAction(t, english[0])
 	chinese := NewRegistry(rule).Analyze(&AnalyzeContext{Plan: positivePlan, Language: "zh-CN", Catalog: catalog})
-	if len(chinese) != 1 || chinese[0].Description == english[0].Description || !containsCJK(chinese[0].Description) {
-		t.Fatalf("i18n en=%q zh=%q", english[0].Description, chinese[0].Description)
+	if len(chinese) != 1 || chinese[0].Description.Text == english[0].Description.Text || !containsCJK(chinese[0].Description.Text) {
+		t.Fatalf("i18n en=%q zh=%q", english[0].Description.Text, chinese[0].Description.Text)
 	}
 	boundaryPlan, err := explain.Decode([]byte(`[{"Plan":{"Node Type":"Result","Actual Loops":1},"Triggers":[{"Trigger Name":"audit_row","Time":999,"Calls":9999}]}]`), "17.2")
 	if err != nil {
@@ -216,13 +216,13 @@ func TestCatalogWarningRulesPositiveNegativeBoundaryAndLanguage(t *testing.T) {
 			if issue == nil {
 				return
 			}
-			if issue.Source != tc.source || issue.Category != tc.category || issue.Severity != analysis.SeverityWarning || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Description == "" {
+			if issue.Source != tc.source || issue.Category != tc.category || issue.Severity != analysis.SeverityWarning || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Description.Text == "" {
 				t.Fatalf("fields=%#v", issue)
 			}
 			assertNoExecutableAction(t, issue)
 			zh := findIssueByRule(NewRegistry(rule).Analyze(&AnalyzeContext{Statement: statement, Relations: ctx.Relations, Language: "zh-CN", Catalog: catalog}), tc.rule)
-			if zh == nil || zh.Description == issue.Description || !containsCJK(zh.Description) {
-				t.Fatalf("i18n en=%q zh=%q", issue.Description, zh.Description)
+			if zh == nil || zh.Description.Text == issue.Description.Text || !containsCJK(zh.Description.Text) {
+				t.Fatalf("i18n en=%q zh=%q", issue.Description.Text, zh.Description.Text)
 			}
 		})
 	}

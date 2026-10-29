@@ -181,7 +181,7 @@ func (r specialIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			suggestion := localizedSuggestion("PG.INDEX."+name, analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
 				nil, nil, specialIndexValidationMessage, nil)
 			// The summary reuses the issue description text, so it shares the same template ref.
-			suggestion.Summary, suggestion.SummaryRef = issue.Description, issue.DescriptionRef
+			suggestion.Summary, suggestion.SummaryRef = issue.Description.Text, issue.DescriptionRef
 			suggestion.Action = localizedAction(analysis.ActionSQL, ddl, ctx.Catalog, ctx.Language, specialIndexValidationMessage, nil)
 			issue.Suggestions = append(issue.Suggestions, suggestion)
 		}
@@ -197,7 +197,7 @@ func (r specialIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if len(issue.Suggestions) == 0 {
 			suggestion := localizedSuggestion(r.Name()+".REVIEW", analysis.SuggestionIndex, ctx.Catalog, ctx.Language,
 				nil, nil, specialIndexMissingProofMessage, nil)
-			suggestion.Summary, suggestion.SummaryRef = issue.Description, issue.DescriptionRef
+			suggestion.Summary, suggestion.SummaryRef = issue.Description.Text, issue.DescriptionRef
 			issue.Suggestions = []*analysis.Suggestion{suggestion}
 		}
 		issuePositions[key] = len(issues)

@@ -28,6 +28,20 @@ func testCatalogWithoutTranslations(t *testing.T) *locale.Catalog {
 	return sqli18n.NewCatalog()
 }
 
+func TestDescribePopulatesStructuredMessageAndReplacesReference(t *testing.T) {
+	issue := describe(&analysis.Issue{}, testCatalog(t), "en", selectStarDescriptionMessage, nil)
+	if issue.Description.Text != selectStarDescriptionMessage.Other || issue.Description.Ref.ID != selectStarDescriptionMessage.ID || issue.DescriptionRef.ID != issue.Description.Ref.ID {
+		t.Fatalf("inconsistent structured description: %+v", issue.Description)
+	}
+	describe(issue, nil, "en", btreeIndexSummaryMessage, nil)
+	if issue.Description.Ref.ID != btreeIndexSummaryMessage.ID || issue.DescriptionRef.ID != issue.Description.Ref.ID {
+		t.Fatal("replacement template retained a stale reference")
+	}
+	if describe(nil, nil, "en", selectStarDescriptionMessage, nil) != nil {
+		t.Fatal("nil issue must remain nil")
+	}
+}
+
 func TestNewMessageRefPersistsIDAndEnglishDefault(t *testing.T) {
 	ref := NewMessageRef(selectStarDescriptionMessage, map[string]any{"Columns": "*"})
 	if ref == nil {
@@ -105,11 +119,12 @@ func TestRenderMessageSwitchesLanguage(t *testing.T) {
 func TestRenderResultRerendersWithoutMutatingInput(t *testing.T) {
 	catalog := testCatalog(t)
 	original := &analysis.AnalyzeResult{
-		SQL: "SELECT * FROM accounts", Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: "en",
+		Context: analysis.AnalysisContext{SQL: "SELECT * FROM accounts", Engine: analysis.EnginePostgreSQL, Language: "en"},
+		Summary: analysis.AnalysisSummary{Status: analysis.AnalysisStatusComplete}, Language: "en",
 		Issues: []*analysis.Issue{{
 			Rule: "PG.SELECT_STAR", Source: analysis.IssueSourceAST, Category: "READABILITY", Type: "SELECT_STAR",
 			Severity: analysis.SeverityWarning, Clause: "SELECT",
-			Description:    selectStarDescriptionMessage.Other,
+			Description:    analysis.Message{Text: selectStarDescriptionMessage.Other},
 			DescriptionRef: NewMessageRef(selectStarDescriptionMessage, nil),
 			Suggestions: []*analysis.Suggestion{{
 				ID: "PG.INDEX.idx_accounts_id", Type: analysis.SuggestionIndex,
@@ -138,8 +153,8 @@ func TestRenderResultRerendersWithoutMutatingInput(t *testing.T) {
 	if issue == original.Issues[0] {
 		t.Fatal("issue must be copied")
 	}
-	if issue.Description == selectStarDescriptionMessage.Other || issue.Description == "" {
-		t.Fatalf("description not re-rendered=%q", issue.Description)
+	if issue.Description.Text == selectStarDescriptionMessage.Other || issue.Description.Text == "" {
+		t.Fatalf("description not re-rendered=%q", issue.Description.Text)
 	}
 	suggestion := issue.Suggestions[0]
 	if suggestion.Summary == btreeIndexSummaryMessage.Other || suggestion.Summary == "" {
@@ -155,8 +170,8 @@ func TestRenderResultRerendersWithoutMutatingInput(t *testing.T) {
 		t.Fatalf("DDL text must be preserved: %q", suggestion.Action.SQL)
 	}
 	// The original result must still hold the English text and its refs.
-	if original.Issues[0].Description != selectStarDescriptionMessage.Other {
-		t.Fatalf("input description mutated=%q", original.Issues[0].Description)
+	if original.Issues[0].Description.Text != selectStarDescriptionMessage.Other {
+		t.Fatalf("input description mutated=%q", original.Issues[0].Description.Text)
 	}
 	if original.Issues[0].Suggestions[0].Summary != btreeIndexSummaryMessage.Other {
 		t.Fatalf("input suggestion mutated=%q", original.Issues[0].Suggestions[0].Summary)
@@ -173,8 +188,8 @@ func TestRenderResultRerendersWithoutMutatingInput(t *testing.T) {
 		t.Fatalf("unmarshal result: %v", err)
 	}
 	reloaded := RenderResult(&persisted, catalog, "zh-CN")
-	if reloaded.Issues[0].Description != issue.Description {
-		t.Fatalf("persisted re-render=%q want %q", reloaded.Issues[0].Description, issue.Description)
+	if reloaded.Issues[0].Description.Text != issue.Description.Text {
+		t.Fatalf("persisted re-render=%q want %q", reloaded.Issues[0].Description.Text, issue.Description.Text)
 	}
 	if reloaded.Issues[0].Suggestions[0].Reason != suggestion.Reason {
 		t.Fatalf("persisted reason=%q want %q", reloaded.Issues[0].Suggestions[0].Reason, suggestion.Reason)
@@ -184,12 +199,13 @@ func TestRenderResultRerendersWithoutMutatingInput(t *testing.T) {
 func TestRenderResultKeepsTextWithoutRefs(t *testing.T) {
 	catalog := testCatalog(t)
 	result := &analysis.AnalyzeResult{
-		SQL: "SELECT 1", Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete,
-		Issues: []*analysis.Issue{{Rule: "PG.LEGACY", Description: "legacy text without a ref"}},
+		Context: analysis.AnalysisContext{SQL: "SELECT 1", Engine: analysis.EnginePostgreSQL},
+		Summary: analysis.AnalysisSummary{Status: analysis.AnalysisStatusComplete},
+		Issues:  []*analysis.Issue{{Rule: "PG.LEGACY", Description: analysis.Message{Text: "legacy text without a ref"}}},
 	}
 	rendered := RenderResult(result, catalog, "zh-CN")
-	if rendered.Issues[0].Description != "legacy text without a ref" {
-		t.Fatalf("description without ref must be preserved=%q", rendered.Issues[0].Description)
+	if rendered.Issues[0].Description.Text != "legacy text without a ref" {
+		t.Fatalf("description without ref must be preserved=%q", rendered.Issues[0].Description.Text)
 	}
 	if got := RenderResult(nil, catalog, "zh-CN"); got != nil {
 		t.Fatalf("nil result must render to nil, got %#v", got)

@@ -32,11 +32,11 @@ func TestAnalyzeDDLCriticalGovernanceOfflineNoExplainOrActions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.NativeExplain != nil || result.WhatIf != nil {
+			if result.Assessment.NativePlan != nil || len(result.Assessment.Evaluations) != 0 {
 				t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result)
 			}
 			issue := findAnalyzeDDLIssue(result.Issues, tc.rule)
-			if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || strings.TrimSpace(issue.Description) == "" {
+			if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || strings.TrimSpace(issue.Description.Text) == "" {
 				t.Fatalf("issues=%#v", result.Issues)
 			}
 			for _, suggestion := range issue.Suggestions {
@@ -44,8 +44,8 @@ func TestAnalyzeDDLCriticalGovernanceOfflineNoExplainOrActions(t *testing.T) {
 					t.Fatalf("action=%#v", suggestion)
 				}
 			}
-			if tc.rule == "PG.COPY_PROGRAM" && (strings.Contains(issue.Description, "rm -rf") || strings.Contains(issue.Description, "/tmp/secret")) {
-				t.Fatalf("description echoed program text: %q", issue.Description)
+			if tc.rule == "PG.COPY_PROGRAM" && (strings.Contains(issue.Description.Text, "rm -rf") || strings.Contains(issue.Description.Text, "/tmp/secret")) {
+				t.Fatalf("description echoed program text: %q", issue.Description.Text)
 			}
 		})
 	}
@@ -68,8 +68,8 @@ func TestAnalyzeDDLCopyStdIODoesNotFireCopyRules(t *testing.T) {
 			if findAnalyzeDDLIssue(result.Issues, "PG.COPY_SERVER_FILE") != nil || findAnalyzeDDLIssue(result.Issues, "PG.COPY_PROGRAM") != nil {
 				t.Fatalf("stdio copy issues=%#v", result.Issues)
 			}
-			if result.NativeExplain != nil {
-				t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result.NativeExplain)
+			if result.Assessment.NativePlan != nil {
+				t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result.Assessment.NativePlan)
 			}
 		})
 	}
@@ -89,8 +89,8 @@ func TestAnalyzeStaticDistinctOnOrderMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if english.NativeExplain != nil {
-		t.Fatalf("AnalyzeStatic must not EXPLAIN: %#v", english.NativeExplain)
+	if english.Assessment.NativePlan != nil {
+		t.Fatalf("AnalyzeStatic must not EXPLAIN: %#v", english.Assessment.NativePlan)
 	}
 	issue := findAnalyzeDDLIssue(english.Issues, "PG.DISTINCT_ON_ORDER_MISMATCH")
 	if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Category != "CORRECTNESS" || issue.Type != "DISTINCT_ON_ORDER_MISMATCH" || issue.Clause != "DISTINCT_ON" || issue.Source != analysis.IssueSourceAST {
@@ -107,8 +107,8 @@ func TestAnalyzeStaticDistinctOnOrderMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	zhIssue := findAnalyzeDDLIssue(chinese.Issues, "PG.DISTINCT_ON_ORDER_MISMATCH")
-	if zhIssue == nil || zhIssue.Description == "" || zhIssue.Description == issue.Description {
-		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description, zhIssue.Description)
+	if zhIssue == nil || zhIssue.Description.Text == "" || zhIssue.Description.Text == issue.Description.Text {
+		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description.Text, zhIssue.Description.Text)
 	}
 
 	matching, err := agent.AnalyzeStatic(ctx, `SELECT DISTINCT ON (account_id) account_id, created_at FROM events ORDER BY account_id, created_at`, analysis.WithLanguage("en"))

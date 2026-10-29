@@ -14,6 +14,26 @@ The PostgreSQL implementation uses the common `pkg/analysis` contract. The exist
 
 ## Features
 
+PostgreSQL analysis entry points assemble the shared `analysis/v2` report.
+Persisted structured messages can be re-rendered without re-analysis. Legacy
+guidance remains advisory when structured executable actions are not recorded.
+
+MySQL index analysis visits predicates and join keys inside expression subqueries
+and CTE definitions without moving outer filters across query-block barriers.
+Subquery membership is not estimated as a five-value literal IN list during
+local pruning; nonduplicate candidates are not rejected solely by that heuristic.
+Public reports retain terminal candidate reasons even when no recommendation
+is available. Model improvements remain estimates, not runtime guarantees.
+
+MySQL public reports attribute covering-index benefits only to the exact
+evaluated physical key set. Covering keys are not emitted as INCLUDE columns;
+model qualification does not imply physical-index or runtime validation.
+
+When the selected MySQL design contains multiple indexes, its public proposal
+reports their combined whole-query benefit. Independent index evaluations
+remain available as comparisons, not additive per-index gains. Candidate-only
+notices identify ordered keys, recorded query locations, and final decisions.
+
 - `Explain`: returns normalized EXPLAIN rows for plan visualization.
 - `Analyze`: returns a complete diagnostic report, including issues, suggestions, and cost comparisons.
 - `AnalyzeStatic`: performs static analysis without a database connection.
@@ -24,7 +44,7 @@ The PostgreSQL implementation uses the common `pkg/analysis` contract. The exist
 
 - Database engines: MySQL 5.6+ and PostgreSQL 16 and 17.
 - Go `1.22+`.
-- MySQL `5.6+`. `Analyze` relies on `EXPLAIN FORMAT=JSON`; MySQL 5.7 or 8.0+ is recommended.
+- MySQL `5.6+`. `Analyze` relies on `EXPLAIN FORMAT=JSON`; MySQL 5.7 or 8.0+ is recommended. MySQL 5.6 JSON EXPLAIN has no `query_cost`, so the field is omitted instead of reported as zero. What-if on 5.6 stays inside the internal profile `mysql-5.6-internal-5.7-constants` and is not a native 5.6 cost.
 - PostgreSQL parsing uses `pg_query_go/v6.1.0` and therefore requires CGO and a supported C toolchain at build time.
 
 ## Installation
@@ -228,11 +248,20 @@ Key `what_if` fields:
 | `selected_suggestions` | Stable suggestion IDs retained by whole-query search. |
 | `used_suggested_indexes` | Virtual indexes actually used by the candidate plan; unused suggestions are excluded. |
 | `candidate_indexes` | Hypothetical indexes considered by whole-query search, including candidates that were not selected. |
+| `candidate_outcome` | Always-present candidate-pipeline evidence whenever `what_if` is present. It records the final recommendation decision, funnel counts, search coverage, every candidate's terminal disposition, and relation/statistics evidence so DBAs can audit both recommendations and non-recommendations. |
 | `rejected_suggestions` | Candidate indexes not retained in `selected_suggestions`. Each item carries a stable rejection `code`, localized `reason`, re-renderable `reason_ref`, and statistical `evidence` such as table rows, cardinality, and distinctness. These are Logical IR model conclusions, not MySQL execution-plan or measured-runtime results. |
 | `constraint_changes` | Selected structured SQL index-hint removals. |
 | `baseline_constraints` / `candidate_constraints` | Deterministic fingerprints of the two hint-constraint spaces; compare them only for equality. |
 | `warnings` / `unsupported` | Conditions that reduce confidence and query structures the internal model cannot cover. |
 | `trace` | Candidate search, plan, statistics, validation, and cache diagnostics when `EnableOptimizationTrace` is enabled. |
+
+`candidate_outcome` is the canonical source for candidate decisions. The legacy convenience fields
+`candidate_indexes`, `selected_suggestions`, `rejected_suggestions`, and
+`used_suggested_indexes` are projections of the same decision data. Candidate evaluation summaries
+identify co-candidates in the evaluated design; a combined design benefit must not be attributed to
+one index in isolation. Full per-design traces remain opt-in to keep normal responses bounded.
+Its `recommendation_threshold_percent` uses `(baseline/candidate - 1) * 100`, the policy's
+modeled efficiency-gain metric; it is not the same value as `cost_reduction_percent`.
 
 Baseline and candidate plan fields:
 
@@ -448,3 +477,29 @@ safety notes.
 - Some issues are risk notices and do not have a safe executable action.
 - Use `issue.message` and `issue.detail` to understand the finding before applying a business-specific
   optimization.
+- MySQL index rejection reasons distinguish unavailable evaluation evidence from
+  an unused index in a recorded design. Low distinctness is not itself a proven
+  rejection cause, and combination results do not establish independent benefit.
+  See [cost-driven index recommendation design and report attribution](docs/changes/cost-driven-index-recommendation/DESIGN.md).
+- MySQL candidate admission no longer uses `MinColumnSelectivity` as a veto.
+  The deprecated field remains parseable; the cost-improvement policy is unchanged.
+  Independent, best-used, selected, and budget-limited evidence are separate;
+  see [candidate admission and combination search](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
+- MySQL access evaluation preserves complete OR restrictions, residual covering
+  dependencies, and branch-local cache identity. A bounded scan alternative
+  prevents a locally cheaper range from displacing useful JOIN-buffer access.
+  These are offline semantic repairs, not whole-query or runtime qualification;
+  see [semantic access evaluation](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md#2-semantic-access-path-analysis).
+- MySQL adds bounded JOIN/filter/payload candidates, compatible same-issue
+  combinations, pair-seeded search, and merged source provenance. See
+  [bounded candidate generation and combination search](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
+  Whole-query qualification and real-engine validation remain separate work.
+
+- MySQL separates recommendation work accounting from native-display
+  calibration, includes standalone derived producers and UNION deduplication,
+  and models scalar aggregation explicitly. See [whole-query work accounting](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md#3-whole-query-work-cost-model).
+  Thirteen authorized synthetic comparisons on disposable MySQL 8.0.36 cover
+  twelve branch-aware passes and one native/model mismatch. Complementary
+  indexes and the public generated-design pipeline have live evidence;
+  numerical calibration and release qualification remain incomplete.
+  See [qualification evidence](docs/changes/cost-driven-index-recommendation/VALIDATION.md).

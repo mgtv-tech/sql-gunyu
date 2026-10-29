@@ -103,7 +103,7 @@ func TestCriticalGovernanceRulesPositiveNegativeBoundaryAndStableFields(t *testi
 			if issue == nil {
 				t.Fatalf("issues=%#v statement=%#v", issues, statement)
 			}
-			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != tc.clause || issue.Source != tc.source || issue.Description == "" {
+			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != tc.clause || issue.Source != tc.source || issue.Description.Text == "" {
 				t.Fatalf("stable fields=%#v want clause=%s source=%s", issue, tc.clause, tc.source)
 			}
 			if tc.table != "" && issue.Table != tc.table {
@@ -167,8 +167,8 @@ func TestCopyProgramDescriptionOmitsCommandText(t *testing.T) {
 			if issue == nil {
 				t.Fatalf("issues missing COPY_PROGRAM")
 			}
-			if strings.Contains(issue.Description, "rm -rf") || strings.Contains(issue.Description, "cat /etc/passwd") || strings.Contains(issue.Description, "/tmp/secret") || strings.Contains(issue.Description, "/etc/passwd") {
-				t.Fatalf("description echoed program text: %q", issue.Description)
+			if strings.Contains(issue.Description.Text, "rm -rf") || strings.Contains(issue.Description.Text, "cat /etc/passwd") || strings.Contains(issue.Description.Text, "/tmp/secret") || strings.Contains(issue.Description.Text, "/etc/passwd") {
+				t.Fatalf("description echoed program text: %q", issue.Description.Text)
 			}
 			assertNoExecutableAction(t, issue)
 		})
@@ -184,12 +184,12 @@ func TestRefreshMatviewConcurrentlyWithoutCatalogDoesNotClaimMissing(t *testing.
 	if issue == nil || issue.Source != analysis.IssueSourceAST {
 		t.Fatalf("offline refresh=%#v", issue)
 	}
-	lower := strings.ToLower(issue.Description)
+	lower := strings.ToLower(issue.Description.Text)
 	if strings.Contains(lower, "is missing") || strings.Contains(lower, "does not have") || strings.Contains(lower, "no unique") {
-		t.Fatalf("without catalog must not claim unique index is missing: %q", issue.Description)
+		t.Fatalf("without catalog must not claim unique index is missing: %q", issue.Description.Text)
 	}
 	if !strings.Contains(lower, "verif") {
-		t.Fatalf("without catalog must require unique index verification: %q", issue.Description)
+		t.Fatalf("without catalog must require unique index verification: %q", issue.Description.Text)
 	}
 	assertNoExecutableAction(t, issue)
 
@@ -328,13 +328,13 @@ func TestCriticalGovernanceRulesLanguageOverride(t *testing.T) {
 			if english == nil || chinese == nil || override == nil {
 				t.Fatalf("missing issue en=%#v zh-CN=%#v zh=%#v", english, chinese, override)
 			}
-			if english.Description == "" || english.Description == chinese.Description || override.Description != chinese.Description {
-				t.Fatalf("English=%q Chinese=%q override=%q", english.Description, chinese.Description, override.Description)
+			if english.Description.Text == "" || english.Description.Text == chinese.Description.Text || override.Description.Text != chinese.Description.Text {
+				t.Fatalf("English=%q Chinese=%q override=%q", english.Description.Text, chinese.Description.Text, override.Description.Text)
 			}
-			if !containsCJK(chinese.Description) {
-				t.Fatalf("Chinese description must contain CJK: %q", chinese.Description)
+			if !containsCJK(chinese.Description.Text) {
+				t.Fatalf("Chinese description must contain CJK: %q", chinese.Description.Text)
 			}
-			if tc.rule == "PG.COPY_PROGRAM" && (strings.Contains(chinese.Description, "rm -rf") || strings.Contains(english.Description, "rm -rf")) {
+			if tc.rule == "PG.COPY_PROGRAM" && (strings.Contains(chinese.Description.Text, "rm -rf") || strings.Contains(english.Description.Text, "rm -rf")) {
 				t.Fatalf("language variants echoed program text")
 			}
 			assertNoExecutableAction(t, english)

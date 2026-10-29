@@ -212,9 +212,10 @@ func Summarize(plan *NativePlan) *analysis.NativeExplainSummary {
 	if plan == nil || plan.Root == nil {
 		return nil
 	}
+	totalCost := plan.Root.TotalCost
 	summary := &analysis.NativeExplainSummary{
 		Engine: analysis.EnginePostgreSQL, EngineVersion: plan.Version,
-		TotalCost: plan.Root.TotalCost, RootNodeType: plan.Root.NodeType, EstimatedRows: plan.Root.PlanRows,
+		TotalCost: &totalCost, RootNodeType: plan.Root.NodeType, EstimatedRows: plan.Root.PlanRows,
 	}
 	walkPlan(plan.Root, func(node *PlanNode) {
 		if node.Relation != "" {

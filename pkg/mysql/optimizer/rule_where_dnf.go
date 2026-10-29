@@ -258,13 +258,16 @@ func (r *WhereAuditRule) analyzePushedWhereDNF(ctx *AnalyzeContext, result *Rule
 			return true
 		}
 		info := ctx.TableInfoOf(vt)
+		indexAdviceAllowed := tableSupportsIndexDDL(info) && virtualTableSupportsIndexDDL(ctx, vt)
 		for conjunctIndex, conj := range vt.WhereDNF.Conjuncts {
 			if conj == nil {
 				continue
 			}
 			walkConjunctConditions(vt, info, conjunctIndex, conj, func(cond dnfCondition) {
-				r.emitWhereConditionFact(ctx, result, cond, seen)
-				if ctx.IsEnabled("where_audit.check_index_val_type") && cond.ConditionSet == "OpConditions" {
+				if indexAdviceAllowed {
+					r.emitWhereConditionFact(ctx, result, cond, seen)
+				}
+				if indexAdviceAllowed && ctx.IsEnabled("where_audit.check_index_val_type") && cond.ConditionSet == "OpConditions" {
 					if issue := r.issueIndexValTypeFromExpr(ctx, cond.Expr); issue != nil {
 						bindWhereIssue(issue, vt)
 						result.Issues = append(result.Issues, issue)
@@ -272,12 +275,12 @@ func (r *WhereAuditRule) analyzePushedWhereDNF(ctx *AnalyzeContext, result *Rule
 				}
 			})
 		}
-		if ctx.IsEnabled("where_audit.check_has_index") {
+		if indexAdviceAllowed && ctx.IsEnabled("where_audit.check_has_index") {
 			if issue := r.hasIndexIssueFromDNF(ctx, vt, info); issue != nil {
 				result.Issues = append(result.Issues, issue)
 			}
 		}
-		if ctx.IsEnabled("where_audit.combine_index_leftmost") {
+		if indexAdviceAllowed && ctx.IsEnabled("where_audit.combine_index_leftmost") {
 			if issue := r.combineIndexLeftmostFromDNF(ctx, vt, info); issue != nil {
 				result.Issues = append(result.Issues, issue)
 			}
@@ -450,6 +453,9 @@ func (r *WhereAuditRule) hasIndexIssueFromDNF(ctx *AnalyzeContext, vt *explain.V
 	if vt == nil || !vt.IsPhysical() || info == nil || vt.WhereDNF == nil || vt.WhereDNF.Overflow {
 		return nil
 	}
+	if !tableSupportsIndexDDL(info) {
+		return nil
+	}
 	tableNameL := vt.GetRealNameL()
 	var missing []string
 	hasConjunct := false
@@ -499,6 +505,9 @@ func (r *WhereAuditRule) hasIndexIssueFromDNF(ctx *AnalyzeContext, vt *explain.V
 // branch is reported once. Columns from different OR branches are not unioned.
 func (r *WhereAuditRule) combineIndexLeftmostFromDNF(ctx *AnalyzeContext, vt *explain.VirtualTable, info *db.TableInfo) *Issue {
 	if vt == nil || info == nil || vt.WhereDNF == nil || vt.WhereDNF.Overflow {
+		return nil
+	}
+	if !tableSupportsIndexDDL(info) {
 		return nil
 	}
 	var missing, notEq bool

@@ -42,8 +42,8 @@ func TestHashAggregateStrategyWidthSpill(t *testing.T) {
 			if len(issues) != 1 || issues[0].Rule != tc.want || issues[0].Severity != tc.severity || issues[0].Source != analysis.IssueSourceExplain {
 				t.Fatalf("issues=%+v", issues)
 			}
-			if tc.severity == analysis.SeverityInfo && (!strings.Contains(issues[0].Description, "not hash-state memory") || !strings.Contains(issues[0].Description, fmt.Sprint(tc.groups))) {
-				t.Fatalf("description=%s", issues[0].Description)
+			if tc.severity == analysis.SeverityInfo && (!strings.Contains(issues[0].Description.Text, "not hash-state memory") || !strings.Contains(issues[0].Description.Text, fmt.Sprint(tc.groups))) {
+				t.Fatalf("description=%s", issues[0].Description.Text)
 			}
 		})
 	}
@@ -57,7 +57,7 @@ func TestHashAggregateLanguages(t *testing.T) {
 	plan := planWithRoot(t, `{"Node Type":"Aggregate","Strategy":"Hashed","Plan Rows":10,"Plan Width":8,"Plans":[{"Node Type":"Seq Scan","Plan Rows":10000}]}`)
 	for _, lang := range []string{"en", "zh-CN"} {
 		issues := NewRegistry(largeAggregationRule{minimumInputRows: 10000}).Analyze(&AnalyzeContext{Plan: plan, Catalog: catalog, Language: lang})
-		if len(issues) != 1 || strings.Contains(issues[0].Description, "聚合") != (lang == "zh-CN") {
+		if len(issues) != 1 || strings.Contains(issues[0].Description.Text, "聚合") != (lang == "zh-CN") {
 			t.Fatalf("%s: %+v", lang, issues)
 		}
 	}

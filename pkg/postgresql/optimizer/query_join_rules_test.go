@@ -101,7 +101,7 @@ func TestOuterJoinFilterRejectsNullsEvidenceAndStableFields(t *testing.T) {
 			}
 			if len(issues) == 1 {
 				issue := issues[0]
-				if issue.Rule != "PG.OUTER_JOIN_FILTER_REJECTS_NULLS" || issue.Type != "OUTER_JOIN_FILTER_REJECTS_NULLS" || issue.Source != analysis.IssueSourceCombined || issue.Category != "CORRECTNESS" || issue.Severity != analysis.SeverityWarning || issue.Clause != "WHERE" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
+				if issue.Rule != "PG.OUTER_JOIN_FILTER_REJECTS_NULLS" || issue.Type != "OUTER_JOIN_FILTER_REJECTS_NULLS" || issue.Source != analysis.IssueSourceCombined || issue.Category != "CORRECTNESS" || issue.Severity != analysis.SeverityWarning || issue.Clause != "WHERE" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description.Text == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
 					t.Fatalf("stable fields=%+v", issue)
 				}
 			}
@@ -131,7 +131,7 @@ func TestOuterJoinFilterRejectsNullsEvidenceAndStableFields(t *testing.T) {
 	}
 	ctx = queryJoinTestContext(t, `SELECT a.id FROM accounts a FULL JOIN orders o ON o.account_id = a.id WHERE a.id IS NOT NULL`, accounts, orders)
 	issues := queryJoinIssues(ctx, "PG.OUTER_JOIN_FILTER_REJECTS_NULLS")
-	if len(issues) != 1 || strings.Contains(issues[0].Description, "INNER JOIN") {
+	if len(issues) != 1 || strings.Contains(issues[0].Description.Text, "INNER JOIN") {
 		t.Fatalf("FULL join filter message overclaimed equivalence: %+v", issues)
 	}
 }
@@ -149,7 +149,7 @@ func TestNaturalJoinSchemaCouplingRequiresCompleteCatalogAndListsExactKeys(t *te
 	})
 	ctx := queryJoinTestContext(t, `SELECT a.id FROM accounts a NATURAL JOIN profiles p`, left, right)
 	issues := queryJoinIssues(ctx, "PG.NATURAL_JOIN_SCHEMA_COUPLING")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "id, tenant_id") || strings.Contains(issues[0].Description, "bio") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "id, tenant_id") || strings.Contains(issues[0].Description.Text, "bio") {
 		t.Fatalf("exact natural keys=%+v", issues)
 	}
 	issue := issues[0]
@@ -178,7 +178,7 @@ func TestUnusedOuterJoinReferenceAndMultiplicityProof(t *testing.T) {
 	baseSQL := `SELECT a.id FROM accounts a LEFT JOIN orders o ON o.account_id = a.id`
 	ctx := queryJoinTestContext(t, baseSQL, accounts, orders)
 	issues := queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "may multiply") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "may multiply") {
 		t.Fatalf("unproven review=%+v", issues)
 	}
 	if issues[0].Severity != analysis.SeverityInfo || issues[0].Clause != "JOIN" || issues[0].Table != "orders" || issues[0].Column != "" || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Action != nil {
@@ -188,26 +188,26 @@ func TestUnusedOuterJoinReferenceAndMultiplicityProof(t *testing.T) {
 	orders.Indexes = []pgdb.Index{queryJoinUnique([]string{"account_id"}, []string{"int4_ops"}, []string{""}, false)}
 	ctx = queryJoinTestContext(t, baseSQL, accounts, orders)
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "may multiply") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "may multiply") {
 		t.Fatalf("bare equality without operator precedence proof=%+v", issues)
 	}
 	ctx = queryJoinTestContext(t, baseSQL, accounts, orders)
 	ctx.BuiltinOperatorsVisible = true
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "at most one") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "at most one") {
 		t.Fatalf("nullable equality uniqueness not recognized=%+v", issues)
 	}
 	orders.Indexes[0].OperatorClasses = []string{"custom_ops"}
 	orders.Indexes[0].OperatorClassBuiltinDefault[0] = false
 	ctx = queryJoinTestContext(t, baseSQL, accounts, orders)
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "may multiply") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "may multiply") {
 		t.Fatalf("custom opclass used as proof=%+v", issues)
 	}
 	orders.Indexes[0].OperatorClasses = []string{"int4_ops"}
 	ctx = queryJoinTestContext(t, baseSQL, accounts, orders)
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "may multiply") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "may multiply") {
 		t.Fatalf("same-name non-builtin opclass used as proof=%+v", issues)
 	}
 
@@ -215,12 +215,12 @@ func TestUnusedOuterJoinReferenceAndMultiplicityProof(t *testing.T) {
 	orders.Indexes[0].OperatorClassBuiltinDefault[0] = true
 	ctx = queryJoinTestContext(t, `SELECT a.id FROM accounts a LEFT JOIN orders o ON o.account_id OPERATOR(pg_catalog.=) a.id`, accounts, orders)
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "at most one") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "at most one") {
 		t.Fatalf("explicit builtin equality not recognized=%+v", issues)
 	}
 	ctx = queryJoinTestContext(t, `SELECT a.id FROM accounts a LEFT JOIN orders o ON o.account_id = o.other_id`, accounts, orders)
 	issues = queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "may multiply") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "may multiply") {
 		t.Fatalf("same-side equality used as multiplicity proof=%+v", issues)
 	}
 
@@ -407,7 +407,7 @@ func TestQueryJoinUniqueImmediateProofBoundaries(t *testing.T) {
 		}
 		ctx = queryJoinTestContext(t, `SELECT a.id FROM items a LEFT JOIN items b ON a.id OPERATOR(pg_catalog.=) b.id`, items)
 		got := queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN")
-		if len(got) != 1 || strings.Contains(got[0].Description, "at most one") != immediate {
+		if len(got) != 1 || strings.Contains(got[0].Description.Text, "at most one") != immediate {
 			t.Fatalf("outer join immediate=%v issues=%+v", immediate, got)
 		}
 	}
@@ -451,7 +451,7 @@ func TestQueryJoinInheritedRowsCannotUseParentUniqueIndex(t *testing.T) {
 		t.Fatalf("parent key proved inherited pagination: %+v", got)
 	}
 	ctx = queryJoinTestContext(t, `SELECT a.id FROM items a LEFT JOIN items b ON a.id OPERATOR(pg_catalog.=) b.id`, items)
-	if got := queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN"); len(got) != 1 || !strings.Contains(got[0].Description, "may multiply") {
+	if got := queryJoinIssues(ctx, "PG.UNUSED_OUTER_JOIN"); len(got) != 1 || !strings.Contains(got[0].Description.Text, "may multiply") {
 		t.Fatalf("parent key proved inherited join multiplicity: %+v", got)
 	}
 }
@@ -541,7 +541,7 @@ other = "中文空值扩展"
 	ctx := queryJoinTestContext(t, `SELECT a.id FROM accounts a LEFT JOIN orders o ON o.account_id = a.id WHERE o.state IS NOT NULL`, accounts, orders)
 	ctx.Catalog, ctx.Language = catalog, "zh-CN"
 	issues := queryJoinIssues(ctx, "PG.OUTER_JOIN_FILTER_REJECTS_NULLS")
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "中文外连接") || issues[0].Suggestions[0].Summary != "中文复核连接" || issues[0].Suggestions[0].Reason != "中文空值扩展" {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "中文外连接") || issues[0].Suggestions[0].Summary != "中文复核连接" || issues[0].Suggestions[0].Reason != "中文空值扩展" {
 		t.Fatalf("translated issue=%+v", issues)
 	}
 }

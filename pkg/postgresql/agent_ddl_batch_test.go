@@ -22,8 +22,8 @@ func TestAnalyzeDDLBatchOfflineCriticalRules(t *testing.T) {
 	if findAnalyzeDDLIssue(result.Issues, "PG.CONCURRENT_INDEX_IN_TRANSACTION") == nil || findAnalyzeDDLIssue(result.Issues, "PG.TRANSACTION_LEFT_OPEN") == nil {
 		t.Fatalf("issues=%#v", result.Issues)
 	}
-	if result.NativeExplain != nil {
-		t.Fatalf("batch path must not EXPLAIN: %#v", result.NativeExplain)
+	if result.Assessment.NativePlan != nil {
+		t.Fatalf("batch path must not EXPLAIN: %#v", result.Assessment.NativePlan)
 	}
 	for _, issue := range result.Issues {
 		for _, suggestion := range issue.Suggestions {

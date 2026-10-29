@@ -25,11 +25,11 @@ func TestAnalyzeDDLOfflineLanguageConfigAndNoActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if english.Status != analysis.AnalysisStatusComplete || english.Engine != analysis.EnginePostgreSQL || english.NativeExplain != nil || english.WhatIf != nil {
+	if english.Summary.Status != analysis.AnalysisStatusComplete || english.Context.Engine != analysis.EnginePostgreSQL || english.Assessment.NativePlan != nil || len(english.Assessment.Evaluations) != 0 {
 		t.Fatalf("result=%#v", english)
 	}
 	issue := findAnalyzeDDLIssue(english.Issues, "PG.DROP_TABLE")
-	if issue == nil || issue.Source != analysis.IssueSourceAST || issue.Severity != analysis.SeverityCritical || issue.Type != "DROP_TABLE" || issue.Table != "accounts" || issue.Location == nil || issue.Description == "" {
+	if issue == nil || issue.Source != analysis.IssueSourceAST || issue.Severity != analysis.SeverityCritical || issue.Type != "DROP_TABLE" || issue.Table != "accounts" || issue.Location == nil || issue.Description.Text == "" {
 		t.Fatalf("issue=%#v", issue)
 	}
 	for _, suggestion := range issue.Suggestions {
@@ -43,8 +43,8 @@ func TestAnalyzeDDLOfflineLanguageConfigAndNoActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	zhIssue := findAnalyzeDDLIssue(chinese.Issues, "PG.DROP_TABLE")
-	if zhIssue == nil || zhIssue.Description == "" || zhIssue.Description == issue.Description {
-		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description, zhIssue.Description)
+	if zhIssue == nil || zhIssue.Description.Text == "" || zhIssue.Description.Text == issue.Description.Text {
+		t.Fatalf("request/default language English=%q Chinese=%q", issue.Description.Text, zhIssue.Description.Text)
 	}
 
 	database, err := agent.AnalyzeDDL(ctx, `DROP DATABASE appdb`, analysis.WithLanguage("en"))
@@ -108,7 +108,7 @@ func TestAnalyzeDDLCoversRemainingCriticalRules(t *testing.T) {
 				t.Fatal(err)
 			}
 			issue := findAnalyzeDDLIssue(result.Issues, tc.rule)
-			if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Location == nil || strings.TrimSpace(issue.Description) == "" {
+			if issue == nil || issue.Severity != analysis.SeverityCritical || issue.Location == nil || strings.TrimSpace(issue.Description.Text) == "" {
 				t.Fatalf("issues=%#v", result.Issues)
 			}
 			for _, suggestion := range issue.Suggestions {
@@ -154,17 +154,17 @@ func TestAnalyzeDDLMixedAlterIsPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status != analysis.AnalysisStatusPartial {
-		t.Fatalf("status=%s issues=%#v unsupported=%#v", result.Status, result.Issues, result.Unsupported)
+	if result.Summary.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s issues=%#v unsupported=%#v", result.Summary.Status, result.Issues, result.Assessment.Limitations)
 	}
 	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_COLUMN") == nil {
 		t.Fatalf("critical command missing: %#v", result.Issues)
 	}
-	if len(result.Unsupported) == 0 {
+	if len(result.Assessment.Limitations) == 0 {
 		t.Fatalf("mixed unknown ALTER must record unsupported nodes: %#v", result)
 	}
-	if result.NativeExplain != nil {
-		t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result.NativeExplain)
+	if result.Assessment.NativePlan != nil {
+		t.Fatalf("AnalyzeDDL must not EXPLAIN: %#v", result.Assessment.NativePlan)
 	}
 }
 
@@ -179,22 +179,22 @@ func TestAnalyzeDDLDropDatabaseSkipsCatalogOnConnectedStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DROP DATABASE must not collect catalog: %v", err)
 	}
-	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_DATABASE") == nil || result.NativeExplain != nil {
+	if findAnalyzeDDLIssue(result.Issues, "PG.DROP_DATABASE") == nil || result.Assessment.NativePlan != nil {
 		t.Fatalf("result=%#v", result)
 	}
 	dropped, err := agent.AnalyzeDDL(context.Background(), `DROP TABLE accounts`)
 	if err != nil {
 		t.Fatalf("nil-database collector failure must stay non-fatal: %v", err)
 	}
-	if dropped.Status != analysis.AnalysisStatusPartial {
-		t.Fatalf("status=%s", dropped.Status)
+	if dropped.Summary.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s", dropped.Summary.Status)
 	}
 	issue := findAnalyzeDDLIssue(dropped.Issues, "PG.DROP_TABLE")
 	if issue == nil || issue.Source != analysis.IssueSourceAST {
 		t.Fatalf("PARTIAL AST missing: %#v", dropped)
 	}
-	if len(dropped.Warnings) == 0 || dropped.Warnings[0].Code != analysis.DiagnosticMetadataUnavailable || dropped.Warnings[0].Stage != analysis.StageMetadata || dropped.Warnings[0].Feature != "ddl_catalog" {
-		t.Fatalf("metadata warning=%#v", dropped.Warnings)
+	if len(dropped.Assessment.Limitations) == 0 || dropped.Assessment.Limitations[0].Code != string(analysis.DiagnosticMetadataUnavailable) || dropped.Assessment.Limitations[0].Message.Ref.Args["stage"] != string(analysis.StageMetadata) || dropped.Assessment.Limitations[0].Message.Ref.Args["feature"] != "ddl_catalog" {
+		t.Fatalf("metadata warning=%#v", dropped.Assessment.Limitations)
 	}
 }
 
@@ -211,17 +211,17 @@ func TestAnalyzeDDLCatalogFailureKeepsASTPartial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("catalog failure must not drop the AST result: %v", err)
 	}
-	if result.Status != analysis.AnalysisStatusPartial {
-		t.Fatalf("status=%s", result.Status)
+	if result.Summary.Status != analysis.AnalysisStatusPartial {
+		t.Fatalf("status=%s", result.Summary.Status)
 	}
 	issue := findAnalyzeDDLIssue(result.Issues, "PG.DROP_TABLE")
 	if issue == nil || issue.Source != analysis.IssueSourceAST {
 		t.Fatalf("AST issue missing: %#v", result.Issues)
 	}
-	if len(result.Warnings) == 0 || result.Warnings[0].Code != analysis.DiagnosticMetadataUnavailable || result.Warnings[0].Stage != analysis.StageMetadata || result.Warnings[0].Feature != "ddl_catalog" {
-		t.Fatalf("metadata warning=%#v", result.Warnings)
+	if len(result.Assessment.Limitations) == 0 || result.Assessment.Limitations[0].Code != string(analysis.DiagnosticMetadataUnavailable) || result.Assessment.Limitations[0].Message.Ref.Args["stage"] != string(analysis.StageMetadata) || result.Assessment.Limitations[0].Message.Ref.Args["feature"] != "ddl_catalog" {
+		t.Fatalf("metadata warning=%#v", result.Assessment.Limitations)
 	}
-	raw, err := json.Marshal(result.Warnings[0])
+	raw, err := json.Marshal(result.Assessment.Limitations[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestAnalyzeDDLConnectedCollectorSuccess(t *testing.T) {
 		t.Fatalf("collector requests=%#v", gotRequests)
 	}
 	issue := findAnalyzeDDLIssue(result.Issues, "PG.DROP_TABLE")
-	if issue == nil || issue.Source != analysis.IssueSourceCombined || result.NativeExplain != nil {
+	if issue == nil || issue.Source != analysis.IssueSourceCombined || result.Assessment.NativePlan != nil {
 		t.Fatalf("connected success=%#v", result)
 	}
 }

@@ -79,7 +79,7 @@ func TestWhereIndexMissingAndLeadingEvidence(t *testing.T) {
 				t.Fatalf("issues=%+v conditions=%+v", issues, ctx.Statement.Conditions)
 			}
 			issue := issues[0]
-			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Source != analysis.IssueSourceCombined || issue.Severity != analysis.SeverityInfo || issue.Category != "PERFORMANCE" || issue.Clause != "WHERE" || issue.Schema != "public" || issue.Table != "events" || issue.Column != "id" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" || len(issue.Suggestions) != 0 {
+			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Source != analysis.IssueSourceCombined || issue.Severity != analysis.SeverityInfo || issue.Category != "PERFORMANCE" || issue.Clause != "WHERE" || issue.Schema != "public" || issue.Table != "events" || issue.Column != "id" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description.Text == "" || len(issue.Suggestions) != 0 {
 				t.Fatalf("fields=%+v", issue)
 			}
 		})
@@ -186,8 +186,8 @@ func TestPredicateExpressionEnrichesExistingIssue(t *testing.T) {
 			if issue.Rule != "PG.PREDICATE_EXPRESSION" || (issue.Source == analysis.IssueSourceCombined) != tc.combined || issue.Column != "id" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
 				t.Fatalf("issue=%+v", issue)
 			}
-			if tc.combined && !strings.Contains(issue.Description, "existing ordinary B-tree") {
-				t.Fatalf("description=%q", issue.Description)
+			if tc.combined && !strings.Contains(issue.Description.Text, "existing ordinary B-tree") {
+				t.Fatalf("description=%q", issue.Description.Text)
 			}
 		})
 	}
@@ -212,8 +212,8 @@ func TestWhereIndexStableLocalizedAndConcurrent(t *testing.T) {
 			if chinese[0].Source == analysis.IssueSourceAST {
 				wantChinese = "谓词对包含列"
 			}
-			if english[0].Description == chinese[0].Description || !strings.Contains(chinese[0].Description, wantChinese) || strings.Contains(chinese[0].Description, "{{") {
-				t.Fatalf("localization: %q %q", english[0].Description, chinese[0].Description)
+			if english[0].Description.Text == chinese[0].Description.Text || !strings.Contains(chinese[0].Description.Text, wantChinese) || strings.Contains(chinese[0].Description.Text, "{{") {
+				t.Fatalf("localization: %q %q", english[0].Description.Text, chinese[0].Description.Text)
 			}
 			before, _ := json.Marshal(ctx.Relations)
 			var wg sync.WaitGroup
@@ -249,7 +249,7 @@ func TestWhereIndexOrderDedupAndLiteralIndependence(t *testing.T) {
 				indexes[0], indexes[1] = indexes[1], indexes[0]
 			}
 			issues := whereIndexIssues(whereIndexContext(t, sql, indexes...))
-			if len(issues) != 1 || issues[0].Rule != "PG.COMPOSITE_INDEX_LEADING_COLUMN" || !strings.Contains(issues[0].Description, `"label", "payload"`) {
+			if len(issues) != 1 || issues[0].Rule != "PG.COMPOSITE_INDEX_LEADING_COLUMN" || !strings.Contains(issues[0].Description.Text, `"label", "payload"`) {
 				t.Fatalf("dedup/leading columns: %+v", issues)
 			}
 			encoded, err := json.Marshal(issues)

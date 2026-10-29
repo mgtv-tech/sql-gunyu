@@ -35,7 +35,7 @@ func TestBuildNativeExplainBaselineSeparatesRootAndAccessCosts(t *testing.T) {
 	if baseline == nil {
 		t.Fatal("baseline is nil")
 	}
-	if baseline.Engine != "MYSQL" || baseline.EngineVersion != "8.0.45" || baseline.QueryCost != 42 {
+	if baseline.Engine != "MYSQL" || baseline.EngineVersion != "8.0.45" || baseline.QueryCost == nil || *baseline.QueryCost != 42 {
 		t.Fatalf("baseline=%#v", baseline)
 	}
 	if len(baseline.Accesses) != 1 {

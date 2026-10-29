@@ -55,7 +55,7 @@ var (
 	}
 	OptLikeWildcardDetail = &i18n.Message{
 		ID:    "OptLikeWildcardDetail",
-		Other: "LIKE '%...' or LIKE '_...' pattern invalidates the index, consider using fulltext index or rewriting the query",
+		Other: "Leading-wildcard LIKE cannot form a B-tree prefix range. Evaluate indexes on other filters and join keys while retaining LIKE as a residual predicate. Full-text search and prefix matching are not equivalent replacements; verify search semantics before rewriting.",
 	}
 	OptImplicitConvMessage = &i18n.Message{
 		ID:    "OptImplicitConvMessage",
@@ -158,15 +158,15 @@ var (
 	}
 	OptJoinBufferDetail = &i18n.Message{
 		ID:    "OptJoinBufferDetail",
-		Other: "Using join buffer indicates driven table JOIN column may lack an index, each JOIN requires buffering driver table data",
+		Other: "EXPLAIN reports buffered join processing. Its behavior and cost depend on the join algorithm and input sizes; buffer use alone does not prove missing indexes or a full scan for every input row.",
 	}
 	OptJoinNoIndexMessage = &i18n.Message{
 		ID:    "OptJoinNoIndexMessage",
-		Other: "Driven table {{.Table}} JOIN columns ({{.Columns}}) lack an index",
+		Other: "Table {{.Table}} JOIN columns ({{.Columns}}) lack index coverage",
 	}
 	OptJoinNoIndexDetail = &i18n.Message{
 		ID:    "OptJoinNoIndexDetail",
-		Other: "JOIN columns without index cause full table scan of driven table for each driver table row",
+		Other: "Missing index coverage limits index lookup alternatives for this join. Whether an index helps depends on the join algorithm, join order, and selectivity; it does not imply a full scan for every input row.",
 	}
 	OptJoinCTEFullScanMessage = &i18n.Message{
 		ID:    "OptJoinCTEFullScanMessage",
@@ -534,6 +534,21 @@ var (
 			"SELECT sub.<col> FROM <table> t\n" +
 			"LEFT JOIN sub ON t.<key> = sub.<key>",
 	}
+	OptSugSelectScalarSubqueryActionMessage56 = &i18n.Message{
+		ID:    "OptSugSelectScalarSubqueryActionMessage56",
+		Other: "Rewrite scalar subquery in SELECT as LEFT JOIN",
+	}
+	OptSugSelectScalarSubqueryReason56 = &i18n.Message{
+		ID:    "OptSugSelectScalarSubqueryReason56",
+		Other: "Scalar subquery in SELECT is evaluated per row; rewriting as LEFT JOIN reduces execution count",
+	}
+	OptSugSelectScalarSubqueryActionSQL56 = &i18n.Message{
+		ID: "OptSugSelectScalarSubqueryActionSQL56",
+		Other: "-- Original: SELECT ({{.Subquery}}) ...\n" +
+			"-- Rewrite as LEFT JOIN\n" +
+			"SELECT sub.<col> FROM <table> t\n" +
+			"LEFT JOIN (<subquery>) AS sub ON t.<key> = sub.<key>",
+	}
 )
 
 // ==================== Index Advisor Messages ====================
@@ -740,13 +755,45 @@ var (
 // ==================== Index Optimization Scenario Messages ====================
 
 var (
+	OptWhatIfRecommendedReason = &i18n.Message{
+		ID:    "OptWhatIfRecommendedReason",
+		Other: "The selected design improved modeled whole-query efficiency by {{.ImprovementPercent}}%, meeting the {{.ThresholdPercent}}% recommendation threshold, so this candidate was made actionable.",
+	}
 	OptWhatIfBelowRecommendationThresholdReason = &i18n.Message{
 		ID:    "OptWhatIfBelowRecommendationThresholdReason",
-		Other: "The candidate improved modeled whole-query efficiency by {{.ImprovementPercent}}%, below the {{.ThresholdPercent}}% recommendation threshold, so it was not made actionable.",
+		Other: "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about {{formatPercent .ImprovementPercent}}%, compared with the configured threshold of {{.ThresholdPercent}}%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
 	}
 	OptWhatIfCandidateIndexNotUsedReason = &i18n.Message{
 		ID:    "OptWhatIfCandidateIndexNotUsedReason",
 		Other: "The candidate index was not used by a retained Logical IR plan under the current metadata, statistics, and model coverage, so it was not selected.",
+	}
+	OptWhatIfCandidateEvaluationFailedReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateEvaluationFailedReason",
+		Other: "The candidate design could not be reliably evaluated with the available plan evidence. No conclusion about index benefit or lack of benefit is established.",
+	}
+	OptWhatIfCandidateEvaluationUnsupportedReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateEvaluationUnsupportedReason",
+		Other: "The candidate design could not be reliably evaluated. Recorded model limitation: {{.Reason}}. This does not establish that the index has no benefit.",
+	}
+	OptWhatIfCandidateUnusedInCombinationReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateUnusedInCombinationReason",
+		Other: "The recorded multi-candidate design did not use this index. This observation does not establish its independent benefit or lack of benefit; the combination cost must not be attributed to this index alone.",
+	}
+	OptWhatIfCandidateNotSelectedReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateNotSelectedReason",
+		Other: "This candidate was not selected for the final recommendation. Its recorded design evaluation does not establish that its independent benefit is absent; inspect the exact action set before attributing a cost change.",
+	}
+	OptWhatIfCombinationBelowThresholdReason = &i18n.Message{
+		ID:    "OptWhatIfCombinationBelowThresholdReason",
+		Other: "The evaluated combination including this candidate improved modeled whole-query efficiency by {{.ImprovementPercent}}%, below the {{.ThresholdPercent}}% recommendation threshold. This is the combination benefit, not this candidate's independent benefit.",
+	}
+	OptWhatIfCandidateIndexNotUsedSamePlanReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateIndexNotUsedSamePlanReason",
+		Other: "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan is identical to the baseline (plan digest {{.PlanDigest}}) and does not use the index. Candidate cost {{.CandidateCost}}, baseline cost {{.BaselineCost}}, cost ratio {{.CostRatio}}, and modeled rows examined {{.RowsExamined}}. This recorded scenario did not select the candidate index; it does not prove that the index has no benefit outside this model and statistics.",
+	}
+	OptWhatIfCandidateIndexNotUsedDifferentPlanReason = &i18n.Message{
+		ID:    "OptWhatIfCandidateIndexNotUsedDifferentPlanReason",
+		Other: "The candidate index was added to the virtual design and evaluated for the whole query, but the resulting plan differs from the baseline (plan digest {{.PlanDigest}}) and still does not use the index. Candidate cost {{.CandidateCost}}, baseline cost {{.BaselineCost}}, cost ratio {{.CostRatio}}, and modeled rows examined {{.RowsExamined}}. This recorded scenario did not select the candidate index; the plan difference alone does not establish its independent benefit or lack of benefit.",
 	}
 	OptWhatIfLowCardinalityCandidateIndexNotUsedReason = &i18n.Message{
 		ID:    "OptWhatIfLowCardinalityCandidateIndexNotUsedReason",
@@ -789,6 +836,62 @@ var (
 		ID:    "OptMissingIndexBlockedReasonNoSuggestion",
 		Other: "Unable to build executable index suggestion from validated candidates",
 	}
+	OptCandidateSuggestionIncomplete = &i18n.Message{
+		ID:    "OptCandidateSuggestionIncomplete",
+		Other: "Candidate suggestion has no target table or executable action",
+	}
+	OptCandidateUnsupportedSuggestionAction = &i18n.Message{
+		ID:    "OptCandidateUnsupportedSuggestionAction",
+		Other: "Candidate suggestion contains no supported index or hint mutation",
+	}
+	OptCandidateDeduplicatedEquivalent = &i18n.Message{
+		ID:    "OptCandidateDeduplicatedEquivalent",
+		Other: "An equivalent candidate was already submitted to whole-query search",
+	}
+	OptCandidateVirtualIndexBuildFailed = &i18n.Message{
+		ID:    "OptCandidateVirtualIndexBuildFailed",
+		Other: "Failed to build virtual index for candidate table {{.Table}}",
+	}
+	OptCandidateNoIndexable = &i18n.Message{
+		ID:    "OptCandidateNoIndexable",
+		Other: "No supported index or hint opportunity was found",
+	}
+	OptCandidateRuleNotEnabled = &i18n.Message{
+		ID:    "OptCandidateRuleNotEnabled",
+		Other: "The table_index rule was not enabled for this analysis",
+	}
+	OptCandidateExistingIndexCovers = &i18n.Message{
+		ID:    "OptCandidateExistingIndexCovers",
+		Other: "An existing index already covers candidate columns {{.Columns}} on table {{.Table}}",
+	}
+	OptCandidateExistingIndexCostEffective = &i18n.Message{
+		ID:    "OptCandidateExistingIndexCostEffective",
+		Other: "Existing access paths on table {{.Table}} remain cost-effective; candidate index columns {{.Columns}} produce a {{.ImprovementPercent}}% modeled fast-cost change, below the {{.ThresholdPercent}}% improvement threshold",
+	}
+	OptCandidateRelationUnresolved = &i18n.Message{
+		ID:    "OptCandidateRelationUnresolved",
+		Other: "Candidate relation {{.Table}} cannot be resolved uniquely",
+	}
+	OptCandidateMetadataUnavailable = &i18n.Message{
+		ID:    "OptCandidateMetadataUnavailable",
+		Other: "Metadata for candidate table {{.Table}} is unavailable",
+	}
+	OptCandidateColumnsInvalid = &i18n.Message{
+		ID:    "OptCandidateColumnsInvalid",
+		Other: "The candidate index has no valid key columns",
+	}
+	OptCandidateHintMutationUnavailable = &i18n.Message{
+		ID:    "OptCandidateHintMutationUnavailable",
+		Other: "The structured index-hint mutation is unavailable",
+	}
+	OptCandidatePrimaryKeyServes = &i18n.Message{
+		ID:    "OptCandidatePrimaryKeyServes",
+		Other: "The primary key already serves the indexable predicates on table {{.Table}}",
+	}
+	OptCandidateScanBelowThreshold = &i18n.Message{
+		ID:    "OptCandidateScanBelowThreshold",
+		Other: "Estimated scan rows {{.Rows}} are below the index recommendation threshold {{.Threshold}}",
+	}
 	OptUnsupportedColTypeMessage = &i18n.Message{
 		ID:    "OptUnsupportedColTypeMessage",
 		Other: "Column {{.Table}}.{{.Column}} type is {{.DataType}}, not suitable for B+Tree index",
@@ -803,11 +906,11 @@ var (
 	}
 	OptESRSelectedReason = &i18n.Message{
 		ID:    "OptESRSelectedReason",
-		Other: "ESR (Equality-Sort-Range) ordering selected: eliminates filesort, range conditions filtered via ICP",
+		Other: "ESR (Equality-Sort-Range) key ordering is a candidate design, not proof of sort elimination or index condition pushdown. Aggregate-result ordering still requires separate evaluation.",
 	}
 	OptERSSelectedReason = &i18n.Message{
 		ID:    "OptERSSelectedReason",
-		Other: "ERS (Equality-Range-Sort) ordering selected: range filtering reduces scanned rows",
+		Other: "ERS (Equality-Range-Sort) key ordering prioritizes range access; actual filtering and sorting benefits require whole-query plan evaluation.",
 	}
 	OptHintKeepForceMessage = &i18n.Message{
 		ID:    "OptHintKeepForceMessage",
@@ -1109,3 +1212,6 @@ var (
 		Other: "Recursive CTE '{{.CTEName}}' does not have a LIMIT clause or explicit depth limit in the recursive member's WHERE condition. This may cause infinite recursion and excessive resource consumption. Consider adding a depth counter column with a WHERE limit, or set cte_max_recursion_depth",
 	}
 )
+
+var OptCandidateSuperseded = &i18n.Message{ID: "OptCandidateSuperseded", Other: "This candidate has an independently evaluated model benefit, but a cheaper evaluated design was selected. It is superseded, not proven ineffective."}
+var OptCandidateSearchIncomplete = &i18n.Message{ID: "OptCandidateSearchIncomplete", Other: "This candidate was not evaluated within the available search budget or before cancellation. Its benefit is unknown, not zero."}

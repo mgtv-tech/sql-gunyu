@@ -83,7 +83,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_STATUS", "SUG_STATUS", "orders", "status")}
 			},
 			Status:         StatusEvaluatedBaselineBest,
-			RejectionCodes: []WhatIfSuggestionRejectionCode{WhatIfRejectionLowCardinalityIndexNotUsed},
+			RejectionCodes: []WhatIfSuggestionRejectionCode{WhatIfRejectionCandidateIndexNotUsed},
 		},
 		{
 			Name: "evaluated_low_improvement",
@@ -207,6 +207,7 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 	if evaluation.Model.Name != internalCostModelName || evaluation.Model.Unit != internalCostUnit {
 		t.Fatalf("model=%+v, want internal model identity", evaluation.Model)
 	}
+	assertCandidateOutcomeConsistency(t, evaluation)
 	if !slices.Equal(evaluation.SelectedSuggestions, test.SelectedSuggestions) {
 		t.Fatalf("selected suggestions=%v, want %v", evaluation.SelectedSuggestions, test.SelectedSuggestions)
 	}
@@ -264,6 +265,73 @@ func assertGlobalCostWhatIfGoldenSemantics(t *testing.T, test globalCostWhatIfGo
 		}
 		if evaluation.Alignment.Attempted {
 			t.Fatal("not-evaluable result must not claim baseline alignment was attempted")
+		}
+	}
+}
+
+func assertCandidateOutcomeConsistency(t *testing.T, evaluation *WhatIfEvaluation) {
+	t.Helper()
+	outcome := evaluation.CandidateOutcome
+	if outcome == nil {
+		t.Fatal("candidate outcome is nil")
+	}
+	if outcome.Search.Strategy == "" {
+		t.Fatal("candidate search strategy is empty")
+	}
+	submitted, evaluated, used, selected, recommended := 0, 0, 0, 0, 0
+	seen := make(map[string]bool, len(outcome.Candidates))
+	recommendedIDs := make([]string, 0)
+	for _, candidate := range outcome.Candidates {
+		if candidate.CandidateID == "" || seen[candidate.CandidateID] {
+			t.Fatalf("candidate has empty or duplicate identity: %+v", candidate)
+		}
+		seen[candidate.CandidateID] = true
+		if candidate.Submitted {
+			submitted++
+		}
+		if candidate.Evaluated {
+			evaluated++
+		}
+		if candidate.Used {
+			used++
+		}
+		if candidate.Selected {
+			selected++
+		}
+		if candidate.Recommended {
+			recommended++
+			recommendedIDs = append(recommendedIDs, candidate.SuggestionID)
+		}
+	}
+	sort.Strings(recommendedIDs)
+	selectedSuggestions := append([]string(nil), evaluation.SelectedSuggestions...)
+	sort.Strings(selectedSuggestions)
+	if !slices.Equal(recommendedIDs, selectedSuggestions) {
+		t.Fatalf("recommended candidate IDs=%v, selected suggestions=%v", recommendedIDs, selectedSuggestions)
+	}
+	counts := outcome.Counts
+	if counts.CandidatesSubmitted != submitted || counts.CandidatesEvaluated != evaluated ||
+		counts.CandidatesUsed != used || counts.CandidatesSelected != selected ||
+		counts.CandidatesRecommended != recommended {
+		t.Fatalf("candidate counts=%+v do not match records submitted/evaluated/used/selected/recommended=%d/%d/%d/%d/%d",
+			counts, submitted, evaluated, used, selected, recommended)
+	}
+	if counts.CandidatesGenerated < counts.CandidatesSubmitted || counts.CandidatesSubmitted < counts.CandidatesEvaluated ||
+		counts.CandidatesEvaluated < counts.CandidatesSelected || counts.CandidatesSelected < counts.CandidatesRecommended {
+		t.Fatalf("candidate funnel is not monotonic: %+v", counts)
+	}
+	switch evaluation.Status {
+	case StatusEvaluatedImproved:
+		if outcome.Decision != CandidateDecisionRecommended || recommended == 0 {
+			t.Fatalf("improved evaluation outcome=%+v, want recommendation", outcome)
+		}
+	case StatusEvaluatedNoChange, StatusEvaluatedLowImprovement, StatusEvaluatedBaselineBest:
+		if outcome.Decision != CandidateDecisionNotRecommended || recommended != 0 {
+			t.Fatalf("non-improved evaluation outcome=%+v, want non-recommendation", outcome)
+		}
+	default:
+		if outcome.Decision != CandidateDecisionNotEvaluable || recommended != 0 {
+			t.Fatalf("not-evaluable outcome=%+v, want explicit not-evaluable decision", outcome)
 		}
 	}
 }

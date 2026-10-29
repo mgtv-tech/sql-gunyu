@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -29,8 +30,14 @@ func TestAnalyzeRuntimePlanConsumesCallerJSONWithoutConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Engine != analysis.EnginePostgreSQL || result.EngineVersion != "17.10" || result.Profile.ID != "postgresql/17/v1" || len(result.Capabilities) == 0 || result.NativeExplain == nil {
+	if result.Context.Engine != analysis.EnginePostgreSQL || result.Context.EngineVersion != "17.10" || result.Context.Profile.ID != "postgresql/17/v1" || len(result.Context.Capabilities) == 0 || result.Assessment.NativePlan == nil {
 		t.Fatalf("result=%#v", result)
+	}
+	if result.Assessment.NativePlan.Source != "PROVIDED_RUNTIME_PLAN" {
+		t.Fatal("caller-provided plan was mislabeled as database execution")
+	}
+	if err := result.ValidateReferences(); err != nil {
+		t.Fatal(err)
 	}
 	found := false
 	for _, issue := range result.Issues {
@@ -105,19 +112,20 @@ func TestAnalyzeRuntimePlanDefaultRegistrationPerLoopMathAndNoServices(t *testin
 		}
 		switch issue.Rule {
 		case "PG.INEFFICIENT_INDEX_FILTER":
-			if issue.Schema != "public" || issue.Table != "filtered" || !strings.Contains(issue.Description, "1000 rows") {
+			if issue.Schema != "public" || issue.Table != "filtered" || !strings.Contains(issue.Description.Text, "1000 rows") {
 				t.Fatalf("filter=%+v", issue)
 			}
 		case "PG.SUBPLAN_HIGH_LOOPS":
-			if !strings.Contains(issue.Description, "1000 ms") || !strings.Contains(issue.Description, "not proof of correlation") {
+			if !strings.Contains(issue.Description.Text, "1000 ms") || !strings.Contains(issue.Description.Text, "not proof of correlation") {
 				t.Fatalf("subplan=%+v", issue)
 			}
 		}
 	}
+	sort.Strings(gotRules)
 	if !reflect.DeepEqual(gotRules, wantRules) {
 		t.Fatalf("rules=%v, want %v", gotRules, wantRules)
 	}
-	if result.Status != analysis.AnalysisStatusComplete || result.SQL != "" || result.WhatIf != nil || len(result.TablesAnalyzed) != 0 {
+	if result.Summary.Status != analysis.AnalysisStatusComplete || result.Context.SQL != "" || len(result.Assessment.Evaluations) != 0 || len(result.Tables) != 0 {
 		t.Fatalf("result=%+v", result)
 	}
 	if string(raw) != string(before) {
@@ -165,11 +173,11 @@ func TestAnalyzeRuntimePlanPartialFieldsAndStableDedup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Issues) != tt.wantCount || (result.Status == analysis.AnalysisStatusPartial) != tt.partial {
+			if len(result.Issues) != tt.wantCount || (result.Summary.Status == analysis.AnalysisStatusPartial) != tt.partial {
 				t.Fatalf("result=%+v", result)
 			}
-			if tt.partial && (len(result.Unsupported) != 1 || result.Unsupported[0].Code != analysis.DiagnosticUnknownPlanNode) {
-				t.Fatalf("unsupported=%+v", result.Unsupported)
+			if tt.partial && (len(result.Assessment.Limitations) != 1 || result.Assessment.Limitations[0].Code != string(analysis.DiagnosticUnknownPlanNode)) {
+				t.Fatalf("unsupported=%+v", result.Assessment.Limitations)
 			}
 		})
 	}
@@ -191,10 +199,10 @@ func TestAnalyzeRuntimePlanRequestLanguageAndVersionFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(zh.Issues) != 1 || len(en.Issues) != 1 || zh.Issues[0].Description == en.Issues[0].Description || !strings.Contains(en.Issues[0].Description, "external sort") {
+	if len(zh.Issues) != 1 || len(en.Issues) != 1 || zh.Issues[0].Description.Text == en.Issues[0].Description.Text || !strings.Contains(en.Issues[0].Description.Text, "external sort") {
 		t.Fatalf("language zh=%+v en=%+v", zh.Issues, en.Issues)
 	}
-	if zh.EngineVersion != "16.6" || zh.NativeExplain.EngineVersion != "16.6" || en.EngineVersion != "17.10" || en.NativeExplain.EngineVersion != "17.10" {
+	if zh.Context.EngineVersion != "16.6" || zh.Assessment.NativePlan.EngineVersion != "16.6" || en.Context.EngineVersion != "17.10" || en.Assessment.NativePlan.EngineVersion != "17.10" {
 		t.Fatalf("version fallback zh=%+v en=%+v", zh, en)
 	}
 }

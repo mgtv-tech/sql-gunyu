@@ -1,41 +1,86 @@
 {
-  "sql": "SELECT \"Name\" FROM public.accounts",
-  "engine": "POSTGRESQL",
-  "engine_version": "17.2",
-  "profile": {
-    "id": "postgresql/17/v1",
-    "major": 17,
-    "reference": true,
-    "cost_model_revision": "pg-cost-v1"
-  },
-  "capabilities": [
-    {
-      "id": "JSON_EXPLAIN",
-      "status": "SUPPORTED"
+  "schema_version": "analysis/v2",
+  "context": {
+    "sql": "SELECT \"Name\" FROM public.accounts",
+    "engine": "POSTGRESQL",
+    "engine_version": "17.2",
+    "profile": {
+      "id": "postgresql/17/v1",
+      "major": 17,
+      "reference": true,
+      "cost_model_revision": "pg-cost-v1"
     },
-    {
-      "id": "PARAMETERIZED_SQL",
-      "status": "UNAVAILABLE",
-      "reason": "parameter references are not supported"
+    "capabilities": [
+      {
+        "id": "JSON_EXPLAIN",
+        "status": "SUPPORTED"
+      },
+      {
+        "id": "PARAMETERIZED_SQL",
+        "status": "UNAVAILABLE",
+        "reason": "parameter references are not supported"
+      }
+    ],
+    "language": "en",
+    "mode": "STATIC",
+    "identity": "contract-report",
+    "recording": {
+      "requested_level": "SUMMARY",
+      "effective_level": "SUMMARY",
+      "status": "PARTIAL",
+      "collections": [],
+      "omissions": []
     }
-  ],
-  "status": "PARTIAL",
+  },
+  "summary": {
+    "status": "PARTIAL",
+    "issue_count": 1,
+    "recommendation_count": 0,
+    "candidate_dispositions": [],
+    "conclusion": {
+      "text": "Analysis has limitations.",
+      "ref": {
+        "id": ""
+      }
+    }
+  },
   "issues": [
     {
+      "id": "issue-select-star",
+      "code": "SELECT_STAR",
       "rule": "PG.SELECT_STAR",
       "source": "AST",
       "category": "READABILITY",
-      "type": "SELECT_STAR",
-      "severity": 2,
+      "severity": "WARNING",
       "clause": "SELECT",
-      "table": "accounts",
+      "title": {
+        "text": "Explicit projection recommended",
+        "ref": {
+          "id": ""
+        }
+      },
+      "description": {
+        "text": "Avoid selecting every column when only a subset is needed.",
+        "ref": {
+          "id": ""
+        }
+      },
+      "targets": [
+        {
+          "table_id": "table-ef9571451600d7ff56e1da2c",
+          "binding_status": "RESOLVED"
+        }
+      ],
       "location": {
         "start_offset": 7,
         "end_offset": 8,
         "line": 1,
         "column": 8
       },
-      "description": "Avoid selecting every column when only a subset is needed.",
+      "evidence": [],
+      "advice": {
+        "status": "ADVISORY_ONLY"
+      },
       "suggestions": [
         {
           "type": "REWRITE",
@@ -47,37 +92,104 @@
             "relation": "accounts"
           }
         }
-      ]
+      ],
+      "type": "SELECT_STAR",
+      "table": "accounts"
     }
   ],
-  "native_explain": {
-    "engine": "POSTGRESQL",
-    "engine_version": "17.2",
-    "total_cost": 18.4,
-    "root_node_type": "Seq Scan",
-    "estimated_rows": 42,
-    "relations": [
-      {
+  "recommendations": [],
+  "tables": [
+    {
+      "id": "table-ef9571451600d7ff56e1da2c",
+      "identity": {
         "schema": "public",
-        "relation": "accounts",
-        "alias": "a",
-        "native_method": "Seq Scan",
-        "estimated_rows": 42
+        "name": "accounts",
+        "kind": "TABLE"
+      },
+      "references": [],
+      "structure": {
+        "status": "NOT_COLLECTED",
+        "scope": [],
+        "columns": [],
+        "indexes": [],
+        "constraints": [],
+        "limitations": []
+      },
+      "statistics": {
+        "status": "NOT_COLLECTED",
+        "scope": [],
+        "freshness": "UNKNOWN",
+        "estimated_rows": {
+          "status": "UNAVAILABLE",
+          "value": null
+        },
+        "data_bytes": {
+          "status": "UNAVAILABLE",
+          "value": null
+        },
+        "index_bytes": {
+          "status": "UNAVAILABLE",
+          "value": null
+        },
+        "columns": [],
+        "indexes": [],
+        "limitations": []
       }
-    ]
-  },
-  "tables_analyzed": [
-    {
-      "schema": "public",
-      "relation": "accounts"
     }
   ],
-  "warnings": [
-    {
-      "code": "COST_ESTIMATE_ONLY",
-      "stage": "COST",
-      "feature": "internal_cost",
-      "message": "Internal cost is an estimate, not execution time."
-    }
-  ]
+  "assessment": {
+    "coverage": {
+      "status": "PARTIAL",
+      "scope": [
+        "AST",
+        "NATIVE_PLAN"
+      ],
+      "policy_identity": "contract-policy",
+      "stages": [],
+      "checks": [],
+      "gaps": []
+    },
+    "native_plan": {
+      "source": "EXPLAIN",
+      "engine": "POSTGRESQL",
+      "engine_version": "17.2",
+      "provider": "POSTGRESQL",
+      "unit": "NATIVE_COST",
+      "summary": {
+        "engine": "POSTGRESQL",
+        "engine_version": "17.2",
+        "total_cost": 18.4,
+        "root_node_type": "Seq Scan",
+        "estimated_rows": 42,
+        "relations": [
+          {
+            "schema": "public",
+            "relation": "accounts",
+            "alias": "a",
+            "native_method": "Seq Scan",
+            "estimated_rows": 42
+          }
+        ]
+      },
+      "structure_status": "SUMMARY_ONLY",
+      "limitations": []
+    },
+    "candidates": [],
+    "evaluations": [],
+    "evidence": [],
+    "limitations": [
+      {
+        "id": "cost-estimate-only",
+        "code": "COST_ESTIMATE_ONLY",
+        "message": {
+          "text": "Internal cost is an estimate, not execution time.",
+          "ref": {
+            "id": ""
+          }
+        },
+        "targets": []
+      }
+    ],
+    "next_actions": []
+  }
 }

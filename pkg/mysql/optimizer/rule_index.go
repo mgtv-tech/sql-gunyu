@@ -39,6 +39,9 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		if tableInfo == nil {
 			continue
 		}
+		if !virtualTableSupportsIndexDDL(ctx, pt) {
+			continue
+		}
 
 		// 小表不做优化，但如果是全表扫描则提示。表规模由 Agent 级
 		// DiagnosticPolicy 统一定义，避免与其他动态定级路径使用不同阈值。

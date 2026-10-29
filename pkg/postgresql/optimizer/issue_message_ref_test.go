@@ -23,17 +23,17 @@ func TestAnalyzeStaticIssuesCarryCompleteMessageRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Language != "en" {
-		t.Fatalf("result language=%q", result.Language)
+	if result.Context.Language != "en" {
+		t.Fatalf("result language=%q", result.Context.Language)
 	}
 	if len(result.Issues) == 0 {
 		t.Fatal("expected at least one issue for SELECT *")
 	}
 	for _, issue := range result.Issues {
-		if issue.Description == "" {
+		if issue.Description.Text == "" {
 			t.Fatalf("issue %s has an empty description", issue.Rule)
 		}
-		ref := issue.DescriptionRef
+		ref := &issue.Description.Ref
 		if ref == nil {
 			t.Fatalf("issue %s is missing DescriptionRef", issue.Rule)
 		}
@@ -71,7 +71,7 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if len(english.Issues) == 0 {
 		t.Fatal("expected at least one issue for SELECT *")
 	}
-	englishText := english.Issues[0].Description
+	englishText := english.Issues[0].Description.Text
 	if englishText != "Avoid selecting every column when only a subset is needed." {
 		t.Fatalf("unexpected English description=%q", englishText)
 	}
@@ -84,7 +84,7 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if err := json.Unmarshal(payload, &persisted); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
 	}
-	if persisted.Issues[0].DescriptionRef == nil {
+	if persisted.Issues[0].Description.Ref.ID == "" {
 		t.Fatalf("DescriptionRef did not survive persistence: %#v", persisted.Issues[0])
 	}
 
@@ -92,20 +92,20 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if chinese == &persisted {
 		t.Fatal("RenderResult must not return the input pointer")
 	}
-	if chinese.Language != "zh-CN" {
-		t.Fatalf("rendered language=%q", chinese.Language)
+	if chinese.Context.Language != "zh-CN" {
+		t.Fatalf("rendered language=%q", chinese.Context.Language)
 	}
-	if chinese.Issues[0].Description != "仅需要部分列时应避免选择所有列。" {
-		t.Fatalf("re-rendered description=%q", chinese.Issues[0].Description)
+	if chinese.Issues[0].Description.Text != "仅需要部分列时应避免选择所有列。" {
+		t.Fatalf("re-rendered description=%q", chinese.Issues[0].Description.Text)
 	}
 	// Re-rendering must not disturb the persisted artifact or its own language.
-	if persisted.Issues[0].Description != englishText || persisted.Language != "en" {
-		t.Fatalf("persisted result mutated: description=%q language=%q", persisted.Issues[0].Description, persisted.Language)
+	if persisted.Issues[0].Description.Text != englishText || persisted.Context.Language != "en" {
+		t.Fatalf("persisted result mutated: description=%q language=%q", persisted.Issues[0].Description.Text, persisted.Context.Language)
 	}
 
 	// A single persisted reference can also be rendered on its own.
-	if got := agent.RenderMessage(persisted.Issues[0].DescriptionRef, "zh-CN"); got != chinese.Issues[0].Description {
-		t.Fatalf("RenderMessage=%q want %q", got, chinese.Issues[0].Description)
+	if got := agent.RenderMessage(&persisted.Issues[0].Description.Ref, "zh-CN"); got != chinese.Issues[0].Description.Text {
+		t.Fatalf("RenderMessage=%q want %q", got, chinese.Issues[0].Description.Text)
 	}
 	if got := agent.RenderMessage(nil, "zh-CN"); got != "" {
 		t.Fatalf("nil ref must render empty, got %q", got)

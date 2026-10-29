@@ -1,12 +1,14 @@
 package optimizer
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -174,7 +176,7 @@ type RelationRef struct {
 	Table    string `json:"table"`
 }
 
-// Issue 诊断出的性能问题
+// Issue retains MySQL rule evidence before report assembly.
 type Issue struct {
 	ID           string            `json:"id"`                       // 唯一标识，如 "IDX001"
 	Rule         string            `json:"rule,omitempty"`           // 触发规则名
@@ -215,6 +217,7 @@ type Issue struct {
 	Suggestions []*Suggestion `json:"suggestions,omitempty"`
 
 	relationKey relation.Key
+	sourceTable *explain.VirtualTable
 }
 
 // MergeKey 返回 Issue 合并键，避免仅按 table+type 造成不同位置问题被吞并。
@@ -376,13 +379,11 @@ type SuggestionHintChange struct {
 	IndexNames []string
 }
 
-// WhatIfStatus describes whether whole-query what-if evaluation
-// completed and how the selected candidate compared with the baseline.
+// WhatIfStatus describes whether whole-query what-if evaluation completed and
+// how the selected candidate compared with the baseline.
 type WhatIfStatus string
 
 const (
-	// StatusEvaluatedImproved means search found and retained a candidate whose
-	// internal whole-query cost is lower than the baseline cost.
 	StatusEvaluatedImproved WhatIfStatus = "EVALUATED_IMPROVED"
 	// StatusEvaluatedNoChange means candidate mutations were retained but the
 	// resulting internal total cost is effectively equal to the baseline.
@@ -405,6 +406,10 @@ const (
 	// StatusNotEvaluableStats means required metadata, statistics, or a valid
 	// modeled plan was unavailable.
 	StatusNotEvaluableStats WhatIfStatus = "NOT_EVALUABLE_STATS"
+	// Public report statuses are emitted by the report projection path.
+	StatusComplete     WhatIfStatus = "COMPLETE"
+	StatusPartial      WhatIfStatus = "PARTIAL"
+	StatusNotEvaluable WhatIfStatus = "NOT_EVALUABLE"
 )
 
 // WhatIfScope identifies the portion of the SQL statement covered by a
@@ -641,18 +646,75 @@ type OptimizeResult struct {
 	WhatIf *WhatIfEvaluation `json:"what_if,omitempty"`
 	// TablesAnalyzed lists distinct physical relations visited during analysis.
 	TablesAnalyzed []RelationRef `json:"tables_analyzed"`
+	// TableStructures contains server-returned definitions for the physical
+	// relations analyzed by this request.
+	TableStructures []TableStructure `json:"table_structures,omitempty"`
 }
 
-// Sort 按严重程度降序排序 Issues，并按优先级降序排序每个 Issue 下的 Suggestions
+// Sort orders issues and suggestions by stable semantic keys. Severity and
+// priority remain the primary keys; ties must not inherit map iteration order.
 func (r *OptimizeResult) Sort() {
-	sort.Slice(r.Issues, func(i, j int) bool {
-		return r.Issues[i].Severity > r.Issues[j].Severity
+	sort.SliceStable(r.Issues, func(i, j int) bool {
+		left, right := r.Issues[i], r.Issues[j]
+		if left == nil || right == nil {
+			return left != nil
+		}
+		if left.Severity != right.Severity {
+			return left.Severity > right.Severity
+		}
+		return issueSortKey(left) < issueSortKey(right)
 	})
 	for _, issue := range r.Issues {
-		sort.Slice(issue.Suggestions, func(i, j int) bool {
-			return issue.Suggestions[i].Priority > issue.Suggestions[j].Priority
+		if issue == nil {
+			continue
+		}
+		sort.SliceStable(issue.Suggestions, func(i, j int) bool {
+			left, right := issue.Suggestions[i], issue.Suggestions[j]
+			if left == nil || right == nil {
+				return left != nil
+			}
+			if left.Priority != right.Priority {
+				return left.Priority > right.Priority
+			}
+			return suggestionSortKey(left) < suggestionSortKey(right)
 		})
 	}
+}
+
+func issueSortKey(issue *Issue) string {
+	if issue == nil {
+		return ""
+	}
+	return strings.Join([]string{
+		string(issue.Source),
+		issue.Rule,
+		string(issue.Category),
+		string(issue.Type),
+		issue.LocationSignature(),
+	}, "|")
+}
+
+func suggestionSortKey(suggestion *Suggestion) string {
+	if suggestion == nil {
+		return ""
+	}
+	semantic := *suggestion
+	semantic.ID = ""
+	semantic.IssueID = ""
+	if encoded, err := json.Marshal(&semantic); err == nil {
+		return string(encoded)
+	}
+	// MessageRef arguments should be JSON-compatible, but keep sorting total if
+	// a caller constructs a suggestion with an unsupported custom value.
+	return strings.Join([]string{
+		strings.ToLower(strings.TrimSpace(suggestion.Database)),
+		strings.ToLower(strings.TrimSpace(suggestion.Table)),
+		suggestion.ActionTypesKey(),
+		suggestion.Message,
+		suggestion.Basis,
+		suggestion.Reason,
+		suggestion.Risk,
+	}, "|")
 }
 
 // Merge 合并两个 OptimizeResult
@@ -666,12 +728,13 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	}
 
 	result := &OptimizeResult{
-		SQL:         a.SQL,
-		Language:    firstNonEmpty(a.Language, b.Language),
-		Database:    firstNonEmpty(a.Database, b.Database),
-		Status:      AnalysisStatusComplete,
-		Warnings:    append(append([]Diagnostic(nil), a.Warnings...), b.Warnings...),
-		Unsupported: append(append([]Diagnostic(nil), a.Unsupported...), b.Unsupported...),
+		SQL:             a.SQL,
+		Language:        firstNonEmpty(a.Language, b.Language),
+		Database:        firstNonEmpty(a.Database, b.Database),
+		Status:          AnalysisStatusComplete,
+		Warnings:        append(append([]Diagnostic(nil), a.Warnings...), b.Warnings...),
+		Unsupported:     append(append([]Diagnostic(nil), a.Unsupported...), b.Unsupported...),
+		TableStructures: mergeTableStructures(a.TableStructures, b.TableStructures),
 	}
 	if a.Status == AnalysisStatusPartial || b.Status == AnalysisStatusPartial {
 		result.Status = AnalysisStatusPartial
@@ -736,6 +799,28 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	})
 
 	result.Sort()
+	return result
+}
+
+func mergeTableStructures(left, right []TableStructure) []TableStructure {
+	byRelation := make(map[string]TableStructure, len(left)+len(right))
+	for _, structure := range append(append([]TableStructure(nil), left...), right...) {
+		key := strings.ToLower(structure.Database) + "|" + strings.ToLower(structure.Table)
+		existing, ok := byRelation[key]
+		if !ok || (existing.Status != "AVAILABLE" && structure.Status == "AVAILABLE") {
+			byRelation[key] = structure
+		}
+	}
+	result := make([]TableStructure, 0, len(byRelation))
+	for _, structure := range byRelation {
+		result = append(result, structure)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Database != result[j].Database {
+			return result[i].Database < result[j].Database
+		}
+		return result[i].Table < result[j].Table
+	})
 	return result
 }
 
@@ -922,12 +1007,28 @@ func (policy RulePolicy) Resolve() (RulePolicy, error) {
 type OptimizationConfig struct {
 	MaxIndexColumns             int     // 建议索引最大列数，默认 5
 	MinImprovementPercent       float64 // 最小提升百分比，默认 5.26
-	MinColumnSelectivity        float64 // 列选择性最低阈值，默认 0.05 (5%)
+	MinColumnSelectivity        float64 // Deprecated: parsed for compatibility; no longer gates candidate admission.
 	MaxNewIndexesPerTable       int     // 每表最多推荐新索引数，默认 3
 	MaxGlobalCandidates         int     // 全局成本穷举的候选索引上限，默认 8
 	MaxGlobalDesigns            int     // 全局成本穷举的 Physical Design 上限，默认 4096
 	EnableOptimizationTrace     bool    // 输出候选设计、拒绝方案、统计来源、基线校验和缓存 trace
 	MaxOptimizationTraceEntries int     // trace 中最多保留的候选设计数，默认 128
+}
+
+// AgentConfig is the optimizer policy shape consumed by the MySQL adapter.
+type AgentConfig struct {
+	DiagnosticPolicy   analysis.DiagnosticPolicy
+	RulePolicy         RulePolicy
+	OptimizationConfig OptimizationConfig
+}
+
+// DefaultAgentConfig returns a fresh optimizer policy snapshot.
+func DefaultAgentConfig() *AgentConfig {
+	return &AgentConfig{
+		DiagnosticPolicy:   analysis.DefaultDiagnosticPolicy(),
+		RulePolicy:         DefaultRulePolicy().Clone(),
+		OptimizationConfig: *DefaultOptimizationConfig(),
+	}
 }
 
 // DefaultOptimizationConfig 返回默认配置
@@ -969,8 +1070,8 @@ func (config OptimizationConfig) Resolve() (OptimizationConfig, error) {
 	if resolved.MinImprovementPercent == 0 {
 		resolved.MinImprovementPercent = defaults.MinImprovementPercent
 	}
-	// Zero selectivity is a real disabled threshold. Fill the default only when
-	// the rest of the configuration was also left unspecified.
+	// Preserve historical decoding/default resolution for the deprecated field.
+	// No resolved value of this field gates candidate admission.
 	if resolved.MinColumnSelectivity == 0 && optimizationConfigUnspecified(config) {
 		resolved.MinColumnSelectivity = defaults.MinColumnSelectivity
 	}

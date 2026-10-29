@@ -94,7 +94,7 @@ func catalogAssertIssue(t *testing.T, issues []*analysis.Issue, rule, table, col
 	if issue.Rule != rule || issue.Type != strings.TrimPrefix(rule, "PG.") || issue.Source != analysis.IssueSourceCombined || issue.Category != category || issue.Severity != analysis.SeverityWarning || issue.Schema != "public" || issue.Table != table || issue.Column != column || issue.Clause != clause {
 		t.Fatalf("semantic fields=%#v", issue)
 	}
-	if issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Location.Line != 1 || issue.Description == "" || strings.Contains(issue.Description, "{{") || len(issue.Suggestions) != 0 {
+	if issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Location.Line != 1 || issue.Description.Text == "" || strings.Contains(issue.Description.Text, "{{") || len(issue.Suggestions) != 0 {
 		t.Fatalf("location, localization, or diagnostic-only contract=%#v", issue)
 	}
 }
@@ -533,12 +533,12 @@ func TestCatalogRulesLocalizationAndRequirements(t *testing.T) {
 			tt.ctx.Catalog = catalog
 			tt.ctx.Language = ""
 			english := NewRegistry(tt.rule).Analyze(tt.ctx)
-			if len(english) != 1 || english[0].Description == "catalog-test-zh" {
+			if len(english) != 1 || english[0].Description.Text == "catalog-test-zh" {
 				t.Fatalf("default English=%#v", english)
 			}
 			tt.ctx.Language = "zh-CN"
 			chinese := NewRegistry(tt.rule).Analyze(tt.ctx)
-			if len(chinese) != 1 || chinese[0].Description != "catalog-test-zh" {
+			if len(chinese) != 1 || chinese[0].Description.Text != "catalog-test-zh" {
 				t.Fatalf("request language=%#v", chinese)
 			}
 			tt.ctx.Language = "en"

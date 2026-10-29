@@ -607,5 +607,434 @@ other = "候选索引组合代价评估失败"
 [OptMissingIndexBlockedReasonNoSuggestion]
 other = "通过校验后仍无法构建可执行的索引建议"
 
+[OptCandidateSuggestionIncomplete]
+other = "候选建议缺少目标表或可执行动作"
+
+[OptCandidateUnsupportedSuggestionAction]
+other = "候选建议不包含受支持的索引或索引提示变更"
+
+[OptCandidateDeduplicatedEquivalent]
+other = "全查询搜索中已提交等价的候选方案"
+
+[OptCandidateVirtualIndexBuildFailed]
+other = "构建候选表 {{.Table}} 的虚拟索引失败"
+
+[OptCandidateNoIndexable]
+other = "未发现可支持的索引或索引提示优化机会"
+
+[OptCandidateRuleNotEnabled]
+other = "本次分析未启用 table_index 规则"
+
+[OptCandidateExistingIndexCovers]
+other = "表 {{.Table}} 的现有索引已覆盖候选列 {{.Columns}}"
+
+[OptCandidateExistingIndexCostEffective]
+other = "表 {{.Table}} 的现有访问路径仍具有成本优势；候选索引列 {{.Columns}} 的模型快速代价变化为 {{.ImprovementPercent}}%，低于 {{.ThresholdPercent}}% 改善阈值"
+
+[OptCandidateRelationUnresolved]
+other = "无法唯一解析候选关联表 {{.Table}}"
+
+[OptCandidateMetadataUnavailable]
+other = "无法获取候选表 {{.Table}} 的元数据"
+
+[OptCandidateColumnsInvalid]
+other = "候选索引没有有效的索引键列"
+
+[OptCandidateHintMutationUnavailable]
+other = "无法获得结构化的索引提示变更信息"
+
+[OptWhatIfCardinalityHeuristic]
+other = "基数置信度基于表统计信息和启发式谓词估算"
+
+[OptWhatIfTableCardinalityHeuristic]
+other = "表 {{.Table}} 的基数使用启发式谓词估算"
+
+[OptWhatIfNonEqualityJoinSelectivity]
+other = "非等值 JOIN 谓词 {{.Predicate}} 使用启发式选择率"
+
+[OptWhatIfPredicateDNFLimit]
+other = "谓词析取范式超出枚举上限，已保守跳过谓词级索引路径"
+
+[OptWhatIfRecursiveCTENoBound]
+other = "递归 CTE 无法静态证明终止边界，代价已按 cte_max_recursion_depth={{.Depth}} 封顶"
+
+[OptWhatIfRecursiveCTECapped]
+other = "估算递归深度超过 cte_max_recursion_depth={{.Depth}}，已按上限截断"
+
+[OptWhatIfRecursiveCTERowCap]
+other = "递归 CTE 基数达到 {{.Rows}} 行的安全上限"
+
+[OptWhatIfRecursiveMemberHeuristic]
+other = "递归成员基数使用启发式增长估算"
+
+[OptWhatIfRecursiveNonEqualityJoin]
+other = "递归非等值 JOIN 谓词 {{.Predicate}} 使用启发式选择率"
+
+[OptWhatIfPartitionPruningHeuristic]
+other = "分区裁剪使用 information_schema 边界和基数估算"
+
+[OptWhatIfPartitionCardinalityEstimate]
+other = "分区基数来自 information_schema 估算"
+
+[OptWhatIfPartitionNativeSet]
+other = "分区裁剪复用了原生 EXPLAIN 给出的精确分区集合"
+
+[OptWhatIfCartesianJoinHeuristic]
+other = "笛卡尔 JOIN 基数使用启发式估算"
+
+[OptWhatIfNotInNullDiscard]
+other = "估算 NOT IN 子查询输出包含 NULL；模型预测 WHERE 会丢弃全部 UNKNOWN 结果"
+
+[OptWhatIfNotInNullable]
+other = "NOT IN 子查询输出可为空；结果基数取决于过滤后的子查询是否包含 NULL"
+
+[OptWhatIfDMLWriteHeuristic]
+other = "DML 写入代价使用页、索引高度、锁和日志的启发式估算"
+
+[OptWhatIfMultiTableDMLRows]
+other = "多表 DML 的影响行数按连接输出范围内的不同目标行估算"
+
+[OptWhatIfColumnStatsUnavailable]
+other = "无法获得 {{.Table}}.{{.Column}} 的统计信息"
+
+[OptWhatIfColumnNDVFallback]
+other = "{{.Table}}.{{.Column}} 的 NDV 使用 sqrt(rows) 回退估算"
+
+[OptWhatIfJoinNoParameterizedPath]
+other = "JOIN 内表 {{.Table}} 没有可用的参数化索引路径"
+
+[OptWhatIfJoinNoEqualityLookup]
+other = "JOIN 内表 {{.Table}} 没有可用于参数化查找的等值谓词"
+
+[OptWhatIfBaselineWorseRetained]
+other = "候选搜索得到的计划劣于基线，已保留基线计划"
+
+[OptWhatIfEnumerationStopped]
+other = "候选枚举在 {{.Limit}} 个物理方案处停止"
+
+[OptWhatIfGreedySearch]
+other = "候选数量超过穷举上限，已改用边际收益贪心搜索"
+
+[OptWhatIfCandidateRelationSkipped]
+other = "已跳过候选 {{.Candidate}}：关系 {{.Database}}.{{.Table}} 无法唯一解析"
+
+[OptWhatIfCandidateMetadataSkipped]
+other = "已跳过候选 {{.Candidate}}：无法获得表 {{.Table}} 的元数据"
+
+[OptWhatIfCandidateHintSkipped]
+other = "已跳过候选 {{.Candidate}}：无法获得结构化索引提示变更"
+
+[OptWhatIfCandidateSkipped]
+other = "已跳过候选 {{.Candidate}}：{{.Detail}}"
+
+[OptWhatIfNativeBaselineUnavailable]
+other = "无法获得原生 MySQL 基线，代价以内部模型单位报告"
+
+[OptWhatIfJoinBaselineStructureUnavailable]
+other = "无法获得用于校验 JOIN 基线的原生 EXPLAIN 结构，代价以内部模型单位报告"
+
+[OptWhatIfBaselineAccessMethodDiffers]
+other = "内部基线访问方式 {{.Internal}} 与 MySQL 的 {{.MySQL}} 不一致"
+
+[OptWhatIfBaselineIndexDiffers]
+other = "内部基线索引 {{.Internal}} 与 MySQL 的 {{.MySQL}} 不一致"
+
+[OptWhatIfBaselineRowsDiffer]
+other = "内部基线行数估算 {{.Internal}} 与 MySQL 的 {{.MySQL}} 差异较大"
+
+[OptWhatIfStructuredAccessesUnavailable]
+other = "无法获得结构化基线的表访问信息"
+
+[OptWhatIfBaselineAccessCountDiffers]
+other = "内部基线有 {{.Internal}} 个表访问，MySQL 有 {{.MySQL}} 个"
+
+[OptWhatIfBaselineJoinOrderDiffers]
+other = "基线 JOIN 顺序在第 {{.Position}} 个位置不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfBaselineTableAccessDiffers]
+other = "表 {{.Table}} 的基线访问方式不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfBaselineTableIndexDiffers]
+other = "表 {{.Table}} 的基线索引不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfBaselineTableRowsDiffer]
+other = "表 {{.Table}} 的基线行数估算不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfBaselineJoinAlgorithmsDiffer]
+other = "基线 JOIN 算法不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfExtendedAccessUnmatched]
+other = "扩展基线访问无法匹配：表={{.Table}}，访问方式={{.Method}}，索引={{.Indexes}}"
+
+[OptWhatIfExtendedRowsDiffer]
+other = "表 {{.Table}} 的扩展基线行数不一致：内部={{.Internal}}，MySQL={{.MySQL}}"
+
+[OptWhatIfBaselineOperatorMissing]
+other = "内部基线包含 {{.Operator}}，但原生 EXPLAIN 中没有"
+
+[OptWhatIfBaselineUpdateShape]
+other = "原生语句是 UPDATE，但内部基线根算子不一致"
+
+[OptWhatIfBaselineDeleteShape]
+other = "原生语句是 DELETE，但内部基线根算子不一致"
+
+[OptWhatIfBaselineInsertShape]
+other = "原生语句是 INSERT/REPLACE，但内部基线根算子不一致"
+
+[OptWhatIfUnsupportedInnerJoinEmpty]
+other = "INNER JOIN 图为空"
+
+[OptWhatIfUnsupportedEstimateTable]
+other = "无法估算表 {{.Table}}"
+
+[OptWhatIfUnsupportedInnerJoinPlan]
+other = "无法构建连通的 INNER JOIN 计划"
+
+[OptWhatIfUnsupportedCTEDefinition]
+other = "无法获得 CTE 定义"
+
+[OptWhatIfUnsupportedCTEOptimize]
+other = "无法优化 CTE {{.Name}} 的定义"
+
+[OptWhatIfUnsupportedRecursiveCTE]
+other = "无法获得递归 CTE 定义"
+
+[OptWhatIfUnsupportedRecursiveAnchor]
+other = "无法优化递归 CTE 的锚点成员 {{.Member}}"
+
+[OptWhatIfUnsupportedRecursiveMember]
+other = "无法优化递归 CTE 成员 {{.Member}}"
+
+[OptWhatIfUnsupportedDMLPlan]
+other = "DML 逻辑计划不完整"
+
+[OptWhatIfUnsupportedDMLRead]
+other = "无法获得 DML 读取计划"
+
+[OptWhatIfUnsupportedDMLStats]
+other = "无法获得目标表 {{.Table}} 的统计信息"
+
+[OptWhatIfUnsupportedSetBranches]
+other = "集合运算分支不完整"
+
+[OptWhatIfUnsupportedSetBranch]
+other = "无法优化集合运算分支 {{.Branch}}"
+
+[OptWhatIfUnsupportedDerived]
+other = "无法获得派生关系"
+
+[OptWhatIfUnsupportedDerivedOptimize]
+other = "无法优化派生关系"
+
+[OptWhatIfUnsupportedTableStats]
+other = "无法获得表统计信息"
+
+[OptWhatIfUnsupportedAccessPath]
+other = "代价模型无法枚举访问路径"
+
+[OptWhatIfUnsupportedTablePlan]
+other = "代价模型无法构建完整的表计划"
+
+[OptWhatIfUnsupportedOuterJoin]
+other = "OUTER JOIN 结构不完整"
+
+[OptWhatIfUnsupportedOuterJoinTree]
+other = "无法为 OUTER JOIN 树生成计划"
+
+[OptWhatIfUnsupportedOuterJoinStats]
+other = "无法获得 OUTER JOIN 关系的统计信息"
+
+[OptWhatIfPartitionAbsent]
+other = "元数据中不存在分区 {{.Partition}}"
+
+[OptWhatIfPartitionMetadataRequired]
+other = "显式分区选择需要分区元数据"
+
+[OptWhatIfPartitionNoneSelected]
+other = "分区裁剪没有选中任何已知分区"
+
+[OptWhatIfPartitionRowsUnavailable]
+other = "无法获得分区行数估算"
+
+[OptWhatIfCartesianJoinUnsupported]
+other = "不支持没有 ON 谓词的笛卡尔 JOIN"
+
+[OptWhatIfDisconnectedJoinUnsupported]
+other = "不支持不连通的 JOIN 图和笛卡尔积"
+
+[OptWhatIfNoJoinPredicates]
+other = "INNER JOIN 图没有受支持的连接谓词"
+
+[OptWhatIfDerivedNotSupported]
+other = "派生表、集合运算和递归查询暂不支持"
+
+[OptWhatIfStatementUnsupported]
+other = "内部 what-if 模型不支持语句类型 {{.Type}}"
+
+[OptWhatIfConnectedStatementUnsupported]
+other = "语句类型 {{.Type}} 不支持连接态的全查询 what-if 分析"
+
+[OptWhatIfJoinRelationCount]
+other = "INNER JOIN 阶段支持 2 到 5 个物理表或 CTE，当前有 {{.Count}} 个"
+
+[OptWhatIfInnerHashWork]
+other = "内连接哈希估算假设哈希表可以放在内存中；哈希系数、冲突和落盘代价尚未按实际运行校准。"
+
+[OptWhatIfWholeQueryCoefficients]
+other = "整条查询的估算沿用现有算子系数；额外的物化、去重和聚合代价尚未换算为实际耗时。"
+
+[OptWhatIfMarginalSelectivity]
+other = "选择度使用现有的单列统计；均匀分布、谓词独立、范围和重叠等回退假设不能代表实际的联合分布。"
+
+[OptWhatIfDerivedMaterialization]
+other = "派生表物化假设结果可以放在内存中；落盘和行宽代价尚未校准。"
+
+[OptWhatIfHavingCardinality]
+other = "整条查询的估算尚未包含 HAVING 对行数的影响。"
+
+[OptWhatIfAggregateOrderAlias]
+other = "聚合查询的 ORDER BY 需要引用 SELECT 中的输出别名，当前模型尚未支持其他写法。"
+
+[OptWhatIfAggregateProjection]
+other = "整条查询的估算目前只支持直接投影聚合结果。"
+
+[OptWhatIfDistinctAggregate]
+other = "整条查询的估算尚未包含 DISTINCT 聚合的额外状态。"
+
+[OptWhatIfAggregateFunction]
+other = "整条查询的估算尚未覆盖这种聚合函数。"
+
+[OptWhatIfRepeatedDerivedJoin]
+other = "整条查询的估算尚未包含派生表在 JOIN 中被重复物化的代价。"
+
+[OptWhatIfDiagnosticLiteral]
+other = "{{.Detail}}"
+
+[OptCandidatePrimaryKeyServes]
+other = "表 {{.Table}} 的主键已经覆盖可索引谓词"
+
+[OptCandidateScanBelowThreshold]
+other = "预估扫描 {{.Rows}} 行，低于索引推荐阈值 {{.Threshold}} 行"
+
 [OptJoinCrossSchemaDetail]
 other = "跨库 JOIN 会增加系统耦合和运维风险，建议改为同库查询，或先同步数据后再关联"
+
+["report.mysql.candidate_not_evaluable"]
+other = "当前无法评估此索引候选，请查看已记录的评估限制。"
+
+["report.notice.LEGACY_ACTION_QUALIFICATION_NOT_RECORDED"]
+other = "旧版分析器尚未记录可执行操作的精确验证依据，请在实施变更前审核索引设计。"
+
+["report.notice.SCENARIO_ACTIONS_NOT_RECORDED"]
+other = "旧版报告未记录本次评估所使用的精确操作集合，无法将整条查询的收益归因于单项建议。"
+
+["report.notice.INDEX_PROPERTIES_NOT_RECORDED"]
+other = "索引方法、方向、前缀及可见性等属性尚未完整记录，请查看声明的采集范围。"
+
+["report.notice.METADATA_NULLABILITY_NOT_RECORDED"]
+other = "部分统计信息无法区分缺失值与真实零值，因此显示为未知，而不是零。"
+
+["report.notice.INVALID_MODEL_COMPARISON"]
+other = "模型估算包含无效数值或逻辑输出行数不一致，因此不发布量化比较。"
+
+["report.notice.NATIVE_BASELINE_DIVERGENCE"]
+other = "内部基线与数据库原生计划存在差异；此处比较的是两个内部模型计划，并非相对于原生计划实测的收益。"
+
+["report.notice.MODEL_ROWS_SCOPE"]
+other = "访问行数表示单次扫描；整条查询的扫描行数包含 JOIN 中的重复访问。模型成本降低不一定意味着扫描更少或执行更快。"
+
+["report.notice.INDEX_DDL_CAPABILITY_NOT_VALIDATED"]
+other = "已记录参与评估的索引设计，但尚未验证 DDL 能力及当前结构冲突，执行入口保持关闭。"
+
+["report.mysql.evaluation_title"]
+other = "整条查询的内部模型比较"
+
+["report.mysql.candidate_reason"]
+other = "修改索引前，请检查已记录的候选决策原因。"
+
+["report.mysql.model_comparison"]
+other = "在同一内部模型中比较，并非实际运行时间预测。"
+
+["report.notice.EXECUTION_NOT_OBSERVED"]
+other = "本次分析未完整记录各项检查的执行情况。"
+
+["report.proposal.combined_title"]
+other = "联合优化方案（需要将这些操作作为整体评估）"
+
+["report.proposal.model_reduction"]
+other = "模型估算该方案可使查询成本降低约 {{formatPercent .Percent}}%{{if .Multiple}}，约改善 {{formatMultiple .Multiple}} 倍{{end}}。这不是实际耗时预测，请在测试环境验证性能。"
+
+["report.proposal.nonunique_check"]
+other = "方案仅新增非唯一索引，不修改 SQL；已通过结构性语义检查，实施前仍需确认当前表结构。"
+
+["report.proposal.recorded_decision"]
+other = "方案符合本次分析的适用条件和推荐标准，实际效果仍需验证。"
+
+["report.notice.NOT_RUNTIME_PREDICTION"]
+other = "这些结果是模型估算，请在测试环境确认数据库实际选择的执行计划与查询耗时。"
+
+["report.proposal.recheck_schema"]
+other = "实施前请重新检查当前表结构、等价索引、数据库版本支持及适合的变更窗口。"
+
+["report.proposal.index_statement"]
+other = "在表 {{.Table}} 上创建索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}）：\n{{.SQL}}"
+
+["report.notice.ACCESS_OCCURRENCE_UNRESOLVED"]
+other = "部分模型访问缺少唯一的表引用记录，因此保留为未解析，不猜测其归属。"
+
+["report.conclusion"]
+other = "分析已在声明的覆盖范围内完成；估算结果并非实际运行性能预测。"
+
+["report.proposal.summary_unavailable"]
+other = "请审阅已记录的优化机会；其收益和实施安全性仍需进一步验证。"
+
+["report.proposal.benefit_unavailable"]
+other = "目前无法量化该方案的收益，仍需进一步评估实际效果。"
+
+["report.proposal.semantics_unvalidated"]
+other = "尚未验证该方案是否保持原 SQL 的结果和行为不变。"
+
+["report.proposal.model_unvalidated"]
+other = "尚无覆盖该方案全部操作的有效比较，因此暂时无法评估整体收益。"
+
+["report.proposal.index_unvalidated"]
+other = "尚未创建或验证实际索引。"
+
+["report.proposal.runtime_unvalidated"]
+other = "尚未验证实际运行性能。"
+
+["report.proposal.advisory_decision"]
+other = "检查发现了潜在优化机会，但其收益尚未依据推荐标准得到确认，仍需进一步验证。"
+
+["report.proposal.rewrite_check"]
+other = "该改写已通过适用性检查，但尚未通过执行对比验证其结果与原 SQL 一致。"
+
+["report.proposal.storage"]
+other = "需要额外的索引存储空间，尚未估算其大小。"
+
+["report.proposal.writes"]
+other = "相关写入需要维护新增索引，尚未量化其影响。"
+
+["report.proposal.ddl"]
+other = "尚未评估索引创建耗时、资源消耗和锁影响。"
+
+["report.proposal.workload"]
+other = "尚未评估对其他查询和整体工作负载的影响。"
+
+["report.proposal.verify_review"]
+other = "请审查当前表结构、工作负载、资源需求和实施窗口。"
+
+["report.proposal.verify_plan"]
+other = "获得授权后，在隔离测试环境中使用 EXPLAIN 比较优化前后的计划。此步骤不要使用 EXPLAIN ANALYZE，因为它会实际执行语句。"
+
+["report.proposal.verify_runtime"]
+other = "获得授权后，在测试环境中使用有代表性的业务参数，验证结果一致性、查询性能及对写入的影响。"
+
+["report.proposal.verify_after"]
+other = "经批准部署后，请检查执行计划、实际耗时、写入性能和对其他查询的影响，再决定保留或回滚变更。"
+
+["report.proposal.quantified"]
+other = "该方案已有成本比较结果，请审阅优化前后的估算变化；实际性能尚未验证。"
+
+["report.proposal.policy_passed"]
+other = "估算模型成本降低约 {{formatPercent .Percent}}%{{if .Multiple}}（约改善 {{formatMultiple .Multiple}} 倍）{{end}}，达到配置的推荐阈值（{{.Threshold}}%）。实际性能仍需验证。"

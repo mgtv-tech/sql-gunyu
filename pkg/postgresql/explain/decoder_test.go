@@ -22,7 +22,7 @@ func TestDecodePostgreSQL16FixtureAndPublicSummary(t *testing.T) {
 	}
 
 	summary := Summarize(plan)
-	if summary.Engine != analysis.EnginePostgreSQL || summary.TotalCost != 48.2 || summary.RootNodeType != "Hash Join" || summary.EstimatedRows != 10 {
+	if summary.Engine != analysis.EnginePostgreSQL || summary.TotalCost == nil || *summary.TotalCost != 48.2 || summary.RootNodeType != "Hash Join" || summary.EstimatedRows != 10 {
 		t.Fatalf("summary=%#v", summary)
 	}
 	wantRelations := []analysis.NativeRelationAccess{

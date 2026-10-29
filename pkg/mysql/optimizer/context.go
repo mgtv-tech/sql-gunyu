@@ -33,6 +33,12 @@ type AnalyzeContext struct {
 	Status       AnalysisStatus          // 分析完整性
 	Warnings     []Diagnostic            // 非致命诊断
 	Unsupported  []Diagnostic            // 不可评估能力
+	// CandidateReasons records terminal candidate-generation decisions so a
+	// no-candidate result can explain where opportunities were filtered.
+	CandidateReasons []CandidateReason
+	// CandidateFunnel records rule-layer candidate counts before the global
+	// what-if collector sees executable suggestions.
+	CandidateFunnel CandidateCounts
 
 	// 配置
 	RulePolicy         *RulePolicy
@@ -50,6 +56,10 @@ type AnalyzeContext struct {
 	fetchTableOnce sync.Once
 	fetchTableErr  error
 	fetchTableFn   func() (map[relation.Key]*db.TableInfo, error)
+
+	// Candidate evidence uses this base-only loader when dynamic rules did not
+	// request statistics or samples.
+	fetchBaseTableInfoFn func(schemaName, tableName string) (*db.TableInfo, error)
 }
 
 func (ctx *AnalyzeContext) rulePolicy() *RulePolicy {
@@ -121,6 +131,17 @@ func (ctx *AnalyzeContext) PeekExplainJSON() *explain.ExplainResult {
 // PeekTableInfos 返回可能已加载的物理表统计信息，但不主动触发获取
 func (ctx *AnalyzeContext) PeekTableInfos() map[relation.Key]*db.TableInfo {
 	return ctx.TableInfos
+}
+
+func (ctx *AnalyzeContext) loadBaseTableInfo(database, table string) *db.TableInfo {
+	if ctx == nil || ctx.fetchBaseTableInfoFn == nil {
+		return nil
+	}
+	info, err := ctx.fetchBaseTableInfoFn(database, table)
+	if err != nil {
+		return nil
+	}
+	return info
 }
 
 // HasExplain 是否有 EXPLAIN 数据

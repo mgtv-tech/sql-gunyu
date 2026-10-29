@@ -26,15 +26,167 @@
     "candidate": {
       "total_cost": 0
     },
+    "candidate_outcome": {
+      "candidates": [
+        {
+          "candidate_id": "SUG_USER",
+          "columns": [
+            "user_id"
+          ],
+          "database": "test",
+          "decision_code": "NOT_EVALUABLE_UNSUPPORTED_SQL",
+          "disposition": "UNSUPPORTED",
+          "evaluated": false,
+          "evidence": {
+            "columns": [
+              {
+                "cardinality": 10000,
+                "column": "user_id",
+                "selectivity": 0.1
+              }
+            ],
+            "table_rows": 100000
+          },
+          "independent_evaluation": {
+            "actions": [],
+            "model": {
+              "name": "",
+              "unit": ""
+            },
+            "status": "NOT_EVALUATED",
+            "used_candidate_ids": []
+          },
+          "index": {
+            "columns": [
+              "user_id"
+            ],
+            "database": "test",
+            "name": "idx_orders_user_id",
+            "suggestion_id": "SUG_USER",
+            "table": "orders"
+          },
+          "issue_id": "IDX_USER",
+          "kind": "INDEX",
+          "reason": "The candidate design could not be reliably evaluated. Recorded model limitation: cartesian JOIN without an ON predicate is not supported. This does not establish that the index has no benefit.",
+          "reason_ref": {
+            "args": {
+              "Reason": "cartesian JOIN without an ON predicate is not supported"
+            },
+            "default": "The candidate design could not be reliably evaluated. Recorded model limitation: {{.Reason}}. This does not establish that the index has no benefit.",
+            "id": "OptWhatIfCandidateEvaluationUnsupportedReason"
+          },
+          "recommended": false,
+          "selected": false,
+          "stage_reached": "COLLECTION",
+          "submitted": true,
+          "suggestion_id": "SUG_USER",
+          "table": "orders",
+          "used": false,
+          "valid": false
+        }
+      ],
+      "counts": {
+        "candidates_evaluated": 0,
+        "candidates_generated": 1,
+        "candidates_recommended": 0,
+        "candidates_selected": 0,
+        "candidates_submitted": 1,
+        "candidates_used": 0,
+        "opportunities_found": 1,
+        "relations_examined": 2
+      },
+      "decision": "NOT_EVALUABLE",
+      "primary_disposition": "UNSUPPORTED",
+      "reasons": [
+        {
+          "code": "UNSUPPORTED_SQL",
+          "disposition": "UNSUPPORTED",
+          "message": "cartesian JOIN without an ON predicate is not supported",
+          "message_ref": {
+            "default": "cartesian JOIN without an ON predicate is not supported",
+            "id": "OptWhatIfCartesianJoinUnsupported"
+          },
+          "next_action_code": "REVIEW_UNSUPPORTED_SQL_FEATURE",
+          "stage": "DISCOVERY"
+        }
+      ],
+      "recommendation_threshold_percent": 5.26,
+      "relations": [
+        {
+          "database": "test",
+          "statistics": {
+            "confidence": 0.65,
+            "rows_per_page": 100,
+            "source": "TABLE_STATISTICS",
+            "status": "AVAILABLE",
+            "table_rows": 100000,
+            "total_pages": 1000,
+            "version": "1b478968e4ddf400"
+          },
+          "table": "orders",
+          "table_structure": {
+            "database": "test",
+            "diagnostic": {
+              "code": "TABLE_DEFINITION_UNAVAILABLE",
+              "database": "test",
+              "message": "SHOW CREATE TABLE definition was not collected",
+              "table": "orders"
+            },
+            "status": "UNAVAILABLE",
+            "table": "orders"
+          }
+        },
+        {
+          "database": "test",
+          "statistics": {
+            "confidence": 0.65,
+            "rows_per_page": 100,
+            "source": "TABLE_STATISTICS",
+            "status": "AVAILABLE",
+            "table_rows": 1000,
+            "total_pages": 10,
+            "version": "278aed21840415da"
+          },
+          "table": "users",
+          "table_structure": {
+            "database": "test",
+            "diagnostic": {
+              "code": "TABLE_DEFINITION_UNAVAILABLE",
+              "database": "test",
+              "message": "SHOW CREATE TABLE definition was not collected",
+              "table": "users"
+            },
+            "status": "UNAVAILABLE",
+            "table": "users"
+          }
+        }
+      ],
+      "search": {
+        "candidate_limit": 8,
+        "design_limit": 4096,
+        "designs_attempted": 0,
+        "designs_evaluated": 0,
+        "strategy": "NOT_STARTED",
+        "truncated": false
+      },
+      "summary_code": "CANDIDATE_NOT_SUPPORTED"
+    },
     "change": {},
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
-      "unit": "INTERNAL_COST_UNIT"
+      "unit": "INTERNAL_COST_UNIT",
+      "version": "whole-query-work-v3"
     },
     "scope": "WHOLE_QUERY",
     "status": "NOT_EVALUABLE_UNSUPPORTED_SQL",
     "unsupported": [
       "cartesian JOIN without an ON predicate is not supported"
+    ],
+    "unsupported_refs": [
+      {
+        "default": "cartesian JOIN without an ON predicate is not supported",
+        "id": "OptWhatIfCartesianJoinUnsupported"
+      }
     ]
   }
 }

@@ -34,6 +34,8 @@ type analyzeOptions struct {
 	defaultDatabase  string
 	canonicalizer    relation.Canonicalizer
 	canonicalizerSet bool
+	reportContext    analysis.AnalysisContext
+	reportOptions    analysis.RequestOptions
 }
 
 func WithAnalyzeRuleSet(rs *RuleSet) AnalyzeOption { return func(o *analyzeOptions) { o.ruleSet = rs } }
@@ -95,9 +97,46 @@ func WithAnalyzeCatalog(catalog *sqli18n.Catalog) AnalyzeOption {
 	}
 }
 
+// WithAnalyzeReport supplies request report options without changing rule or
+// model execution.
+func WithAnalyzeReport(context analysis.AnalysisContext, options analysis.RequestOptions) AnalyzeOption {
+	context.Capabilities = append([]analysis.CapabilityStatus(nil), context.Capabilities...)
+	return func(opts *analyzeOptions) {
+		opts.reportContext = context
+		opts.reportOptions = options
+	}
+}
+
 // AnalyzeStatic performs SQL-text analysis without a database connection. Only
-// rules whose declared dependency is AST-only are executed.
+// rules whose declared dependency is AST-only are executed. Its OptimizeResult
+// remains the compatibility surface for existing optimizer consumers.
 func (o *Optimizer) AnalyzeStatic(sql string, lang string, opts ...AnalyzeOption) (*OptimizeResult, error) {
+	analyzeOpts := &analyzeOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(analyzeOpts)
+		}
+	}
+	catalog := analyzeOpts.catalog
+	if catalog == nil {
+		catalog = sqli18n.NewCatalog()
+	}
+	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog)
+}
+
+// AnalyzeStaticFacts runs AST-only analysis with already-resolved options for
+// report assembly inside this package.
+func (o *Optimizer) AnalyzeStaticFacts(sql string, lang string, analyzeOpts *analyzeOptions, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
+	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog)
+}
+
+func (o *Optimizer) analyzeStaticFacts(sql string, lang string, analyzeOpts *analyzeOptions, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
+	if analyzeOpts == nil {
+		analyzeOpts = &analyzeOptions{}
+	}
+	if catalog == nil {
+		catalog = sqli18n.NewCatalog()
+	}
 	// 1. 解析 SQL， @TODO 根据库、表charset和collation来解析
 	tidbStmt, err := parser.ParseOneStmt(sql)
 	if err != nil {
@@ -105,13 +144,9 @@ func (o *Optimizer) AnalyzeStatic(sql string, lang string, opts ...AnalyzeOption
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
 
-	analyzeOpts := &analyzeOptions{}
-	for _, opt := range opts {
-		opt(analyzeOpts)
-	}
-	catalog := analyzeOpts.catalog
-	if catalog == nil {
-		catalog = sqli18n.NewCatalog()
+	// The caller's report context, when supplied by the Agent, owns the mode.
+	if analyzeOpts.reportContext.Mode == "" {
+		analyzeOpts.reportContext.Mode = "STATIC"
 	}
 
 	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, analyzeOpts)
@@ -271,7 +306,14 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 		return nil, fmt.Errorf("analyze prepared SQL: statement is nil")
 	}
 	if !supportsExplainAnalysis(stmt) {
-		return o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a)
+		result, err := o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a)
+		if err != nil || result == nil {
+			return result, err
+		}
+		unsupported := []string{fmt.Sprintf("statement type %T does not support connected whole-query what-if analysis", stmt)}
+		evaluation := notEvaluableWhatIfEvaluation(nil, StatusNotEvaluableUnsupported, nil, unsupported)
+		result.WhatIf = finalizeCandidateOutcome(nil, result.Issues, evaluation, candidateOutcomeState{})
+		return result, nil
 	}
 
 	requestDefault := ""
@@ -336,6 +378,7 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	// 7. 在同一内部模型口径下评估整查询的基线与候选方案。
 	result.WhatIf = computeWhatIfEvaluation(ctx, issues)
 	retainWhatIfSelectedIndexSuggestions(result.Issues, result.WhatIf)
+	result.TableStructures = buildTableStructures(ctx)
 
 	if ctx.fetchExplainErr != nil {
 		return nil, ctx.fetchExplainErr
@@ -398,18 +441,19 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 	// 4. 准备上下文，按需收集统计信息和 EXPLAIN
 	allPhyTables := vtable.AllPhysicalTables()
 	ctx := &AnalyzeContext{
-		SQL:                sql,
-		Stmt:               stmt,
-		Language:           dbCtx.GetLanguage(),
-		Schema:             schema,
-		Catalog:            dbCtx.GetLocaleCatalog(),
-		VTable:             vtable,
-		AllPhyTables:       allPhyTables,
-		DBCtx:              dbCtx,
-		Status:             AnalysisStatusComplete,
-		RulePolicy:         o.rulePolicy,
-		OptimizationConfig: o.optimizationConfig,
-		DiagnosticPolicy:   o.diagnosticPolicy.Clone(),
+		SQL:                  sql,
+		Stmt:                 stmt,
+		Language:             dbCtx.GetLanguage(),
+		Schema:               schema,
+		Catalog:              dbCtx.GetLocaleCatalog(),
+		VTable:               vtable,
+		AllPhyTables:         allPhyTables,
+		DBCtx:                dbCtx,
+		Status:               AnalysisStatusComplete,
+		RulePolicy:           o.rulePolicy,
+		OptimizationConfig:   o.optimizationConfig,
+		DiagnosticPolicy:     o.diagnosticPolicy.Clone(),
+		fetchBaseTableInfoFn: dbCtx.GetTableInfoBase,
 	}
 
 	ctx.fetchTableFn = func() (map[relation.Key]*db.TableInfo, error) {
@@ -430,21 +474,19 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 			if tableName == "" {
 				tableName = key.Table
 			}
-			info, sampleErr := dbCtx.GetTableInfoWithSamples(database, tableName)
-			if sampleErr != nil {
-				info, _ = dbCtx.GetTableInfo(database, tableName)
+			info, collectionStatus := collectAnalysisTableInfo(dbCtx, database, tableName)
+			if collectionStatus != tableInfoCollectionComplete {
+				message := "full relation statistics or samples are unavailable"
+				if collectionStatus == tableInfoCollectionUnavailable {
+					message = "relation metadata is unavailable"
+				}
 				metadataWarnings = append(metadataWarnings, Diagnostic{
-					Code: "METADATA_UNAVAILABLE", Message: "full relation statistics or samples are unavailable",
+					Code: "METADATA_UNAVAILABLE", Message: message,
 					Database: database, Table: tableName,
 				})
 			}
 			if info != nil {
 				tableInfos[key] = info
-			} else if sampleErr == nil {
-				metadataWarnings = append(metadataWarnings, Diagnostic{
-					Code: "METADATA_UNAVAILABLE", Message: "relation metadata is unavailable",
-					Database: database, Table: tableName,
-				})
 			}
 		}
 
@@ -484,6 +526,38 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 	}
 
 	return ctx, nil
+}
+
+type tableInfoCollectionStatus uint8
+
+const (
+	tableInfoCollectionComplete tableInfoCollectionStatus = iota
+	tableInfoCollectionPartial
+	tableInfoCollectionUnavailable
+)
+
+type analysisTableInfoSource interface {
+	GetTableInfoWithSamples(schemaName, tableName string) (*db.TableInfo, error)
+	GetTableInfo(schemaName, tableName string) (*db.TableInfo, error)
+	GetTableInfoBase(schemaName, tableName string) (*db.TableInfo, error)
+}
+
+// collectAnalysisTableInfo preserves schema evidence when expensive statistics
+// or row sampling cannot be collected.
+func collectAnalysisTableInfo(source analysisTableInfoSource, database, table string) (*db.TableInfo, tableInfoCollectionStatus) {
+	if source == nil {
+		return nil, tableInfoCollectionUnavailable
+	}
+	if info, err := source.GetTableInfoWithSamples(database, table); err == nil && info != nil {
+		return info, tableInfoCollectionComplete
+	}
+	if info, err := source.GetTableInfo(database, table); err == nil && info != nil {
+		return info, tableInfoCollectionPartial
+	}
+	if info, err := source.GetTableInfoBase(database, table); err == nil && info != nil {
+		return info, tableInfoCollectionPartial
+	}
+	return nil, tableInfoCollectionUnavailable
 }
 
 func supportsExplainAnalysis(stmt parser.StmtNode) bool {
@@ -583,6 +657,65 @@ func extractRelationRefs(ctx *AnalyzeContext) []RelationRef {
 	return relations
 }
 
+func buildTableStructures(ctx *AnalyzeContext) []TableStructure {
+	if ctx == nil {
+		return nil
+	}
+	infos := ctx.PeekTableInfos()
+	if len(infos) == 0 {
+		return nil
+	}
+	structures := make([]TableStructure, 0, len(infos))
+	for key, info := range infos {
+		if info == nil {
+			continue
+		}
+		structures = append(structures, buildTableStructure(key, info))
+	}
+	sort.Slice(structures, func(i, j int) bool {
+		if structures[i].Database != structures[j].Database {
+			return structures[i].Database < structures[j].Database
+		}
+		return structures[i].Table < structures[j].Table
+	})
+	return structures
+}
+
+func buildTableStructure(key relation.Key, info *db.TableInfo) TableStructure {
+	database, table := key.Database, key.Table
+	if info != nil && info.Meta != nil {
+		if info.Meta.Schema != "" {
+			database = info.Meta.Schema
+		}
+		if info.Meta.Name != "" {
+			table = info.Meta.Name
+		}
+	}
+	structure := TableStructure{Database: database, Table: table, Status: "UNAVAILABLE"}
+	if info == nil {
+		structure.Diagnostic = &Diagnostic{
+			Code: "TABLE_METADATA_UNAVAILABLE", Message: "table metadata is unavailable",
+			Database: database, Table: table,
+		}
+		return structure
+	}
+	snapshot := capturePublicTable(database, table, info)
+	structure.snapshot = &snapshot
+	structure.CreateTableSQL = info.CreateTableSQL
+	if structure.CreateTableSQL != "" {
+		structure.Status = "AVAILABLE"
+		return structure
+	}
+	message := info.CreateTableError
+	if message == "" {
+		message = "SHOW CREATE TABLE definition was not collected"
+	}
+	structure.Diagnostic = &Diagnostic{
+		Code: "TABLE_DEFINITION_UNAVAILABLE", Message: message, Database: database, Table: table,
+	}
+	return structure
+}
+
 func relationBindingDiagnostics(tables []*explain.VirtualTable) (AnalysisStatus, []Diagnostic, []Diagnostic) {
 	status := AnalysisStatusComplete
 	var unsupported []Diagnostic
@@ -640,6 +773,7 @@ func bindIssuesToVirtualTable(issues []*Issue, table *explain.VirtualTable) []*I
 			continue
 		}
 		issue.relationKey = key
+		issue.sourceTable = table
 		if issue.Database == "" {
 			issue.Database = database
 		}
@@ -661,6 +795,9 @@ func populateIssueRelations(ctx *AnalyzeContext, issues []*Issue) {
 		if issue == nil {
 			continue
 		}
+		// Preserve occurrence identity before diagnostic deduplication, but only
+		// after coordination has processed the original rule-level symptoms.
+		annotateJoinIssueIdentity(issue.sourceTable, []*Issue{issue})
 		key := relation.Key{}
 		if issue.Database != "" {
 			key, _ = ctx.relationKeyForName(issue.Database, firstNonEmpty(issue.TableAlias, issue.Table))

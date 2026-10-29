@@ -90,7 +90,7 @@ func TestCriticalDDLPositiveNegativeBoundaryAndStableFields(t *testing.T) {
 			if tc.ddlCatalog != nil && tc.rule != "PG.DROP_DATABASE" {
 				source = analysis.IssueSourceCombined
 			}
-			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != tc.clause || issue.Table != tc.table || issue.Column != tc.column || issue.Location == nil || issue.Description == "" || issue.Source != source {
+			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != tc.clause || issue.Table != tc.table || issue.Column != tc.column || issue.Location == nil || issue.Description.Text == "" || issue.Source != source {
 				t.Fatalf("stable fields=%#v want source=%s table=%s column=%s", issue, source, tc.table, tc.column)
 			}
 			for _, suggestion := range issue.Suggestions {
@@ -98,14 +98,14 @@ func TestCriticalDDLPositiveNegativeBoundaryAndStableFields(t *testing.T) {
 					t.Fatalf("critical DDL must not emit an executable action: %#v", suggestion)
 				}
 			}
-			if tc.rule == "PG.TRUNCATE_STATEMENT" && strings.Contains(strings.ToLower(issue.Description), "replace with delete") {
+			if tc.rule == "PG.TRUNCATE_STATEMENT" && strings.Contains(strings.ToLower(issue.Description.Text), "replace with delete") {
 				t.Fatalf("must not recommend DELETE replacement: %#v", issue)
 			}
-			if tc.rule == "PG.DROP_CONSTRAINT" && strings.Contains(strings.ToLower(issue.Description), "drop index") {
-				t.Fatalf("must not mislabel constraint drop as index drop: %q", issue.Description)
+			if tc.rule == "PG.DROP_CONSTRAINT" && strings.Contains(strings.ToLower(issue.Description.Text), "drop index") {
+				t.Fatalf("must not mislabel constraint drop as index drop: %q", issue.Description.Text)
 			}
-			if tc.rule == "PG.ALTER_COLUMN_TYPE" && tc.ddlCatalog == nil && (strings.Contains(strings.ToLower(issue.Description), "will rewrite") || strings.Contains(strings.ToLower(issue.Description), "binary compatible")) {
-				t.Fatalf("unknown type must degrade rewrite claims: %q", issue.Description)
+			if tc.rule == "PG.ALTER_COLUMN_TYPE" && tc.ddlCatalog == nil && (strings.Contains(strings.ToLower(issue.Description.Text), "will rewrite") || strings.Contains(strings.ToLower(issue.Description.Text), "binary compatible")) {
+				t.Fatalf("unknown type must degrade rewrite claims: %q", issue.Description.Text)
 			}
 			if tc.rule == "PG.DROP_DATABASE" && issue.Schema != "" {
 				t.Fatalf("DROP DATABASE must not invent a schema lookup: %#v", issue)
@@ -169,11 +169,11 @@ func TestCriticalDDLLanguageOverride(t *testing.T) {
 			if english == nil || chinese == nil || override == nil {
 				t.Fatalf("missing issue en=%#v zh-CN=%#v zh=%#v", english, chinese, override)
 			}
-			if english.Description == "" || english.Description == chinese.Description || override.Description != chinese.Description {
-				t.Fatalf("English=%q Chinese=%q override=%q", english.Description, chinese.Description, override.Description)
+			if english.Description.Text == "" || english.Description.Text == chinese.Description.Text || override.Description.Text != chinese.Description.Text {
+				t.Fatalf("English=%q Chinese=%q override=%q", english.Description.Text, chinese.Description.Text, override.Description.Text)
 			}
-			if tc.forbiddenZH != "" && strings.Contains(chinese.Description, tc.forbiddenZH) {
-				t.Fatalf("Chinese retained English catalog/coercion fragment %q: %q", tc.forbiddenZH, chinese.Description)
+			if tc.forbiddenZH != "" && strings.Contains(chinese.Description.Text, tc.forbiddenZH) {
+				t.Fatalf("Chinese retained English catalog/coercion fragment %q: %q", tc.forbiddenZH, chinese.Description.Text)
 			}
 		})
 	}
@@ -190,14 +190,14 @@ func TestCriticalDDLTruncateOnlyAndCascadeFragments(t *testing.T) {
 	}
 	english := findIssueByRule(AnalyzeCriticalDDL(only, nil, "en", catalog), "PG.TRUNCATE_STATEMENT")
 	chinese := findIssueByRule(AnalyzeCriticalDDL(only, nil, "zh-CN", catalog), "PG.TRUNCATE_STATEMENT")
-	if english == nil || chinese == nil || english.Description == chinese.Description {
-		t.Fatalf("ONLY truncate English=%q Chinese=%q", english.Description, chinese.Description)
+	if english == nil || chinese == nil || english.Description.Text == chinese.Description.Text {
+		t.Fatalf("ONLY truncate English=%q Chinese=%q", english.Description.Text, chinese.Description.Text)
 	}
-	if !strings.Contains(english.Description, "ONLY") || !strings.Contains(chinese.Description, "ONLY") {
-		t.Fatalf("inheritance/ONLY scope missing: English=%q Chinese=%q", english.Description, chinese.Description)
+	if !strings.Contains(english.Description.Text, "ONLY") || !strings.Contains(chinese.Description.Text, "ONLY") {
+		t.Fatalf("inheritance/ONLY scope missing: English=%q Chinese=%q", english.Description.Text, chinese.Description.Text)
 	}
-	if strings.Contains(english.Description, "explicitly uses CASCADE") || strings.Contains(chinese.Description, "显式使用了 CASCADE") {
-		t.Fatalf("ONLY without CASCADE leaked cascade fragment: English=%q Chinese=%q", english.Description, chinese.Description)
+	if strings.Contains(english.Description.Text, "explicitly uses CASCADE") || strings.Contains(chinese.Description.Text, "显式使用了 CASCADE") {
+		t.Fatalf("ONLY without CASCADE leaked cascade fragment: English=%q Chinese=%q", english.Description.Text, chinese.Description.Text)
 	}
 	for _, suggestion := range english.Suggestions {
 		if suggestion != nil && suggestion.Action != nil {
@@ -211,14 +211,14 @@ func TestCriticalDDLTruncateOnlyAndCascadeFragments(t *testing.T) {
 	}
 	enCascade := findIssueByRule(AnalyzeCriticalDDL(cascaded, nil, "en", catalog), "PG.TRUNCATE_STATEMENT")
 	zhCascade := findIssueByRule(AnalyzeCriticalDDL(cascaded, nil, "zh-CN", catalog), "PG.TRUNCATE_STATEMENT")
-	if enCascade == nil || zhCascade == nil || enCascade.Description == zhCascade.Description {
-		t.Fatalf("CASCADE truncate English=%q Chinese=%q", enCascade.Description, zhCascade.Description)
+	if enCascade == nil || zhCascade == nil || enCascade.Description.Text == zhCascade.Description.Text {
+		t.Fatalf("CASCADE truncate English=%q Chinese=%q", enCascade.Description.Text, zhCascade.Description.Text)
 	}
-	if !strings.Contains(enCascade.Description, "explicitly uses CASCADE") {
-		t.Fatalf("English cascade fragment missing: %q", enCascade.Description)
+	if !strings.Contains(enCascade.Description.Text, "explicitly uses CASCADE") {
+		t.Fatalf("English cascade fragment missing: %q", enCascade.Description.Text)
 	}
-	if strings.Contains(zhCascade.Description, "explicitly uses CASCADE") || !strings.Contains(zhCascade.Description, "CASCADE") {
-		t.Fatalf("Chinese cascade fragment mixed/missing: %q", zhCascade.Description)
+	if strings.Contains(zhCascade.Description.Text, "explicitly uses CASCADE") || !strings.Contains(zhCascade.Description.Text, "CASCADE") {
+		t.Fatalf("Chinese cascade fragment mixed/missing: %q", zhCascade.Description.Text)
 	}
 	for _, suggestion := range enCascade.Suggestions {
 		if suggestion != nil && suggestion.Action != nil {
@@ -261,8 +261,8 @@ func TestCriticalDDLDropNotNullOmitsColumnDependencies(t *testing.T) {
 	if issue == nil {
 		t.Fatal("expected DROP NOT NULL")
 	}
-	if strings.Contains(issue.Description, "view reports") || strings.Contains(issue.Description, "99") {
-		t.Fatalf("DROP NOT NULL must not display whole-column dependencies: %q", issue.Description)
+	if strings.Contains(issue.Description.Text, "view reports") || strings.Contains(issue.Description.Text, "99") {
+		t.Fatalf("DROP NOT NULL must not display whole-column dependencies: %q", issue.Description.Text)
 	}
 }
 
@@ -280,9 +280,9 @@ func TestCriticalDDLForeignKeyDoesNotClaimBackingIndex(t *testing.T) {
 	if fk == nil {
 		t.Fatal("expected FK drop")
 	}
-	lower := strings.ToLower(fk.Description)
-	if strings.Contains(lower, "backing index") || strings.Contains(fk.Description, "accounts_owner_id_idx") {
-		t.Fatalf("FK conindid must not be described as a constraint backing index: %q", fk.Description)
+	lower := strings.ToLower(fk.Description.Text)
+	if strings.Contains(lower, "backing index") || strings.Contains(fk.Description.Text, "accounts_owner_id_idx") {
+		t.Fatalf("FK conindid must not be described as a constraint backing index: %q", fk.Description.Text)
 	}
 
 	pkSQL, err := parser.ParseDDL(`ALTER TABLE accounts DROP CONSTRAINT accounts_pkey`)
@@ -290,7 +290,7 @@ func TestCriticalDDLForeignKeyDoesNotClaimBackingIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	pk := findIssueByRule(AnalyzeCriticalDDL(pkSQL, catalog, "en", nil), "PG.DROP_CONSTRAINT")
-	if pk == nil || !strings.Contains(pk.Description, "accounts_pkey") || !strings.Contains(pk.Description, "3") {
+	if pk == nil || !strings.Contains(pk.Description.Text, "accounts_pkey") || !strings.Contains(pk.Description.Text, "3") {
 		t.Fatalf("PK backing index must appear and affect dependency count: %#v", pk)
 	}
 }
@@ -304,8 +304,8 @@ func TestCriticalDDLQuotedSchemaTableDisplay(t *testing.T) {
 	if issue == nil {
 		t.Fatal("expected drop table")
 	}
-	if !strings.Contains(issue.Description, `"Odd.Name"`) || !strings.Contains(issue.Description, `"My Schema"`) {
-		t.Fatalf("quoted display missing: table=%q schema=%q desc=%q", issue.Table, issue.Schema, issue.Description)
+	if !strings.Contains(issue.Description.Text, `"Odd.Name"`) || !strings.Contains(issue.Description.Text, `"My Schema"`) {
+		t.Fatalf("quoted display missing: table=%q schema=%q desc=%q", issue.Table, issue.Schema, issue.Description.Text)
 	}
 }
 
@@ -346,7 +346,7 @@ func TestCriticalDDLRelationHitChildMissingIsCombined(t *testing.T) {
 	if issue == nil || issue.Source != analysis.IssueSourceCombined {
 		t.Fatalf("relation hit with missing column must stay COMBINED: %#v", issue)
 	}
-	if !strings.Contains(strings.ToLower(issue.Description), "not present") && !strings.Contains(strings.ToLower(issue.Description), "unavailable") {
-		t.Fatalf("missing-child description=%q", issue.Description)
+	if !strings.Contains(strings.ToLower(issue.Description.Text), "not present") && !strings.Contains(strings.ToLower(issue.Description.Text), "unavailable") {
+		t.Fatalf("missing-child description=%q", issue.Description.Text)
 	}
 }

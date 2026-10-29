@@ -143,7 +143,8 @@
 
 #### R2.1 用户数据 sampling
 
-- [ ] 决定是否保留 `WithSamples`；若保留，实现显式、受控、可重复采样；
+- [x] 删除没有生产读取路径的 `WithSamples`/`SamplesEnabled` 预留配置；
+- [ ] 若未来新增 sampling，设计显式、受控、可重复的新能力与 API；
 - [ ] 只在调用方显式启用且权限允许时读取用户数据；
 - [ ] 使用固定 seed 或稳定策略，输出不得依赖无序样本；
 - [ ] 设置严格的行数、页数、时间、并发和数据库请求预算；
@@ -152,10 +153,10 @@
 
 完成定义：
 
-- `WithSamples` 不再报告“reserved/degraded”；
+- 当前 `CapabilitySamples` 稳定报告 unavailable，不暗示可通过配置启用；
 - 默认路径仍不读取用户行；
 - benchmark、并发测试、race 和真实库安全审计通过；
-- 若产品没有明确需求，也可以删除公开预留 Option，但这属于公共 API 变更，必须单独评审兼容性。
+- 新增 sampling 必须经过独立公共 API、语义、安全和兼容性评审。
 
 #### R2.2 参数化 SQL
 

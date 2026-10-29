@@ -266,7 +266,7 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 		}
 	}
 	language := agent.resolveLanguage(options...)
-	result := &analysis.AnalyzeResult{
+	result := &analysis.Result{
 		Engine: analysis.EnginePostgreSQL, EngineVersion: serverVersion,
 		Profile: runtimePlanProfile(agent, serverVersion), Capabilities: agent.Capabilities(),
 		Status: analysis.AnalysisStatusComplete, Language: language,
@@ -279,8 +279,7 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 		result.Status = analysis.AnalysisStatusPartial
 		result.Unsupported = append(result.Unsupported, result.NativeExplain.Limitations...)
 	}
-	result.Canonicalize()
-	return result, nil
+	return agent.buildReport(result, "PROVIDED_RUNTIME_PLAN", analysis.ResolveRequestOptions(options...)), nil
 }
 
 func runtimePlanProfile(agent *AnalysisAgent, serverVersion string) analysis.VersionProfile {
@@ -394,7 +393,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 		}
 	}
 	summary := pgexplain.Summarize(plan)
-	result := &analysis.AnalyzeResult{
+	result := &analysis.Result{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
 		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(), Status: analysis.AnalysisStatusComplete,
 		Language: language,
@@ -414,8 +413,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	if len(result.Warnings) > 0 || len(result.Unsupported) > 0 {
 		result.Status = analysis.AnalysisStatusPartial
 	}
-	result.Canonicalize()
-	return result, nil
+	return agent.buildReport(result, "CONNECTED", analysis.ResolveRequestOptions(options...)), nil
 }
 
 func (agent *AnalysisAgent) evaluateInternalWhatIf(planning pgdb.PlanningContext, identity pgdb.PlanningIdentity, plan *pgexplain.NativePlan, relations []*pgdb.Relation, candidates []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
@@ -494,7 +492,7 @@ func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, optio
 	if err != nil {
 		return nil, mapParserError(err)
 	}
-	result := &analysis.AnalyzeResult{
+	result := &analysis.Result{
 		SQL:           sql,
 		Engine:        analysis.EnginePostgreSQL,
 		EngineVersion: agent.server.Raw,
@@ -504,8 +502,7 @@ func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, optio
 		Language:      language,
 		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndPolicies(statement, language, agent.catalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
-	result.Canonicalize()
-	return result, nil
+	return agent.buildReport(result, "STATIC", analysis.ResolveRequestOptions(options...)), nil
 }
 
 // AnalyzeDDL parses and audits one supported destructive PostgreSQL DDL
@@ -564,7 +561,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 			}
 		}
 	}
-	result := &analysis.AnalyzeResult{
+	result := &analysis.Result{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
 		Issues: pgoptimizer.AnalyzeCriticalDDLWithPolicies(statement, ddlCatalog, language, messageCatalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
@@ -591,8 +588,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 			result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
 		}
 	}
-	result.Canonicalize()
-	return result, nil
+	return agent.buildReport(result, "DDL", analysis.ResolveRequestOptions(options...)), nil
 }
 
 // AnalyzeDDLBatch reviews an ordered migration script. Analyze, AnalyzeStatic,
@@ -649,7 +645,7 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 			}
 		}
 	}
-	result := &analysis.AnalyzeResult{
+	result := &analysis.Result{
 		SQL: sqlText, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusComplete, Language: language,
 		Issues: pgoptimizer.AnalyzeCriticalDDLBatchWithPolicies(batch, ddlCatalog, language, messageCatalog, agent.rulePolicy(), agent.diagnosticPolicy()),
 	}
@@ -673,8 +669,7 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 		result.Profile = agent.VersionProfile()
 		result.Capabilities = agent.Capabilities()
 	}
-	result.Canonicalize()
-	return result, nil
+	return agent.buildReport(result, "DDL_BATCH", analysis.ResolveRequestOptions(options...)), nil
 }
 
 func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) string {
@@ -714,7 +709,7 @@ func (agent *AnalysisAgent) optimizerRegistry() *pgoptimizer.Registry {
 // result in the requested language without re-running parsing, metadata
 // collection, or EXPLAIN. It renders from the persisted MessageRef values and
 // therefore works on a result restored from storage. The input result is not
-// mutated; a shallow copy with re-rendered text is returned.
+// mutated; an isolated copy with re-rendered text is returned.
 func (agent *AnalysisAgent) RenderResult(result *analysis.AnalyzeResult, lang string) *analysis.AnalyzeResult {
 	var catalog *sqli18n.Catalog
 	if agent != nil {

@@ -3,9 +3,16 @@ package analysis
 // RequestOptions contains behavior that is meaningful for every analysis
 // engine. Connection, sampling, and provider settings belong to engine options.
 type RequestOptions struct {
-	Language          string
-	OptimizationTrace bool
-	DiagnosticDetails bool
+	// Database is the default name-resolution context, not a relation qualifier.
+	Database string
+	// RuleNames is an explicit request rule selection. Nil uses engine defaults.
+	RuleNames []string
+	// RuleSelectionError is set by typed engine rule-selection helpers.
+	RuleSelectionError error
+	Language           string
+	OptimizationTrace  bool
+	DiagnosticDetails  bool
+	ExecutableRewrites bool
 }
 
 // RequestOption configures one analysis request.
@@ -31,6 +38,14 @@ func WithOptimizationTrace(enabled bool) RequestOption {
 func WithDiagnosticDetails(enabled bool) RequestOption {
 	return func(options *RequestOptions) {
 		options.DiagnosticDetails = enabled
+	}
+}
+
+// WithExecutableRewrites explicitly opts one request into dialect-qualified
+// executable SQL rewrites. The default is false.
+func WithExecutableRewrites(enabled bool) RequestOption {
+	return func(options *RequestOptions) {
+		options.ExecutableRewrites = enabled
 	}
 }
 

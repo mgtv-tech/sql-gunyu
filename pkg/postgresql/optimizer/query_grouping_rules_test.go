@@ -51,7 +51,7 @@ func TestQueryGroupingRulesCatalogProvenCandidates(t *testing.T) {
 	for _, issue := range issues {
 		if issue.Source != analysis.IssueSourceCombined || issue.Category != "PERFORMANCE" || issue.Severity != analysis.SeverityInfo ||
 			issue.Schema != "public" || issue.Table != "events" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset ||
-			issue.Description == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil ||
+			issue.Description.Text == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil ||
 			issue.Suggestions[0].Type != analysis.SuggestionRewrite || issue.Suggestions[0].Summary == "" || issue.Suggestions[0].Reason == "" {
 			t.Fatalf("unstable fields=%#v", issue)
 		}
@@ -195,8 +195,8 @@ other = "ZH HAVING REASON"
 		t.Fatalf("counts=%d/%d/%d", len(english), len(chinese), len(override))
 	}
 	for i := range english {
-		if english[i].Description == chinese[i].Description || !strings.HasPrefix(chinese[i].Description, "ZH ") || override[i].Description != english[i].Description {
-			t.Fatalf("language issue %d: %q / %q / %q", i, english[i].Description, chinese[i].Description, override[i].Description)
+		if english[i].Description.Text == chinese[i].Description.Text || !strings.HasPrefix(chinese[i].Description.Text, "ZH ") || override[i].Description.Text != english[i].Description.Text {
+			t.Fatalf("language issue %d: %q / %q / %q", i, english[i].Description.Text, chinese[i].Description.Text, override[i].Description.Text)
 		}
 	}
 }

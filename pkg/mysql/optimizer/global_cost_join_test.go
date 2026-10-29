@@ -4,9 +4,11 @@ import (
 	"context"
 	"math"
 	"math/rand"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -89,13 +91,134 @@ func TestInternalWhatIfJoinCreateIndexPropertiesRandomized(t *testing.T) {
 
 func TestComputeWhatIfEvaluationNoCandidateIsExplicit(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
-	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	info.CreateTableSQL = "CREATE TABLE `orders` (`id` bigint NOT NULL, `user_id` bigint NOT NULL)"
+	ctx := buildGlobalCostContext(t, "SELECT user_id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
 	evaluation := computeWhatIfEvaluation(ctx, nil)
 	if evaluation == nil || evaluation.Status != StatusNotEvaluableNoCandidate {
 		t.Fatalf("what-if = %#v, want explicit no-candidate status", evaluation)
 	}
 	if evaluation.Baseline.TotalCost != 0 {
 		t.Fatalf("not-evaluable what-if mixed native costs: %#v", evaluation)
+	}
+	if evaluation.CandidateOutcome == nil || evaluation.CandidateOutcome.PrimaryDisposition != CandidateDispositionNoOpportunity {
+		t.Fatalf("candidate outcome = %#v, want explicit no-opportunity explanation", evaluation.CandidateOutcome)
+	}
+	if len(evaluation.CandidateOutcome.Reasons) != 1 || evaluation.CandidateOutcome.Reasons[0].Code != "NO_INDEXABLE_CANDIDATE" {
+		t.Fatalf("candidate reasons = %#v, want NO_INDEXABLE_CANDIDATE", evaluation.CandidateOutcome.Reasons)
+	}
+	if len(evaluation.CandidateOutcome.Relations) != 1 {
+		t.Fatalf("candidate relation evidence = %#v, want one relation", evaluation.CandidateOutcome.Relations)
+	}
+	relation := evaluation.CandidateOutcome.Relations[0]
+	if relation.Table != "orders" || relation.TableStructure == nil || relation.TableStructure.CreateTableSQL == "" {
+		t.Fatalf("candidate relation structure = %#v, want orders DDL", relation)
+	}
+	if relation.Statistics.TableRows != 100000 || relation.Statistics.Status != "AVAILABLE" {
+		t.Fatalf("candidate relation statistics = %#v, want available table statistics", relation.Statistics)
+	}
+	if len(relation.Columns) != 1 || relation.Columns[0].Column != "user_id" || math.Abs(relation.Columns[0].Selectivity-0.1) > 1e-9 {
+		t.Fatalf("candidate column evidence = %#v, want user_id selectivity 0.1", relation.Columns)
+	}
+}
+
+func TestComputeWhatIfEvaluationRelationAmbiguityHasCandidateOutcome(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	ctx.Unsupported = append(ctx.Unsupported, Diagnostic{
+		Code:    "EXPLAIN_RELATION_AMBIGUOUS",
+		Message: "native EXPLAIN relation cannot be mapped uniquely",
+	})
+
+	evaluation := computeWhatIfEvaluation(ctx, nil)
+	if evaluation == nil || evaluation.Status != StatusNotEvaluableRelationAmbiguous || evaluation.CandidateOutcome == nil {
+		t.Fatalf("evaluation = %#v, want relation-ambiguous candidate outcome", evaluation)
+	}
+	outcome := evaluation.CandidateOutcome
+	if outcome.Decision != CandidateDecisionNotEvaluable ||
+		outcome.PrimaryDisposition != CandidateDispositionInsufficientEvidence ||
+		outcome.SummaryCode != "CANDIDATE_EVIDENCE_MISSING" {
+		t.Fatalf("candidate outcome = %#v, want stable insufficient-evidence decision", outcome)
+	}
+	if len(outcome.Reasons) != 1 || outcome.Reasons[0].Code != "RELATION_UNRESOLVED" {
+		t.Fatalf("candidate reasons = %#v, want RELATION_UNRESOLVED", outcome.Reasons)
+	}
+}
+
+func TestComputeWhatIfEvaluationExplainsExistingIndexCoveredCandidate(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	addGlobalCostExistingIndex(info, "idx_orders_user_id", []string{"user_id"}, 10000)
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	issues := []*Issue{{
+		ID: "IDX001", Rule: "table_index", Category: IssueCategoryIndex, Table: "orders",
+		Suggestions: []*Suggestion{{
+			ID: "SUG001", Table: "orders", IndexColumns: []string{"user_id"},
+			Actions: []*SugAction{{Type: SugCreateIndex}},
+		}},
+	}}
+
+	evaluation := computeWhatIfEvaluation(ctx, issues)
+	if evaluation == nil || evaluation.Status != StatusNotEvaluableNoCandidate || evaluation.CandidateOutcome == nil {
+		t.Fatalf("evaluation = %#v, want explained no-candidate result", evaluation)
+	}
+	if evaluation.CandidateOutcome.PrimaryDisposition != CandidateDispositionNoOpportunity {
+		t.Fatalf("disposition = %s, want %s", evaluation.CandidateOutcome.PrimaryDisposition, CandidateDispositionNoOpportunity)
+	}
+	found := false
+	for _, reason := range evaluation.CandidateOutcome.Reasons {
+		if reason.Code == "EXISTING_INDEX_COVERS" && reason.Table == "orders" && reason.ExistingIndex == "idx_orders_user_id" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("reasons = %#v, want EXISTING_INDEX_COVERS", evaluation.CandidateOutcome.Reasons)
+	}
+}
+
+func TestHandleOptimizationScenarioRecordsExistingIndexCoverage(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	addGlobalCostExistingIndex(info, "idx_orders_user_id", []string{"user_id"}, 10000)
+	ctx := buildGlobalCostContext(t, "SELECT user_id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	tables := ctx.physicalTables()
+	if len(tables) != 1 || tables[0].WhereDNF == nil {
+		t.Fatalf("physical tables = %#v, want one table with predicates", tables)
+	}
+	pt := tables[0]
+	issues := handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, info, pt.WhereDNF.Conjuncts, info.GetVirtualIndexes())
+	if len(issues) != 0 {
+		t.Fatalf("issues = %#v, want existing index to avoid a new suggestion", issues)
+	}
+	if len(ctx.CandidateReasons) != 1 {
+		t.Fatalf("candidate reasons = %#v, want one terminal explanation", ctx.CandidateReasons)
+	}
+	if ctx.CandidateFunnel.OpportunitiesFound != 1 || ctx.CandidateFunnel.CandidatesGenerated != 1 {
+		t.Fatalf("candidate funnel = %#v, want one generated candidate", ctx.CandidateFunnel)
+	}
+	reason := ctx.CandidateReasons[0]
+	if reason.Code != "EXISTING_INDEX_COVERS" || reason.ExistingIndex != "idx_orders_user_id" ||
+		len(reason.Columns) != 1 || reason.Columns[0] != "user_id" {
+		t.Fatalf("candidate reason = %#v, want existing-index evidence", reason)
+	}
+	evaluation := computeWhatIfEvaluation(ctx, issues)
+	if evaluation == nil || evaluation.CandidateOutcome == nil || evaluation.CandidateOutcome.Counts.CandidatesGenerated != 1 ||
+		evaluation.CandidateOutcome.Counts.CandidatesSubmitted != 0 {
+		t.Fatalf("candidate outcome counts = %#v, want generated=1 submitted=0", evaluation)
+	}
+}
+
+func TestComputeWhatIfEvaluationLocalizesNoCandidateReason(t *testing.T) {
+	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
+	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
+	ctx.Language = "zh"
+	ctx.Catalog = sqli18n.NewCatalog()
+	if err := ctx.Catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "common", "zh.toml")); err != nil {
+		t.Fatalf("load common zh catalog: %v", err)
+	}
+	evaluation := computeWhatIfEvaluation(ctx, nil)
+	if evaluation == nil || evaluation.CandidateOutcome == nil || len(evaluation.CandidateOutcome.Reasons) != 1 {
+		t.Fatalf("candidate outcome = %#v", evaluation)
+	}
+	if message := evaluation.CandidateOutcome.Reasons[0].Message; !strings.Contains(message, "索引") {
+		t.Fatalf("localized message = %q, want Chinese index explanation", message)
 	}
 }
 
@@ -549,7 +672,7 @@ func TestComputeWhatIfEvaluationKeepsRawCostsWhenBaselineMatchesNative(t *testin
 		t.Fatal(err)
 	}
 	baseline, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(
-		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
+		context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.RecommendationOptimizeOptions())
 	if err != nil || baseline == nil || !baseline.Valid {
 		t.Fatalf("baseline=%#v err=%v", baseline, err)
 	}

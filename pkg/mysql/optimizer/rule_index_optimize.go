@@ -39,8 +39,8 @@ type classifiedColumns struct {
 	// joinCols   []indexColumn // JOIN 列，保持原序。
 }
 
-// classifyColumnsFromConjuncts 从 conjuncts 中提取列，分类为 eq/range/sort/group
-// 过滤掉不适合建索引的列（类型、选择性），返回警告 issues
+// classifyColumnsFromConjunct groups structurally indexable columns by access role.
+// Unsupported types are rejected; distinctness remains a cost/ordering input.
 func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, tableNameL string, lang string, catalog *sqli18n.Catalog, config *OptimizationConfig) (*classifiedColumns, []*Issue) {
 
@@ -85,30 +85,8 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 			continue
 		}
 
-		// 列选择性校验
+		// Distinctness informs ordering and cost, never structural admission.
 		selectivity := getColumnSelectivity(tableInfo, colNameL)
-		if usesColumnDistinctnessThreshold(op.Code) && !isColumnToColumnComparison(op) && config != nil && config.MinColumnSelectivity > 0 &&
-			selectivity < config.MinColumnSelectivity {
-			selectivityArgs := map[string]any{
-				"Table":       pt.GetRealNameO(),
-				"Column":      op.ColumnL,
-				"Selectivity": fmt.Sprintf("%.2f%%", selectivity*100),
-			}
-			warnings = append(warnings, &Issue{
-				ID:         nextIssueID("OPT"),
-				Source:     SourceExplain,
-				Category:   IssueCategoryIndex,
-				Type:       IssuePoorSelectivity,
-				Severity:   analysis.SeverityInfo,
-				Clause:     "WHERE",
-				Table:      pt.GetRealNameO(),
-				Columns:    []string{op.ColumnL},
-				ExprSQL:    op.ColumnL,
-				Message:    sqli18n.LocalizeWithCatalog(catalog, lang, OptLowSelectivityColMessage, selectivityArgs),
-				MessageRef: NewMessageRef(OptLowSelectivityColMessage, selectivityArgs),
-			})
-			continue
-		}
 
 		seen[colNameL] = op.Code
 		switch op.Code {
@@ -117,8 +95,12 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 				name: op.ColumnL, selectivity: selectivity, colType: "eq", condCode: op.Code,
 			})
 		case explain.OpConditionCodeIn:
+			colType := "in"
+			if isSubqueryMembership(op) {
+				colType = "subquery_in"
+			}
 			cc.inCols = append(cc.inCols, indexColumn{
-				name: op.ColumnL, selectivity: selectivity, colType: "in", condCode: op.Code,
+				name: op.ColumnL, selectivity: selectivity, colType: colType, condCode: op.Code,
 			})
 		case explain.OpConditionCodeRange:
 			cc.rangeCols = append(cc.rangeCols, indexColumn{
@@ -133,11 +115,17 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 
 	// 等值列按选择性降序排序
 	sort.Slice(cc.eqCols, func(i, j int) bool {
+		if cc.eqCols[i].selectivity == cc.eqCols[j].selectivity {
+			return cc.eqCols[i].name < cc.eqCols[j].name
+		}
 		return cc.eqCols[i].selectivity > cc.eqCols[j].selectivity
 	})
 
 	// IN 列按选择性降序排序
 	sort.Slice(cc.inCols, func(i, j int) bool {
+		if cc.inCols[i].selectivity == cc.inCols[j].selectivity {
+			return cc.inCols[i].name < cc.inCols[j].name
+		}
 		return cc.inCols[i].selectivity > cc.inCols[j].selectivity
 	})
 
@@ -193,8 +181,24 @@ func classifyColumnsFromConjunct(conjunct *explain.Conjunct, pt *explain.Virtual
 	return cc, warnings
 }
 
-func usesColumnDistinctnessThreshold(code explain.OpConditionCode) bool {
-	return code == explain.OpConditionCodeEq || code == explain.OpConditionCodeIn
+func isSubqueryMembership(condition *explain.OpCondition) bool {
+	if condition == nil {
+		return false
+	}
+	membership, ok := condition.Expr.(*parser.PatternInExpr)
+	return ok && membership.Sel != nil
+}
+
+func conjunctHasSubqueryMembership(conjunct *explain.Conjunct) bool {
+	if conjunct == nil || conjunct.OpConditions == nil {
+		return false
+	}
+	for _, condition := range conjunct.OpConditions.Data() {
+		if isSubqueryMembership(condition) {
+			return true
+		}
+	}
+	return false
 }
 
 // isColumnToColumnComparison identifies join and correlated-subquery predicates.
@@ -511,7 +515,21 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 
 	// 前置检查：扫描行数太少，跳过。扫描规模使用 Agent 级诊断策略。
-	if pt.TableAccess != nil && pt.TableAccess.RowsExaminedPerScan < diagnosticThresholds(ctx.AnalyzeContext).LargeScanRows {
+	// A small scan can be repeated many times by a join or subquery. Its
+	// eligibility must be decided using whole-query work, not one probe.
+	repeatedLookup := pt.QueryBlockID > 1 || (pt.JoinLookupFields != nil && pt.JoinLookupFields.Len() > 0)
+	if !repeatedLookup && pt.TableAccess != nil && pt.TableAccess.RowsExaminedPerScan < diagnosticThresholds(ctx.AnalyzeContext).LargeScanRows {
+		threshold := diagnosticThresholds(ctx.AnalyzeContext).LargeScanRows
+		reason := CandidateReason{
+			Code: "SCAN_BELOW_ROWS_THRESHOLD", Stage: "ELIGIBILITY",
+			Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "PLAN",
+			ObservedValue: fmt.Sprintf("%d rows", pt.TableAccess.RowsExaminedPerScan),
+			Threshold:     fmt.Sprintf("%d rows", threshold),
+		}
+		setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateScanBelowThreshold, map[string]any{
+			"Rows": pt.TableAccess.RowsExaminedPerScan, "Threshold": threshold,
+		})
+		recordCandidateReason(ctx.AnalyzeContext, pt, reason)
 		return nil
 	}
 
@@ -577,6 +595,7 @@ func buildCandidateIndexFromVirtualIndex(idx *db.VirtualIndex, conj *explain.Con
 	// 构建 conjunct 中列的操作类型查找表
 	eqCols := make(map[string]bool)
 	inCols := make(map[string]bool)
+	subqueryCols := make(map[string]bool)
 	rangeCols := make(map[string]bool)
 	if conj != nil && conj.OpConditions != nil {
 		for _, op := range conj.OpConditions.Data() {
@@ -589,6 +608,7 @@ func buildCandidateIndexFromVirtualIndex(idx *db.VirtualIndex, conj *explain.Con
 				eqCols[colL] = true
 			case explain.OpConditionCodeIn:
 				inCols[colL] = true
+				subqueryCols[colL] = isSubqueryMembership(op)
 			case explain.OpConditionCodeRange:
 				rangeCols[colL] = true
 			}
@@ -623,6 +643,8 @@ func buildCandidateIndexFromVirtualIndex(idx *db.VirtualIndex, conj *explain.Con
 		switch {
 		case eqCols[colL]:
 			colType = cost.CandidateIndexColumnTypeEq
+		case subqueryCols[colL]:
+			colType = cost.CandidateIndexColumnTypeSubqueryIn
 		case inCols[colL]:
 			colType = cost.CandidateIndexColumnTypeIn
 		case rangeCols[colL]:
@@ -656,15 +678,39 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 	// 检查候选索引是否被现有索引覆盖（候选是现有索引的前缀或完全匹配）
 	candidateColsL := toLowerSlice(c.columnNames)
 	for _, idx := range existingIndexes {
-		if isPrefixOfL(candidateColsL, idx.ColumnsL) {
+		if columnsEqual(candidateColsL, idx.ColumnsL) {
+			reason := CandidateReason{
+				Code: "EXISTING_INDEX_COVERS", Stage: "FAST_VALIDATION",
+				Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE",
+				Columns: append([]string(nil), candidateColsL...), ExistingIndex: idx.Name,
+				NextAction: "KEEP_EXISTING_INDEX",
+			}
+			setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateExistingIndexCovers, map[string]any{
+				"Table": pt.GetRealNameO(), "Columns": strings.Join(candidateColsL, ", "),
+			})
+			recordCandidateReason(ctx.AnalyzeContext, pt, reason)
 			return false
 		}
 	}
 
-	// 逐 CNF 检查：候选覆盖的每个 CNF 都必须有足够好的现有索引，才拒绝候选。
+	if c.deferCost || c.candidateType == "PATTERN" {
+		return true
+	}
+
+	// Local IN-list heuristics cannot prove that a subquery-driven access is
+	// cheaper. Keep nonduplicate candidates for the whole-query evaluator.
+	for _, index := range c.sourceCNFIdxs {
+		if index >= 0 && index < len(cnfs) && conjunctHasSubqueryMembership(cnfs[index]) {
+			return true
+		}
+	}
+
+	// Reject only when every covered conjunct has a sufficiently cheap existing path.
 	// 只要有任何一个 CNF 没有现有索引覆盖或候选对其有显著改善，候选就通过。
 	costCtx := buildCostContext(ctx)
 	allCNFsCoveredWell := true
+	bestImprovement := math.Inf(-1)
+	bestExistingIndex := ""
 	for _, cnfIdx := range c.sourceCNFIdxs {
 		if cnfIdx < 0 || cnfIdx >= len(cnfs) {
 			continue
@@ -688,6 +734,7 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 			existingFastCost := cost.FastEstimateForCandidate(costCtx, existingCI, conj, tableInfo, pt, existingSel)
 			if bestExistingCostForCNF == 0 || existingFastCost < bestExistingCostForCNF {
 				bestExistingCostForCNF = existingFastCost
+				bestExistingIndex = idx.Name
 			}
 		}
 
@@ -700,11 +747,34 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 		// 候选对此 CNF 有显著改善，候选有价值
 		if c.fastCost > 0 {
 			improvement := improvementPercent(bestExistingCostForCNF, c.fastCost)
+			if improvement > bestImprovement {
+				bestImprovement = improvement
+			}
 			if improvement >= ctx.OptimizationConfig.MinImprovementPercent {
 				allCNFsCoveredWell = false
 				break
 			}
 		}
+	}
+	if allCNFsCoveredWell {
+		if math.IsInf(bestImprovement, -1) {
+			bestImprovement = 0
+		}
+		threshold := ctx.OptimizationConfig.MinImprovementPercent
+		reason := CandidateReason{
+			Code: "EXISTING_INDEX_COST_EFFECTIVE", Stage: "FAST_VALIDATION",
+			Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE",
+			Columns: append([]string(nil), candidateColsL...), ExistingIndex: bestExistingIndex,
+			ObservedValue: fmt.Sprintf("%.6g%% modeled fast-cost change", bestImprovement),
+			Threshold:     fmt.Sprintf("%.6g%% minimum improvement", threshold),
+			NextAction:    "KEEP_EXISTING_INDEX",
+		}
+		setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateExistingIndexCostEffective, map[string]any{
+			"Table": pt.GetRealNameO(), "Columns": strings.Join(candidateColsL, ", "),
+			"ImprovementPercent": formatWhatIfPercent(bestImprovement),
+			"ThresholdPercent":   formatWhatIfPercent(threshold),
+		})
+		recordCandidateReason(ctx.AnalyzeContext, pt, reason)
 	}
 
 	return !allCNFsCoveredWell

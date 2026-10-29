@@ -59,7 +59,7 @@ func TestNewAgentRejectsInvalidDiagnosticPolicyBeforeConnecting(t *testing.T) {
 	for _, policy := range policies {
 		config := DefaultAgentConfig()
 		config.DiagnosticPolicy = policy
-		_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:3306)/db", WithAgentConfig(config))
+		_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:3306)/db", WithResolvedAgentConfig(config))
 		if err == nil || !strings.Contains(err.Error(), "invalid MySQL diagnostic policy") {
 			t.Fatalf("NewAgent error = %v, want policy validation before connection", err)
 		}
@@ -74,7 +74,7 @@ func TestAgentDiagnosticPolicyIsFrozenAndTypeOverrideWins(t *testing.T) {
 	options := defaultOptions()
 	config := DefaultAgentConfig()
 	config.DiagnosticPolicy = policy
-	WithAgentConfig(config)(options)
+	WithResolvedAgentConfig(config)(options)
 	resolved, err := options.agentConfig.Resolve()
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,8 @@ func TestAgentConfigResolveFreezesCallerOwnedState(t *testing.T) {
 	config.OptimizationConfig.MaxIndexColumns = 2
 
 	options := defaultOptions()
-	WithAgentConfig(config)(options)
+	options.agentConfig = config.Clone()
+	options.agentConfigErr = nil
 	config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueSelectStar)] = analysis.SeverityInfo
 	config.RulePolicy.DisabledRules["sql_style.limit_no_order_by"] = false
 	config.RulePolicy.ForbiddenFunctions[0] = "benchmark"
@@ -160,7 +161,7 @@ func TestNewAgentRejectsInvalidRuleAndOptimizationConfigBeforeConnecting(t *test
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:1)/db", WithAgentConfig(test.config))
+			_, err := NewAgent(context.Background(), "user:pass@tcp(127.0.0.1:1)/db", WithResolvedAgentConfig(test.config))
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("NewAgent error = %v, want %q before connection", err, test.want)
 			}

@@ -82,7 +82,7 @@ func TestQueryExpressionASTRulesStableFieldsAndBoundaries(t *testing.T) {
 				t.Fatalf("issues=%#v facts=%#v", issues, ctx.Statement.QueryExpressionFacts)
 			}
 			for _, issue := range issues {
-				if issue.Rule != tc.rule || issue.Source != analysis.IssueSourceAST || issue.Category != "MAINTAINABILITY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityNotice || issue.Clause != tc.clause || issue.Schema != "" || issue.Table != "" || issue.Column != "" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" {
+				if issue.Rule != tc.rule || issue.Source != analysis.IssueSourceAST || issue.Category != "MAINTAINABILITY" || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Severity != analysis.SeverityNotice || issue.Clause != tc.clause || issue.Schema != "" || issue.Table != "" || issue.Column != "" || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description.Text == "" {
 					t.Fatalf("stable fields=%#v", issue)
 				}
 				assertQueryExpressionReviewSuggestion(t, rule, issue)
@@ -246,7 +246,7 @@ func TestQueryExpressionRulesAreDeterministicAndLocalized(t *testing.T) {
 		t.Fatalf("localized issue count=%d want=%d", len(chinese), len(first))
 	}
 	for index := range first {
-		if first[index].Description == chinese[index].Description || chinese[index].Description == "" || first[index].Suggestions[0].Reason == chinese[index].Suggestions[0].Reason {
+		if first[index].Description.Text == chinese[index].Description.Text || chinese[index].Description.Text == "" || first[index].Suggestions[0].Reason == chinese[index].Suggestions[0].Reason {
 			t.Fatalf("translation not selected: English=%#v Chinese=%#v", first[index], chinese[index])
 		}
 	}
@@ -258,7 +258,7 @@ func assertCatalogQueryExpressionIssue(t *testing.T, rule Rule, issue *analysis.
 	if rule.Name() == "PG.DATE_LITERAL_IMPLICIT_CAST" {
 		severity = analysis.SeverityWarning
 	}
-	if issue.Rule != rule.Name() || issue.Source != analysis.IssueSourceCombined || issue.Category == "" || issue.Type != strings.TrimPrefix(rule.Name(), "PG.") || issue.Severity != severity || issue.Clause != clause || issue.Schema != "public" || issue.Table != table || issue.Column != column || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description == "" {
+	if issue.Rule != rule.Name() || issue.Source != analysis.IssueSourceCombined || issue.Category == "" || issue.Type != strings.TrimPrefix(rule.Name(), "PG.") || issue.Severity != severity || issue.Clause != clause || issue.Schema != "public" || issue.Table != table || issue.Column != column || issue.Location == nil || issue.Location.EndOffset <= issue.Location.StartOffset || issue.Description.Text == "" {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 	assertQueryExpressionReviewSuggestion(t, rule, issue)

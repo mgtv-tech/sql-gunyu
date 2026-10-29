@@ -46,12 +46,14 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 
 	result := &RuleResult{Rule: r.Name()}
 
-	// EXPLAIN 执行顺序中的首表是驱动表，后续是被驱动表。
-	// 但是可能一种情况是：A join B，A的join字段没有索引，B的join字段有索引，
-	// 所以A只能是驱动表，而实际B作为驱动表更优，所以最好两个表都做检查
+	// Inspect both join sides: an index may enable an alternative join order.
+	// Coverage findings do not establish physical roles or repeated scan work.
 	for _, target := range targets {
 		pt := target.table
 		if pt.TableAccess == nil {
+			continue
+		}
+		if !virtualTableSupportsIndexDDL(ctx, pt) {
 			continue
 		}
 
@@ -71,6 +73,7 @@ func (r *JoinRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 			for _, issue := range joinIssues {
 				if issue.Type == IssueJoinNoIndex && len(issue.Columns) > 0 {
 					sugs := simpleIndexSuggestion(ctx, issue.Table, issue)
+					sugs = append(sugs, joinPatternSuggestions(ctx, pt, issue, sugs)...)
 					issue.Suggestions = append(issue.Suggestions, sugs...)
 				}
 			}
@@ -147,6 +150,9 @@ func findJoinTableByExplainName(allTables []*explain.VirtualTable, used []bool, 
 
 // checkJoinType JOIN 类型检查
 func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
+	if !virtualTableSupportsIndexDDL(ctx, pt) {
+		return nil
+	}
 	ta := pt.TableAccess
 	if !ta.AccessIsAll() && !ta.AccessIsIndex() {
 		return nil
@@ -183,6 +189,7 @@ func (r *JoinRule) checkJoinType(ctx *AnalyzeContext, pt *explain.VirtualTable, 
 
 // checkDriverTable 驱动表选择检测
 func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.VirtualTable) []*Issue {
+	tables = indexableJoinTables(ctx, tables)
 	if len(tables) < 2 {
 		return nil
 	}
@@ -248,6 +255,9 @@ func (r *JoinRule) checkDriverTable(ctx *AnalyzeContext, tables []*explain.Virtu
 
 // checkJoinBuffer JOIN 缓冲区使用检测
 func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
+	if !virtualTableSupportsIndexDDL(ctx, pt) {
+		return nil
+	}
 	ta := pt.TableAccess
 	if ta.UsingJoinBuffer == "" {
 		return nil
@@ -276,9 +286,12 @@ func (r *JoinRule) checkJoinBuffer(ctx *AnalyzeContext, pt *explain.VirtualTable
 	}}
 }
 
-// checkJoinIndex 被驱动表 JOIN 列无索引检测
-// 按 JoinID 分组：同一 JOIN 子句的列建议复合索引，不同 JOIN 子句分开建议
+// checkJoinIndex checks lookup-key index coverage independently of join roles.
+// Group keys by JoinID so separate join clauses retain separate candidates.
 func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable, idx int) []*Issue {
+	if !virtualTableSupportsIndexDDL(ctx, pt) {
+		return nil
+	}
 	if pt.IsCTERef() {
 		switch ctx.GetCTEExecutionModeForRef(pt) {
 		case CTEExecMaterialized, CTEExecRecursiveMaterialized, CTEExecUnknown:
@@ -321,6 +334,9 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 
 			resolved := r.resolveJoinTarget(ctx, pt, f.Column)
 			if resolved == nil || resolved.tableInfo == nil {
+				continue
+			}
+			if !tableSupportsIndexDDL(resolved.tableInfo) {
 				continue
 			}
 
@@ -427,6 +443,19 @@ func (r *JoinRule) checkJoinIndex(ctx *AnalyzeContext, pt *explain.VirtualTable,
 	}
 
 	return issues
+}
+
+func indexableJoinTables(ctx *AnalyzeContext, tables []*explain.VirtualTable) []*explain.VirtualTable {
+	if len(tables) == 0 {
+		return nil
+	}
+	filtered := make([]*explain.VirtualTable, 0, len(tables))
+	for _, table := range tables {
+		if virtualTableSupportsIndexDDL(ctx, table) {
+			filtered = append(filtered, table)
+		}
+	}
+	return filtered
 }
 
 // checkJoinIndexForCTERef CTE 引用的 JOIN 索引检测

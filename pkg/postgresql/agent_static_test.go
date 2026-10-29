@@ -19,7 +19,7 @@ func TestAnalyzeStaticNeedsNoConnectionMetadataOrExplain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AnalyzeStatic: %v", err)
 	}
-	if result.Status != analysis.AnalysisStatusComplete || result.Engine != analysis.EnginePostgreSQL {
+	if result.Summary.Status != analysis.AnalysisStatusComplete || result.Context.Engine != analysis.EnginePostgreSQL {
 		t.Fatalf("result summary=%#v", result)
 	}
 	if len(result.Issues) != 1 {
@@ -32,10 +32,10 @@ func TestAnalyzeStaticNeedsNoConnectionMetadataOrExplain(t *testing.T) {
 	if issue.Location == nil || issue.Location.StartOffset != 7 || issue.Location.Line != 1 || issue.Location.Column != 8 {
 		t.Fatalf("issue location=%#v", issue.Location)
 	}
-	if issue.Description != "Avoid selecting every column when only a subset is needed." {
-		t.Fatalf("default message=%q", issue.Description)
+	if issue.Description.Text != "Avoid selecting every column when only a subset is needed." {
+		t.Fatalf("default message=%q", issue.Description.Text)
 	}
-	if result.NativeExplain != nil || result.WhatIf != nil || len(result.TablesAnalyzed) != 0 {
+	if result.Assessment.NativePlan != nil || len(result.Assessment.Evaluations) != 0 || len(result.Tables) != 0 {
 		t.Fatalf("static result leaked connected fields: %#v", result)
 	}
 }

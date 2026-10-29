@@ -47,8 +47,8 @@ func TestDynamicPlanRulesPositiveNegativeAndSemanticFields(t *testing.T) {
 }
 
 func TestRegistryDeduplicatesAndSortsIndependentOfRegistrationOrder(t *testing.T) {
-	issueA := &analysis.Issue{Rule: "PG.A", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "A", Severity: analysis.SeverityWarning, Table: "a", Description: "a"}
-	issueB := &analysis.Issue{Rule: "PG.B", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "B", Severity: analysis.SeverityWarning, Table: "b", Description: "b"}
+	issueA := &analysis.Issue{Rule: "PG.A", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "A", Severity: analysis.SeverityWarning, Table: "a", Description: analysis.Message{Text: "a"}}
+	issueB := &analysis.Issue{Rule: "PG.B", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "B", Severity: analysis.SeverityWarning, Table: "b", Description: analysis.Message{Text: "b"}}
 	left := NewRegistry(staticRule{name: "z", issues: []*analysis.Issue{issueB, issueA}}, staticRule{name: "a", issues: []*analysis.Issue{issueA}})
 	right := NewRegistry(staticRule{name: "a", issues: []*analysis.Issue{issueA}}, staticRule{name: "z", issues: []*analysis.Issue{issueA, issueB}})
 	ctx := &AnalyzeContext{Statement: &parser.Statement{}}
@@ -145,7 +145,7 @@ func TestAdditionalPlanRulesPositiveNegativeBoundaryAndTranslations(t *testing.T
 			english := NewDefaultRegistry().Analyze(&AnalyzeContext{Plan: positivePlan, Language: "en", Catalog: catalog})
 			chinese := NewDefaultRegistry().Analyze(&AnalyzeContext{Plan: positivePlan, Language: "zh-CN", Catalog: catalog})
 			enIssue, zhIssue := findIssueByRule(english, tt.rule), findIssueByRule(chinese, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Source != analysis.IssueSourceExplain || enIssue.Description == "" || enIssue.Description == zhIssue.Description {
+			if enIssue == nil || zhIssue == nil || enIssue.Source != analysis.IssueSourceExplain || enIssue.Description.Text == "" || enIssue.Description.Text == zhIssue.Description.Text {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 			boundaryPlan := planWithRoot(t, tt.boundary)

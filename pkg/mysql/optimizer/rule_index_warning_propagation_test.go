@@ -84,6 +84,13 @@ func TestHandleOptimizationScenarioUsesDiagnosticPolicyScanThreshold(t *testing.
 	if !hasIssueType(issues, IssueNotSuitableForIndex) {
 		t.Fatalf("issues=%+v, want policy boundary to allow index diagnostics", issues)
 	}
+
+	pt.TableAccess.RowsExaminedPerScan = 9
+	issues = handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
+		[]*explain.Conjunct{mockConjunctEqOnColumn("payload")}, nil)
+	if len(issues) != 0 || len(ctx.CandidateReasons) != 1 || ctx.CandidateReasons[0].Code != "SCAN_BELOW_ROWS_THRESHOLD" {
+		t.Fatalf("issues=%+v candidate reasons=%+v, want scan-threshold explanation", issues, ctx.CandidateReasons)
+	}
 }
 
 func TestHandleMissingIndexByNew_FullScanRaisesBlockedSeverityToCritical(t *testing.T) {

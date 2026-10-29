@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -24,6 +25,7 @@ import (
 
 // Agent is the main entry point for SQL analysis
 type Agent struct {
+	server            analysis.ServerVersion
 	opts              *agentOptions
 	db                *gorm.DB
 	optimizer         *optimizer.Optimizer
@@ -43,9 +45,14 @@ type Agent struct {
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 	options := defaultOptions()
 	for _, opt := range opts {
-		opt(options)
+		if opt != nil {
+			opt(options)
+		}
 	}
 
+	if options.agentConfigErr != nil {
+		return nil, options.agentConfigErr
+	}
 	if options.ruleSetErr != nil {
 		return nil, options.ruleSetErr
 	}
@@ -106,6 +113,7 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 		}
 	}
 
+	agent.initializeServerVersion(ctx)
 	return agent, nil
 }
 
@@ -138,7 +146,7 @@ func newDB(dsn string) (*gorm.DB, error) {
 }
 
 type analysisRequest struct {
-	options         requestOptions
+	options         analysis.RequestOptions
 	requestDefault  string
 	sessionDatabase string
 	language        string
@@ -167,26 +175,24 @@ func (a *Agent) defaultDatabaseSnapshot() string {
 }
 
 func (a *Agent) prepareRequest(opts ...RequestOption) (analysisRequest, error) {
-	req := analysisRequest{canonicalizer: a.canonicalizerSnapshot()}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&req.options)
-		}
+	req := analysisRequest{
+		canonicalizer: a.canonicalizerSnapshot(),
+		options:       analysis.ResolveRequestOptions(opts...),
 	}
-	if req.options.ruleSetErr != nil {
-		return analysisRequest{}, req.options.ruleSetErr
+	if req.options.RuleSelectionError != nil {
+		return analysisRequest{}, req.options.RuleSelectionError
 	}
 	req.requestDefault = a.defaultDatabaseSnapshot()
-	if req.options.database != "" {
-		req.requestDefault = req.options.database
+	if req.options.Database != "" {
+		req.requestDefault = req.options.Database
 	}
 	if req.requestDefault != "" {
 		if err := relation.ValidateIdentifier(req.requestDefault); err != nil {
 			return analysisRequest{}, fmt.Errorf("request database %q: %w: %w", req.requestDefault, ErrInvalidDatabaseName, err)
 		}
 	}
-	if req.options.language != "" {
-		req.language = req.options.language
+	if req.options.Language != "" {
+		req.language = req.options.Language
 	} else if a != nil && a.opts != nil && a.opts.language != "" {
 		req.language = a.opts.language
 	} else {
@@ -306,60 +312,22 @@ func (a *Agent) Close() {
 	}
 }
 
-// Explain executes traditional EXPLAIN and returns normalized, localized plan
-// rows without running audit rules or what-if optimization.
-func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*SQLExplainResult, error) {
-	if err := checkExplainCapability(sql); err != nil {
-		return nil, err
-	}
-	req, err := a.prepareRequest(opts...)
-	if err != nil {
-		return nil, err
-	}
-	stmt, parseErr := parseStatement(sql)
-	if parseErr != nil && req.requestDefault == "" {
-		return nil, ErrDatabaseRequired
-	}
-	if err := a.resolveSessionDatabase(&req, stmt); err != nil {
-		return nil, err
-	}
-	if a == nil || a.db == nil {
-		return nil, errors.New("MySQL Agent has no connection pool")
-	}
-
-	var result *SQLExplainResult
-	err = a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
-		if err := useDatabase(conn, req.sessionDatabase); err != nil {
-			return fmt.Errorf("switch database %q: %w: %w", req.sessionDatabase, ErrDatabaseSwitchFailed, err)
-		}
-		dbCtx, err := a.newDBContext(ctx, conn, req)
-		if err != nil {
-			return err
-		}
-		rows, err := a.optimizer.ExplainRows(dbCtx, sql)
-		if err != nil {
-			return err
-		}
-		result = &SQLExplainResult{
-			SQL:               sql,
-			Database:          req.requestDefault,
-			ExplainRowHeaders: optimizer.ExplainRowHeaders(dbCtx),
-			ExplainRows:       rows,
-		}
-		return nil
-	})
-	return result, err
-}
-
 // Analyze performs connected SQL analysis using AST rules, read-only metadata,
 // native EXPLAIN, and internal whole-query what-if planning. It never executes
 // the supplied statement or generated DDL/DML suggestions.
 //
-// The returned NativeExplain contains database-native facts for the current
-// physical plan. WhatIf contains Baseline and Candidate estimates in one
-// SQL_GUNYU_INTERNAL cost space. Callers must inspect WhatIf.Status before using
-// its estimates and must not compare their absolute values with MySQL query_cost.
-func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
+// The report keeps the native plan separate from internally modeled cost
+// comparisons. Callers must inspect each evaluation's status and the declared
+// model identity before using its estimates.
+func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error) {
+	facts, err := a.analyzeFacts(ctx, sql, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return publicReport(a, facts, analysis.ResolveRequestOptions(opts...), "CONNECTED"), nil
+}
+
+func (a *Agent) analyzeFacts(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	req, err := a.prepareRequest(opts...)
 	if err != nil {
 		return nil, err
@@ -391,10 +359,22 @@ func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) 
 }
 
 // AnalyzeStatic analyzes SQL text without querying database metadata or
-// executing EXPLAIN. Its result contains AST-provable Issues but no
-// NativeExplain or WhatIf evaluation. The context is accepted for symmetry with
-// connected entry points but is not consumed by the current synchronous parser.
-func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
+// executing EXPLAIN. Its report contains AST-provable issues and no native plan
+// or modeled whole-query evaluation. The context is accepted for symmetry with
+// connected entry points but is not consumed by the synchronous parser.
+func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	facts, err := a.analyzeStaticFacts(ctx, sql, opts...)
+	if err != nil {
+		return nil, err
+	}
+
+	return publicReport(a, facts, analysis.ResolveRequestOptions(opts...), "STATIC"), nil
+}
+
+func (a *Agent) analyzeStaticFacts(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
 	_ = ctx
 	req, err := a.prepareRequest(opts...)
 	if err != nil {
@@ -414,13 +394,19 @@ func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOp
 func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
 	options := []optimizer.AnalyzeOption{
 		optimizer.WithAnalyzeCatalog(a.catalog),
+		optimizer.WithAnalyzeReport(analysis.AnalysisContext{
+			EngineVersion: a.ServerVersion().Raw,
+			Profile:       a.VersionProfile(),
+			Capabilities:  a.Capabilities(),
+		}, req.options),
 		optimizer.WithAnalyzeDefaultDatabase(req.requestDefault),
 		optimizer.WithAnalyzeCanonicalizer(req.canonicalizer),
 	}
-	if req.options.ruleSet != nil {
-		options = append(options, optimizer.WithAnalyzeRuleSet(req.options.ruleSet))
-	} else if req.options.ruleFilter != nil {
-		options = append(options, optimizer.WithAnalyzeRuleFilter(*req.options.ruleFilter))
+	if len(req.options.RuleNames) > 0 {
+		options = append(options, optimizer.WithAnalyzeRuleSet(&optimizer.RuleSet{
+			Name:  "request",
+			Rules: append([]string(nil), req.options.RuleNames...),
+		}))
 	} else if a != nil && a.opts != nil && a.opts.ruleSet != nil {
 		options = append(options, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
 	}
@@ -428,17 +414,6 @@ func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
 }
 
 func (a *Agent) ListRules() []optimizer.RuleDescriptor { return optimizer.DefaultRuleCatalog() }
-
-// RenderResult refreshes structured diagnostic messages in another language
-// without executing SQL analysis again. The supplied result is mutated.
-func (a *Agent) RenderResult(result *optimizer.OptimizeResult, lang string) *optimizer.OptimizeResult {
-	return optimizer.RenderResult(result, a.catalog, lang)
-}
-
-// RenderMessage renders one persisted optimizer message reference.
-func (a *Agent) RenderMessage(ref *optimizer.MessageRef, lang string) string {
-	return optimizer.RenderMessage(a.catalog, lang, ref)
-}
 
 // InvalidateTableInfoCache removes the sampled metadata entry for one table.
 func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
@@ -487,12 +462,9 @@ func (a *Agent) newDBContext(ctx context.Context, conn *gorm.DB, req analysisReq
 }
 
 func (a *Agent) resolveLanguage(opts ...RequestOption) string {
-	req := &requestOptions{}
-	for _, opt := range opts {
-		opt(req)
-	}
-	if req.language != "" {
-		return req.language
+	options := analysis.ResolveRequestOptions(opts...)
+	if options.Language != "" {
+		return options.Language
 	}
 	if a != nil && a.opts != nil && a.opts.language != "" {
 		return a.opts.language
@@ -532,4 +504,15 @@ type SQLExplainResult struct {
 	ExplainRowHeaders []string `json:"explainRowHeaders"`
 	// ExplainRows contains normalized native EXPLAIN rows in execution order.
 	ExplainRows []optimizer.ExplainRow `json:"explainRows"`
+}
+
+// publicReport adds only server metadata observed by this Agent. Rule facts and
+// request context remain owned by the optimizer call.
+func publicReport(agent *Agent, facts *optimizer.OptimizeResult, options analysis.RequestOptions, mode string) *analysis.AnalyzeResult {
+	return optimizer.BuildPublicReport(facts, analysis.AnalysisContext{
+		EngineVersion: agent.ServerVersion().Raw,
+		Profile:       agent.VersionProfile(),
+		Capabilities:  agent.Capabilities(),
+		Mode:          mode,
+	}, options, agent.catalog)
 }

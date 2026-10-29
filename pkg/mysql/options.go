@@ -14,7 +14,8 @@ import (
 type Option func(*agentOptions)
 
 // RequestOption configures request-scoped behavior for Analyze / Explain.
-type RequestOption func(*requestOptions)
+// It is shared with the engine-neutral analysis contract.
+type RequestOption = analysis.RequestOption
 
 // agentOptions holds all configurable options for Agent
 type agentOptions struct {
@@ -25,6 +26,7 @@ type agentOptions struct {
 	translationFiles  []string
 	localeCatalog     *sqli18n.Catalog
 	agentConfig       AgentConfig
+	agentConfigErr    error
 	tableCache        *db.TableInfoCacheConfig
 	optimizationCache *cost.OptimizationCacheConfig
 	ruleSet           *optimizer.RuleSet
@@ -38,6 +40,20 @@ type AgentConfig struct {
 	DiagnosticPolicy   analysis.DiagnosticPolicy
 	RulePolicy         optimizer.RulePolicy
 	OptimizationConfig optimizer.OptimizationConfig
+}
+
+// Validate checks each immutable configuration group independently.
+func (config AgentConfig) Validate() error {
+	if err := config.DiagnosticPolicy.Validate(); err != nil {
+		return fmt.Errorf("invalid MySQL diagnostic policy: %w", err)
+	}
+	if err := config.RulePolicy.Validate(); err != nil {
+		return fmt.Errorf("invalid MySQL rule policy: %w", err)
+	}
+	if err := config.OptimizationConfig.Validate(); err != nil {
+		return fmt.Errorf("invalid MySQL optimization configuration: %w", err)
+	}
+	return nil
 }
 
 // DefaultAgentConfig returns a fresh MySQL Agent configuration.
@@ -80,7 +96,7 @@ func (config AgentConfig) Resolve() (AgentConfig, error) {
 	}, nil
 }
 
-type requestOptions struct {
+type resolvedRequestOptions struct {
 	language   string
 	database   string
 	ruleSet    *optimizer.RuleSet
@@ -98,16 +114,26 @@ func WithRuleSet(rs *optimizer.RuleSet) Option {
 }
 
 // WithRequestRuleSet overrides the Agent default rule set for one request.
-func WithRequestRuleSet(rs *optimizer.RuleSet) RequestOption {
-	return func(o *requestOptions) {
-		o.ruleSet = rs
-		o.ruleSetErr = nil
+func WithRequestRuleSet(rs *optimizer.RuleSet) analysis.RequestOption {
+	return func(o *analysis.RequestOptions) {
+		o.RuleNames = nil
+		o.RuleSelectionError = nil
+		if rs != nil {
+			o.RuleNames = append([]string{}, rs.Rules...)
+		}
 	}
 }
 
 // WithRequestRuleFilter expands a filter against the current catalog for one request.
-func WithRequestRuleFilter(f optimizer.RuleFilter) RequestOption {
-	return func(o *requestOptions) { o.ruleFilter = &f }
+func WithRequestRuleFilter(f optimizer.RuleFilter) analysis.RequestOption {
+	return func(o *analysis.RequestOptions) {
+		rs, err := optimizer.NewRuleSetFromFilter("request", f)
+		o.RuleSelectionError = err
+		o.RuleNames = nil
+		if rs != nil {
+			o.RuleNames = append([]string{}, rs.Rules...)
+		}
+	}
 }
 
 // WithBuiltinRuleSet sets the Agent default rule set to a named builtin
@@ -123,11 +149,14 @@ func WithBuiltinRuleSet(name string) Option {
 
 // WithRequestBuiltinRuleSet selects a named builtin rule set for one Analyze
 // or AnalyzeStatic call. Unknown names fail before analysis starts.
-func WithRequestBuiltinRuleSet(name string) RequestOption {
-	return func(o *requestOptions) {
+func WithRequestBuiltinRuleSet(name string) analysis.RequestOption {
+	return func(o *analysis.RequestOptions) {
 		rs, err := optimizer.BuiltinRuleSet(name)
-		o.ruleSet = rs
-		o.ruleSetErr = err
+		o.RuleSelectionError = err
+		o.RuleNames = nil
+		if rs != nil {
+			o.RuleNames = append([]string{}, rs.Rules...)
+		}
 	}
 }
 
@@ -199,26 +228,45 @@ func WithLocaleCatalog(catalog *sqli18n.Catalog) Option {
 
 // WithRequestDatabase overrides the default database for unqualified physical
 // relations in one request. Empty values do not clear the Agent default.
-func WithRequestDatabase(database string) RequestOption {
-	return func(o *requestOptions) {
+func WithRequestDatabase(database string) analysis.RequestOption {
+	return func(o *analysis.RequestOptions) {
 		if database != "" {
-			o.database = database
+			o.Database = database
 		}
 	}
 }
 
 // WithRequestLanguage sets the response language for a single request.
-func WithRequestLanguage(lang string) RequestOption {
-	return func(o *requestOptions) {
-		o.language = lang
+func WithRequestLanguage(lang string) analysis.RequestOption {
+	return func(o *analysis.RequestOptions) {
+		o.Language = lang
 	}
 }
 
 // WithAgentConfig sets all MySQL diagnostic, rule, and optimization policies.
-// The caller may safely mutate config after this call.
-func WithAgentConfig(config AgentConfig) Option {
+// A nil pointer selects defaults. The input is copied so later caller
+// mutations do not change an already-created Agent.
+func WithAgentConfig(config *optimizer.AgentConfig) Option {
+	return func(o *agentOptions) {
+		if config == nil {
+			o.agentConfig = DefaultAgentConfig()
+		} else {
+			o.agentConfig = AgentConfig{
+				DiagnosticPolicy:   config.DiagnosticPolicy.Clone(),
+				RulePolicy:         config.RulePolicy.Clone(),
+				OptimizationConfig: config.OptimizationConfig.Clone(),
+			}
+		}
+		o.agentConfigErr = nil
+	}
+}
+
+// WithResolvedAgentConfig sets a MySQL Agent configuration using the Agent
+// package's value shape. It is useful when a caller already resolved defaults.
+func WithResolvedAgentConfig(config AgentConfig) Option {
 	return func(o *agentOptions) {
 		o.agentConfig = config.Clone()
+		o.agentConfigErr = nil
 	}
 }
 

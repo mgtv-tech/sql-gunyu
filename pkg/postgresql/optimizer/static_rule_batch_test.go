@@ -61,7 +61,7 @@ func TestAdditionalStaticRulesPositiveNegativeAndBoundaryCases(t *testing.T) {
 			if issue == nil {
 				return
 			}
-			if issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Description == "" || issue.Location == nil {
+			if issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Description.Text == "" || issue.Location == nil {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 			for _, suggestion := range issue.Suggestions {
@@ -102,7 +102,7 @@ func TestAdditionalStaticRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -157,7 +157,7 @@ func TestPredicateStaticRulesPositiveNegativeAndBoundaryCases(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -192,7 +192,7 @@ func TestPredicateStaticRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -244,7 +244,7 @@ func TestGroupingOrderingAndStatementStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -280,7 +280,7 @@ func TestGroupingOrderingAndStatementRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -336,7 +336,7 @@ func TestSubqueryRelationAndDMLStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -372,7 +372,7 @@ func TestSubqueryRelationAndDMLRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -431,7 +431,7 @@ func TestInsertNullSetAndMergeStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -466,7 +466,7 @@ func TestInsertNullSetAndMergeRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -513,7 +513,7 @@ func TestPredicateAliasAndOffsetStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -547,7 +547,7 @@ func TestPredicateAliasAndOffsetRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -593,7 +593,7 @@ func TestJoinAndGroupingStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -627,7 +627,7 @@ func TestJoinAndGroupingRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})
@@ -677,7 +677,7 @@ func TestDistinctSubqueryAndInsertSelectStaticRules(t *testing.T) {
 			if (issue != nil) != tt.want {
 				t.Fatalf("rule %s found=%v issues=%#v", tt.rule, issue != nil, result.Issues)
 			}
-			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description == "") {
+			if issue != nil && (issue.Source != analysis.IssueSourceAST || issue.Severity != tt.wantSeverity || issue.Location == nil || issue.Description.Text == "") {
 				t.Fatalf("semantic fields=%#v", issue)
 			}
 		})
@@ -712,7 +712,7 @@ func TestDistinctSubqueryAndInsertSelectRulesChineseTranslations(t *testing.T) {
 				t.Fatal(chineseErr)
 			}
 			enIssue, zhIssue := findRuleIssue(english.Issues, tt.rule), findRuleIssue(chinese.Issues, tt.rule)
-			if enIssue == nil || zhIssue == nil || enIssue.Description == zhIssue.Description || zhIssue.Description == "" {
+			if enIssue == nil || zhIssue == nil || enIssue.Description.Text == zhIssue.Description.Text || zhIssue.Description.Text == "" {
 				t.Fatalf("English=%#v Chinese=%#v", enIssue, zhIssue)
 			}
 		})

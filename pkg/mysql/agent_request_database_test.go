@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
@@ -126,31 +127,34 @@ func TestAnalyzeStaticRejectsInvalidRequestDatabaseName(t *testing.T) {
 		t.Fatalf("overlong database error = %v, want relation.ErrInvalidIdentifier", err)
 	}
 }
-func assertResultDatabase(t *testing.T, result *optimizer.OptimizeResult, want string) {
+func assertResultDatabase(t *testing.T, result *analysis.AnalyzeResult, want string) {
 	t.Helper()
 	if result == nil {
 		t.Fatal("result is nil")
 	}
-	if result.Database != want {
-		t.Fatalf("result.Database = %q, want %q", result.Database, want)
+	if result.Context.Database != want {
+		t.Fatalf("result.Context.Database = %q, want %q", result.Context.Database, want)
 	}
 }
 
-func assertTablesAnalyzed(t *testing.T, result *optimizer.OptimizeResult, want []optimizer.RelationRef) {
+func assertTablesAnalyzed(t *testing.T, result *analysis.AnalyzeResult, want []optimizer.RelationRef) {
 	t.Helper()
 	if result == nil {
 		t.Fatal("result is nil")
 	}
 	got := map[optimizer.RelationRef]bool{}
-	for _, ref := range result.TablesAnalyzed {
-		got[ref] = true
+	for _, table := range result.Tables {
+		if table.Identity.Schema == "" && table.Identity.Name == "" {
+			continue
+		}
+		got[optimizer.RelationRef{Database: table.Identity.Schema, Table: table.Identity.Name}] = true
 	}
 	if len(got) != len(want) {
-		t.Fatalf("TablesAnalyzed = %#v, want %#v", result.TablesAnalyzed, want)
+		t.Fatalf("tables = %#v, want %#v", got, want)
 	}
 	for _, ref := range want {
 		if !got[ref] {
-			t.Fatalf("TablesAnalyzed missing %+v: %#v", ref, result.TablesAnalyzed)
+			t.Fatalf("tables missing %+v: %#v", ref, got)
 		}
 	}
 }

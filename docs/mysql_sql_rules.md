@@ -1,5 +1,56 @@
 # SQL 规则表
 
+## Join Diagnostic Evidence
+
+The `join.no_index` rule checks lookup-key index coverage on both join sides.
+`JOIN_NO_INDEX` identifies missing coverage, not a proven inner/driven-table
+role in the current physical plan. Index candidates may enable alternative
+join orders; their adoption and benefit remain separate evaluation decisions.
+
+`JOIN_BUFFER_USED` retains the algorithm reported by EXPLAIN, including hash
+join. Buffer use alone proves neither missing indexes nor a full scan for
+every input row. Diagnostic titles and details preserve these boundaries in
+English and Chinese without changing issue codes or recommendation policy.
+
+## Nested Query Index Analysis
+
+Public candidate-only notices include the ordered index definition, recorded
+query locations, and final decision. Equivalent candidates use the engine's
+canonical identity to merge notices without discarding source evidence.
+Different key orders remain distinct. The selected index combination owns the
+primary whole-query benefit; independent evaluations remain comparisons, not
+individual allocations of that combined benefit. Recommendation thresholds
+and cost formulas are unchanged.
+
+Phase 2 removes the NDV/row-count admission veto for the existing candidate
+families. `MinColumnSelectivity` remains parseable but has no admission effect.
+The cost-improvement policy and structural/type/capability guards remain active.
+Independent evaluation evidence is not overwritten by combined designs.
+Known derived-producer accounting gaps now make recommendation evaluation
+explicitly unavailable instead of establishing no whole-query benefit.
+
+Index rejection diagnostics distinguish invalid evidence, valid unused indexes,
+and unselected designs. NDV and distinct ratio are descriptive statistics, not
+proof that the baseline was retained because of low cardinality. Combination
+costs and threshold decisions do not establish independent index benefit.
+The diagnostic corrections and candidate decision model are recorded in the [Cost-Driven Index Recommendation documentation](changes/cost-driven-index-recommendation/README.md).
+Phase 2 changes admission as described above, but does not qualify the cost model.
+
+The `table_index` rule receives local predicates and join lookup keys from
+WHERE/SELECT subqueries and CTE definitions. Processing these scopes does not
+authorize predicate movement across LIMIT, aggregation, or outer-join barriers.
+Physical table names shared by inner and outer blocks do not establish
+correlation: explicit qualifiers and local alias shadowing take precedence.
+Subquery membership requires whole-query cardinality evidence; local IN-list
+heuristics cannot reject a nonduplicate candidate or exclude its lookup key
+solely because of a low distinct-value ratio. Single-probe row thresholds are
+not used to dismiss repeated join or nested-subquery work.
+
+Leading-wildcard LIKE remains a residual predicate. Other filters and lookup
+keys may still support useful indexes. Full-text and prefix search are not
+automatically equivalent rewrites. Candidate decisions and localized rule
+details remain visible when the final recommendation list is empty.
+
 总计 351 条规则。
 
 与表规模、扫描行数和排序行数有关的动态定级统一读取 Agent 创建时传入的
@@ -72,6 +123,12 @@ EXPLAIN 或 runtime plan 证据可触发按规模升降级。策略在 Agent 构
 | JOIN.023 | 多表连接，应明确连接的类型 | 不指明连接的类型可能产生笛卡尔积，SQL为 %s | JOIN | warn | 否 |  |
 | JOIN.024 | 排除连接（反连接）模式检测 | NOT EXISTS 模式中的列不匹配 | JOIN |  | 否 |  |
 | JOIN.025 | 跨库 JOIN | 延迟和维护问题 | JOIN |  | 是 |  |
+
+`JOIN.025`（内部类型 `JOIN_CROSS_SCHEMA`）是可配置的治理诊断，不是 MySQL
+跨数据库分析能力开关。完整且语义安全的跨库 SQL 仍继续执行逐 relation 的
+metadata、EXPLAIN 和 what-if 分析，调用可以在 `err == nil` 时返回该 error
+severity Issue；通过 `RulePolicy` 禁用该子规则只隐藏诊断，不改变关系绑定能力。
+`lower_case_table_names=0` 下数据库名按大小写区分，mode 1/2 使用对应规范化身份。
 | GROUP/ORDER.001 | GROUP BY 列引用不同表 | 需要临时表 | GROUP/ORDER |  | 是 |  |
 | GROUP/ORDER.002 | GROUP BY 列过多 | Notice≥3, Warning≥5 | GROUP/ORDER |  | 是 |  |
 | GROUP/ORDER.003 | ORDER BY RAND() 效率低 | 不建议使用 ORDER BY RAND() | GROUP/ORDER | warn | 是 |  |
@@ -192,6 +249,10 @@ EXPLAIN 或 runtime plan 证据可触发按规模升降级。策略在 Agent 构
 | 执行计划.011 | 索引列隐式类型转换 | 阻止索引使用 | 执行计划 |  | 是 |  |
 | 执行计划.012 | 索引选择性差 | 索引扫描高百分比行（>30%） | 执行计划 |  | 是 |  |
 | 执行计划.013 | 覆盖索引推荐 | 扩展索引包含 SELECT 列避免回表 | 执行计划 |  | 是 |  |
+
+对同一 CNF 中的多个等值列，`执行计划.010` 不再仅因单列区分度低就全部
+淘汰；当 NDV 组合估算能达到选择性阈值时，保留联合索引候选，再由 whole-query
+what-if 判断是否输出 DDL。持久索引列形状只使用统计信息，不依赖当次 SQL 的字面量值。
 | 索引.001 | 禁止对联合索引左侧字段进行IN 、OR等非等值查询 | 禁止对联合索引左侧字段进行IN 、OR等非等值查询 | 索引 | warn | 是 |  |
 | 索引.002 | 索引列顺序应匹配查询（ESR） | 组合索引列顺序对齐查询条件 | 索引 |  | 是 |  |
 | 索引.003 | DDLCheckIndexTooManyDesc = "单字段上的索引数量不建议 | DDLCheckIndexTooManyDesc = "单字段上的索引数量不建议超过阈值" | 索引 |  | 否 |  |
@@ -361,3 +422,63 @@ EXPLAIN 或 runtime plan 证据可触发按规模升降级。策略在 Agent 构
 | 语句.029 | 语句的逗号后面，应增加一个空格 | 逗号后面应增加一个空格，SQL为 %s | 语句 | notice | 否 |  |
 | 语句.030 | 避免使用 COUNT(COL) | 避免使用 COUNT(COL) | 语句 | warn | 否 |  |
 | 语句.031 | 避免使用 SUM(COL) | 避免使用 SUM(COL) | 语句 | notice | 否 |  |
+
+## Phase 3A Access-Evidence Qualification
+
+Rule names and severities are unchanged. MySQL cost-backed index advice uses
+corrected OR/overflow pushdown, intersected range endpoints, complete bound
+column dependencies for covering checks, and branch-local access cache keys.
+A bounded buffered-scan alternative is retained for INNER JOIN evaluation.
+These repairs do not expand candidate families or certify the whole-query
+model. The derived-producer accounting guard remains active; see the
+[semantic access analysis documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#2-semantic-access-path-analysis).
+
+## Candidate Enumeration and Combination
+
+MySQL index rules retain bounded JOIN-first, filter-first, narrow, and payload
+alternatives. Shape generation uses bound column roles and schema/statistical
+ordering, not current literal selectivity. It emits at most sixteen additional
+pattern shapes per conjunct, using at most three range leaders and the configured
+column limit. Existing ESR/ERS families contribute at most six additional shapes;
+exact duplicates merge. Wildcard projections do not trigger covering expansion.
+
+The active generation pipeline no longer uses local prefix pruning, common-prefix
+replacement, or greedy set cover to choose the physical design. Generated shapes
+defer cost admission to whole-query evaluation. A trailing range/payload key after
+an unconstrained key does not narrow the fast access estimate. Complete covering
+and real access legality remain the cost layer's responsibility.
+
+A shared issue ID is not a physical conflict. Search preserves the independent
+pass and hard attempt budget, adds deterministic pair seeds to the greedy strategy,
+and retains every source when equivalent actions merge. No whole-query accounting
+formula, recommendation threshold, or native-plan claim changes in this packet.
+See [the candidate generation and combination search documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
+
+## Whole-Query Work Objective
+
+Recommendation evaluation uses model revision `whole-query-work-v2` for both
+baseline and candidates. The motivating standalone derived UNION COUNT query
+now includes producer, deduplication, result-read and scalar aggregate work.
+The native-display calibration objective is separate and unchanged. Known
+excluded-producer markers continue to reject recommendations; broader derived
+JOIN, HAVING and complex aggregate scopes remain explicitly unavailable.
+
+No recommendation thresholds, candidate budgets, or engine execution policy
+changed. New work-accounting formulas are not live-calibrated. See the
+[whole-query work cost model](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#3-whole-query-work-cost-model) and
+[live qualification results](changes/cost-driven-index-recommendation/VALIDATION.md).
+The authorized MySQL 8.0.36 run completed but failed qualification, including
+access-choice and branch-attribution mismatches.
+
+
+The v2 follow-up removes pre-cost selectivity cutoffs only from recommendation
+access enumeration, preserves broad covering alternatives, and isolates work-mode
+access caches. It does not alter rule admission thresholds or execute suggested
+DDL. Nine controlled comparisons pass; one native branch mismatch remains.
+See [qualification and repair evidence](changes/cost-driven-index-recommendation/VALIDATION.md#3-13-case-live-mysql-8036-qualification-matrix).
+
+Parameterized JOIN lookups do not combine constant prefixes or range suffixes
+from separate OR branches into a single ref path. The
+[qualification documentation](changes/cost-driven-index-recommendation/VALIDATION.md#4-public-agent-pipeline-validation)
+records this legality regression, complementary designs and public Agent
+validation. The original native JOIN disagreement remains a failing gate.

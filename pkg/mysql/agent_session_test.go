@@ -333,7 +333,7 @@ func TestAnalyzeStaticConcurrentWithUseDatabaseSeesCompleteSnapshot(t *testing.T
 				return
 			}
 			cross := findIssueByType(result, optimizer.IssueJoinCrossSchema)
-			switch result.Database {
+			switch result.Context.Database {
 			case "db_a":
 				if cross == nil {
 					errCh <- fmt.Errorf("db_a snapshot missing JOIN_CROSS_SCHEMA")
@@ -343,7 +343,7 @@ func TestAnalyzeStaticConcurrentWithUseDatabaseSeesCompleteSnapshot(t *testing.T
 					errCh <- fmt.Errorf("db_b snapshot unexpectedly reported JOIN_CROSS_SCHEMA")
 				}
 			default:
-				errCh <- fmt.Errorf("unexpected request database %q", result.Database)
+				errCh <- fmt.Errorf("unexpected request database %q", result.Context.Database)
 			}
 		}()
 	}

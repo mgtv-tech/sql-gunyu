@@ -52,7 +52,7 @@ func TestIdentityColumnExplicitValueUsesAssignmentsAndCatalog(t *testing.T) {
 			if len(issues) != tt.want {
 				t.Fatalf("issues=%#v", issues)
 			}
-			if len(issues) == 1 && (issues[0].Table != "events" || issues[0].Column != "id" || issues[0].Description == "" || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Action != nil) {
+			if len(issues) == 1 && (issues[0].Table != "events" || issues[0].Column != "id" || issues[0].Description.Text == "" || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Action != nil) {
 				t.Fatalf("issue=%#v", issues[0])
 			}
 		})

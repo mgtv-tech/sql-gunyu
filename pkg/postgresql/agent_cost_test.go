@@ -46,4 +46,19 @@ func TestAgentBuildsInternalWholeQueryWhatIfWithRequestIdentity(t *testing.T) {
 	if got == nil || got.Provider != analysis.CostProviderPostgreSQLInternal || got.Scope != analysis.CostScopeWholeQuery || got.ModelIdentity.CatalogStatisticsDigest != identity.SnapshotDigest || len(got.SelectedSuggestions) != 1 {
 		t.Fatalf("what-if=%#v", got)
 	}
+	report := agent.buildReport(&analysis.Result{Engine: analysis.EnginePostgreSQL, Language: "en", Status: analysis.AnalysisStatusComplete, WhatIf: got}, "CONNECTED", analysis.RequestOptions{})
+	if err := report.ValidateReferences(); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Assessment.Evaluations) != len(got.Candidates) {
+		t.Fatal("report lost candidate comparisons")
+	}
+	for _, evaluation := range report.Assessment.Evaluations {
+		if evaluation.Baseline == nil || evaluation.Candidate == nil || evaluation.Baseline.Plan == nil || evaluation.Candidate.Plan == nil || evaluation.Comparison == nil {
+			t.Fatal("report lost baseline or candidate evidence")
+		}
+		if evaluation.Baseline.Context.Provider != got.Provider || evaluation.Baseline.Context.ModelIdentity.CatalogStatisticsDigest != identity.SnapshotDigest || evaluation.Baseline.Plan.Summary.TotalCost != got.Baseline.Cost {
+			t.Fatal("report changed model identity or baseline cost")
+		}
+	}
 }

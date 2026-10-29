@@ -30,7 +30,7 @@ func TestSeverityPublicContract(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal: %v", err)
 			}
-			if got, want := string(payload), strconv.Itoa(tc.value); got != want {
+			if got, want := string(payload), strconv.Quote(tc.label); got != want {
 				t.Fatalf("JSON=%s, want %s", got, want)
 			}
 
@@ -49,7 +49,7 @@ func TestSeverityPublicContract(t *testing.T) {
 }
 
 func TestSeverityRejectsUnknownValues(t *testing.T) {
-	for _, input := range []string{`-1`, `5`, `1.5`, `2.0`, `"INFO"`, `"warning"`, `true`, `null`, `{}`} {
+	for _, input := range []string{`-1`, `5`, `1.5`, `2.0`, `0`, `1`, `2`, `3`, `4`, `"UNKNOWN"`, `"warning"`, `true`, `null`, `{}`} {
 		var severity Severity
 		if err := json.Unmarshal([]byte(input), &severity); err == nil {
 			t.Fatalf("unmarshal %s unexpectedly succeeded as %v", input, severity)

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
@@ -125,8 +126,136 @@ func runMySQLAuditCase(t *testing.T, env *mysqlAuditIntegrationEnv, c auditCase)
 	result, err := env.agent.Analyze(ctx, c.SQL)
 	require.NoErrorf(t, err, "analysis failed")
 
-	assertAuditCase(t, c, result)
-	t.Logf("Result: %s", summarizeResult(result))
+	// Public Analyze no longer returns the optimizer result. Project only the
+	// fields this live suite asserts, including recommendation SQL linked to the
+	// issue. Do not invent a suggestion the report did not carry.
+	observed := legacyAuditView(result)
+	assertAuditCase(t, c, observed)
+	t.Logf("Result: %s", summarizeResult(observed))
+}
+
+// legacyAuditView adapts the public report to the historical audit assertions.
+func legacyAuditView(result *analysis.AnalyzeResult) *optimizer.OptimizeResult {
+	if result == nil {
+		return nil
+	}
+	sqlByIssue := map[string][]string{}
+	for _, recommendation := range result.Recommendations {
+		statements := recommendationSQL(recommendation)
+		if len(statements) == 0 {
+			continue
+		}
+		for _, issueID := range recommendation.IssueIDs {
+			sqlByIssue[issueID] = append(sqlByIssue[issueID], statements...)
+		}
+	}
+	out := &optimizer.OptimizeResult{}
+	for _, issue := range result.Issues {
+		if issue == nil {
+			continue
+		}
+		mapped := &optimizer.Issue{
+			ID: issue.ID, Rule: issue.Rule, Type: optimizer.IssueType(firstAuditText(issue.Type, issue.Code)),
+			Severity: issue.Severity, Clause: issue.Clause, Table: issue.Table,
+			Message: firstAuditText(issue.Message, issue.Title.Text), Detail: issue.Description.Text,
+		}
+		actions := []*optimizer.SugAction{}
+		for _, statement := range sqlByIssue[issue.ID] {
+			actions = append(actions, &optimizer.SugAction{Type: optimizer.SugCreateIndex, SQL: statement})
+		}
+		if len(actions) == 0 {
+			for _, suggestion := range issue.Suggestions {
+				if suggestion != nil && suggestion.Type == analysis.SuggestionIndex {
+					actions = append(actions, &optimizer.SugAction{Type: optimizer.SugCreateIndex})
+				}
+			}
+		}
+		if len(actions) > 0 {
+			mapped.Suggestions = []*optimizer.Suggestion{{Actions: actions}}
+		}
+		out.Issues = append(out.Issues, mapped)
+	}
+	return out
+}
+
+func recommendationSQL(recommendation analysis.Recommendation) []string {
+	var statements []string
+	for _, action := range recommendation.Actions {
+		if action.Kind != "INDEX" {
+			continue
+		}
+		if sqlText := strings.TrimSpace(action.Execution.SQL); sqlText != "" {
+			statements = append(statements, sqlText)
+			continue
+		}
+		if action.Statement == nil {
+			continue
+		}
+		for _, line := range strings.Split(action.Statement.Text, "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(strings.ToUpper(line), "CREATE INDEX ") {
+				statements = append(statements, line)
+			}
+		}
+	}
+	return statements
+}
+
+func firstAuditText(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func TestLegacyAuditViewPreservesAssertedFields(t *testing.T) {
+	result := &analysis.AnalyzeResult{
+		Issues: []*analysis.Issue{{
+			ID: "issue-users", Code: "FULL_TABLE_SCAN", Type: "FULL_TABLE_SCAN",
+			Severity: analysis.SeverityWarning, Table: "users",
+			Suggestions: []*analysis.Suggestion{{Type: analysis.SuggestionIndex}},
+		}, {
+			ID: "issue-orders", Code: "WHERE_NO_WHERE", Table: "orders",
+		}},
+		Recommendations: []analysis.Recommendation{{
+			IssueIDs: []string{"issue-users"},
+			Actions: []analysis.RecommendedAction{{
+				Kind: "INDEX", Execution: analysis.ActionExecution{Availability: "AVAILABLE", SQL: "CREATE INDEX idx_users_city ON users (city)"},
+			}},
+		}, {
+			IssueIDs: []string{"other"},
+			Actions: []analysis.RecommendedAction{{
+				Kind: "INDEX", Statement: &analysis.Message{Text: "review:\nCREATE INDEX idx_other ON other (id)"},
+			}},
+		}},
+	}
+	observed := legacyAuditView(result)
+	if !hasExpectedIssue(observed, &optimizer.Issue{
+		Type: optimizer.IssueType("FULL_TABLE_SCAN"), Severity: analysis.SeverityWarning, Table: "users",
+		Suggestions: []*optimizer.Suggestion{{Actions: []*optimizer.SugAction{{
+			Type: optimizer.SugCreateIndex, SQL: "CREATE INDEX idx_users_city ON users (city)",
+		}}}},
+	}) {
+		t.Fatalf("public issue and linked SQL were not preserved: %s", summarizeResult(observed))
+	}
+	if !hasExpectedIssue(observed, &optimizer.Issue{Type: optimizer.IssueType("WHERE_NO_WHERE"), Table: "orders"}) {
+		t.Fatal("table identity was lost")
+	}
+	if hasExpectedIssue(observed, &optimizer.Issue{Suggestions: []*optimizer.Suggestion{{Actions: []*optimizer.SugAction{{
+		SQL: "CREATE INDEX idx_other ON other (id)",
+	}}}}}) {
+		t.Fatal("unrelated recommendation SQL was attached")
+	}
+	if hasExpectedIssue(observed, &optimizer.Issue{Type: optimizer.IssueType("FULL_TABLE_SCAN"), Suggestions: []*optimizer.Suggestion{{Actions: []*optimizer.SugAction{{
+		SQL: "CREATE INDEX missing ON users (id)",
+	}}}}}) {
+		t.Fatal("matcher ignored suggestion SQL")
+	}
+	if legacyAuditView(nil) != nil {
+		t.Fatal("nil report produced an observation")
+	}
 }
 
 func assertAuditCase(t *testing.T, c auditCase, result *optimizer.OptimizeResult) {
@@ -281,7 +410,45 @@ func issueMatchesExpected(want, got *optimizer.Issue) bool {
 	if strings.TrimSpace(want.Extra) != "" && normalizeToken(want.Extra) != normalizeToken(got.Extra) {
 		return false
 	}
+	return suggestionsMatch(want.Suggestions, got.Suggestions)
+}
+
+func suggestionsMatch(want, got []*optimizer.Suggestion) bool {
+	for _, expected := range want {
+		if expected == nil {
+			continue
+		}
+		for _, action := range expected.Actions {
+			if action == nil {
+				continue
+			}
+			if !actionFound(action, got) {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+func actionFound(want *optimizer.SugAction, suggestions []*optimizer.Suggestion) bool {
+	for _, suggestion := range suggestions {
+		if suggestion == nil {
+			continue
+		}
+		for _, got := range suggestion.Actions {
+			if got == nil {
+				continue
+			}
+			if want.Type != "" && want.Type != got.Type {
+				continue
+			}
+			if strings.TrimSpace(want.SQL) != "" && strings.TrimSpace(want.SQL) != strings.TrimSpace(got.SQL) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func equalNormalizedTokens(a, b []string) bool {

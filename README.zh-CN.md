@@ -24,7 +24,7 @@ PostgreSQL 适配器实现公共 `pkg/analysis` contract；本次发布不包装
 
 - 数据库引擎：MySQL 5.6+、PostgreSQL 16 和 17
 - Go `1.22+`
-- MySQL `5.6+`（`Analyze` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）
+- MySQL `5.6+`（`Analyze` 依赖 `EXPLAIN FORMAT=JSON`，建议 `5.7+ / 8.0+`）。MySQL 5.6 的 JSON EXPLAIN 没有 `query_cost`，字段会省略而不是写成 0。5.6 的 what-if 仍只比较内部代价，profile 为 `mysql-5.6-internal-5.7-constants`，不是 5.6 原生代价。
 - PostgreSQL parser 固定使用 `pg_query_go/v6.1.0`，构建时需要 CGO 和可用的 C 工具链
 
 ## 安装

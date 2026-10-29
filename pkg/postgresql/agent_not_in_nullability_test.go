@@ -59,10 +59,10 @@ func TestNotInNullabilityAgentLanguages(t *testing.T) {
 						t.Fatalf("unsafe action=%#v", issue)
 					}
 					if tc.chinese {
-						if !strings.Contains(issue.Description, "子查询") || !strings.Contains(issue.Suggestions[0].Summary, "三值逻辑") || !strings.Contains(issue.Suggestions[0].Reason, "不能无条件替换") {
+						if !strings.Contains(issue.Description.Text, "子查询") || !strings.Contains(issue.Suggestions[0].Summary, "三值逻辑") || !strings.Contains(issue.Suggestions[0].Reason, "不能无条件替换") {
 							t.Fatalf("Chinese not selected=%#v", issue)
 						}
-					} else if !strings.Contains(issue.Description, "NULL-sensitive") || !strings.Contains(issue.Suggestions[0].Summary, "three-valued logic") || !strings.Contains(issue.Suggestions[0].Reason, "not an unconditional replacement") {
+					} else if !strings.Contains(issue.Description.Text, "NULL-sensitive") || !strings.Contains(issue.Suggestions[0].Summary, "three-valued logic") || !strings.Contains(issue.Suggestions[0].Reason, "not an unconditional replacement") {
 						t.Fatalf("English not selected=%#v", issue)
 					}
 				}

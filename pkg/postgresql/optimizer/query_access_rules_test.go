@@ -60,7 +60,7 @@ func TestFilterColumnWithoutUsableIndexRequiresExactSelectiveLargeSeqFilter(t *t
 	if got.Rule != "PG.FILTER_COLUMN_WITHOUT_USABLE_INDEX" || got.Source != analysis.IssueSourceCombined ||
 		got.Category != "PERFORMANCE" || got.Type != "FILTER_COLUMN_WITHOUT_USABLE_INDEX" || got.Severity != analysis.SeverityWarning ||
 		got.Clause != "WHERE" || got.Schema != "public" || got.Table != "events" || got.Column != "id" ||
-		got.Location == nil || got.Location.EndOffset <= got.Location.StartOffset || got.Description == "" || len(got.Suggestions) != 0 {
+		got.Location == nil || got.Location.EndOffset <= got.Location.StartOffset || got.Description.Text == "" || len(got.Suggestions) != 0 {
 		t.Fatalf("stable fields=%#v", got)
 	}
 
@@ -263,7 +263,7 @@ func TestPartitionKeyNotFilteredRequiresInventoryMappingAndMissingKeyPredicate(t
 	if issue.Rule != "PG.PARTITION_KEY_NOT_FILTERED" || issue.Source != analysis.IssueSourceCombined || issue.Category != "PERFORMANCE" ||
 		issue.Type != "PARTITION_KEY_NOT_FILTERED" || issue.Severity != analysis.SeverityWarning || issue.Clause != "WHERE" ||
 		issue.Schema != "public" || issue.Table != "events" || issue.Column != "created_at" || issue.Location == nil ||
-		issue.Description == "" || !strings.Contains(issue.Description, "Runtime or generic-plan") || len(issue.Suggestions) != 0 {
+		issue.Description.Text == "" || !strings.Contains(issue.Description.Text, "Runtime or generic-plan") || len(issue.Suggestions) != 0 {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 
@@ -302,8 +302,8 @@ func TestPartitionKeyNotFilteredStrategyAwarePredicateProof(t *testing.T) {
 			if len(issues) != test.want {
 				t.Fatalf("issues=%#v want=%d", issues, test.want)
 			}
-			if len(issues) > 0 && !strings.Contains(issues[0].Description, "proved usable for pruning") {
-				t.Fatalf("description=%q", issues[0].Description)
+			if len(issues) > 0 && !strings.Contains(issues[0].Description.Text, "proved usable for pruning") {
+				t.Fatalf("description=%q", issues[0].Description.Text)
 			}
 		})
 	}
@@ -315,7 +315,7 @@ func TestPartitionKeyNotFilteredRuntimeAndUnknownEvidence(t *testing.T) {
 		scan.NativeAttrs = map[string]json.RawMessage{"Actual Loops": json.RawMessage("1")}
 	}
 	issues := partitionAccessIssues(runtime)
-	if len(issues) != 1 || !strings.Contains(issues[0].Description, "supplied runtime plan starts") || strings.Contains(issues[0].Description, "generic-plan") {
+	if len(issues) != 1 || !strings.Contains(issues[0].Description.Text, "supplied runtime plan starts") || strings.Contains(issues[0].Description.Text, "generic-plan") {
 		t.Fatalf("runtime issues=%#v", issues)
 	}
 
@@ -469,7 +469,7 @@ func TestQueryAccessRulesRegistrationAndLanguages(t *testing.T) {
 	en := filterAccessIssues(filter)
 	filter.Language = "zh-CN"
 	zh := filterAccessIssues(filter)
-	if len(en) != 1 || len(zh) != 1 || en[0].Description == zh[0].Description || !strings.Contains(zh[0].Description, "不生成 DDL") {
+	if len(en) != 1 || len(zh) != 1 || en[0].Description.Text == zh[0].Description.Text || !strings.Contains(zh[0].Description.Text, "不生成 DDL") {
 		t.Fatalf("localized filter en=%#v zh=%#v", en, zh)
 	}
 
@@ -477,7 +477,7 @@ func TestQueryAccessRulesRegistrationAndLanguages(t *testing.T) {
 	partition.Catalog = catalog
 	partition.Language = "zh-CN"
 	localized := partitionAccessIssues(partition)
-	if len(localized) != 1 || !strings.Contains(localized[0].Description, "通用计划裁剪") {
+	if len(localized) != 1 || !strings.Contains(localized[0].Description.Text, "通用计划裁剪") {
 		t.Fatalf("localized partition=%#v", localized)
 	}
 }

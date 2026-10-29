@@ -94,7 +94,7 @@ func TestAssessmentStaticRules(t *testing.T) {
 				if strings.HasPrefix(issue.Type, "UNQUALIFIED_") && (issue.Table != "" || issue.Schema != "") {
 					t.Fatalf("unbound column attributed to table: %#v", issue)
 				}
-				if issue.Rule != tc.rule.Name() || issue.Source != analysis.IssueSourceAST || issue.Type != strings.TrimPrefix(issue.Rule, "PG.") || issue.Severity != wantSeverity || issue.Clause != tc.clause || issue.Location == nil || issue.Description == "" || issue.Category == "" {
+				if issue.Rule != tc.rule.Name() || issue.Source != analysis.IssueSourceAST || issue.Type != strings.TrimPrefix(issue.Rule, "PG.") || issue.Severity != wantSeverity || issue.Clause != tc.clause || issue.Location == nil || issue.Description.Text == "" || issue.Category == "" {
 					t.Fatalf("semantic fields: %#v", issue)
 				}
 				if len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil || issue.Suggestions[0].Reason == "" || issue.Suggestions[0].ID != tc.rule.SubRules()[0] {

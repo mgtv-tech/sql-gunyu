@@ -46,14 +46,14 @@ func TestDMLAffectedRowsExceedsRegistryEvidenceAndDefaultThreshold(t *testing.T)
 		t.Fatalf("unique Outer 1001 must fire even when ModifyTable PlanRows is 8: %#v", issues)
 	}
 	issue := issues[0]
-	if issue.Rule != "PG.DML_AFFECTED_ROWS_EXCEEDS" || issue.Source != analysis.IssueSourceCombined || issue.Category != "SAFETY" || issue.Type != "DML_AFFECTED_ROWS_EXCEEDS" || issue.Severity != analysis.SeverityCritical || issue.Clause != "UPDATE" || issue.Schema != "public" || issue.Table != "accounts" || issue.Location == nil || issue.Description == "" {
+	if issue.Rule != "PG.DML_AFFECTED_ROWS_EXCEEDS" || issue.Source != analysis.IssueSourceCombined || issue.Category != "SAFETY" || issue.Type != "DML_AFFECTED_ROWS_EXCEEDS" || issue.Severity != analysis.SeverityCritical || issue.Clause != "UPDATE" || issue.Schema != "public" || issue.Table != "accounts" || issue.Location == nil || issue.Description.Text == "" {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 	if len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil || issue.Suggestions[0].Type != analysis.SuggestionConfiguration || issue.Suggestions[0].ID != "PG.DML_AFFECTED_ROWS_EXCEEDS.REVIEW_TARGET_SCOPE" || issue.Suggestions[0].Reason == "" {
 		t.Fatalf("suggestions=%#v", issue.Suggestions)
 	}
-	if !strings.Contains(issue.Description, "1001") || strings.Contains(strings.ToLower(issue.Description), "actual affected") && !strings.Contains(strings.ToLower(issue.Description), "not the actual") {
-		t.Fatalf("estimate wording=%q", issue.Description)
+	if !strings.Contains(issue.Description.Text, "1001") || strings.Contains(strings.ToLower(issue.Description.Text), "actual affected") && !strings.Contains(strings.ToLower(issue.Description.Text), "not the actual") {
+		t.Fatalf("estimate wording=%q", issue.Description.Text)
 	}
 
 	boundary := dmlAffectedRowsContext(t, `UPDATE accounts SET active = false WHERE tenant_id = 7`, `{
@@ -209,11 +209,11 @@ func TestDMLAffectedRowsExceedsLanguageOverride(t *testing.T) {
 	if len(english) != 1 || len(chinese) != 1 || len(override) != 1 {
 		t.Fatalf("localized counts en=%d zh-CN=%d zh=%d", len(english), len(chinese), len(override))
 	}
-	if english[0].Description == "" || english[0].Description == chinese[0].Description || override[0].Description != chinese[0].Description {
-		t.Fatalf("language override English=%q Chinese=%q override=%q", english[0].Description, chinese[0].Description, override[0].Description)
+	if english[0].Description.Text == "" || english[0].Description.Text == chinese[0].Description.Text || override[0].Description.Text != chinese[0].Description.Text {
+		t.Fatalf("language override English=%q Chinese=%q override=%q", english[0].Description.Text, chinese[0].Description.Text, override[0].Description.Text)
 	}
-	if !strings.Contains(english[0].Description, "1001") || strings.Contains(english[0].Description, "did execute") {
-		t.Fatalf("estimate wording=%q", english[0].Description)
+	if !strings.Contains(english[0].Description.Text, "1001") || strings.Contains(english[0].Description.Text, "did execute") {
+		t.Fatalf("estimate wording=%q", english[0].Description.Text)
 	}
 }
 

@@ -39,7 +39,7 @@ func TestSpecialIndexAgentRequestLanguageAndOfflineBoundary(t *testing.T) {
 			for _, i := range issues {
 				if i.Rule == "PG.EXPRESSION_INDEX_CANDIDATE" || i.Rule == "PG.PARTIAL_INDEX_CANDIDATE" || i.Rule == "PG.TRGM_LIKE_CANDIDATE" {
 					count++
-					if i.Suggestions[0].Action == nil || strings.Contains(i.Description, "索引") != (lang != "en") {
+					if i.Suggestions[0].Action == nil || strings.Contains(i.Description.Text, "索引") != (lang != "en") {
 						t.Fatalf("request %q: %+v", lang, i)
 					}
 				}
@@ -80,12 +80,12 @@ func TestHashAggregateAgentRequestLanguage(t *testing.T) {
 			for _, i := range result.Issues {
 				if i.Rule == "PG.LARGE_AGGREGATION" {
 					count++
-					if i.Severity != analysis.SeverityInfo || strings.Contains(i.Description, "聚合") != (lang != "en") {
+					if i.Severity != analysis.SeverityInfo || strings.Contains(i.Description.Text, "聚合") != (lang != "en") {
 						t.Fatalf("%s: %+v", lang, i)
 					}
 				}
 			}
-			if count != 1 || result.WhatIf != nil {
+			if count != 1 || len(result.Assessment.Evaluations) != 0 {
 				t.Fatalf("result=%+v", result)
 			}
 		}

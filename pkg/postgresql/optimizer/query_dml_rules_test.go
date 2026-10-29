@@ -238,12 +238,12 @@ func TestQueryDMLRulesDeterministicLocalizedAndRegistryIntegrated(t *testing.T) 
 		t.Fatalf("localized count=%d want=%d", len(chinese), len(first))
 	}
 	for index := range first {
-		if first[index].Description == chinese[index].Description || chinese[index].Description == "" {
-			t.Fatalf("translation not selected English=%q Chinese=%q", first[index].Description, chinese[index].Description)
+		if first[index].Description.Text == chinese[index].Description.Text || chinese[index].Description.Text == "" {
+			t.Fatalf("translation not selected English=%q Chinese=%q", first[index].Description.Text, chinese[index].Description.Text)
 		}
 	}
 	ctx.Language = "zh"
-	if got := NewRegistry(rules...).Analyze(ctx); len(got) != len(chinese) || got[0].Description != chinese[0].Description {
+	if got := NewRegistry(rules...).Analyze(ctx); len(got) != len(chinese) || got[0].Description.Text != chinese[0].Description.Text {
 		t.Fatalf("zh override=%#v", got)
 	}
 	for _, ruleName := range []string{"PG.WINDOW_ORDER_REQUIRED", "PG.WINDOW_FRAME_SURPRISE", "PG.VOLATILE_FUNCTION_FILTER", "PG.CTID_REFERENCE"} {
@@ -280,7 +280,7 @@ func TestQueryDMLRuleMessagesHaveChineseTranslations(t *testing.T) {
 
 func assertQueryDMLIssue(t *testing.T, rule Rule, issue *analysis.Issue, clause string, source analysis.IssueSource) {
 	t.Helper()
-	if issue.Rule != rule.Name() || issue.Source != source || issue.Type != strings.TrimPrefix(rule.Name(), "PG.") || issue.Severity != analysis.SeverityWarning || issue.Description == "" {
+	if issue.Rule != rule.Name() || issue.Source != source || issue.Type != strings.TrimPrefix(rule.Name(), "PG.") || issue.Severity != analysis.SeverityWarning || issue.Description.Text == "" {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 	if clause != "" && issue.Clause != clause {

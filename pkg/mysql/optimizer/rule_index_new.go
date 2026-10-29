@@ -16,18 +16,18 @@ import (
 // 参考DB2（Index Selection in the DB2 Universal Database）和 SQL Server DTA 来生成候选索引
 
 type candidateIndex struct {
+	deferCost     bool     // Whole-query evaluation owns admission for generated alternatives.
 	columnNames   []string // 原始列名（用于后续创建 VirtualIndex）
 	coveringCols  []string // 覆盖列名
 	joinCols      string
 	candidateType string  // ESR / ERS / existing
 	fastCost      float64 // 快速估算成本
 	selectivity   float64 // 快速估算选择性
-	sourceCNFIdxs []int   // 覆盖的 CNF 索引
+	sourceCNFIdxs []int   // Source conjuncts; this is not proof of predicate consumption.
 }
 
 const (
-	maxRangeLeadingAlternatives   = 3
-	maxSingleConjunctAlternatives = 6
+	maxRangeLeadingAlternatives = 3
 )
 
 // candidateIndexesForConjunct 根据单个 conjunct 生成候选索引，可能存在多个候选索引，后面再做剪枝
@@ -57,6 +57,16 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 	// 1.5 PK-only 提前终止：当所有条件列都是 PK 列时，聚簇索引已最优，无需生成二级索引候选
 	if allColumnsPK(pt, cc) {
+		columns := make([]string, 0, len(cc.eqCols)+len(cc.inCols)+len(cc.rangeCols))
+		for _, column := range append(append(append([]indexColumn(nil), cc.eqCols...), cc.inCols...), cc.rangeCols...) {
+			columns = append(columns, column.name)
+		}
+		reason := CandidateReason{
+			Code: "PRIMARY_KEY_ALREADY_SERVES", Stage: "ELIGIBILITY",
+			Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE", Columns: columns,
+		}
+		setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidatePrimaryKeyServes, map[string]any{"Table": pt.GetRealNameO()})
+		recordCandidateReason(ctx.AnalyzeContext, pt, reason)
 		return nil, warnings
 	}
 
@@ -88,17 +98,43 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 				variantCandidates = append(variantCandidates, candidate)
 			}
 		}
-		if len(variantCandidates) == 2 && significantCostGap(variantCandidates[0].fastCost, variantCandidates[1].fastCost, ctx.OptimizationConfig) {
-			if variantCandidates[0].fastCost <= variantCandidates[1].fastCost {
-				variantCandidates = variantCandidates[:1]
-			} else {
-				variantCandidates = variantCandidates[1:]
-			}
-		}
+
 		candidates = append(candidates, variantCandidates...)
 	}
+	for _, columns := range cost.PatternIndexAlternatives(indexPatternForTable(pt, tableInfo, cc), candidateMaxColumns(ctx.OptimizationConfig)) {
+		if candidate := estimateCandidateIndex(costCtx, "PATTERN", columns, nil, cc, conjunct, tableInfo, pt); candidate != nil {
+			candidates = append(candidates, candidate)
+		}
+	}
 
-	// 5. 过滤与现有索引重复的候选
+	bounded := candidates[:0]
+	for _, candidate := range candidates {
+		if len(candidate.columnNames) <= candidateMaxColumns(ctx.OptimizationConfig) {
+			candidate.deferCost = true
+			bounded = append(bounded, candidate)
+		}
+	}
+	candidates = deduplicateCandidatesByColumns(bounded)
+	// Reject exact duplicates before spending the global search budget.
+	if len(candidates) > 0 && ctx != nil && ctx.AnalyzeContext != nil {
+		ctx.CandidateFunnel.OpportunitiesFound++
+		ctx.CandidateFunnel.CandidatesGenerated += len(candidates)
+	}
+	for _, candidate := range candidates {
+		columns := toLowerSlice(candidate.columnNames)
+		if existingIndex := existingCoveringIndex(existingIndexes, columns); existingIndex != "" {
+			reason := CandidateReason{
+				Code: "EXISTING_INDEX_COVERS", Stage: "ELIGIBILITY",
+				Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE",
+				Columns: append([]string(nil), columns...), ExistingIndex: existingIndex,
+				NextAction: "KEEP_EXISTING_INDEX",
+			}
+			setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateExistingIndexCovers, map[string]any{
+				"Table": pt.GetRealNameO(), "Columns": strings.Join(columns, ", "),
+			})
+			recordCandidateReason(ctx.AnalyzeContext, pt, reason)
+		}
+	}
 	candidates = filterDuplicateWithExisting(candidates, existingIndexes)
 
 	return candidates, warnings
@@ -168,22 +204,10 @@ func columnDistinctCount(tableInfo *db.TableInfo, column string) int64 {
 	return stats.GetDistinctCount()
 }
 
-// candidateIndexesForConjuncts 根据没有索引的conjunct生成候选索引
+// candidateIndexesForConjuncts retains bounded alternatives for each conjunct.
+// Only identical keys are merged; global search owns design selection.
 func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 	tableInfo *db.TableInfo, conjuncts []*explain.Conjunct, existingIndexes []*db.VirtualIndex) ([]*candidateIndex, []*Issue) {
-	// 循环每个conjuct，生成1个或多个候选索引
-	// conjunct
-	// CNF1   candidate1_a   candidate1_b
-	// CNF2   candidate2_a
-	// CNF3   candidate3_a   candidate3_b   candidate3_c
-
-	// 剪枝合并：从不同 CNF 候选索引中剪枝
-	// - 静态剪枝： 当selectivity很高，或者cost和table scan相差不大，则剪枝此索引
-	// - 启发式剪枝： 前缀剪枝， 如索引（a，b）覆盖了索引（a），则剪枝（a）
-	// - 合并： 如 索引(a, b), 索引(a, c)，到底是(a) 还是 (a,b), (a,c)或(a, b)，取决于cost
-	// - 贪心剪枝： 候选较多时，使用子模贪心选择和局部搜索或者其他
-
-	// 索引需要覆盖每个 CNF
 
 	if len(conjuncts) == 0 || tableInfo == nil {
 		return nil, nil
@@ -192,8 +216,11 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// Phase 1: 按每个 conjunct 生成候选索引
 	var allCandidates []*candidateIndex
 	var warnings []*Issue
-	for _, conj := range conjuncts {
+	for source, conj := range conjuncts {
 		perConj, perWarnings := candidateIndexesForConjunct(ctx, pt, tableInfo, conj, existingIndexes)
+		for _, candidate := range perConj {
+			candidate.sourceCNFIdxs = []int{source}
+		}
 		allCandidates = append(allCandidates, perConj...)
 		warnings = append(warnings, perWarnings...)
 	}
@@ -205,42 +232,9 @@ func candidateIndexesForConjuncts(ctx *AdvisorContext, pt *explain.VirtualTable,
 	// Phase 2: 去重 — 相同列组合只保留成本更低的，合并 CNF 来源
 	allCandidates = deduplicateCandidatesByColumns(allCandidates)
 
-	// Phase 3: 公共前缀合并 — 贪心地将共享最长公共前缀的候选对合并为单个索引
-	allCandidates = mergeByCommonPrefix(ctx, pt, tableInfo, allCandidates, conjuncts)
-
-	// Phase 4: 计算跨 CNF 覆盖
-	tableNameL := pt.GetRealNameL()
-	for _, c := range allCandidates {
-		c.sourceCNFIdxs = computeCandidateCNFCoverage(c.columnNames, conjuncts, tableNameL)
-	}
-
-	// Phase 5: 前缀剪枝 — 如果 index(a,b,c) cost <= index(a,b) 则剪掉 (a,b)
-	allCandidates = pruneByPrefix(allCandidates)
-	if len(conjuncts) == 1 {
-		alternatives := allCandidates[:0]
-		for _, candidate := range allCandidates {
-			if len(candidate.sourceCNFIdxs) > 0 {
-				alternatives = append(alternatives, candidate)
-			}
-		}
-		sort.SliceStable(alternatives, func(i, j int) bool {
-			if alternatives[i].fastCost != alternatives[j].fastCost {
-				return alternatives[i].fastCost < alternatives[j].fastCost
-			}
-			return alternatives[i].joinCols < alternatives[j].joinCols
-		})
-		if len(alternatives) > maxSingleConjunctAlternatives {
-			alternatives = alternatives[:maxSingleConjunctAlternatives]
-		}
-		return alternatives, warnings
-	}
-
-	// Phase 6: 贪心集合覆盖——选择最少的索引覆盖所有 CNF，且无冗余
-	maxIndexes := 3
-	if ctx.OptimizationConfig != nil && ctx.OptimizationConfig.MaxNewIndexesPerTable > 0 {
-		maxIndexes = ctx.OptimizationConfig.MaxNewIndexesPerTable
-	}
-	allCandidates = greedySetCover(allCandidates, len(conjuncts), maxIndexes)
+	// Keep physical alternatives for whole-query comparison. A local prefix,
+	// covering score, or set-cover decision cannot establish global dominance.
+	sort.SliceStable(allCandidates, func(i, j int) bool { return allCandidates[i].joinCols < allCandidates[j].joinCols })
 
 	return allCandidates, warnings
 }
@@ -397,8 +391,10 @@ func buildCandidateIndexColumns(colNames []string, cc *classifiedColumns) *cost.
 		eqSet[strings.ToLower(c.name)] = true
 	}
 	inSet := make(map[string]bool)
+	subquerySet := make(map[string]bool)
 	for _, c := range cc.inCols {
 		inSet[strings.ToLower(c.name)] = true
+		subquerySet[strings.ToLower(c.name)] = c.colType == "subquery_in"
 	}
 	rangeSet := make(map[string]bool)
 	for _, c := range cc.rangeCols {
@@ -421,6 +417,8 @@ func buildCandidateIndexColumns(colNames []string, cc *classifiedColumns) *cost.
 		switch {
 		case eqSet[nameL]:
 			colType = cost.CandidateIndexColumnTypeEq
+		case subquerySet[nameL]:
+			colType = cost.CandidateIndexColumnTypeSubqueryIn
 		case inSet[nameL]:
 			colType = cost.CandidateIndexColumnTypeIn
 		case rangeSet[nameL]:
@@ -430,7 +428,8 @@ func buildCandidateIndexColumns(colNames []string, cc *classifiedColumns) *cost.
 		case sortSet[nameL]:
 			colType = cost.CandidateIndexColumnTypeSort
 		default:
-			colType = cost.CandidateIndexColumnTypeEq // fallback
+			// An unconstrained payload key stops the usable access prefix.
+			colType = cost.CandidateIndexColumnTypeSort
 		}
 
 		cols = append(cols, cost.CandidateIndexColumn{
@@ -463,7 +462,7 @@ func significantCostGap(costA, costB float64, config *OptimizationConfig) bool {
 	return gap >= threshold
 }
 
-// filterDuplicateWithExisting 过滤掉与现有索引列完全匹配或为其前缀的候选
+// filterDuplicateWithExisting removes exact existing keys, not narrower prefixes.
 func filterDuplicateWithExisting(candidates []*candidateIndex, existing []*db.VirtualIndex) []*candidateIndex {
 	if len(existing) == 0 {
 		return candidates
@@ -474,7 +473,7 @@ func filterDuplicateWithExisting(candidates []*candidateIndex, existing []*db.Vi
 		candidateColsL := toLowerSlice(c.columnNames)
 		isDup := false
 		for _, idx := range existing {
-			if isPrefixOfL(candidateColsL, idx.ColumnsL) {
+			if columnsEqual(candidateColsL, idx.ColumnsL) {
 				isDup = true
 				break
 			}
@@ -496,10 +495,23 @@ func deduplicateCandidatesByColumns(candidates []*candidateIndex) []*candidateIn
 	for _, c := range candidates {
 		key := c.joinCols
 		if existing, ok := best[key]; ok {
+			pattern := existing.candidateType == "PATTERN" || c.candidateType == "PATTERN"
+			sources := append(append([]int(nil), existing.sourceCNFIdxs...), c.sourceCNFIdxs...)
+			sort.Ints(sources)
+			merged := sources[:0]
+			for _, source := range sources {
+				if len(merged) == 0 || merged[len(merged)-1] != source {
+					merged = append(merged, source)
+				}
+			}
 			// 保留成本更低的
 			if c.fastCost < existing.fastCost {
 				*existing = *c
 			}
+			if pattern {
+				existing.candidateType = "PATTERN"
+			}
+			existing.sourceCNFIdxs = merged
 		} else {
 			best[key] = c
 			order = append(order, key)
@@ -1034,8 +1046,8 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))}
 	}
 
-	// Phase 2: 为每个候选生成建议。单个 conjunct 的候选互为替代方案，
-	// 必须放在同一个 Issue 中，避免全局搜索同时创建多个相似索引。
+	// Keep one diagnostic for a single conjunct; physical compatibility is
+	// decided separately by global search, not by issue membership.
 	if len(uncoveredCNFs) == 1 {
 		issueType := IssueFullTableScan
 		severity := analysis.SeverityError
@@ -1088,8 +1100,8 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 // stampCombinableIndexIssue keeps one physical index candidate distinct from
 // other candidates that the whole-query search is allowed to apply together.
-// Suggestions that already share an issue stay alternatives; this only fills
-// an empty identity. Column order is retained in ExprSQL because MergeKey
+// This only fills an empty diagnostic identity. Column order is retained in
+// ExprSQL because MergeKey
 // sorts Columns, and different orders of the same set can still be different
 // indexes (for example (a,id,b) and (b,id,a) for two OR branches).
 func stampCombinableIndexIssue(issue *Issue, columns []string) {

@@ -65,8 +65,8 @@ func TestCriticalBatchRulesPositiveNegativeAndLanguage(t *testing.T) {
 			}
 			assertNoExecutableAction(t, issue)
 			chinese := findIssueByRule(AnalyzeCriticalDDLBatch(batch, tc.ddl, "zh-CN", catalog), tc.rule)
-			if chinese == nil || chinese.Description == issue.Description || !containsCJK(chinese.Description) {
-				t.Fatalf("i18n en=%q zh=%q", issue.Description, chinese.Description)
+			if chinese == nil || chinese.Description.Text == issue.Description.Text || !containsCJK(chinese.Description.Text) {
+				t.Fatalf("i18n en=%q zh=%q", issue.Description.Text, chinese.Description.Text)
 			}
 		})
 	}

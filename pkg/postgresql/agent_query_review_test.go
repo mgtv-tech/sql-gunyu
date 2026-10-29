@@ -72,7 +72,7 @@ func TestQueryReviewAgentStaticLanguageAndDeterminism(t *testing.T) {
 						matched = issue
 					}
 				}
-				if matched == nil || matched.Source != analysis.IssueSourceAST || matched.Severity != tc.severity || matched.Type != strings.TrimPrefix(tc.rule, "PG.") || matched.Description == "" || matched.Location == nil {
+				if matched == nil || matched.Source != analysis.IssueSourceAST || matched.Severity != tc.severity || matched.Type != strings.TrimPrefix(tc.rule, "PG.") || matched.Description.Text == "" || matched.Location == nil {
 					t.Fatalf("static semantic fields: %#v", matched)
 				}
 				for _, suggestion := range matched.Suggestions {
@@ -80,7 +80,7 @@ func TestQueryReviewAgentStaticLanguageAndDeterminism(t *testing.T) {
 						t.Fatalf("query review emitted an automatic rewrite: %#v", suggestion)
 					}
 				}
-				descriptions = append(descriptions, matched.Description)
+				descriptions = append(descriptions, matched.Description.Text)
 			}
 			if descriptions[0] != descriptions[2] || descriptions[0] == descriptions[1] {
 				t.Fatalf("request override/default language: %#v", descriptions)

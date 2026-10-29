@@ -33,15 +33,15 @@ func TestStaticRulesSemanticFieldsMessagesAndLanguageOverride(t *testing.T) {
 	if issue.Location == nil || issue.Location.StartOffset != 7 || issue.Location.EndOffset != 8 || issue.Location.Line != 1 || issue.Location.Column != 8 {
 		t.Fatalf("location=%#v", issue.Location)
 	}
-	if issue.Description != "Avoid selecting every column when only a subset is needed." {
-		t.Fatalf("English description=%q", issue.Description)
+	if issue.Description.Text != "Avoid selecting every column when only a subset is needed." {
+		t.Fatalf("English description=%q", issue.Description.Text)
 	}
 
 	chinese, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM accounts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(chinese.Issues) != 1 || chinese.Issues[0].Description != "仅需要部分列时应避免选择所有列。" {
+	if len(chinese.Issues) != 1 || chinese.Issues[0].Description.Text != "仅需要部分列时应避免选择所有列。" {
 		t.Fatalf("Chinese request/default override=%#v", chinese.Issues)
 	}
 }
@@ -98,10 +98,10 @@ func TestStaticDMLMessagesRespectRequestLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(english.Issues) != 1 || english.Issues[0].Description != "UPDATE or DELETE without WHERE affects every visible target row and may hold broad row locks." || english.Issues[0].Suggestions[0].Reason != "The SQL text does not prove a safe target-row scope." {
+	if len(english.Issues) != 1 || english.Issues[0].Description.Text != "UPDATE or DELETE without WHERE affects every visible target row and may hold broad row locks." || english.Issues[0].Suggestions[0].Reason != "The SQL text does not prove a safe target-row scope." {
 		t.Fatalf("English DML messages=%#v", english.Issues)
 	}
-	if len(chinese.Issues) != 1 || chinese.Issues[0].Description != "不带 WHERE 的 UPDATE 或 DELETE 会影响所有可见目标行，并可能持有大范围行锁。" || chinese.Issues[0].Suggestions[0].Reason != "SQL 文本无法证明安全的目标行范围。" {
+	if len(chinese.Issues) != 1 || chinese.Issues[0].Description.Text != "不带 WHERE 的 UPDATE 或 DELETE 会影响所有可见目标行，并可能持有大范围行锁。" || chinese.Issues[0].Suggestions[0].Reason != "SQL 文本无法证明安全的目标行范围。" {
 		t.Fatalf("Chinese DML messages=%#v", chinese.Issues)
 	}
 }

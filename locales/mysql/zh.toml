@@ -315,10 +315,10 @@ other = "依赖子查询的成本 = 外层行数 × 子查询成本，建议改�
 other = "检测到依赖子查询（DEPENDENT SUBQUERY），会对外层每一行执行一次"
 
 [OptERSSelectedReason]
-other = "选择 ERS（等值-范围-排序）顺序：范围过滤可以减少扫描行数"
+other = "选择 ERS（等值-范围-排序）候选列序，优先考虑范围访问；实际过滤和排序收益需要通过整条查询的计划评估确认。"
 
 [OptESRSelectedReason]
-other = "选择 ESR（等值-排序-范围）顺序：可消除 filesort，范围条件通过 ICP 过滤"
+other = "选择 ESR（等值-排序-范围）作为候选索引列序，并不证明能够消除排序或使用索引条件下推；按聚合结果排序仍需单独评估。"
 
 [OptExpensiveMaterializeDetail]
 other = "物化子查询会把结果缓存到临时表中，大结果集场景开销较高"
@@ -453,7 +453,7 @@ other = "INSERT 建议始终指定目标列，避免表结构变更后语义异�
 other = "INSERT 语句未指定列列表"
 
 [OptJoinBufferDetail]
-other = "使用 join buffer 通常表示被驱动表 JOIN 列可能缺少索引，每次 JOIN 都需要缓存驱动表数据"
+other = "EXPLAIN 显示连接使用了缓冲处理，其执行方式与成本取决于连接算法和输入规模；仅使用 join buffer 不能证明缺少索引，也不意味着每条输入记录都会触发一次全表扫描。"
 
 [OptJoinBufferMessage]
 other = "表 {{.Table}} 的 JOIN 使用了 join buffer（{{.Buffer}}）"
@@ -495,10 +495,10 @@ other = "JOIN 缺少 ON 条件会产生笛卡尔积，严重影响性能"
 other = "JOIN 缺少 ON 条件，可能产生笛卡尔积"
 
 [OptJoinNoIndexDetail]
-other = "JOIN 列缺少索引会导致每条驱动表记录都触发被驱动表全表扫描"
+other = "JOIN 列缺少索引覆盖会限制可选的索引查找路径。新增索引是否有益取决于连接算法、连接顺序和选择性，并不意味着每条输入记录都会触发一次全表扫描。"
 
 [OptJoinNoIndexMessage]
-other = "被驱动表 {{.Table}} 的 JOIN 列（{{.Columns}}）缺少索引"
+other = "表 {{.Table}} 的 JOIN 列（{{.Columns}}）缺少索引覆盖"
 
 [OptJoinOnColCharsetMismatchDetail]
 other = "JOIN ON 列字符集不同会触发隐式转换，导致无法使用索引，建议统一字符集"
@@ -596,14 +596,51 @@ other = "{{.Count}} 组条件缺少索引覆盖，创建联合索引可显著提
 [OptMissingIndexMessage]
 other = "表 {{.Table}} 的 WHERE 条件缺少索引覆盖，建议创建索引"
 
+[OptWhatIfRecommendedReason]
+other = "所选设计使整查询模型效率提升 {{.ImprovementPercent}}%，达到 {{.ThresholdPercent}}% 的推荐阈值，因此该候选被转为可执行建议。"
+
 [OptWhatIfBelowRecommendationThresholdReason]
-other = "该候选使整查询模型效率提升 {{.ImprovementPercent}}%，低于 {{.ThresholdPercent}}% 的推荐阈值，因此未转为可执行建议。"
+other = "预计收益尚未达到推荐标准：整条 SQL 的模型效率提升约 {{formatPercent .ImprovementPercent}}%，低于当前设定的 {{.ThresholdPercent}}%。暂不建议单独新增这个索引。该结果是模型估算，不代表实际查询耗时。"
+
+["report.mysql.candidate_index_title"]
+other = "候选索引 {{.Index}}"
+
+["report.mysql.candidate_index_detail"]
+other = "索引 {{.Name}}：{{.Index}}。{{range .Locations}}查询块 {{if .Block}}{{.Block}}{{else}}未知{{end}}{{if .Alias}}，表别名 {{.Alias}}{{end}}{{if .Clause}}，位置 {{.Clause}}{{end}}；{{end}}{{if .Recommended}}已纳入推荐方案，请查看该方案的整体收益。{{else if .Rejected}}本次分析暂不推荐，请查看具体评估原因。{{else if .Superseded}}已由其他经过评估的索引方案替代。{{else if .Unavailable}}当前信息不足，无法可靠评估收益。{{else}}评估尚未完成，暂未确认是否推荐。{{end}}"
+
+["report.mysql.column_index_gap_title"]
+other = "表 {{.Table}} 的字段 {{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}} 缺少索引"
+
+["report.mysql.column_index_gap_detail"]
+other = "{{if .Recommended}}索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}）已纳入本次处理建议，请结合整体方案评估收益。{{else if .Rejected}}本次分析暂不推荐新增索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}），请查看具体评估原因。{{else if .Superseded}}索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}）已由其他已评估方案替代，本次不单独推荐。{{else if .Unavailable}}当前信息不足，无法可靠评估索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}）的收益，本次不推荐。{{else}}索引 {{.Name}}（{{range $i, $c := .Columns}}{{if $i}}、{{end}}{{$c}}{{end}}）的评估尚未完成，暂未确认是否推荐。{{end}}"
+
 
 [OptWhatIfCandidateIndexNotUsedReason]
 other = "在当前元数据、统计信息和模型覆盖范围下，保留的 Logical IR 计划未使用该候选索引，因此该建议未被采纳。"
 
+[OptWhatIfCandidateIndexNotUsedSamePlanReason]
+other = "候选索引已加入虚拟设计并完成整查询评估，但生成的计划与基线相同（计划摘要 {{.PlanDigest}}），未使用该索引；候选成本 {{.CandidateCost}}，基线成本 {{.BaselineCost}}，成本比 {{.CostRatio}}，模型扫描行数 {{.RowsExamined}}。该记录场景未选择此候选索引，不能据此证明该索引在当前模型和统计信息以外没有收益。"
+
+[OptWhatIfCandidateIndexNotUsedDifferentPlanReason]
+other = "候选索引已加入虚拟设计并完成整查询评估，但生成的计划与基线不同（计划摘要 {{.PlanDigest}}），仍未使用该索引；候选成本 {{.CandidateCost}}，基线成本 {{.BaselineCost}}，成本比 {{.CostRatio}}，模型扫描行数 {{.RowsExamined}}。该记录场景未选择此候选索引，仅凭计划变化不能判断该索引有无独立收益。"
+
 [OptWhatIfLowCardinalityCandidateIndexNotUsedReason]
 other = "保留的 Logical IR 计划未使用该候选索引。当前统计信息显示列 {{.Column}} 的基数较低（{{.Rows}} 行中仅有 {{.Cardinality}} 个不同值，区分度 {{.SelectivityPercent}}%），因此模型保留了基线访问路径。"
+
+[OptWhatIfCandidateEvaluationFailedReason]
+other = "现有计划证据不足以可靠评估该候选设计，不能据此判断该索引有收益或无收益。"
+
+[OptWhatIfCandidateEvaluationUnsupportedReason]
+other = "该候选设计无法可靠评估。已记录的模型限制：{{.Reason}}。这不能证明该索引没有收益。"
+
+[OptWhatIfCandidateUnusedInCombinationReason]
+other = "已记录的多候选组合设计未使用该索引。这不能确定该索引单独使用时有无收益，也不能将组合成本归因于该索引本身。"
+
+[OptWhatIfCandidateNotSelectedReason]
+other = "该候选未进入最终推荐。其已记录设计的评估不能证明该索引不存在独立收益；归因成本变化前，应核对实际评估的完整操作集合。"
+
+[OptWhatIfCombinationBelowThresholdReason]
+other = "包含该候选的已评估组合使整查询模型效率提升 {{.ImprovementPercent}}%，低于 {{.ThresholdPercent}}% 的推荐阈值。这是组合收益，并非该候选的独立收益。"
 
 [OptWhatIfBaselineCostNotImprovedReason]
 other = "该候选索引被某个已评估的 Logical IR 计划使用，但其整查询模型成本未优于基线成本，因此该建议未被采纳。"
@@ -806,6 +843,15 @@ other = "将 SELECT 中的标量子查询改写为 LEFT JOIN 或 CTE"
 [OptSugSelectScalarSubqueryActionSQL]
 other = "-- 原 SQL：SELECT ({{.Subquery}}) ...\n-- 方案 1：改写为 LEFT JOIN\nSELECT sub.<col> FROM <table> t\nLEFT JOIN (<subquery>) AS sub ON t.<key> = sub.<key>\n\n-- 方案 2：MySQL 8.0+ 使用 CTE\nWITH sub AS ({{.Subquery}})\nSELECT sub.<col> FROM <table> t\nLEFT JOIN sub ON t.<key> = sub.<key>"
 
+[OptSugSelectScalarSubqueryActionMessage56]
+other = "将 SELECT 中的标量子查询改写为 LEFT JOIN"
+
+[OptSugSelectScalarSubqueryActionSQL56]
+other = "-- 原 SQL：SELECT ({{.Subquery}}) ...\n-- 改写为 LEFT JOIN\nSELECT sub.<col> FROM <table> t\nLEFT JOIN (<subquery>) AS sub ON t.<key> = sub.<key>"
+
+[OptSugSelectScalarSubqueryReason56]
+other = "SELECT 中的标量子查询会逐行求值；改写为 LEFT JOIN 可减少执行次数"
+
 [OptSugSelectScalarSubqueryMessage]
 other = "将 SELECT 标量子查询改写为 LEFT JOIN"
 
@@ -948,7 +994,7 @@ other = "现有索引 `{{.Index}}` 已经能服务这个条件，该表达式只
 other = "索引列 {{.Column}} 上的函数或运算会导致索引失效"
 
 [OptWhereLikeFuzzyMatchDetail]
-other = "LIKE '%...' 或 LIKE '_...' 模式会导致索引失效，建议考虑全文索引或改写查询"
+other = "前导通配符 LIKE 无法形成 B-tree 前缀范围扫描。可评估其他过滤列和连接键上的索引，同时保留 LIKE 作为残留过滤条件。全文检索和前缀匹配并非等价替代，改写前必须确认搜索语义。"
 
 [OptWhereLikeFuzzyMatchMessage]
 other = "LIKE 模式以通配符开头，无法使用索引"
@@ -1085,3 +1131,9 @@ other = "覆盖索引！无需回表，性能极佳。"
 
 [ExplainIssueIndexConditionPushdown]
 other = "触发了索引下推(ICP)，减少了回表次数。"
+
+[OptCandidateSuperseded]
+other = "该候选经单独评估具有模型收益，但另一个已评估设计成本更低，因此被替代；这不表示该候选无效。"
+
+[OptCandidateSearchIncomplete]
+other = "该候选未能在搜索预算内或取消前完成评估，其收益未知，不能视为零收益。"

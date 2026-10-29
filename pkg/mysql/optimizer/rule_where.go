@@ -337,6 +337,9 @@ func (r *WhereAuditRule) issueIndexValType(ctx *AnalyzeContext, colExpr *parser.
 	if table == nil {
 		return nil
 	}
+	if !tableSupportsIndexDDL(table) {
+		return nil
+	}
 	col := table.GetColumn(colExpr.Name.GetColumnNameL())
 	if col == nil {
 		return nil

@@ -63,6 +63,286 @@
         "table": "orders"
       }
     ],
+    "candidate_outcome": {
+      "candidates": [
+        {
+          "best_used_evaluation": {
+            "actions": [
+              {
+                "candidate_id": "SUG_USER",
+                "database": "test",
+                "index": {
+                  "columns": [
+                    "user_id"
+                  ],
+                  "database": "test",
+                  "name": "idx_orders_user_id",
+                  "suggestion_id": "SUG_USER",
+                  "table": "orders"
+                },
+                "table": "orders"
+              }
+            ],
+            "baseline_design_fingerprint": "4:test6:orders:",
+            "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_user_id(user_id)|constraints=",
+            "limitations": [
+              "cardinality confidence is based on table statistics and heuristic predicate estimates"
+            ],
+            "model": {
+              "name": "SQL_GUNYU_INTERNAL",
+              "unit": "INTERNAL_COST_UNIT",
+              "version": "whole-query-work-v3"
+            },
+            "plan": {
+              "access_method": "ref",
+              "accesses": [
+                {
+                  "access_method": "ref",
+                  "alias": "orders",
+                  "database": "test",
+                  "index_used": "idx_orders_user_id",
+                  "physical_table": "orders",
+                  "plan_path": "root",
+                  "rows_examined": 10
+                }
+              ],
+              "index_used": "idx_orders_user_id",
+              "output_rows": 10,
+              "plan_digest": "bd801baf1d29a17d",
+              "root_operator": "INDEX_SCAN",
+              "rows_examined": 10,
+              "startup_cost": 0.29375,
+              "total_cost": 2.9375
+            },
+            "statistics_identity": "1b478968e4ddf400",
+            "status": "EVALUATED",
+            "used_candidate_ids": [
+              "SUG_USER"
+            ]
+          },
+          "candidate_id": "SUG_USER",
+          "columns": [
+            "user_id"
+          ],
+          "database": "test",
+          "decision_code": "RECOMMENDED_ABOVE_THRESHOLD",
+          "disposition": "ACTIONABLE",
+          "evaluated": true,
+          "evaluation": {
+            "cost_ratio": 0.000287,
+            "cost_reduction_percent": 99.971341,
+            "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_user_id(user_id)|constraints=",
+            "output_rows": 10,
+            "plan_digest": "bd801baf1d29a17d",
+            "rows_examined": 10,
+            "scope": "WHOLE_QUERY",
+            "total_cost": 2.9375
+          },
+          "evidence": {
+            "columns": [
+              {
+                "cardinality": 10000,
+                "column": "user_id",
+                "selectivity": 0.1
+              }
+            ],
+            "table_rows": 100000
+          },
+          "independent_evaluation": {
+            "actions": [
+              {
+                "candidate_id": "SUG_USER",
+                "database": "test",
+                "index": {
+                  "columns": [
+                    "user_id"
+                  ],
+                  "database": "test",
+                  "name": "idx_orders_user_id",
+                  "suggestion_id": "SUG_USER",
+                  "table": "orders"
+                },
+                "table": "orders"
+              }
+            ],
+            "baseline_design_fingerprint": "4:test6:orders:",
+            "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_user_id(user_id)|constraints=",
+            "limitations": [
+              "cardinality confidence is based on table statistics and heuristic predicate estimates"
+            ],
+            "model": {
+              "name": "SQL_GUNYU_INTERNAL",
+              "unit": "INTERNAL_COST_UNIT",
+              "version": "whole-query-work-v3"
+            },
+            "plan": {
+              "access_method": "ref",
+              "accesses": [
+                {
+                  "access_method": "ref",
+                  "alias": "orders",
+                  "database": "test",
+                  "index_used": "idx_orders_user_id",
+                  "physical_table": "orders",
+                  "plan_path": "root",
+                  "rows_examined": 10
+                }
+              ],
+              "index_used": "idx_orders_user_id",
+              "output_rows": 10,
+              "plan_digest": "bd801baf1d29a17d",
+              "root_operator": "INDEX_SCAN",
+              "rows_examined": 10,
+              "startup_cost": 0.29375,
+              "total_cost": 2.9375
+            },
+            "statistics_identity": "1b478968e4ddf400",
+            "status": "EVALUATED",
+            "used_candidate_ids": [
+              "SUG_USER"
+            ]
+          },
+          "index": {
+            "columns": [
+              "user_id"
+            ],
+            "database": "test",
+            "name": "idx_orders_user_id",
+            "suggestion_id": "SUG_USER",
+            "table": "orders"
+          },
+          "issue_id": "IDX_USER",
+          "kind": "INDEX",
+          "reason": "The selected design improved modeled whole-query efficiency by 348836%, meeting the 5.26% recommendation threshold, so this candidate was made actionable.",
+          "reason_ref": {
+            "args": {
+              "ImprovementPercent": "348836",
+              "ThresholdPercent": "5.26"
+            },
+            "default": "The selected design improved modeled whole-query efficiency by {{.ImprovementPercent}}%, meeting the {{.ThresholdPercent}}% recommendation threshold, so this candidate was made actionable.",
+            "id": "OptWhatIfRecommendedReason"
+          },
+          "recommended": true,
+          "selected": true,
+          "stage_reached": "RECOMMENDATION",
+          "submitted": true,
+          "suggestion_id": "SUG_USER",
+          "table": "orders",
+          "used": true,
+          "valid": true
+        }
+      ],
+      "counts": {
+        "candidates_evaluated": 1,
+        "candidates_generated": 1,
+        "candidates_recommended": 1,
+        "candidates_selected": 1,
+        "candidates_submitted": 1,
+        "candidates_used": 1,
+        "opportunities_found": 1,
+        "relations_examined": 1
+      },
+      "decision": "RECOMMENDED",
+      "primary_disposition": "ACTIONABLE",
+      "reasons": [],
+      "recommendation_threshold_percent": 5.26,
+      "relations": [
+        {
+          "columns": [
+            {
+              "cardinality": 10000,
+              "column": "user_id",
+              "selectivity": 0.1
+            }
+          ],
+          "database": "test",
+          "statistics": {
+            "confidence": 0.65,
+            "rows_per_page": 100,
+            "source": "TABLE_STATISTICS",
+            "status": "AVAILABLE",
+            "table_rows": 100000,
+            "total_pages": 1000,
+            "version": "1b478968e4ddf400"
+          },
+          "table": "orders",
+          "table_structure": {
+            "database": "test",
+            "diagnostic": {
+              "code": "TABLE_DEFINITION_UNAVAILABLE",
+              "database": "test",
+              "message": "SHOW CREATE TABLE definition was not collected",
+              "table": "orders"
+            },
+            "status": "UNAVAILABLE",
+            "table": "orders"
+          }
+        }
+      ],
+      "search": {
+        "candidate_limit": 8,
+        "design_limit": 4096,
+        "designs_attempted": 1,
+        "designs_evaluated": 1,
+        "strategy": "EXHAUSTIVE",
+        "truncated": false
+      },
+      "selected_design": {
+        "actions": [
+          {
+            "candidate_id": "SUG_USER",
+            "database": "test",
+            "index": {
+              "columns": [
+                "user_id"
+              ],
+              "database": "test",
+              "name": "idx_orders_user_id",
+              "suggestion_id": "SUG_USER",
+              "table": "orders"
+            },
+            "table": "orders"
+          }
+        ],
+        "baseline_design_fingerprint": "4:test6:orders:",
+        "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_user_id(user_id)|constraints=",
+        "limitations": [
+          "cardinality confidence is based on table statistics and heuristic predicate estimates"
+        ],
+        "model": {
+          "name": "SQL_GUNYU_INTERNAL",
+          "unit": "INTERNAL_COST_UNIT",
+          "version": "whole-query-work-v3"
+        },
+        "plan": {
+          "access_method": "ref",
+          "accesses": [
+            {
+              "access_method": "ref",
+              "alias": "orders",
+              "database": "test",
+              "index_used": "idx_orders_user_id",
+              "physical_table": "orders",
+              "plan_path": "root",
+              "rows_examined": 10
+            }
+          ],
+          "index_used": "idx_orders_user_id",
+          "output_rows": 10,
+          "plan_digest": "bd801baf1d29a17d",
+          "root_operator": "INDEX_SCAN",
+          "rows_examined": 10,
+          "startup_cost": 0.29375,
+          "total_cost": 2.9375
+        },
+        "statistics_identity": "1b478968e4ddf400",
+        "status": "EVALUATED",
+        "used_candidate_ids": [
+          "SUG_USER"
+        ]
+      },
+      "summary_code": "CANDIDATES_RECOMMENDED"
+    },
     "change": {
       "cost_ratio": 0.000287,
       "cost_reduction_percent": 99.971341,
@@ -72,7 +352,8 @@
     "confidence": 0.65,
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
-      "unit": "INTERNAL_COST_UNIT"
+      "unit": "INTERNAL_COST_UNIT",
+      "version": "whole-query-work-v3"
     },
     "plan_changed": true,
     "scope": "WHOLE_QUERY",
@@ -82,6 +363,12 @@
     "status": "EVALUATED_IMPROVED",
     "used_suggested_indexes": [
       "test.orders.idx_orders_user_id"
+    ],
+    "warning_refs": [
+      {
+        "default": "cardinality confidence is based on table statistics and heuristic predicate estimates",
+        "id": "OptWhatIfCardinalityHeuristic"
+      }
     ],
     "warnings": [
       "cardinality confidence is based on table statistics and heuristic predicate estimates"

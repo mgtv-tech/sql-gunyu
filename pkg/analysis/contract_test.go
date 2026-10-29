@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -35,22 +36,27 @@ func (*stubAgent) AnalyzeStatic(context.Context, string, ...RequestOption) (*Ana
 
 func TestAnalyzeResultJSONContract(t *testing.T) {
 	result := AnalyzeResult{
-		SQL:           `SELECT "Name" FROM public.accounts`,
-		Engine:        EnginePostgreSQL,
-		EngineVersion: "17.2",
-		Profile: VersionProfile{
-			ID:                "postgresql/17/v1",
-			Major:             17,
-			Reference:         true,
-			CostModelRevision: "pg-cost-v1",
+		Context: AnalysisContext{
+			SQL:           `SELECT "Name" FROM public.accounts`,
+			Engine:        EnginePostgreSQL,
+			EngineVersion: "17.2",
+			Profile: VersionProfile{
+				ID:                "postgresql/17/v1",
+				Major:             17,
+				Reference:         true,
+				CostModelRevision: "pg-cost-v1",
+			},
+			Capabilities: []CapabilityStatus{
+				{ID: CapabilityJSONExplain, Status: CapabilitySupported},
+				{ID: CapabilityParameterizedSQL, Status: CapabilityUnavailable, Reason: "parameter references are not supported"},
+			},
+			Language: "en", Mode: "STATIC", Identity: "contract-report",
+			Recording: RecordingReport{RequestedLevel: "SUMMARY", EffectiveLevel: "SUMMARY", Status: AnalysisStatusPartial, Collections: []CollectionCount{}, Omissions: []Omission{}},
 		},
-		Capabilities: []CapabilityStatus{
-			{ID: CapabilityJSONExplain, Status: CapabilitySupported},
-			{ID: CapabilityParameterizedSQL, Status: CapabilityUnavailable, Reason: "parameter references are not supported"},
-		},
-		Status: AnalysisStatusPartial,
+		Summary: AnalysisSummary{Status: AnalysisStatusPartial, IssueCount: 1, CandidateDispositions: []DispositionCount{}, Conclusion: PlainMessage("Analysis has limitations.")},
 		Issues: []*Issue{
 			{
+				ID: "issue-select-star", Code: "SELECT_STAR",
 				Rule:        "PG.SELECT_STAR",
 				Source:      IssueSourceAST,
 				Category:    "READABILITY",
@@ -59,7 +65,10 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 				Clause:      "SELECT",
 				Table:       "accounts",
 				Location:    &Location{StartOffset: 7, EndOffset: 8, Line: 1, Column: 8},
-				Description: "Avoid selecting every column when only a subset is needed.",
+				Title:       PlainMessage("Explicit projection recommended"),
+				Description: PlainMessage("Avoid selecting every column when only a subset is needed."),
+				Targets:     []SQLTarget{{TableID: TableID(EnginePostgreSQL, "public", "accounts"), BindingStatus: "RESOLVED"}},
+				Evidence:    []EvidenceRef{}, Advice: IssueAdvice{Status: "ADVISORY_ONLY"},
 				Suggestions: []*Suggestion{{
 					Type:     SuggestionRewrite,
 					Priority: 7,
@@ -69,30 +78,32 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 				}},
 			},
 		},
-		NativeExplain: &NativeExplainSummary{
-			Engine:        EnginePostgreSQL,
-			EngineVersion: "17.2",
-			TotalCost:     18.4,
-			RootNodeType:  "Seq Scan",
-			EstimatedRows: 42,
-			Relations: []NativeRelationAccess{{
-				Schema:        "public",
-				Relation:      "accounts",
-				Alias:         "a",
-				NativeMethod:  "Seq Scan",
+		Tables: []TableSnapshot{UncollectedTable(EnginePostgreSQL, "public", "accounts")},
+		Assessment: AssessmentReport{
+			Coverage: CoverageReport{Status: AnalysisStatusPartial, Scope: []string{"AST", "NATIVE_PLAN"}, PolicyIdentity: "contract-policy", Stages: []CheckRecord{}, Checks: []CheckRecord{}, Gaps: []Notice{}},
+			NativePlan: &NativePlanReport{Source: "EXPLAIN", Engine: EnginePostgreSQL, EngineVersion: "17.2", Provider: "POSTGRESQL", Unit: "NATIVE_COST", StructureStatus: "SUMMARY_ONLY", Limitations: []Notice{}, Summary: NativeExplainSummary{
+				Engine:        EnginePostgreSQL,
+				EngineVersion: "17.2",
+				TotalCost:     float64Pointer(18.4),
+				RootNodeType:  "Seq Scan",
 				EstimatedRows: 42,
-			}},
+				Relations: []NativeRelationAccess{{
+					Schema:        "public",
+					Relation:      "accounts",
+					Alias:         "a",
+					NativeMethod:  "Seq Scan",
+					EstimatedRows: 42,
+				}},
+			},
+			},
+			Limitations: []Notice{{ID: "cost-estimate-only", Code: string(DiagnosticCostEstimateOnly), Message: PlainMessage("Internal cost is an estimate, not execution time."), Targets: []SQLTarget{}}},
 		},
-		TablesAnalyzed: []RelationRef{{Schema: "public", Relation: "accounts"}},
-		Warnings: []Diagnostic{{
-			Code:    DiagnosticCostEstimateOnly,
-			Stage:   StageCost,
-			Feature: "internal_cost",
-			Message: "Internal cost is an estimate, not execution time.",
-		}},
 	}
 
 	result.Canonicalize()
+	if err := result.ValidateReferences(); err != nil {
+		t.Fatalf("invalid contract fixture: %v", err)
+	}
 	got, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal result: %v", err)
@@ -109,10 +120,20 @@ func TestAnalyzeResultJSONContract(t *testing.T) {
 	if string(got) == "" || json.Valid(got) == false {
 		t.Fatal("contract output must be valid, non-empty JSON")
 	}
-	for _, forbidden := range []string{`"column":""`, `"action":null`, `"what_if":null`, `"unsupported":null`} {
+	for _, forbidden := range []string{`"column": ""`, `"action": null`, `"diagnostics"`, `"debug_trace"`, `"tables_analyzed"`, `"native_explain"`} {
 		if contains := jsonContainsLiteral(got, forbidden); contains {
 			t.Fatalf("omitempty contract emitted %s", forbidden)
 		}
+	}
+	var decoded AnalyzeResult
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("decode contract: %v", err)
+	}
+	if !reflect.DeepEqual(result, decoded) {
+		t.Fatalf("report fields changed during JSON round trip: %#v", decoded)
+	}
+	if err := decoded.ValidateReferences(); err != nil {
+		t.Fatalf("decoded references invalid: %v", err)
 	}
 }
 
@@ -133,31 +154,38 @@ func TestCanonicalizeProducesStableOrdering(t *testing.T) {
 	if !reflect.DeepEqual(leftJSON, rightJSON) {
 		t.Fatalf("canonical JSON differs:\n%s\n%s", leftJSON, rightJSON)
 	}
-	if got := left.TablesAnalyzed; !reflect.DeepEqual(got, []RelationRef{{Schema: "audit", Relation: "events"}, {Schema: "public", Relation: "accounts"}}) {
-		t.Fatalf("tables not sorted/deduplicated: %#v", got)
+	if len(left.Tables) != 2 || left.Tables[0].ID >= left.Tables[1].ID {
+		t.Fatalf("tables not sorted: %#v", left.Tables)
 	}
-	if got := left.Capabilities; got[0].ID != CapabilityJSONExplain || got[1].ID != CapabilityParameterizedSQL {
-		t.Fatalf("capabilities not sorted: %#v", got)
+	if got := left.Context.Capabilities; len(got) != 2 || got[0].ID != CapabilityJSONExplain || got[1].ID != CapabilityParameterizedSQL {
+		t.Fatalf("capabilities not sorted/deduplicated: %#v", got)
+	}
+	if got := left.Issues; len(got) != 3 || got[0].ID != "issue-critical" || got[1].ID != "issue-a" || got[2].ID != "issue-z" {
+		t.Fatalf("issues not sorted by severity and identity: %#v", got)
+	}
+	left.Canonicalize()
+	again, err := json.Marshal(left)
+	if err != nil || string(again) != string(leftJSON) {
+		t.Fatalf("canonicalization is not idempotent: %s, %v", again, err)
 	}
 }
 
 func TestCanonicalizeKeepsIssuesFromDistinctClauses(t *testing.T) {
 	result := &AnalyzeResult{Issues: []*Issue{
-		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0", Description: "root"},
-		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0/0", Description: "child"},
-		{Rule: "PG.TEST", Type: "TEST", Clause: "PLAN:0", Description: "duplicate root"},
+		{ID: "issue-root", Rule: "PG.TEST", Code: "TEST", Clause: "PLAN:0", Description: PlainMessage("root")},
+		{ID: "issue-child", Rule: "PG.TEST", Code: "TEST", Clause: "PLAN:0/0", Description: PlainMessage("child")},
 	}}
 	result.Canonicalize()
-	if len(result.Issues) != 2 || result.Issues[0].Clause != "PLAN:0" || result.Issues[1].Clause != "PLAN:0/0" {
+	if len(result.Issues) != 2 || result.Issues[0].Clause != "PLAN:0/0" || result.Issues[1].Clause != "PLAN:0" {
 		t.Fatalf("issues=%#v", result.Issues)
 	}
 }
 
 func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
-	bare := AnalyzeResult{SQL: "SELECT 1", Engine: EnginePostgreSQL, Status: AnalysisStatusComplete}
+	bare := AnalyzeResult{Context: AnalysisContext{SQL: "SELECT 1", Engine: EnginePostgreSQL}, Summary: AnalysisSummary{Status: AnalysisStatusComplete}}
 	bare.Issues = []*Issue{{
 		Rule: "PG.TEST", Source: IssueSourceAST, Category: "READABILITY", Type: "TEST",
-		Severity: SeverityWarning, Description: "plain description",
+		Severity: SeverityWarning, Description: PlainMessage("plain description"),
 		Suggestions: []*Suggestion{{
 			Type: SuggestionRewrite, Summary: "plain summary",
 			Action: &Action{Type: ActionOperational},
@@ -167,23 +195,22 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal bare result: %v", err)
 	}
-	for _, forbidden := range []string{`"description_ref"`, `"summary_ref"`, `"reason_ref"`, `"explanation_ref"`, `"language"`, `"priority"`, `"args":null`} {
+	for _, forbidden := range []string{`"description_ref"`, `"summary_ref"`, `"reason_ref"`, `"explanation_ref"`, `"priority"`, `"args":null`} {
 		if jsonContainsLiteral(payload, forbidden) {
 			t.Fatalf("omitempty contract emitted %s in %s", forbidden, payload)
 		}
 	}
 
-	withRefs := AnalyzeResult{SQL: "SELECT 1", Engine: EnginePostgreSQL, Status: AnalysisStatusComplete, Language: "zh-CN"}
+	withRefs := AnalyzeResult{Context: AnalysisContext{SQL: "SELECT 1", Engine: EnginePostgreSQL, Language: "zh-CN"}, Summary: AnalysisSummary{Status: AnalysisStatusComplete}}
 	withRefs.Issues = []*Issue{{
 		Rule: "PG.TEST", Source: IssueSourceAST, Category: "READABILITY", Type: "TEST",
-		Severity: SeverityWarning, Description: "描述",
-		DescriptionRef: &MessageRef{ID: "PGTestDescription", Args: map[string]any{"Column": "id", "Count": 3}, Default: "default description"},
+		Severity: SeverityWarning, Description: RefsMessage("rendered description", MessageRef{ID: "PGTestDescription", Args: map[string]any{"Column": "id", "Count": 3}, Default: "default description"}),
 		Suggestions: []*Suggestion{{
-			Type: SuggestionIndex, Priority: 9, Summary: "摘要", Reason: "原因",
+			Type: SuggestionIndex, Priority: 9, Summary: "rendered summary", Reason: "rendered reason",
 			SummaryRef: &MessageRef{ID: "PGTestSummary"},
 			ReasonRef:  &MessageRef{ID: "PGTestReason"},
 			Action: &Action{
-				Type: ActionSQL, SQL: "CREATE INDEX idx ON accounts (id)", Explanation: "说明",
+				Type: ActionSQL, SQL: "CREATE INDEX idx ON accounts (id)", Explanation: "rendered explanation",
 				ExplanationRef: &MessageRef{ID: "PGTestAction", Default: "create only after validation"},
 			},
 		}},
@@ -196,13 +223,13 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("unmarshal result with refs: %v", err)
 	}
-	if decoded.Language != "zh-CN" {
-		t.Fatalf("language round trip=%q", decoded.Language)
+	if decoded.Context.Language != "zh-CN" {
+		t.Fatalf("language round trip=%q", decoded.Context.Language)
 	}
-	if len(decoded.Issues) != 1 || decoded.Issues[0].DescriptionRef == nil {
+	if len(decoded.Issues) != 1 || decoded.Issues[0].Description.Ref.ID == "" {
 		t.Fatalf("description ref round trip=%#v", decoded.Issues)
 	}
-	if got := decoded.Issues[0].DescriptionRef; got.ID != "PGTestDescription" || got.Default != "default description" || got.Args["Column"] != "id" {
+	if got := decoded.Issues[0].Description.Ref; got.ID != "PGTestDescription" || got.Default != "default description" || got.Args["Column"] != "id" {
 		t.Fatalf("description ref=%#v", got)
 	}
 	suggestion := decoded.Issues[0].Suggestions[0]
@@ -219,28 +246,35 @@ func TestMessageRefJSONOmitemptyAndRoundTrip(t *testing.T) {
 	if count, ok := suggestion.Action.ExplanationRef.Args["Count"]; ok {
 		t.Fatalf("empty args must stay empty: %#v", count)
 	}
-	if count, ok := decoded.Issues[0].DescriptionRef.Args["Count"].(float64); !ok || count != 3 {
-		t.Fatalf("numeric arg round trip=%#v", decoded.Issues[0].DescriptionRef.Args)
+	if count, ok := decoded.Issues[0].Description.Ref.Args["Count"].(float64); !ok || count != 3 {
+		t.Fatalf("numeric arg round trip=%#v", decoded.Issues[0].Description.Ref.Args)
 	}
 }
 
-func TestMessageRefAllowsPayloadsWithoutRefs(t *testing.T) {
-	// MessageRef is optional, but severity must use the canonical numeric contract.
-	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":2,"description":"legacy"}]}`)
+func TestMessageAllowsPayloadsWithoutTemplateRefs(t *testing.T) {
+	payload := []byte(`{"schema_version":"analysis/v2","context":{"sql":"SELECT 1","engine":"POSTGRESQL"},"summary":{"status":"COMPLETE"},"issues":[{"id":"issue-test","severity":"WARNING","description":{"text":"plain description","ref":{"id":""}}}]}`)
 	var decoded AnalyzeResult
-	if err := json.Unmarshal(legacy, &decoded); err != nil {
-		t.Fatalf("legacy payload must decode: %v", err)
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("plain message payload must decode: %v", err)
 	}
-	if len(decoded.Issues) != 1 || decoded.Issues[0].DescriptionRef != nil || decoded.Language != "" {
-		t.Fatalf("legacy payload decoded with refs=%#v language=%q", decoded.Issues, decoded.Language)
+	if len(decoded.Issues) != 1 || decoded.Issues[0].Description.Text != "plain description" || decoded.Issues[0].Description.Ref.ID != "" || decoded.Issues[0].Severity != SeverityWarning || decoded.Context.Language != "" {
+		t.Fatalf("plain message round trip failed: %#v", decoded)
 	}
 }
 
-func TestSeverityRejectsLegacyStringPayload(t *testing.T) {
-	legacy := []byte(`{"sql":"SELECT 1","engine":"POSTGRESQL","status":"COMPLETE","issues":[{"rule":"PG.TEST","source":"AST","category":"READABILITY","type":"TEST","severity":"WARNING","description":"legacy"}]}`)
+func TestAnalyzeResultRejectsNumericSeverityPayload(t *testing.T) {
+	payload := []byte(`{"schema_version":"analysis/v2","issues":[{"id":"issue-test","severity":2,"description":{"text":"plain description","ref":{"id":""}}}]}`)
 	var decoded AnalyzeResult
-	if err := json.Unmarshal(legacy, &decoded); err == nil {
-		t.Fatal("legacy string severity unexpectedly decoded")
+	if err := json.Unmarshal(payload, &decoded); err == nil {
+		t.Fatal("numeric severity unexpectedly decoded")
+	}
+}
+
+func TestValidateReferencesRejectsDuplicateIssueIdentityAfterCanonicalize(t *testing.T) {
+	result := &AnalyzeResult{Issues: []*Issue{{ID: "same", Description: PlainMessage("first")}, {ID: "same", Description: PlainMessage("second")}}}
+	result.Canonicalize()
+	if err := result.ValidateReferences(); err == nil || !strings.Contains(err.Error(), "duplicate identity") {
+		t.Fatalf("duplicate issue identity must be rejected, got %v", err)
 	}
 }
 
@@ -293,28 +327,17 @@ func unorderedContractResult(reverse bool) AnalyzeResult {
 		{ID: CapabilityJSONExplain, Status: CapabilitySupported},
 	}
 	issues := []*Issue{
-		{Rule: "PG.Z", Type: "Z", Location: &Location{StartOffset: 20}},
-		{Rule: "PG.A", Type: "A", Location: &Location{StartOffset: 2}},
+		{ID: "issue-z", Rule: "PG.Z", Code: "Z", Severity: SeverityWarning, Location: &Location{StartOffset: 20}},
+		{ID: "issue-critical", Rule: "PG.CRITICAL", Code: "CRITICAL", Severity: SeverityCritical},
+		{ID: "issue-a", Rule: "PG.A", Code: "A", Severity: SeverityWarning, Location: &Location{StartOffset: 2}},
 	}
-	diagnostics := []Diagnostic{
-		{Code: DiagnosticNotEvaluableStats, Stage: StageCost, Feature: "z"},
-		{Code: DiagnosticUnknownPlanNode, Stage: StageExplain, Feature: "a"},
-	}
+	tables := []TableSnapshot{UncollectedTable(EnginePostgreSQL, "public", "accounts"), UncollectedTable(EnginePostgreSQL, "audit", "events")}
 	if reverse {
 		reverseCapabilities(capabilities)
 		reverseIssues(issues)
-		reverseDiagnostics(diagnostics)
+		tables[0], tables[1] = tables[1], tables[0]
 	}
-	return AnalyzeResult{
-		Capabilities: capabilities,
-		Issues:       issues,
-		TablesAnalyzed: []RelationRef{
-			{Schema: "public", Relation: "accounts"},
-			{Schema: "audit", Relation: "events"},
-			{Schema: "public", Relation: "accounts"},
-		},
-		Warnings: diagnostics,
-	}
+	return AnalyzeResult{Context: AnalysisContext{Capabilities: capabilities}, Issues: issues, Tables: tables}
 }
 
 func reverseCapabilities(values []CapabilityStatus) {
@@ -329,12 +352,6 @@ func reverseIssues(values []*Issue) {
 	}
 }
 
-func reverseDiagnostics(values []Diagnostic) {
-	for i, j := 0, len(values)-1; i < j; i, j = i+1, j-1 {
-		values[i], values[j] = values[j], values[i]
-	}
-}
-
 func jsonContainsLiteral(data []byte, literal string) bool {
 	for i := 0; i+len(literal) <= len(data); i++ {
 		if string(data[i:i+len(literal)]) == literal {
@@ -342,4 +359,30 @@ func jsonContainsLiteral(data []byte, literal string) bool {
 		}
 	}
 	return false
+}
+
+func float64Pointer(v float64) *float64 {
+	return &v
+}
+
+func TestCanonicalizePreservesDistinctLimitations(t *testing.T) {
+	first := Notice{ID: "same-code", Code: "MISSING_STATISTICS", Message: RefsMessage("First table statistics missing.", MessageRef{ID: "MissingStats", Args: map[string]any{"Table": "first"}}), Targets: []SQLTarget{{TableID: "first", BindingStatus: "RESOLVED"}}}
+	second := Notice{ID: "same-code", Code: "MISSING_STATISTICS", Message: RefsMessage("Second table statistics missing.", MessageRef{ID: "MissingStats", Args: map[string]any{"Table": "second"}}), Targets: []SQLTarget{{TableID: "second", BindingStatus: "RESOLVED"}}}
+	result := &AnalyzeResult{Assessment: AssessmentReport{Limitations: []Notice{first, second, first}}}
+	result.Canonicalize()
+	if !reflect.DeepEqual(result.Assessment.Limitations, []Notice{first, second}) {
+		t.Fatalf("distinct limitations lost or duplicate retained: %#v", result.Assessment.Limitations)
+	}
+}
+
+func TestExplainCanonicalizeProducesStableDiagnosticOrdering(t *testing.T) {
+	first := Diagnostic{Code: DiagnosticNotEvaluableStats, Stage: StageCost, Feature: "z"}
+	second := Diagnostic{Code: DiagnosticUnknownPlanNode, Stage: StageExplain, Feature: "a"}
+	left := ExplainResult{Warnings: []Diagnostic{second, first, first}}
+	right := ExplainResult{Warnings: []Diagnostic{first, second}}
+	left.Canonicalize()
+	right.Canonicalize()
+	if len(left.Warnings) != 2 || !reflect.DeepEqual(left.Warnings, right.Warnings) {
+		t.Fatalf("diagnostics not sorted/deduplicated: %#v, %#v", left.Warnings, right.Warnings)
+	}
 }

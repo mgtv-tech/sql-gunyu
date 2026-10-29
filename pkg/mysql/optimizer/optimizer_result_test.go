@@ -67,11 +67,16 @@ func TestSuggestionDoesNotExposeLegacyCost(t *testing.T) {
 
 func TestOptimizeResultSerializesOnlySeparatedCostViews(t *testing.T) {
 	result := &OptimizeResult{
-		NativeExplain: &NativeExplainBaseline{Engine: "MYSQL", QueryCost: 12},
+		NativeExplain: &NativeExplainBaseline{Engine: "MYSQL", QueryCost: testFloat64(12)},
 		WhatIf: &WhatIfEvaluation{
 			Status: StatusEvaluatedImproved,
 			Scope:  ScopeWholeQuery,
 			Model:  CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
+			CandidateOutcome: &CandidateOutcome{
+				Decision: CandidateDecisionRecommended, PrimaryDisposition: CandidateDispositionActionable,
+				SummaryCode: "CANDIDATES_RECOMMENDED", Candidates: []CandidateDecisionRecord{},
+				Reasons: []CandidateReason{}, Relations: []CandidateRelationEvidence{},
+			},
 		},
 	}
 
@@ -83,6 +88,9 @@ func TestOptimizeResultSerializesOnlySeparatedCostViews(t *testing.T) {
 		if !strings.Contains(string(payload), field) {
 			t.Fatalf("OptimizeResult JSON missing %s: %s", field, payload)
 		}
+	}
+	if strings.Contains(string(payload), `"candidate_outcome":null`) || !strings.Contains(string(payload), `"candidate_outcome":{`) {
+		t.Fatalf("OptimizeResult JSON must contain a non-null candidate outcome: %s", payload)
 	}
 	for _, field := range []string{`"current_cost"`, `"global_cost"`, `"native_projection"`} {
 		if strings.Contains(string(payload), field) {

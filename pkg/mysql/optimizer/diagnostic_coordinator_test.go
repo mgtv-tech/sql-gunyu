@@ -174,6 +174,8 @@ func TestWhereCoordinationBlockedFactAbsorbsScanEvidence(t *testing.T) {
 func TestWhereCoordinationBlockedFactStaysSilentWithSecondConjunct(t *testing.T) {
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE !a = 1 AND b = 2",
 		[]string{"a", "b"}, map[string][]string{"idx_a_b": {"a", "b"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -286,6 +288,8 @@ func TestWhereCoordinationLeadingWildcardBlocksIndexAndAbsorbsScan(t *testing.T)
 func TestWhereCoordinationLeadingWildcardStaysNoticeWithSecondConjunct(t *testing.T) {
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE name LIKE '%x%' AND b = 2",
 		[]string{"name", "b"}, map[string][]string{"idx_name": {"name"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	after := (&diagnosticCoordinator{}).Process(ctx, results)
 	facts := issuesOfType(after, IssueWhereLikeFuzzyMatch)
@@ -523,6 +527,7 @@ func TestWhereCoordinationCompositeIndexFatalBlockUpgradesLeftmost(t *testing.T)
 	// MISSING_INDEX_BLOCKED are both preserved (design 7.3).
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE ABS(a) = 1 AND b = 2",
 		[]string{"a", "b"}, map[string][]string{"idx_a_b": {"a", "b"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
 	issues := analyzeWhereAndIndex(ctx)
 	ops := issuesOfType(issues, IssueWhereOpOnColumn)
 	if len(ops) != 1 {
@@ -731,6 +736,8 @@ func TestWhereCoordinationSuppressesOnlyExplainedDuplicateRelation(t *testing.T)
 		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
 	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 2 {
@@ -768,6 +775,8 @@ func TestWhereCoordinationORBranchUpgradeKeepsOtherBranchDiagnosis(t *testing.T)
 	// suggestion must survive the upgrade of the other branch.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE status = 1 OR DATE(create_time) = '2023-01-01'",
 		[]string{"status", "create_time"}, map[string][]string{"idx_create_time": {"create_time"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueMissingIndexBlocked)); got != 1 {
@@ -818,6 +827,8 @@ func TestWhereCoordinationMissingIndexSideKeepsFactNotice(t *testing.T) {
 	// still produced.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE DATE(create_time) = '2023' AND status = 1",
 		[]string{"create_time", "status"}, nil, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -900,6 +911,8 @@ func TestWhereCoordinationCombineIndexLeftmostPerORBranch(t *testing.T) {
 	// unioned.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE (a = 1 AND b = 2) OR (b = 3 AND c = 4)",
 		[]string{"a", "b", "c"}, map[string][]string{"idx_a_b": {"a", "b"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -944,12 +957,10 @@ func TestWhereCoordinationServedConjunctDoesNotCreateMissingIndex(t *testing.T) 
 	if diagnosticSignature(before) != diagnosticSignature(after) {
 		t.Fatalf("served conjunct changed the issue set:\nbefore=%s\nafter=%s", diagnosticSignature(before), diagnosticSignature(after))
 	}
-	if len(after) != 1 || after[0].Type != IssuePoorSelectivity {
-		t.Fatalf("served conjunct result = %+v, want only POOR_SELECTIVITY", after)
+	if len(after) != 0 {
+		t.Fatalf("covered predicate must not receive an NDV veto or candidate: %+v", after)
 	}
-	if len(after[0].Columns) != 1 || after[0].Columns[0] != "user_id" {
-		t.Fatalf("POOR_SELECTIVITY columns = %v, want [user_id]", after[0].Columns)
-	}
+
 	if len(issuesOfType(after, IssueMissingIndexBlocked))+len(issuesOfType(after, IssueWhereCheckHasIndex))+len(issuesOfType(after, IssueFullTableScan)) != 0 {
 		t.Fatalf("served conjunct produced a missing-index or scan diagnosis: %+v", after)
 	}
@@ -960,6 +971,8 @@ func TestWhereCoordinationPartialServedKeepsServedBranchIntact(t *testing.T) {
 	// uncovered and must be the sole entry in candidate generation.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE user_id = 10 OR other = 3",
 		[]string{"user_id", "other"}, map[string][]string{"idx_user_id": {"user_id"}}, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -980,8 +993,8 @@ func TestWhereCoordinationPartialServedKeepsServedBranchIntact(t *testing.T) {
 		t.Fatalf("blocked scan evidence = severity %s access %s rows %d, want Error/ALL/1000", blocked[0].Severity, blocked[0].AccessType, blocked[0].Rows)
 	}
 	selectivity := issuesOfType(after, IssuePoorSelectivity)
-	if len(selectivity) != 1 || len(selectivity[0].Columns) != 1 || selectivity[0].Columns[0] != "user_id" {
-		t.Fatalf("served branch selectivity = %+v, want the untouched user_id issue", selectivity)
+	if len(selectivity) != 0 {
+		t.Fatalf("covered branch must not receive an NDV veto: %+v", selectivity)
 	}
 }
 
@@ -1062,6 +1075,8 @@ func TestWhereCoordinationMissingIndexConjunctStaysUnchanged(t *testing.T) {
 	// static WHERE_CHECK_HAS_INDEX is removed (relation II symptom dedup) while
 	// the blocked-scan diagnosis itself survives untouched.
 	ctx := coordinationContext(t, "SELECT * FROM users WHERE other = 3", []string{"other"}, nil, "ALL")
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -1098,6 +1113,8 @@ func TestWhereCoordinationDynamicExplainRemovesDuplicateStaticCheck(t *testing.T
 		ctx.RulePolicy.DisabledRules = map[string]bool{}
 	}
 	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if got := len(issuesOfType(before, IssueWhereCheckHasIndex)); got != 1 {
@@ -1602,6 +1619,8 @@ func TestWhereCoordinationStageFourSubquerySymptomsStayUntouched(t *testing.T) {
 	for _, table := range ctx.AllPhyTables {
 		table.QueryBlockID = 1
 	}
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&SubqueryRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx), (&WhereAuditRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)
 	if len(issuesOfType(before, IssueDependentSubquery)) != 1 {
@@ -1713,3 +1732,16 @@ func TestDiagnosticCoordinatorMergedSurvivorKeepsBothSidesEvidence(t *testing.T)
 }
 
 // Group M-6: the retention choice inside mergeSynonymSymptoms must be an
+
+// blockUnindexedFixtureColumns keeps coordinator capability-block coverage explicit.
+// These fixtures formerly relied on the removed low-distinctness admission veto.
+func blockUnindexedFixtureColumns(ctx *AnalyzeContext) {
+	for _, info := range ctx.TableInfos {
+		for _, column := range info.Meta.ColumnMap.Values() {
+			if len(info.FirstColIndexes[column.NameL]) == 0 {
+				column.DataType = "json"
+				column.ColumnType = "json"
+			}
+		}
+	}
+}

@@ -134,19 +134,22 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("analyze with internal provider: %v (cause: %v)", err, errors.Unwrap(err))
 			}
-			if result.WhatIf == nil {
+			if len(result.Assessment.Evaluations) == 0 {
 				t.Fatalf("internal provider did not produce a what-if result: %#v", result)
 			}
-			if result.WhatIf.Provider != analysis.CostProviderPostgreSQLInternal ||
-				result.WhatIf.ModelIdentity.Provider != analysis.CostProviderPostgreSQLInternal ||
-				result.WhatIf.ModelIdentity.Unit != "INTERNAL_COST_UNIT" {
-				t.Fatalf("unexpected internal-provider identity: %#v", result.WhatIf)
+			for _, evaluation := range result.Assessment.Evaluations {
+				if evaluation.Baseline == nil || evaluation.Candidate == nil {
+					t.Fatalf("internal provider did not evaluate baseline and candidate: %#v", evaluation)
+				}
+				identity := evaluation.Baseline.Context
+				if identity.Provider != analysis.CostProviderPostgreSQLInternal ||
+					identity.ModelIdentity.Provider != analysis.CostProviderPostgreSQLInternal ||
+					identity.ModelIdentity.Unit != "INTERNAL_COST_UNIT" {
+					t.Fatalf("unexpected internal-provider identity: %#v", identity)
+				}
 			}
-			if result.WhatIf.Baseline == nil || len(result.WhatIf.Candidates) == 0 {
-				t.Fatalf("internal provider did not evaluate baseline and candidates: %#v", result.WhatIf)
-			}
-			for _, warning := range append(append([]analysis.Diagnostic(nil), result.Warnings...), result.WhatIf.Warnings...) {
-				if warning.Code == analysis.DiagnosticProviderFallback {
+			for _, warning := range result.Assessment.Limitations {
+				if warning.Code == string(analysis.DiagnosticProviderFallback) {
 					t.Fatalf("disabled HypoPG must not be represented as provider fallback: %#v", warning)
 				}
 			}

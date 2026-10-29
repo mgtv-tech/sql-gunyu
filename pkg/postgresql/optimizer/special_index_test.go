@@ -84,6 +84,9 @@ func TestSpecialIndexCandidates(t *testing.T) {
 				t.Fatalf("suggestions=%+v", i.Suggestions)
 			}
 			for n, s := range i.Suggestions {
+				if s.Summary != i.Description.Text || s.SummaryRef == nil || s.SummaryRef.ID != i.Description.Ref.ID {
+					t.Fatal("special-index summary lost its structured description reference")
+				}
 				if s.Action == nil || s.Action.SQL == "" || s.Reason == "" || s.Type != analysis.SuggestionIndex {
 					t.Fatalf("suggestion=%+v", s)
 				}
@@ -266,8 +269,8 @@ func TestSpecialIndexLanguagesAndCatalogQueryGate(t *testing.T) {
 		for _, lang := range []string{"en", "zh-CN"} {
 			c.Language = lang
 			for _, i := range specialIndexIssues(c) {
-				if strings.Contains(i.Description, "索引") != (lang == "zh-CN") {
-					t.Fatalf("language=%s: %s", lang, i.Description)
+				if strings.Contains(i.Description.Text, "索引") != (lang == "zh-CN") {
+					t.Fatalf("language=%s: %s", lang, i.Description.Text)
 				}
 				if strings.Contains(i.Suggestions[0].Reason, "工作负载") != (lang == "zh-CN") {
 					t.Fatal("reason language")

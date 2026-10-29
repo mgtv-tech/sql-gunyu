@@ -7,18 +7,23 @@ import (
 	"sort"
 	"strings"
 
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 // globalIndexCandidate is one structured physical-design mutation considered
 // by the whole-query search. It keeps executable index metadata and hint
 // mutations separate from localized suggestion text.
 type globalIndexCandidate struct {
+	Sources      []CandidateSource
 	SuggestionID string
+	TableAlias   string
+	QueryBlockID int
 	IssueID      string
 	Relation     relation.Key
 	Database     string
@@ -31,14 +36,19 @@ type globalIndexCandidate struct {
 }
 
 type globalCandidateSearchEvaluation struct {
-	Candidate *globalIndexCandidate
-	Plan      *cost.QueryPlanEstimate
-	Valid     bool
-	Used      bool
+	Candidate             *globalIndexCandidate
+	Candidates            []*globalIndexCandidate
+	DesignFingerprint     string
+	Plan                  *cost.QueryPlanEstimate
+	Valid                 bool
+	Used                  bool
+	Independent           *globalCandidateSearchEvaluation
+	BestUsed              *globalCandidateSearchEvaluation
+	Snapshot              ModelPlanEstimate
+	ConstraintFingerprint string
 }
 
-// globalCandidateGroup contains mutually related candidates produced for one
-// issue. The search may retain at most one alternative from the group.
+// globalCandidateGroup retains diagnostic ownership, not mutual exclusion.
 type globalCandidateGroup struct {
 	IssueID    string
 	Candidates []*globalIndexCandidate
@@ -47,15 +57,27 @@ type globalCandidateGroup struct {
 // globalSearchResult captures the best legal design and enough diagnostics to
 // explain which designs were accepted or rejected.
 type globalSearchResult struct {
+	DesignCacheHits      int
+	SelectedFingerprint  string
+	SelectedConstraints  string
 	Valid                bool
 	BestPlan             *cost.QueryPlanEstimate
 	Selected             []*globalIndexCandidate
+	BestDesign           []*globalIndexCandidate
 	Evaluated            []*globalIndexCandidate
 	Warnings             []string
 	Unsupported          []string
 	DesignTraces         []DesignTrace
 	RejectedPlans        []RejectedPlan
 	CandidateEvaluations []globalCandidateSearchEvaluation
+	SearchSummary        CandidateSearchSummary
+}
+
+type candidateOutcomeState struct {
+	Groups           []globalCandidateGroup
+	CollectedReasons []CandidateReason
+	Search           *globalSearchResult
+	Recommended      []*globalIndexCandidate
 }
 
 // computeWhatIfEvaluation orchestrates whole-query candidate search and returns
@@ -67,23 +89,41 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	}
 	for _, diagnostic := range ctx.Unsupported {
 		if diagnostic.Code == "EXPLAIN_RELATION_AMBIGUOUS" {
-			return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableRelationAmbiguous, nil, []string{diagnostic.Message})
+			evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableRelationAmbiguous, nil, []string{diagnostic.Message})
+			return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{})
 		}
 	}
 	// Treat optimizer hints from the current statement as part of the
 	// baseline contract. Candidate hint removals are modeled by changing these
 	// constraints, not by editing SQL text.
 	baselineConstraints := cost.BuildPlanConstraints(ctx.VTable)
-	groups, candidateWarnings := collectGlobalIndexCandidates(ctx, issues, baselineConstraints)
+	groups, candidateWarnings, candidateReasons := collectGlobalIndexCandidates(ctx, issues, baselineConstraints)
 	if len(groups) == 0 {
-		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableNoCandidate, candidateWarnings, nil)
+		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableNoCandidate, candidateWarnings, nil)
+		allReasons := append(append([]CandidateReason(nil), candidateReasons...), ctx.CandidateReasons...)
+		for _, reason := range allReasons {
+			switch reason.Code {
+			case "METADATA_UNAVAILABLE":
+				evaluation.Status = StatusNotEvaluableStats
+			case "RELATION_UNRESOLVED":
+				if evaluation.Status == StatusNotEvaluableNoCandidate {
+					evaluation.Status = StatusNotEvaluableRelationAmbiguous
+				}
+			}
+		}
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+			Groups: groups, CollectedReasons: candidateReasons,
+		})
 	}
 
 	// Build the semantic query once and reuse it for baseline and candidate
 	// optimization so the comparison changes only physical design/constraints.
 	logicalQuery, err := cost.BuildLogicalQuery(ctx.Stmt, ctx.VTable)
 	if err != nil {
-		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{err.Error()})
+		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{err.Error()})
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+			Groups: groups, CollectedReasons: candidateReasons,
+		})
 	}
 	baselineDesign := cost.NewPhysicalDesign(ctx.EnsureTableInfos())
 	var sharedCache *cost.SharedOptimizationCache
@@ -97,20 +137,35 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	}
 	// Optimize the current physical design first. If the model cannot produce a
 	// credible baseline, any what-if delta would be misleading.
-	baselineOptions := cost.DefaultGlobalOptimizeOptions()
+	baselineOptions := cost.RecommendationOptimizeOptions()
 	baselineOptions.PlanConstraints = baselineConstraints
 	beforeModel, err := backend.Optimize(goCtx, logicalQuery, baselineDesign, baselineOptions)
 	if err != nil {
-		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, err.Error()), nil)
+		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, err.Error()), nil)
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+			Groups: groups, CollectedReasons: candidateReasons,
+		})
 	}
-	if beforeModel == nil || !beforeModel.Valid {
+	if !validCandidateSearchEvaluation(globalCandidateSearchEvaluation{Valid: true, Plan: beforeModel}) {
 		unsupported := []string(nil)
 		warnings := candidateWarnings
 		if beforeModel != nil {
 			unsupported = beforeModel.Unsupported
 			warnings = append(warnings, beforeModel.Warnings...)
 		}
-		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, warnings, unsupported)
+		status := StatusNotEvaluableStats
+		if beforeModel != nil && beforeModel.UnsupportedScope {
+			status = StatusNotEvaluableUnsupported
+		}
+		evaluation := notEvaluableWhatIfEvaluation(ctx, status, warnings, unsupported)
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+			Groups: groups, CollectedReasons: candidateReasons,
+		})
+	}
+
+	if unsupportedRecommendationScope(beforeModel) {
+		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{"producer work is excluded from the model root; whole-query recommendation comparison is unavailable"})
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{Groups: groups, CollectedReasons: candidateReasons})
 	}
 
 	// Search candidate designs under the same logical query and cost model used
@@ -118,8 +173,11 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	// promise that MySQL will pick the same native plan after DDL.
 	search := searchBestGlobalDesign(goCtx, backend, logicalQuery, baselineDesign, baselineConstraints,
 		groups, ctx.OptimizationConfig, beforeModel)
-	if !search.Valid || search.BestPlan == nil {
-		return notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, search.Warnings...), search.Unsupported)
+	if !search.Valid || search.BestPlan == nil || search.SearchSummary.DesignsEvaluated == 0 {
+		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, search.Warnings...), search.Unsupported)
+		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+			Groups: groups, CollectedReasons: candidateReasons, Search: &search,
+		})
 	}
 	afterModel := search.BestPlan
 	if afterModel.TotalCost > beforeModel.TotalCost {
@@ -136,8 +194,11 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	if ctx.OptimizationConfig != nil {
 		minImprovement = ctx.OptimizationConfig.MinImprovementPercent
 	}
-	evaluatedDesign := search.Selected
-	recommendedCandidates := evaluatedDesign
+	evaluatedDesign := search.BestDesign
+	recommendedCandidates := search.Selected
+	if len(search.Selected) != len(search.BestDesign) {
+		recommendedCandidates = nil
+	}
 	lowImprovement := false
 	if len(search.Selected) > 0 && improvementPercent(beforeModel.TotalCost, afterModel.TotalCost) < minImprovement {
 		recommendedCandidates = nil
@@ -149,7 +210,9 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 		baselineConstraints, afterConstraints)
 	evaluation.Warnings = uniqueGlobalStrings(append(append(evaluation.Warnings, candidateWarnings...), search.Warnings...))
 	evaluation.Unsupported = uniqueGlobalStrings(append(evaluation.Unsupported, search.Unsupported...))
-	return evaluation
+	return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		Groups: groups, CollectedReasons: candidateReasons, Search: &search, Recommended: recommendedCandidates,
+	})
 }
 
 // retainWhatIfSelectedIndexSuggestions keeps executable index actions that
@@ -163,6 +226,16 @@ func retainWhatIfSelectedIndexSuggestions(issues []*Issue, evaluation *WhatIfEva
 	selected := make(map[string]bool, len(evaluation.SelectedSuggestions))
 	for _, id := range evaluation.SelectedSuggestions {
 		selected[id] = true
+	}
+	if evaluation.CandidateOutcome != nil {
+		for _, c := range evaluation.CandidateOutcome.Candidates {
+			if c.Submitted {
+				selected[c.SuggestionID] = true
+				for _, source := range c.Sources {
+					selected[source.SuggestionID] = true
+				}
+			}
+		}
 	}
 	for _, candidate := range evaluation.CandidateIndexes {
 		if candidate.SuggestionID != "" {
@@ -184,29 +257,52 @@ func retainWhatIfSelectedIndexSuggestions(issues []*Issue, evaluation *WhatIfEva
 }
 
 // collectGlobalIndexCandidates converts local issue suggestions into atomic
-// whole-query mutations. It preserves each issue as a candidate group so the
-// search can choose at most one alternative for the same root cause.
+// whole-query mutations. Equivalent actions share evaluation and retain sources.
 func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
-	baselineConstraints *cost.PlanConstraints) ([]globalCandidateGroup, []string) {
+	baselineConstraints *cost.PlanConstraints) ([]globalCandidateGroup, []string, []CandidateReason) {
 	groups := make([]globalCandidateGroup, 0)
 	warnings := make([]string, 0)
-	globalSeen := make(map[string]bool)
+	reasons := make([]CandidateReason, 0)
+	globalSeen := make(map[string]*globalIndexCandidate)
 	for _, issue := range issues {
 		if issue == nil {
 			continue
 		}
 		group := globalCandidateGroup{IssueID: issue.ID}
 		for _, suggestion := range issue.Suggestions {
-			if suggestion == nil || suggestion.Table == "" || len(suggestion.Actions) == 0 {
+			if suggestion == nil {
+				continue
+			}
+			baseReason := candidateReasonForSuggestion(issue, suggestion)
+			if len(suggestion.Actions) == 0 {
+				continue
+			}
+			if suggestion.Table == "" {
+				baseReason.Code = "SUGGESTION_INCOMPLETE"
+				baseReason.Disposition = CandidateDispositionUnsupported
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateSuggestionIncomplete, nil)
+				reasons = append(reasons, baseReason)
 				continue
 			}
 			hasIndexAction, hasHintAction, supported := globalSuggestionActionKinds(suggestion)
 			if !supported || (!hasIndexAction && !hasHintAction) {
+				if issue.Category == IssueCategoryIndex {
+					baseReason.Code = "UNSUPPORTED_SUGGESTION_ACTION"
+					baseReason.Disposition = CandidateDispositionUnsupported
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateUnsupportedSuggestionAction, nil)
+					reasons = append(reasons, baseReason)
+				}
 				continue
 			}
 			relationKey, ok := ctx.relationKeyForName(suggestion.Database, suggestion.Table)
 			if !ok {
-				warnings = append(warnings, fmt.Sprintf("candidate %s skipped: relation %s.%s is unresolved or ambiguous", suggestion.ID, suggestion.Database, suggestion.Table))
+				message := fmt.Sprintf("candidate %s skipped: relation %s.%s is unresolved or ambiguous", suggestion.ID, suggestion.Database, suggestion.Table)
+				warnings = append(warnings, message)
+				baseReason.Code = "RELATION_UNRESOLVED"
+				baseReason.Disposition = CandidateDispositionInsufficientEvidence
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateRelationUnresolved, map[string]any{"Table": suggestion.Table})
+				baseReason.NextAction = "CHECK_RELATION_BINDING"
+				reasons = append(reasons, baseReason)
 				continue
 			}
 			tableL := relationKey.Table
@@ -214,24 +310,53 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 			// removal. Keep them together because the suggestion semantics are
 			// "apply all actions" rather than independent alternatives.
 			candidate := &globalIndexCandidate{
+				Sources:      []CandidateSource{candidateSource(issue, suggestion)},
 				SuggestionID: suggestion.ID, IssueID: issue.ID, Relation: relationKey,
-				Database: relationKey.Database, Table: tableL,
+				Database: relationKey.Database, Table: tableL, TableAlias: issue.TableAlias, QueryBlockID: issue.QueryBlockID,
 			}
+			candidate.TableAlias = candidate.Sources[0].TableAlias
+			candidate.QueryBlockID = candidate.Sources[0].QueryBlockID
 			if hasIndexAction {
 				info := ctx.TableInfo(relationKey)
 				if info == nil {
-					warnings = append(warnings, fmt.Sprintf("candidate %s skipped: metadata for table %s is unavailable", suggestion.ID, suggestion.Table))
+					message := fmt.Sprintf("candidate %s skipped: metadata for table %s is unavailable", suggestion.ID, suggestion.Table)
+					warnings = append(warnings, message)
+					baseReason.Code = "METADATA_UNAVAILABLE"
+					baseReason.Disposition = CandidateDispositionInsufficientEvidence
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateMetadataUnavailable, map[string]any{"Table": suggestion.Table})
+					baseReason.NextAction = "CHECK_METADATA_PERMISSIONS"
+					reasons = append(reasons, baseReason)
 					continue
 				}
 				columns := normalizeColumns(suggestion.IndexColumns)
 				// Skip redundant index candidates early; the global search should
 				// spend its budget on designs that can actually change access paths.
-				if len(columns) == 0 || existingIndexCovers(info.GetVirtualIndexes(), columns) {
+				if len(columns) == 0 {
+					baseReason.Code = "INDEX_COLUMNS_INVALID"
+					baseReason.Disposition = CandidateDispositionUnsupported
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateColumnsInvalid, nil)
+					reasons = append(reasons, baseReason)
+					continue
+				}
+				if existingIndex := existingCoveringIndex(info.GetVirtualIndexes(), columns); existingIndex != "" {
+					baseReason.Code = "EXISTING_INDEX_COVERS"
+					baseReason.Disposition = CandidateDispositionNoOpportunity
+					baseReason.Columns = append([]string(nil), columns...)
+					baseReason.ExistingIndex = existingIndex
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateExistingIndexCovers, map[string]any{
+						"Table": suggestion.Table, "Columns": strings.Join(columns, ", "),
+					})
+					reasons = append(reasons, baseReason)
 					continue
 				}
 				index, err := info.BuildVirtualIndex(suggestion.Table, columns, false)
 				if err != nil {
-					warnings = append(warnings, fmt.Sprintf("candidate %s skipped: %v", suggestion.ID, err))
+					message := fmt.Sprintf("candidate %s skipped: %v", suggestion.ID, err)
+					warnings = append(warnings, message)
+					baseReason.Code = "VIRTUAL_INDEX_BUILD_FAILED"
+					baseReason.Disposition = CandidateDispositionInternalFailure
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateVirtualIndexBuildFailed, map[string]any{"Table": suggestion.Table})
+					reasons = append(reasons, baseReason)
 					continue
 				}
 				candidate.Columns = columns
@@ -256,7 +381,12 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 					candidate.HintChanges = append(candidate.HintChanges, copyChange)
 				}
 				if len(candidate.HintChanges) == 0 {
-					warnings = append(warnings, fmt.Sprintf("candidate %s skipped: structured hint mutation is unavailable", suggestion.ID))
+					message := fmt.Sprintf("candidate %s skipped: structured hint mutation is unavailable", suggestion.ID)
+					warnings = append(warnings, message)
+					baseReason.Code = "HINT_MUTATION_UNAVAILABLE"
+					baseReason.Disposition = CandidateDispositionUnsupported
+					setCandidateReasonMessage(ctx, &baseReason, OptCandidateHintMutationUnavailable, nil)
+					reasons = append(reasons, baseReason)
 					continue
 				}
 			}
@@ -264,18 +394,62 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 			for _, change := range candidate.HintChanges {
 				keyParts = append(keyParts, change.HintID+":"+string(change.Operation))
 			}
+			sort.Strings(keyParts[2:])
 			key := strings.Join(keyParts, "|")
-			if globalSeen[key] {
+			if existing := globalSeen[key]; existing != nil {
+				mergeCandidateSources(existing, candidate)
+				baseReason.Code = "DEDUPLICATED_EQUIVALENT_CANDIDATE"
+				baseReason.Disposition = CandidateDispositionFilteredByPolicy
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateDeduplicatedEquivalent, nil)
+				reasons = append(reasons, baseReason)
 				continue
 			}
-			globalSeen[key] = true
+			globalSeen[key] = candidate
 			group.Candidates = append(group.Candidates, candidate)
 		}
 		if len(group.Candidates) > 0 {
 			groups = append(groups, group)
 		}
 	}
-	return groups, uniqueGlobalStrings(warnings)
+	return groups, uniqueGlobalStrings(warnings), reasons
+}
+
+func candidateReasonForSuggestion(issue *Issue, suggestion *Suggestion) CandidateReason {
+	reason := CandidateReason{Stage: "GLOBAL_COLLECTION"}
+	if issue != nil {
+		reason.Rule = issue.Rule
+		reason.Database = issue.Database
+		reason.Table = issue.Table
+		reason.TableAlias = issue.TableAlias
+		reason.QueryBlockID = issue.QueryBlockID
+		reason.Clause = issue.Clause
+		reason.Columns = append([]string(nil), issue.Columns...)
+	}
+	if suggestion != nil {
+		reason.SuggestionID = suggestion.ID
+		if suggestion.Database != "" {
+			reason.Database = suggestion.Database
+		}
+		if suggestion.Table != "" {
+			reason.Table = suggestion.Table
+		}
+		if len(suggestion.IndexColumns) > 0 {
+			reason.Columns = append([]string(nil), suggestion.IndexColumns...)
+		}
+	}
+	return reason
+}
+
+func setCandidateReasonMessage(ctx *AnalyzeContext, reason *CandidateReason, message *i18n.Message, args map[string]any) {
+	if reason == nil || message == nil {
+		return
+	}
+	reason.MessageRef = NewMessageRef(message, args)
+	if ctx != nil {
+		reason.Message = ctx.Localize(message, args)
+	} else {
+		reason.Message = sqli18n.Localize("en", message, args)
+	}
 }
 
 // globalSuggestionActionKinds accepts only actions whose effects can be modeled
@@ -334,11 +508,11 @@ func appendGlobalEvaluatedCandidates(existing []*globalIndexCandidate, candidate
 	return existing
 }
 
-// existingIndexCovers reports whether an existing index already has the
-// candidate columns as its leftmost prefix.
-func existingIndexCovers(indexes []*db.VirtualIndex, columns []string) bool {
+// existingCoveringIndex rejects exact key duplicates, not narrower designs.
+// A wider prefix match does not establish equal read or maintenance cost.
+func existingCoveringIndex(indexes []*db.VirtualIndex, columns []string) string {
 	for _, index := range indexes {
-		if index == nil || len(index.ColumnsL) < len(columns) {
+		if index == nil || len(index.ColumnsL) != len(columns) {
 			continue
 		}
 		covered := true
@@ -349,195 +523,22 @@ func existingIndexCovers(indexes []*db.VirtualIndex, columns []string) bool {
 			}
 		}
 		if covered {
-			return true
+			return index.Name
 		}
 	}
-	return false
+	return ""
 }
 
 // searchBestGlobalDesign evaluates candidate groups against the baseline and
 // returns the cheapest internal plan found within configured search limits.
 func searchBestGlobalDesign(ctx context.Context, backend cost.WhatIfBackend, query *cost.LogicalQuery,
-	baseline *cost.PhysicalDesign, baselineConstraints *cost.PlanConstraints,
-	groups []globalCandidateGroup, config *OptimizationConfig,
-	before *cost.QueryPlanEstimate) globalSearchResult {
-
-	// The defaults keep exhaustive enumeration bounded for ordinary requests.
-	// Larger candidate sets fall back to greedy search rather than exploding the
-	// number of modeled physical designs.
-	maxCandidates, maxDesigns, maxPerTable := 8, 4096, 3
-	traceEnabled, maxTraceEntries := false, 128
-	if config != nil {
-		if config.MaxGlobalCandidates > 0 {
-			maxCandidates = config.MaxGlobalCandidates
-		}
-		if config.MaxGlobalDesigns > 0 {
-			maxDesigns = config.MaxGlobalDesigns
-		}
-		if config.MaxNewIndexesPerTable > 0 {
-			maxPerTable = config.MaxNewIndexesPerTable
-		}
-		traceEnabled = config.EnableOptimizationTrace
-		if config.MaxOptimizationTraceEntries > 0 {
-			maxTraceEntries = config.MaxOptimizationTraceEntries
-		}
-	}
-	candidateCount := 0
-	for _, group := range groups {
-		candidateCount += len(group.Candidates)
-	}
-	if candidateCount > maxCandidates {
-		return greedyGlobalDesignSearch(ctx, backend, query, baseline, baselineConstraints,
-			groups, maxPerTable, before, config)
-	}
-
-	// Exhaustive search treats each issue as a group with one implicit "skip"
-	// choice plus one choice per candidate. This preserves the rule that two
-	// alternatives from the same issue are not applied together.
-	best := globalSearchResult{Valid: true, BestPlan: before}
-	baselineFingerprint := globalScenarioFingerprint(baseline, baselineConstraints)
-	memo := map[string]*cost.QueryPlanEstimate{baselineFingerprint: before}
-	evaluated := 0
-	var visit func(int, []*globalIndexCandidate, map[string]int)
-	visit = func(groupIndex int, selected []*globalIndexCandidate, perTable map[string]int) {
-		if evaluated >= maxDesigns || ctx.Err() != nil {
-			return
-		}
-		if groupIndex == len(groups) {
-			design := designWithCandidates(baseline, selected)
-			constraints := constraintsWithCandidates(baselineConstraints, selected)
-			fingerprint := globalScenarioFingerprint(design, constraints)
-			plan := memo[fingerprint]
-			if plan == nil {
-				// Reuse the backend and memoize by design plus constraints so
-				// equivalent candidate combinations are costed only once.
-				var err error
-				options := cost.DefaultGlobalOptimizeOptions()
-				options.PlanConstraints = constraints
-				plan, err = backend.Optimize(ctx, query, design, options)
-				if err != nil || plan == nil || !plan.Valid {
-					recordGlobalCandidateSearchEvaluations(&best, selected, plan, false)
-					if traceEnabled && len(best.DesignTraces) < maxTraceEntries {
-						best.DesignTraces = append(best.DesignTraces, designTraceForPlan(fingerprint, selected, plan, false, "not_evaluable"))
-					}
-					return
-				}
-				memo[fingerprint] = plan
-			}
-			if len(selected) > 0 {
-				best.Evaluated = appendGlobalEvaluatedCandidates(best.Evaluated, selected...)
-				recordGlobalCandidateSearchEvaluations(&best, selected, plan, true)
-			}
-			if traceEnabled && len(best.DesignTraces) < maxTraceEntries {
-				best.DesignTraces = append(best.DesignTraces, designTraceForPlan(fingerprint, selected, plan, true, ""))
-			}
-			evaluated++
-			// Keep the incumbent on ties so output remains stable and avoids
-			// presenting a no-benefit candidate as a selected design.
-			if plan.TotalCost+1e-9 < best.BestPlan.TotalCost {
-				best.BestPlan = plan
-				best.Selected = append([]*globalIndexCandidate(nil), selected...)
-			}
-			return
-		}
-
-		// Explore the implicit "do not apply this issue's suggestion" branch
-		// before concrete candidates, making baseline the natural incumbent.
-		visit(groupIndex+1, selected, perTable)
-		for _, candidate := range groups[groupIndex].Candidates {
-			relationID := candidate.Relation.Encode()
-			if candidate.Index != nil && perTable[relationID] >= maxPerTable {
-				continue
-			}
-			if candidate.Index != nil {
-				perTable[relationID]++
-			}
-			visit(groupIndex+1, append(selected, candidate), perTable)
-			if candidate.Index != nil {
-				perTable[relationID]--
-			}
-		}
-	}
-	visit(0, nil, make(map[string]int))
-	if evaluated >= maxDesigns {
-		best.Warnings = append(best.Warnings, fmt.Sprintf("candidate enumeration stopped at %d physical designs", maxDesigns))
-	}
-	return retainUsedCandidates(best)
-}
-
-// greedyGlobalDesignSearch handles candidate sets that are too large for
-// exhaustive enumeration. It repeatedly accepts the single remaining candidate
-// with the best strict marginal cost reduction.
-func greedyGlobalDesignSearch(ctx context.Context, backend cost.WhatIfBackend, query *cost.LogicalQuery,
-	baseline *cost.PhysicalDesign, baselineConstraints *cost.PlanConstraints,
-	groups []globalCandidateGroup, maxPerTable int,
-	before *cost.QueryPlanEstimate, config *OptimizationConfig) globalSearchResult {
-
-	result := globalSearchResult{Valid: true, BestPlan: before, Warnings: []string{"candidate count exceeded exhaustive-search limit; marginal-gain greedy search was used"}}
-	traceEnabled, maxTraceEntries := false, 128
-	if config != nil {
-		traceEnabled = config.EnableOptimizationTrace
-		if config.MaxOptimizationTraceEntries > 0 {
-			maxTraceEntries = config.MaxOptimizationTraceEntries
-		}
-	}
-	if traceEnabled {
-		result.DesignTraces = append(result.DesignTraces,
-			designTraceForPlan(globalScenarioFingerprint(baseline, baselineConstraints), nil, before, true, ""))
-	}
-	selectedGroups := make(map[string]bool)
-	perTable := make(map[string]int)
-	for {
-		var bestCandidate *globalIndexCandidate
-		var bestPlan *cost.QueryPlanEstimate
-		for _, group := range groups {
-			if selectedGroups[group.IssueID] {
-				continue
-			}
-			for _, candidate := range group.Candidates {
-				relationID := candidate.Relation.Encode()
-				if candidate.Index != nil && perTable[relationID] >= maxPerTable {
-					continue
-				}
-				// Evaluate one-step extensions of the current selected set. Greedy
-				// search is intentionally local, so it can miss designs that only
-				// become useful when multiple candidates are applied together.
-				selected := append(result.Selected, candidate)
-				design := designWithCandidates(baseline, selected)
-				constraints := constraintsWithCandidates(baselineConstraints, selected)
-				options := cost.DefaultGlobalOptimizeOptions()
-				options.PlanConstraints = constraints
-				plan, err := backend.Optimize(ctx, query, design, options)
-				if err != nil || plan == nil || !plan.Valid {
-					recordGlobalCandidateSearchEvaluations(&result, selected, plan, false)
-					continue
-				}
-				result.Evaluated = appendGlobalEvaluatedCandidates(result.Evaluated, candidate)
-				recordGlobalCandidateSearchEvaluations(&result, selected, plan, true)
-				if traceEnabled && len(result.DesignTraces) < maxTraceEntries {
-					result.DesignTraces = append(result.DesignTraces,
-						designTraceForPlan(globalScenarioFingerprint(design, constraints), selected, plan, true, ""))
-				}
-				if plan.TotalCost+1e-9 < result.BestPlan.TotalCost && (bestPlan == nil || plan.TotalCost < bestPlan.TotalCost) {
-					bestCandidate, bestPlan = candidate, plan
-				}
-			}
-		}
-		if bestCandidate == nil {
-			break
-		}
-		result.Selected = append(result.Selected, bestCandidate)
-		result.BestPlan = bestPlan
-		selectedGroups[bestCandidate.IssueID] = true
-		if bestCandidate.Index != nil {
-			perTable[bestCandidate.Relation.Encode()]++
-		}
-	}
-	return retainUsedCandidates(result)
+	baseline *cost.PhysicalDesign, constraints *cost.PlanConstraints, groups []globalCandidateGroup,
+	config *OptimizationConfig, before *cost.QueryPlanEstimate) globalSearchResult {
+	return runBoundedGlobalSearch(ctx, backend, query, baseline, constraints, groups, config, before)
 }
 
 func recordGlobalCandidateSearchEvaluations(result *globalSearchResult, candidates []*globalIndexCandidate,
-	plan *cost.QueryPlanEstimate, valid bool) {
+	plan *cost.QueryPlanEstimate, valid bool, designFingerprint string, constraintFingerprint ...string) {
 	if result == nil {
 		return
 	}
@@ -546,10 +547,15 @@ func recordGlobalCandidateSearchEvaluations(result *globalSearchResult, candidat
 			continue
 		}
 		evaluation := globalCandidateSearchEvaluation{
-			Candidate: candidate,
-			Plan:      plan,
-			Valid:     valid,
-			Used:      valid && globalCandidateUsedByPlan(candidate, plan),
+			Candidate:         candidate,
+			Candidates:        append([]*globalIndexCandidate(nil), candidates...),
+			DesignFingerprint: designFingerprint,
+			Plan:              plan,
+			Valid:             valid,
+			Used:              valid && globalCandidateUsedByPlan(candidate, plan),
+		}
+		if len(constraintFingerprint) > 0 {
+			evaluation.ConstraintFingerprint = constraintFingerprint[0]
 		}
 		index := -1
 		for i := range result.CandidateEvaluations {
@@ -558,17 +564,35 @@ func recordGlobalCandidateSearchEvaluations(result *globalSearchResult, candidat
 				break
 			}
 		}
+		if plan != nil {
+			evaluation.Snapshot = modelPlanEstimateFromPlan(plan)
+			compact := *plan
+			compact.Root = nil
+			evaluation.Plan = &compact
+		}
 		if index < 0 {
 			result.CandidateEvaluations = append(result.CandidateEvaluations, evaluation)
-			continue
+			index = len(result.CandidateEvaluations) - 1
 		}
 		current := result.CandidateEvaluations[index]
-		if (!current.Valid && valid) ||
-			(current.Valid && valid && plan != nil && current.Plan != nil &&
-				(plan.TotalCost+1e-9 < current.Plan.TotalCost ||
-					(math.Abs(plan.TotalCost-current.Plan.TotalCost) <= 1e-9 && evaluation.Used && !current.Used))) {
-			result.CandidateEvaluations[index] = evaluation
+		independent, bestUsed := current.Independent, current.BestUsed
+		if len(candidates) == 1 {
+			copy := evaluation
+			independent = &copy
 		}
+		if evaluation.Used && (bestUsed == nil || evaluation.Plan.TotalCost < bestUsed.Plan.TotalCost) {
+			copy := evaluation
+			bestUsed = &copy
+		}
+		if independent != nil {
+			current = *independent
+		} else if bestUsed != nil {
+			current = *bestUsed
+		} else if !current.Valid && evaluation.Valid {
+			current = evaluation
+		}
+		current.Independent, current.BestUsed = independent, bestUsed
+		result.CandidateEvaluations[index] = current
 	}
 }
 
@@ -580,7 +604,7 @@ func globalCandidateUsedByPlan(candidate *globalIndexCandidate, plan *cost.Query
 		return len(candidate.HintChanges) > 0
 	}
 	for _, index := range plan.UsedIndexes {
-		if strings.EqualFold(index.Table, candidate.Table) && strings.EqualFold(index.Name, candidate.Index.Name) {
+		if globalIndexMatches(candidate, index) {
 			return true
 		}
 	}
@@ -649,24 +673,10 @@ func retainUsedCandidates(result globalSearchResult) globalSearchResult {
 		result.Selected = nil
 		return finalizeGlobalSearchTrace(result)
 	}
-	used := make(map[string]bool)
-	for _, index := range result.BestPlan.UsedIndexes {
-		used[strings.ToLower(index.Table)+"|"+strings.ToLower(index.Name)] = true
-	}
-	selected := result.Selected[:0]
+	result.BestDesign = append([]*globalIndexCandidate(nil), result.Selected...)
+	selected := make([]*globalIndexCandidate, 0, len(result.Selected))
 	for _, candidate := range result.Selected {
-		if candidate == nil {
-			continue
-		}
-		if candidate.Index == nil && len(candidate.HintChanges) > 0 {
-			selected = append(selected, candidate)
-			continue
-		}
-		if candidate.Index == nil {
-			continue
-		}
-		key := candidate.Table + "|" + strings.ToLower(candidate.Index.Name)
-		if used[key] {
+		if globalCandidateUsedByPlan(candidate, result.BestPlan) {
 			selected = append(selected, candidate)
 		}
 	}
@@ -685,7 +695,7 @@ func designTraceForPlan(fingerprint string, selected []*globalIndexCandidate,
 		}
 	}
 	sort.Strings(trace.SuggestionIDs)
-	if plan != nil {
+	if plan != nil && valid {
 		trace.PlanDigest = plan.PlanDigest
 		trace.TotalCost = plan.TotalCost
 		for _, index := range plan.UsedIndexes {
@@ -699,8 +709,8 @@ func designTraceForPlan(fingerprint string, selected []*globalIndexCandidate,
 // finalizeGlobalSearchTrace marks the selected design and classifies all other
 // traced designs as rejected for higher cost, invalidity, or unused candidates.
 func finalizeGlobalSearchTrace(result globalSearchResult) globalSearchResult {
-	selectedIDs := make([]string, 0, len(result.Selected))
-	for _, candidate := range result.Selected {
+	selectedIDs := make([]string, 0, len(result.BestDesign))
+	for _, candidate := range result.BestDesign {
 		if candidate != nil {
 			selectedIDs = append(selectedIDs, candidate.SuggestionID)
 		}
@@ -788,7 +798,7 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 		if candidate == nil {
 			continue
 		}
-		if candidate.Index != nil {
+		if candidate.Index != nil && globalCandidateUsedByPlan(candidate, afterModel) {
 			usedNames = append(usedNames, candidate.Database+"."+candidate.Table+"."+candidate.Index.Name)
 		}
 		for _, change := range candidate.HintChanges {
@@ -840,10 +850,11 @@ func buildWhatIfEvaluation(ctx *AnalyzeContext, beforeModel, afterModel *cost.Qu
 	rejectedSuggestions := buildWhatIfRejectedSuggestions(ctx, beforeModel, afterModel, candidateSearchEvaluations,
 		evaluatedDesign, selected, recommendationThreshold, lowImprovement)
 	return &WhatIfEvaluation{
+		appliedDesign:                  recordEvaluatedDesign(evaluatedDesign),
 		Status:                         status,
 		Scope:                          ScopeWholeQuery,
 		Confidence:                     confidence,
-		Model:                          CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
+		Model:                          internalCostModelIdentity(ctx),
 		Baseline:                       rawBaseline,
 		Candidate:                      rawCandidate,
 		Change:                         predictedChange(rawBaseline, rawCandidate),
@@ -875,6 +886,7 @@ func buildWhatIfRejectedSuggestions(ctx *AnalyzeContext, beforeModel, afterModel
 	}
 	result := make([]WhatIfSuggestionRejection, 0, len(searchEvaluations))
 	for _, searchEvaluation := range searchEvaluations {
+		searchEvaluation = decisionSearchEvaluation(searchEvaluation)
 		candidate := searchEvaluation.Candidate
 		if candidate == nil || candidate.Index == nil || selectedSet[candidate] {
 			continue
@@ -885,22 +897,51 @@ func buildWhatIfRejectedSuggestions(ctx *AnalyzeContext, beforeModel, afterModel
 		}
 		var messageArgs map[string]any
 		message := OptWhatIfBaselineCostNotImprovedReason
+		combination := len(searchEvaluation.Candidates) > 1
 		switch {
+		case !validCandidateSearchEvaluation(searchEvaluation):
+			rejection.Code = WhatIfRejectionEvaluationFailed
+			rejection.Reason, rejection.ReasonRef = candidateEvaluationFailureReason(ctx, searchEvaluation.Plan)
+			result = append(result, rejection)
+			continue
 		case lowImprovement && evaluatedSet[candidate]:
 			rejection.Code = WhatIfRejectionBelowRecommendationThreshold
 			message = OptWhatIfBelowRecommendationThresholdReason
+			if len(evaluatedDesign) > 1 {
+				message = OptWhatIfCombinationBelowThresholdReason
+			}
 			messageArgs = map[string]any{
 				"ImprovementPercent": formatWhatIfPercent(improvementPercent(beforeModel.TotalCost, afterModel.TotalCost)),
 				"ThresholdPercent":   formatWhatIfPercent(recommendationThreshold),
 			}
-		case !searchEvaluation.Valid || !searchEvaluation.Used:
+		case !searchEvaluation.Used:
 			rejection.Code = WhatIfRejectionCandidateIndexNotUsed
 			message = OptWhatIfCandidateIndexNotUsedReason
-			if args, ok := lowCardinalityCandidateReason(ctx, candidate); ok {
-				rejection.Code = WhatIfRejectionLowCardinalityIndexNotUsed
-				message = OptWhatIfLowCardinalityCandidateIndexNotUsedReason
+			if combination {
+				message = OptWhatIfCandidateUnusedInCombinationReason
+			} else if args, samePlan, ok := candidateIndexNotUsedEvidence(beforeModel, searchEvaluation.Plan); ok {
+				if samePlan {
+					message = OptWhatIfCandidateIndexNotUsedSamePlanReason
+				} else {
+					message = OptWhatIfCandidateIndexNotUsedDifferentPlanReason
+				}
 				messageArgs = args
 			}
+		case searchEvaluation.Independent != nil && validCandidateSearchEvaluation(*searchEvaluation.Independent) && beforeModel != nil && searchEvaluation.Used && searchEvaluation.Plan.TotalCost+1e-9 < beforeModel.TotalCost:
+			if improvementPercent(beforeModel.TotalCost, searchEvaluation.Plan.TotalCost) < recommendationThreshold {
+				rejection.Code = WhatIfRejectionBelowRecommendationThreshold
+				message = OptWhatIfBelowRecommendationThresholdReason
+				messageArgs = map[string]any{"ImprovementPercent": formatWhatIfPercent(improvementPercent(beforeModel.TotalCost, searchEvaluation.Plan.TotalCost)), "ThresholdPercent": formatWhatIfPercent(recommendationThreshold)}
+			} else if afterModel != nil && afterModel.TotalCost+1e-9 < searchEvaluation.Plan.TotalCost {
+				rejection.Code = WhatIfRejectionSuperseded
+				message = OptCandidateSuperseded
+			} else {
+				rejection.Code = WhatIfRejectionCandidateNotSelected
+				message = OptWhatIfCandidateNotSelectedReason
+			}
+		case combination || (beforeModel != nil && searchEvaluation.Plan.TotalCost < beforeModel.TotalCost):
+			rejection.Code = WhatIfRejectionCandidateNotSelected
+			message = OptWhatIfCandidateNotSelectedReason
 		default:
 			rejection.Code = WhatIfRejectionBaselineCostNotImproved
 		}
@@ -913,32 +954,40 @@ func buildWhatIfRejectedSuggestions(ctx *AnalyzeContext, beforeModel, afterModel
 	return result
 }
 
-func lowCardinalityCandidateReason(ctx *AnalyzeContext, candidate *globalIndexCandidate) (map[string]any, bool) {
-	if candidate == nil || candidate.Evidence == nil || candidate.Evidence.TableRows <= 0 || len(candidate.Evidence.Columns) == 0 {
-		return nil, false
+// candidateIndexNotUsedEvidence builds the plan and cost evidence shown when a
+// candidate index was evaluated but the retained plan did not use it. It
+// returns false when either plan is missing or the baseline plan digest is
+// unavailable, in which case callers should keep the generic explanation.
+func candidateIndexNotUsedEvidence(beforeModel, candidatePlan *cost.QueryPlanEstimate) (map[string]any, bool, bool) {
+	if beforeModel == nil || candidatePlan == nil || beforeModel.TotalCost <= 0 {
+		return nil, false, false
 	}
-	threshold := 0.0
-	if ctx != nil && ctx.OptimizationConfig != nil {
-		threshold = ctx.OptimizationConfig.MinColumnSelectivity
-	}
-	column := candidate.Evidence.Columns[0]
-	if column.Cardinality <= 0 || column.Selectivity < 0 {
-		return nil, false
-	}
-	if threshold <= 0 {
-		// A disabled rule threshold should not erase explanatory evidence. Use
-		// the default only as a conservative diagnostic cutoff.
-		threshold = DefaultOptimizationConfig().MinColumnSelectivity
-	}
-	if threshold <= 0 || column.Selectivity >= threshold {
-		return nil, false
+	if beforeModel.PlanDigest == "" || candidatePlan.PlanDigest == "" {
+		return nil, false, false
 	}
 	return map[string]any{
-		"Column":             column.Column,
-		"Cardinality":        column.Cardinality,
-		"Rows":               candidate.Evidence.TableRows,
-		"SelectivityPercent": formatWhatIfPercent(column.Selectivity * 100),
-	}, true
+		"PlanDigest":    candidatePlan.PlanDigest,
+		"BaselineCost":  formatWhatIfCost(beforeModel.TotalCost),
+		"CandidateCost": formatWhatIfCost(candidatePlan.TotalCost),
+		"CostRatio":     formatWhatIfCost(candidatePlan.TotalCost / beforeModel.TotalCost),
+		"RowsExamined":  candidatePlan.RowsExamined,
+	}, beforeModel.PlanDigest == candidatePlan.PlanDigest, true
+}
+
+// validCandidateSearchEvaluation guards diagnostic claims, not search admission.
+func validCandidateSearchEvaluation(evaluation globalCandidateSearchEvaluation) bool {
+	plan := evaluation.Plan
+	return evaluation.Valid && plan != nil && plan.Valid &&
+		!math.IsNaN(plan.TotalCost) && !math.IsInf(plan.TotalCost, 0) && plan.TotalCost >= 0 &&
+		plan.OutputRows >= 0 && plan.RowsExamined >= 0 &&
+		!math.IsNaN(plan.StartupCost) && !math.IsInf(plan.StartupCost, 0) && plan.StartupCost >= 0 && plan.StartupCost <= plan.TotalCost
+}
+
+func candidateEvaluationFailureReason(ctx *AnalyzeContext, plan *cost.QueryPlanEstimate) (string, *MessageRef) {
+	if plan != nil && len(plan.Unsupported) > 0 {
+		return localized(ctx, OptWhatIfCandidateEvaluationUnsupportedReason, map[string]any{"Reason": strings.Join(plan.Unsupported, "; ")})
+	}
+	return localized(ctx, OptWhatIfCandidateEvaluationFailedReason, nil)
 }
 
 func cloneWhatIfIndexEvidence(evidence *IndexEvidence) *IndexEvidence {
@@ -952,6 +1001,12 @@ func cloneWhatIfIndexEvidence(evidence *IndexEvidence) *IndexEvidence {
 
 func formatWhatIfPercent(value float64) string {
 	return fmt.Sprintf("%.6g", value)
+}
+
+// formatWhatIfCost keeps the full decimal cost used in planner diagnostics
+// instead of rounding it to the six significant digits used for percentages.
+func formatWhatIfCost(value float64) string {
+	return fmt.Sprintf("%.10g", value)
 }
 
 // buildOptimizationTrace collects optional debugging data for why the global
@@ -1537,7 +1592,7 @@ func collectStructuredPlanAccesses(root *cost.PlanNode) []structuredPlanAccess {
 				access.Materialized = true
 			}
 			for _, index := range node.UsedIndexes {
-				if access.Table == "" || strings.EqualFold(index.Table, access.Table) {
+				if (access.Table == "" || strings.EqualFold(index.Table, access.Table)) && (access.Database == "" || index.Relation.Database == "" || index.Relation.Database == access.Database) {
 					access.Indexes = append(access.Indexes, index.Name)
 				}
 			}
@@ -1702,7 +1757,7 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 	evaluation := &WhatIfEvaluation{
 		Status:      status,
 		Scope:       ScopeWholeQuery,
-		Model:       CostModelIdentity{Name: internalCostModelName, Unit: internalCostUnit},
+		Model:       internalCostModelIdentity(ctx),
 		Alignment:   BaselineAlignment{Attempted: false, Matched: false, Reasons: reasons},
 		Warnings:    uniqueGlobalStrings(warnings),
 		Unsupported: uniqueGlobalStrings(unsupported),
@@ -1716,6 +1771,856 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 		}
 	}
 	return evaluation
+}
+
+func finalizeCandidateOutcome(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+	state candidateOutcomeState) *WhatIfEvaluation {
+	if evaluation == nil {
+		return nil
+	}
+	attachWhatIfDiagnosticRefs(ctx, evaluation)
+	evaluation.CandidateOutcome = buildCandidateOutcome(ctx, issues, evaluation, state)
+	return evaluation
+}
+
+func buildCandidateOutcome(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+	state candidateOutcomeState) *CandidateOutcome {
+	reasons := append([]CandidateReason(nil), state.CollectedReasons...)
+	if ctx != nil {
+		reasons = append(reasons, ctx.CandidateReasons...)
+	}
+	for _, issue := range issues {
+		if issue == nil || !candidateIssueHasOpportunity(issue) {
+			continue
+		}
+		hasCandidate := false
+		for _, suggestion := range issue.Suggestions {
+			if suggestion == nil {
+				continue
+			}
+			hasIndex, hasHint, supported := globalSuggestionActionKinds(suggestion)
+			if supported && (hasIndex || hasHint) {
+				hasCandidate = true
+				break
+			}
+		}
+		if !hasCandidate {
+			if reason := candidateReasonFromIssue(ctx, issue); reason.Code != "" {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	if len(reasons) == 0 && evaluation.Status == StatusNotEvaluableNoCandidate {
+		reason := CandidateReason{
+			Code: "NO_INDEXABLE_CANDIDATE", Stage: "ELIGIBILITY",
+			Disposition: CandidateDispositionNoOpportunity, Rule: "table_index",
+		}
+		setCandidateReasonMessage(ctx, &reason, OptCandidateNoIndexable, nil)
+		if ctx != nil && !ctx.IsEnabled("table_index") {
+			reason.Code = "RULE_NOT_ENABLED"
+			reason.Disposition = CandidateDispositionUnsupported
+			setCandidateReasonMessage(ctx, &reason, OptCandidateRuleNotEnabled, nil)
+			reason.NextAction = "ENABLE_TABLE_INDEX_RULE"
+		}
+		reasons = append(reasons, reason)
+	}
+	if len(reasons) == 0 && strings.HasPrefix(string(evaluation.Status), "NOT_EVALUABLE_") {
+		reason := CandidateReason{Stage: "DISCOVERY", Disposition: CandidateDispositionInsufficientEvidence}
+		switch evaluation.Status {
+		case StatusNotEvaluableRelationAmbiguous:
+			reason.Code = "RELATION_UNRESOLVED"
+			reason.NextAction = "CHECK_RELATION_BINDING"
+		case StatusNotEvaluableUnsupported:
+			reason.Code = "UNSUPPORTED_SQL"
+			reason.Disposition = CandidateDispositionUnsupported
+			reason.NextAction = "REVIEW_UNSUPPORTED_SQL_FEATURE"
+		default:
+			reason.Code = "WHAT_IF_EVIDENCE_UNAVAILABLE"
+			reason.NextAction = "CHECK_METADATA_AND_STATISTICS"
+		}
+		if len(evaluation.Unsupported) > 0 {
+			reason.Message = evaluation.Unsupported[0]
+			if len(evaluation.UnsupportedRefs) > 0 {
+				reason.MessageRef = evaluation.UnsupportedRefs[0]
+			}
+		} else if len(evaluation.Warnings) > 0 {
+			reason.Message = evaluation.Warnings[0]
+			if len(evaluation.WarningRefs) > 0 {
+				reason.MessageRef = evaluation.WarningRefs[0]
+			}
+		}
+		reasons = append(reasons, reason)
+	}
+	reasons = canonicalCandidateReasons(reasons)
+	relations := buildCandidateRelationEvidence(ctx, reasons)
+	candidates := buildCandidateDecisionRecords(ctx, issues, evaluation, state, reasons)
+	counts := buildCandidateCounts(ctx, issues, candidates, relations)
+	decision, primary, summaryCode := candidateOutcomeSummary(evaluation.Status, reasons, candidates)
+	searchSummary := CandidateSearchSummary{Strategy: CandidateSearchNotStarted}
+	searchSummary.CandidateLimit, searchSummary.DesignLimit = candidateSearchLimits(ctx)
+	if state.Search != nil {
+		searchSummary = state.Search.SearchSummary
+	}
+	if len(state.Recommended) == 0 && state.Search != nil {
+		if state.Search.SearchSummary.Truncated {
+			decision, primary, summaryCode = CandidateDecisionNotRecommended, CandidateDispositionInsufficientEvidence, "SEARCH_INCOMPLETE"
+		} else if evaluation.Status == StatusEvaluatedImproved {
+			decision, primary, summaryCode = CandidateDecisionNotRecommended, CandidateDispositionInsufficientEvidence, "COMBINATION_REQUIRES_REVIEW"
+		}
+	}
+	var selectedScenario *CandidateScenario
+	if state.Search != nil && state.Search.SearchSummary.DesignsEvaluated > 0 {
+		selectedScenario = scenarioEvidence(ctx, &globalCandidateSearchEvaluation{Candidates: state.Search.BestDesign, Plan: state.Search.BestPlan, Snapshot: modelPlanEstimateFromPlan(state.Search.BestPlan), Valid: state.Search.Valid, DesignFingerprint: state.Search.SelectedFingerprint, ConstraintFingerprint: state.Search.SelectedConstraints})
+	}
+	return &CandidateOutcome{
+		Decision: decision, PrimaryDisposition: primary, SummaryCode: summaryCode, SelectedDesign: selectedScenario,
+		RecommendationThresholdPercent: candidateRecommendationThreshold(ctx), Counts: counts,
+		Search: searchSummary, Candidates: candidates, Reasons: reasons, Relations: relations,
+	}
+}
+
+func candidateRecommendationThreshold(ctx *AnalyzeContext) float64 {
+	if ctx == nil || ctx.OptimizationConfig == nil {
+		return 0
+	}
+	return ctx.OptimizationConfig.MinImprovementPercent
+}
+
+func candidateIssueHasOpportunity(issue *Issue) bool {
+	if issue == nil {
+		return false
+	}
+	if issue.Category == IssueCategoryIndex {
+		return true
+	}
+	for _, suggestion := range issue.Suggestions {
+		hasIndex, hasHint, supported := globalSuggestionActionKinds(suggestion)
+		if supported && (hasIndex || hasHint) {
+			return true
+		}
+	}
+	return false
+}
+
+func candidateSearchLimits(ctx *AnalyzeContext) (int, int) {
+	candidateLimit, designLimit := 8, 4096
+	if ctx == nil || ctx.OptimizationConfig == nil {
+		return candidateLimit, designLimit
+	}
+	if ctx.OptimizationConfig.MaxGlobalCandidates > 0 {
+		candidateLimit = ctx.OptimizationConfig.MaxGlobalCandidates
+	}
+	if ctx.OptimizationConfig.MaxGlobalDesigns > 0 {
+		designLimit = ctx.OptimizationConfig.MaxGlobalDesigns
+	}
+	return candidateLimit, designLimit
+}
+
+func buildCandidateCounts(ctx *AnalyzeContext, issues []*Issue, candidates []CandidateDecisionRecord,
+	relations []CandidateRelationEvidence) CandidateCounts {
+	counts := CandidateCounts{RelationsExamined: len(relations)}
+	if ctx != nil {
+		counts.OpportunitiesFound = ctx.CandidateFunnel.OpportunitiesFound
+		counts.CandidatesGenerated = ctx.CandidateFunnel.CandidatesGenerated
+	}
+	issueOpportunities := 0
+	for _, issue := range issues {
+		if candidateIssueHasOpportunity(issue) {
+			issueOpportunities++
+		}
+	}
+	if issueOpportunities > counts.OpportunitiesFound {
+		counts.OpportunitiesFound = issueOpportunities
+	}
+	generated := 0
+	for _, candidate := range candidates {
+		if candidateStageRank(candidate.StageReached) >= candidateStageRank(CandidateStageGeneration) {
+			generated++
+		}
+		if candidate.Submitted {
+			counts.CandidatesSubmitted++
+		}
+		if candidate.Evaluated {
+			counts.CandidatesEvaluated++
+		}
+		if candidate.Used {
+			counts.CandidatesUsed++
+		}
+		if candidate.Selected {
+			counts.CandidatesSelected++
+		}
+		if candidate.Recommended {
+			counts.CandidatesRecommended++
+		}
+	}
+	if generated > counts.CandidatesGenerated {
+		counts.CandidatesGenerated = generated
+	}
+	return counts
+}
+
+func candidateOutcomeSummary(status WhatIfStatus, reasons []CandidateReason, candidates []CandidateDecisionRecord) (CandidateDecision, CandidateDisposition, string) {
+	switch status {
+	case StatusEvaluatedImproved:
+		return CandidateDecisionRecommended, CandidateDispositionActionable, "CANDIDATES_RECOMMENDED"
+	case StatusEvaluatedLowImprovement:
+		return CandidateDecisionNotRecommended, CandidateDispositionEvaluatedNotActionable, "CANDIDATES_BELOW_THRESHOLD"
+	case StatusEvaluatedBaselineBest:
+		return CandidateDecisionNotRecommended, CandidateDispositionEvaluatedNotActionable, "BASELINE_PLAN_RETAINED"
+	case StatusEvaluatedNoChange:
+		return CandidateDecisionNotRecommended, CandidateDispositionEvaluatedNotActionable, "CANDIDATES_NO_MATERIAL_CHANGE"
+	}
+	dispositions := append([]CandidateReason(nil), reasons...)
+	for _, candidate := range candidates {
+		dispositions = append(dispositions, CandidateReason{Disposition: candidate.Disposition})
+	}
+	primary := candidatePrimaryDisposition(dispositions)
+	if len(dispositions) == 0 {
+		switch status {
+		case StatusNotEvaluableUnsupported:
+			primary = CandidateDispositionUnsupported
+		case StatusNotEvaluableRelationAmbiguous, StatusNotEvaluableStats:
+			primary = CandidateDispositionInsufficientEvidence
+		}
+	}
+	return CandidateDecisionNotEvaluable, primary, candidateSummaryCode(primary)
+}
+
+func candidateStageRank(stage CandidateStage) int {
+	switch stage {
+	case CandidateStageRecommendation:
+		return 6
+	case CandidateStageSelection:
+		return 5
+	case CandidateStageEvaluation:
+		return 4
+	case CandidateStageCollection:
+		return 3
+	case CandidateStageGeneration:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+	state candidateOutcomeState, reasons []CandidateReason) []CandidateDecisionRecord {
+	records := make(map[string]*CandidateDecisionRecord)
+	aliases := mergedCandidateAliases(state.Groups)
+	issuesByID := make(map[string]*Issue)
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		issuesByID[issue.ID] = issue
+		for _, suggestion := range issue.Suggestions {
+			if suggestion == nil || len(suggestion.Actions) == 0 {
+				continue
+			}
+			id := candidateIDForSuggestion(issue, suggestion)
+			if aliases[id] != "" {
+				continue
+			}
+			if _, exists := records[id]; exists {
+				continue
+			}
+			columns := append([]string(nil), suggestion.IndexColumns...)
+			if len(columns) == 0 && suggestion.Index != nil {
+				for _, part := range suggestion.Index.KeyParts {
+					if part.Column != "" {
+						columns = append(columns, part.Column)
+					}
+				}
+			}
+			records[id] = &CandidateDecisionRecord{
+				CandidateID: id, SuggestionID: suggestion.ID, IssueID: issue.ID, Rule: issue.Rule,
+				Kind: candidateKindForSuggestion(suggestion), Database: firstNonEmptyGlobal(suggestion.Database, issue.Database),
+				Table: firstNonEmptyGlobal(suggestion.Table, issue.Table), TableAlias: issue.TableAlias,
+				QueryBlockID: issue.QueryBlockID, Clause: issue.Clause, Columns: normalizeColumns(columns),
+				StageReached: CandidateStageGeneration, Disposition: CandidateDispositionActionable,
+				DecisionCode: "CANDIDATE_GENERATED", Evidence: cloneWhatIfIndexEvidence(suggestion.Evidence),
+			}
+		}
+	}
+
+	for _, group := range state.Groups {
+		for _, candidate := range group.Candidates {
+			if candidate == nil {
+				continue
+			}
+			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record.Submitted = true
+			record.StageReached = CandidateStageCollection
+			record.Disposition = CandidateDispositionActionable
+			record.DecisionCode = "CANDIDATE_SUBMITTED"
+			populateCandidateRecordMutation(record, candidate)
+		}
+	}
+
+	for _, reason := range reasons {
+		if aliases[reason.SuggestionID] != "" || reason.Code == "DEDUPLICATED_EQUIVALENT_CANDIDATE" {
+			continue
+		}
+		record := candidateRecordForReason(records, reason)
+		if record == nil {
+			continue
+		}
+		stage := candidateStageForReason(reason)
+		if candidateStageRank(stage) < candidateStageRank(record.StageReached) {
+			continue
+		}
+		record.StageReached = stage
+		record.Disposition = reason.Disposition
+		record.DecisionCode = reason.Code
+		record.Reason = reason.Message
+		record.ReasonRef = reason.MessageRef
+		record.NextAction = reason.NextAction
+	}
+
+	if state.Search != nil {
+		for _, searchEvaluation := range state.Search.CandidateEvaluations {
+			searchEvaluation = decisionSearchEvaluation(searchEvaluation)
+			candidate := searchEvaluation.Candidate
+			if candidate == nil {
+				continue
+			}
+			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record.Submitted = true
+			record.Evaluated = true
+			record.Valid = validCandidateSearchEvaluation(searchEvaluation)
+			record.Used = record.Valid && searchEvaluation.Used
+			record.StageReached = CandidateStageEvaluation
+			record.Evaluation = candidateEvaluationSummary(evaluation, searchEvaluation)
+			record.IndependentEvaluation = scenarioEvidence(ctx, searchEvaluation.Independent)
+			if searchEvaluation.BestUsed != nil {
+				record.BestUsedEvaluation = scenarioEvidence(ctx, searchEvaluation.BestUsed)
+			}
+			switch {
+			case !record.Valid:
+				record.Disposition = CandidateDispositionInternalFailure
+				record.DecisionCode = "EVALUATION_FAILED"
+				record.Reason, record.ReasonRef = candidateEvaluationFailureReason(ctx, searchEvaluation.Plan)
+			case !searchEvaluation.Used:
+				record.Disposition = CandidateDispositionEvaluatedNotActionable
+				record.DecisionCode = string(WhatIfRejectionCandidateIndexNotUsed)
+			default:
+				record.Disposition = CandidateDispositionActionable
+				record.DecisionCode = "CANDIDATE_EVALUATED"
+			}
+		}
+		for _, candidate := range state.Search.Selected {
+			if candidate == nil {
+				continue
+			}
+			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record.Selected = true
+			chosen := globalCandidateSearchEvaluation{Candidate: candidate, Candidates: state.Search.BestDesign, Plan: state.Search.BestPlan, Valid: state.Search.Valid, Used: globalCandidateUsedByPlan(candidate, state.Search.BestPlan), DesignFingerprint: state.Search.SelectedFingerprint}
+			record.Valid = validCandidateSearchEvaluation(chosen)
+			record.Used = chosen.Used
+			record.Evaluation = candidateEvaluationSummary(evaluation, chosen)
+			record.StageReached = CandidateStageSelection
+			record.Disposition = CandidateDispositionActionable
+			record.DecisionCode = "CANDIDATE_SELECTED"
+		}
+	}
+
+	recommended := make(map[string]bool, len(state.Recommended))
+	for _, candidate := range state.Recommended {
+		if candidate != nil {
+			recommended[candidateIDForGlobal(candidate)] = true
+		}
+	}
+	rejections := make(map[string]WhatIfSuggestionRejection, len(evaluation.RejectedSuggestions))
+	for _, rejection := range evaluation.RejectedSuggestions {
+		rejections[rejection.SuggestionID] = rejection
+	}
+	for id, record := range records {
+		if recommended[id] || (record.SuggestionID != "" && recommended[record.SuggestionID]) {
+			record.Selected = true
+			record.Recommended = true
+			record.StageReached = CandidateStageRecommendation
+			record.Disposition = CandidateDispositionActionable
+			record.DecisionCode = "RECOMMENDED_ABOVE_THRESHOLD"
+			record.Reason, record.ReasonRef = localized(ctx, OptWhatIfRecommendedReason, map[string]any{
+				"ImprovementPercent": formatWhatIfPercent(improvementPercent(evaluation.Baseline.TotalCost, evaluation.Candidate.TotalCost)),
+				"ThresholdPercent":   formatWhatIfPercent(candidateRecommendationThreshold(ctx)),
+			})
+			continue
+		}
+		if rejection, ok := rejections[record.SuggestionID]; ok {
+			record.StageReached = CandidateStageRecommendation
+			record.Disposition = CandidateDispositionEvaluatedNotActionable
+			record.DecisionCode = string(rejection.Code)
+			if rejection.Code == WhatIfRejectionEvaluationFailed {
+				record.Disposition = CandidateDispositionInternalFailure
+				record.StageReached = CandidateStageEvaluation
+			}
+			record.Reason = rejection.Reason
+			record.ReasonRef = rejection.ReasonRef
+			if record.Evidence == nil {
+				record.Evidence = cloneWhatIfIndexEvidence(rejection.Evidence)
+			}
+			continue
+		}
+
+		if record.Submitted && !record.Evaluated {
+			record.IndependentEvaluation = scenarioEvidence(ctx, nil)
+			record.DecisionCode = "SEARCH_INCOMPLETE"
+			record.Disposition = CandidateDispositionInsufficientEvidence
+			record.Reason, record.ReasonRef = localized(ctx, OptCandidateSearchIncomplete, nil)
+		}
+		if record.Submitted && !record.Evaluated && strings.HasPrefix(string(evaluation.Status), "NOT_EVALUABLE_") {
+			if evaluation.Status == StatusNotEvaluableUnsupported {
+				record.Disposition = CandidateDispositionUnsupported
+			} else {
+				record.Disposition = CandidateDispositionInsufficientEvidence
+			}
+			record.DecisionCode = string(evaluation.Status)
+			record.Reason, record.ReasonRef = candidateEvaluationFailureReason(ctx, &cost.QueryPlanEstimate{Unsupported: evaluation.Unsupported})
+		}
+	}
+
+	result := make([]CandidateDecisionRecord, 0, len(records))
+	for _, record := range records {
+		result = append(result, *record)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].CandidateID != result[j].CandidateID {
+			return result[i].CandidateID < result[j].CandidateID
+		}
+		return result[i].DecisionCode < result[j].DecisionCode
+	})
+	return result
+}
+
+func candidateIDForSuggestion(issue *Issue, suggestion *Suggestion) string {
+	if suggestion != nil && strings.TrimSpace(suggestion.ID) != "" {
+		return suggestion.ID
+	}
+	parts := []string{"candidate"}
+	if issue != nil {
+		parts = append(parts, issue.ID, issue.Database, issue.Table, issue.Clause)
+	}
+	if suggestion != nil {
+		parts = append(parts, suggestion.Database, suggestion.Table, strings.Join(normalizeColumns(suggestion.IndexColumns), ","))
+	}
+	return strings.ToLower(strings.Join(parts, "|"))
+}
+
+func candidateIDForGlobal(candidate *globalIndexCandidate) string {
+	if candidate == nil {
+		return ""
+	}
+	if candidate.SuggestionID != "" {
+		return candidate.SuggestionID
+	}
+	return strings.ToLower(strings.Join([]string{
+		"candidate", candidate.IssueID, candidate.Relation.Encode(), strings.Join(candidate.Columns, ","),
+	}, "|"))
+}
+
+func candidateKindForSuggestion(suggestion *Suggestion) CandidateKind {
+	hasIndex, hasHint, _ := globalSuggestionActionKinds(suggestion)
+	switch {
+	case hasIndex && hasHint:
+		return CandidateKindIndexAndHint
+	case hasIndex:
+		return CandidateKindIndex
+	case hasHint:
+		return CandidateKindHint
+	default:
+		return CandidateKindUnknown
+	}
+}
+
+func ensureCandidateRecord(records map[string]*CandidateDecisionRecord, candidate *globalIndexCandidate,
+	issue *Issue) *CandidateDecisionRecord {
+	id := candidateIDForGlobal(candidate)
+	if record := records[id]; record != nil {
+		return record
+	}
+	record := &CandidateDecisionRecord{
+		CandidateID: id, SuggestionID: candidate.SuggestionID, IssueID: candidate.IssueID,
+		Kind: CandidateKindUnknown, Database: candidate.Database, Table: candidate.Table,
+		Columns: append([]string(nil), candidate.Columns...), StageReached: CandidateStageGeneration,
+		Disposition: CandidateDispositionActionable, DecisionCode: "CANDIDATE_GENERATED",
+	}
+	if issue != nil {
+		record.Rule = issue.Rule
+		record.TableAlias = issue.TableAlias
+		record.QueryBlockID = issue.QueryBlockID
+		record.Clause = issue.Clause
+	}
+	populateCandidateRecordMutation(record, candidate)
+	records[id] = record
+	return record
+}
+
+func populateCandidateRecordMutation(record *CandidateDecisionRecord, candidate *globalIndexCandidate) {
+	if record == nil || candidate == nil {
+		return
+	}
+	if len(candidate.Sources) > 1 {
+		record.Sources = cloneCandidateSources(candidate.Sources)
+	}
+	record.Database = firstNonEmptyGlobal(record.Database, candidate.Database)
+	record.Table = firstNonEmptyGlobal(record.Table, candidate.Table)
+	record.TableAlias = firstNonEmptyGlobal(record.TableAlias, candidate.TableAlias)
+	if record.QueryBlockID == 0 {
+		record.QueryBlockID = candidate.QueryBlockID
+	}
+	if len(record.Columns) == 0 {
+		record.Columns = append([]string(nil), candidate.Columns...)
+	}
+	hasIndex, hasHint := candidate.Index != nil, len(candidate.HintChanges) > 0
+	switch {
+	case hasIndex && hasHint:
+		record.Kind = CandidateKindIndexAndHint
+	case hasIndex:
+		record.Kind = CandidateKindIndex
+	case hasHint:
+		record.Kind = CandidateKindHint
+	}
+	if candidate.Index != nil {
+		record.Index = &WhatIfCandidateIndex{
+			SuggestionID: candidate.SuggestionID, Database: candidate.Database, Table: candidate.Table,
+			Name: candidate.Index.Name, Columns: append([]string(nil), candidate.Index.ColumnsO...),
+		}
+	}
+	record.HintChanges = candidateConstraintChanges(candidate)
+	record.Evidence = cloneWhatIfIndexEvidence(candidate.Evidence)
+}
+
+func candidateConstraintChanges(candidate *globalIndexCandidate) []ConstraintChangeTrace {
+	if candidate == nil {
+		return nil
+	}
+	changes := make([]ConstraintChangeTrace, 0, len(candidate.HintChanges))
+	for _, change := range candidate.HintChanges {
+		changes = append(changes, ConstraintChangeTrace{
+			HintID: change.HintID, Operation: string(change.Operation), Table: change.Table,
+			HintType: change.HintType, HintScope: change.HintScope, IndexNames: append([]string(nil), change.IndexNames...),
+		})
+	}
+	return changes
+}
+
+func candidateRecordForReason(records map[string]*CandidateDecisionRecord, reason CandidateReason) *CandidateDecisionRecord {
+	if reason.SuggestionID != "" {
+		if record := records[reason.SuggestionID]; record != nil {
+			return record
+		}
+	}
+	if len(reason.Columns) == 0 && reason.ExistingIndex == "" {
+		return nil
+	}
+	id := strings.ToLower(strings.Join([]string{
+		"candidate", reason.Rule, reason.Database, reason.Table, reason.TableAlias,
+		strings.Join(normalizeColumns(reason.Columns), ","),
+	}, "|"))
+	if record := records[id]; record != nil {
+		return record
+	}
+	record := &CandidateDecisionRecord{
+		CandidateID: id, SuggestionID: reason.SuggestionID, Rule: reason.Rule, Kind: CandidateKindIndex,
+		Database: reason.Database, Table: reason.Table, TableAlias: reason.TableAlias, QueryBlockID: reason.QueryBlockID,
+		Clause: reason.Clause, Columns: normalizeColumns(reason.Columns), StageReached: candidateStageForReason(reason),
+		Disposition: reason.Disposition, DecisionCode: reason.Code, Reason: reason.Message,
+		ReasonRef: reason.MessageRef, NextAction: reason.NextAction,
+	}
+	records[id] = record
+	return record
+}
+
+func candidateStageForReason(reason CandidateReason) CandidateStage {
+	switch reason.Stage {
+	case "GLOBAL_COLLECTION":
+		return CandidateStageCollection
+	case "CANDIDATE_GENERATION", "FAST_VALIDATION":
+		return CandidateStageGeneration
+	case "ELIGIBILITY":
+		if reason.Code == "EXISTING_INDEX_COVERS" {
+			return CandidateStageGeneration
+		}
+		return CandidateStageDiscovery
+	default:
+		return CandidateStageDiscovery
+	}
+}
+
+func candidateEvaluationSummary(evaluation *WhatIfEvaluation, searchEvaluation globalCandidateSearchEvaluation) *CandidateEvaluationSummary {
+	if !validCandidateSearchEvaluation(searchEvaluation) {
+		return nil
+	}
+	summary := &CandidateEvaluationSummary{
+		Scope: ScopeWholeQuery, DesignFingerprint: searchEvaluation.DesignFingerprint,
+		PlanDigest: searchEvaluation.Plan.PlanDigest, TotalCost: searchEvaluation.Plan.TotalCost,
+		OutputRows: searchEvaluation.Plan.OutputRows, RowsExamined: searchEvaluation.Plan.RowsExamined,
+	}
+	for _, candidate := range searchEvaluation.Candidates {
+		if id := candidateIDForGlobal(candidate); id != "" && candidate != searchEvaluation.Candidate {
+			summary.CoCandidateIDs = append(summary.CoCandidateIDs, id)
+		}
+	}
+	sort.Strings(summary.CoCandidateIDs)
+	if evaluation != nil && evaluation.Baseline.TotalCost > 0 {
+		summary.CostRatio = searchEvaluation.Plan.TotalCost / evaluation.Baseline.TotalCost
+		summary.CostReductionPercent = (evaluation.Baseline.TotalCost - searchEvaluation.Plan.TotalCost) / evaluation.Baseline.TotalCost * 100
+		if summary.CostReductionPercent < 0 {
+			summary.CostReductionPercent = 0
+		} else if summary.CostReductionPercent > 100 {
+			summary.CostReductionPercent = 100
+		}
+	}
+	return summary
+}
+
+func buildCandidateRelationEvidence(ctx *AnalyzeContext, reasons []CandidateReason) []CandidateRelationEvidence {
+	if ctx == nil {
+		return []CandidateRelationEvidence{}
+	}
+	tables := make(map[relation.Key]*explain.VirtualTable)
+	columns := make(map[relation.Key]map[string]bool)
+	for _, table := range ctx.physicalTables() {
+		key := relationKeyOf(table)
+		if key.Empty() {
+			continue
+		}
+		tables[key] = table
+		for _, fieldSet := range []*explain.VirtualFieldSet{table.WhereFields, table.JoinFields, table.OrderFields, table.GroupFields} {
+			if fieldSet == nil {
+				continue
+			}
+			for _, field := range fieldSet.All() {
+				if field == nil {
+					continue
+				}
+				addCandidateEvidenceColumn(columns, key, field.Name())
+			}
+		}
+	}
+	for key := range ctx.PeekTableInfos() {
+		if !key.Empty() {
+			if _, ok := tables[key]; !ok {
+				tables[key] = nil
+			}
+		}
+	}
+	for _, reason := range reasons {
+		key, ok := ctx.relationKeyForName(reason.Database, reason.Table)
+		if !ok && len(tables) == 1 {
+			for candidate := range tables {
+				key, ok = candidate, true
+			}
+		}
+		if !ok {
+			continue
+		}
+		for _, column := range reason.Columns {
+			addCandidateEvidenceColumn(columns, key, column)
+		}
+	}
+
+	keys := make([]relation.Key, 0, len(tables))
+	for key := range tables {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].Database != keys[j].Database {
+			return keys[i].Database < keys[j].Database
+		}
+		return keys[i].Table < keys[j].Table
+	})
+
+	infos := ctx.PeekTableInfos()
+	result := make([]CandidateRelationEvidence, 0, len(keys))
+	for _, key := range keys {
+		info := infos[key]
+		if info == nil {
+			database, tableName := candidateEvidenceRelationName(key, tables[key])
+			info = ctx.loadBaseTableInfo(database, tableName)
+		}
+		structure := buildTableStructure(key, info)
+		evidence := CandidateRelationEvidence{
+			Database: structure.Database, Table: structure.Table, TableStructure: &structure,
+			Statistics: candidateTableStatistics(key, info),
+		}
+		columnNames := make([]string, 0, len(columns[key]))
+		for column := range columns[key] {
+			columnNames = append(columnNames, column)
+		}
+		sort.Strings(columnNames)
+		if stats := buildIndexEvidence(info, columnNames); stats != nil {
+			evidence.Columns = append(evidence.Columns, stats.Columns...)
+		}
+		result = append(result, evidence)
+	}
+	return result
+}
+
+func candidateEvidenceRelationName(key relation.Key, table *explain.VirtualTable) (string, string) {
+	database, tableName := key.Database, key.Table
+	if table == nil {
+		return database, tableName
+	}
+	if table.Schema.O != "" {
+		database = table.Schema.O
+	}
+	if table.GetRealNameO() != "" {
+		tableName = table.GetRealNameO()
+	}
+	return database, tableName
+}
+
+func addCandidateEvidenceColumn(columns map[relation.Key]map[string]bool, key relation.Key, column string) {
+	column = strings.ToLower(strings.TrimSpace(column))
+	if key.Empty() || column == "" {
+		return
+	}
+	if columns[key] == nil {
+		columns[key] = make(map[string]bool)
+	}
+	columns[key][column] = true
+}
+
+func candidateTableStatistics(key relation.Key, info *db.TableInfo) CandidateTableStatistics {
+	statistics := CandidateTableStatistics{Status: "UNAVAILABLE", Source: "UNAVAILABLE"}
+	if info == nil {
+		return statistics
+	}
+	statistics.TableRows = info.GetTableRows()
+	statistics.TotalPages = info.GetTotalPages()
+	if info.PageConfig != nil {
+		statistics.RowsPerPage = info.PageConfig.RowsPerPage
+	}
+	if info.Stats != nil {
+		statistics.Status = "AVAILABLE"
+		statistics.RowsPerPage = info.Stats.RowsPerPage
+		statistics.SampledPages = info.Stats.SampledPages
+	} else {
+		statistics.Status = "PARTIAL"
+	}
+	trace := collectGlobalStatsTrace(map[relation.Key]*db.TableInfo{key: info})
+	if len(trace) == 1 {
+		statistics.Source = trace[0].Source
+		statistics.Confidence = trace[0].Confidence
+		statistics.Version = trace[0].Version
+	}
+	return statistics
+}
+
+func recordCandidateReason(ctx *AnalyzeContext, table *explain.VirtualTable, reason CandidateReason) {
+	if ctx == nil || reason.Code == "" {
+		return
+	}
+	if table != nil {
+		key := relationKeyOf(table)
+		reason.Database = firstNonEmptyGlobal(table.Schema.O, key.Database)
+		reason.Table = firstNonEmptyGlobal(table.GetRealNameO(), key.Table)
+		reason.TableAlias = table.Name.O
+		reason.QueryBlockID = queryBlockID(table)
+	}
+	ctx.CandidateReasons = append(ctx.CandidateReasons, reason)
+}
+
+func candidateReasonFromIssue(ctx *AnalyzeContext, issue *Issue) CandidateReason {
+	message := firstNonEmptyGlobal(issue.Detail, issue.Message)
+	messageRef := issue.DetailRef
+	if messageRef == nil {
+		messageRef = issue.MessageRef
+	}
+	reason := CandidateReason{
+		Stage: "CANDIDATE_GENERATION", Rule: issue.Rule, Database: issue.Database, Table: issue.Table,
+		TableAlias: issue.TableAlias, QueryBlockID: issue.QueryBlockID, Clause: issue.Clause,
+		Columns: append([]string(nil), issue.Columns...), Message: message,
+		MessageRef: messageRef,
+	}
+	switch issue.Type {
+	case IssueMissingIndexBlocked:
+		reason.Code = "NO_ACTIONABLE_INDEX_CANDIDATE"
+		reason.Disposition = CandidateDispositionUnsupported
+		reason.NextAction = "REVIEW_INDEX_BLOCK_REASON"
+	case IssueNotSuitableForIndex:
+		reason.Code = "UNSUPPORTED_COLUMN_TYPE"
+		reason.Disposition = CandidateDispositionUnsupported
+		reason.NextAction = "REVIEW_INDEX_METHOD"
+	case IssuePoorSelectivity:
+		reason.Code = "LOW_SELECTIVITY"
+		reason.Disposition = CandidateDispositionFilteredByPolicy
+		reason.NextAction = "REVIEW_COMPOSITE_INDEX_OPPORTUNITY"
+	case IssueFullTableScan:
+		reason.Code = "TABLE_BELOW_SIZE_THRESHOLD"
+		reason.Disposition = CandidateDispositionNoOpportunity
+		rows := issue.Rows
+		if ctx != nil {
+			if key, ok := ctx.relationKeyForName(issue.Database, issue.Table); ok {
+				if info := ctx.TableInfo(key); info != nil {
+					rows = info.GetTableRows()
+				}
+			}
+			reason.Threshold = fmt.Sprintf("%d rows", diagnosticThresholds(ctx).LargeTableRows)
+		}
+		reason.ObservedValue = fmt.Sprintf("%d rows", rows)
+	default:
+		reason.Code = "NO_ACTIONABLE_INDEX_CANDIDATE"
+		reason.Disposition = CandidateDispositionNoOpportunity
+	}
+	return reason
+}
+
+func canonicalCandidateReasons(reasons []CandidateReason) []CandidateReason {
+	seen := make(map[string]bool)
+	out := make([]CandidateReason, 0, len(reasons))
+	for _, reason := range reasons {
+		key := strings.Join([]string{reason.Code, reason.Database, reason.Table, reason.TableAlias,
+			strings.Join(reason.Columns, ","), reason.SuggestionID}, "|")
+		if reason.Code == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, reason)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		left := out[i].Database + "|" + out[i].Table + "|" + out[i].Code + "|" + strings.Join(out[i].Columns, ",")
+		right := out[j].Database + "|" + out[j].Table + "|" + out[j].Code + "|" + strings.Join(out[j].Columns, ",")
+		return left < right
+	})
+	return out
+}
+
+func candidatePrimaryDisposition(reasons []CandidateReason) CandidateDisposition {
+	priority := map[CandidateDisposition]int{
+		CandidateDispositionActionable: 0, CandidateDispositionNoOpportunity: 1,
+		CandidateDispositionEvaluatedNotActionable: 2, CandidateDispositionFilteredByPolicy: 3,
+		CandidateDispositionUnsupported: 4, CandidateDispositionInsufficientEvidence: 5,
+		CandidateDispositionInternalFailure: 6,
+	}
+	primary := CandidateDispositionNoOpportunity
+	for _, reason := range reasons {
+		if priority[reason.Disposition] > priority[primary] {
+			primary = reason.Disposition
+		}
+	}
+	return primary
+}
+
+func candidateSummaryCode(disposition CandidateDisposition) string {
+	switch disposition {
+	case CandidateDispositionActionable:
+		return "CANDIDATES_RECOMMENDED"
+	case CandidateDispositionEvaluatedNotActionable:
+		return "CANDIDATES_NOT_RECOMMENDED"
+	case CandidateDispositionInternalFailure:
+		return "CANDIDATE_PIPELINE_FAILED"
+	case CandidateDispositionInsufficientEvidence:
+		return "CANDIDATE_EVIDENCE_MISSING"
+	case CandidateDispositionUnsupported:
+		return "CANDIDATE_NOT_SUPPORTED"
+	case CandidateDispositionFilteredByPolicy:
+		return "ALL_CANDIDATES_FILTERED"
+	default:
+		return "NO_INDEX_OPPORTUNITY"
+	}
 }
 
 // uniqueGlobalStrings trims, removes empty strings, and preserves first-seen

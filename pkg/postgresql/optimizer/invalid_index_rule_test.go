@@ -20,7 +20,7 @@ func TestInvalidIndexRulePositiveNegativeAndMissingCatalog(t *testing.T) {
 	if issue == nil {
 		t.Fatal("expected PG.INVALID_INDEX")
 	}
-	if issue.Rule != "PG.INVALID_INDEX" || issue.Type != "INVALID_INDEX" || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != "INDEX" || issue.Source != analysis.IssueSourceCombined || issue.Schema != "public" || issue.Table != "accounts" || issue.Column != "accounts_email_idx" || issue.Description == "" {
+	if issue.Rule != "PG.INVALID_INDEX" || issue.Type != "INVALID_INDEX" || issue.Severity != analysis.SeverityCritical || issue.Category != "SAFETY" || issue.Clause != "INDEX" || issue.Source != analysis.IssueSourceCombined || issue.Schema != "public" || issue.Table != "accounts" || issue.Column != "accounts_email_idx" || issue.Description.Text == "" {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 	assertNoExecutableAction(t, issue)
@@ -99,11 +99,11 @@ func TestInvalidIndexRuleRegistryRequirementAndLanguage(t *testing.T) {
 	if english == nil || chinese == nil || override == nil {
 		t.Fatalf("missing issue en=%#v zh-CN=%#v zh=%#v", english, chinese, override)
 	}
-	if english.Description == "" || english.Description == chinese.Description || override.Description != chinese.Description {
-		t.Fatalf("English=%q Chinese=%q override=%q", english.Description, chinese.Description, override.Description)
+	if english.Description.Text == "" || english.Description.Text == chinese.Description.Text || override.Description.Text != chinese.Description.Text {
+		t.Fatalf("English=%q Chinese=%q override=%q", english.Description.Text, chinese.Description.Text, override.Description.Text)
 	}
-	if !containsCJK(chinese.Description) {
-		t.Fatalf("Chinese description must contain CJK: %q", chinese.Description)
+	if !containsCJK(chinese.Description.Text) {
+		t.Fatalf("Chinese description must contain CJK: %q", chinese.Description.Text)
 	}
 }
 

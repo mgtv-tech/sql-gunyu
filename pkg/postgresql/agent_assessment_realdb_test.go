@@ -300,7 +300,7 @@ func TestAssessmentRulesOnRealPostgreSQL(t *testing.T) {
 			}
 			got := issueRules(result.Issues)
 			if tc.want != "" && got[tc.want] == 0 {
-				t.Fatalf("missing %s in %v explain=%#v", tc.want, ruleList(result.Issues), result.NativeExplain)
+				t.Fatalf("missing %s in %v explain=%#v", tc.want, ruleList(result.Issues), result.Assessment.NativePlan)
 			}
 			for _, rule := range tc.not {
 				if got[rule] != 0 {
@@ -393,7 +393,7 @@ func TestAssessmentRulesOnRealPostgreSQL(t *testing.T) {
 		if issueRules(result.Issues)["PG.SORT_DISK_SPILL"] == 0 {
 			t.Fatalf("runtime spill missing: %v json=%s", ruleList(result.Issues), compactJSON(raw))
 		}
-		if result.SQL != "" || result.WhatIf != nil {
+		if result.Context.SQL != "" || len(result.Assessment.Evaluations) != 0 {
 			t.Fatalf("runtime plan must not re-analyze SQL: %#v", result)
 		}
 	})

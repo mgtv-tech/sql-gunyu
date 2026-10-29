@@ -210,6 +210,8 @@ func TestStageFourOrderingFactsDoNotRewritePlanSymptoms(t *testing.T) {
 			"orders": {AccessType: "ALL", RowsExaminedPerScan: 20000, UsingFilesort: true},
 		},
 	)
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{
 		(&GroupByOrderByRule{}).Analyze(ctx),
 		(&SortGroupRule{}).Analyze(ctx),
@@ -443,6 +445,8 @@ func TestStageFourSubqueryFactsDoNotExplainOuterScans(t *testing.T) {
 	if kinds[subqueryFactDependent] != 1 || kinds[subqueryFactMaterialize] != 1 {
 		t.Fatalf("subquery fact kinds = %+v, want one dependent and one materialize", kinds)
 	}
+
+	blockUnindexedFixtureColumns(ctx)
 
 	results := []*RuleResult{subResult, (&TableIndexRule{}).Analyze(ctx), (&WhereAuditRule{}).Analyze(ctx)}
 	before := flattenRuleResults(results)

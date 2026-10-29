@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SQL GunYu JSON Model Contract
-  version: 0.3.0
+  version: 0.4.0
   description: |
     sql-gunyu is a Go library and does not expose HTTP routes. This OpenAPI
     document defines only the JSON models returned by its public Go methods.
@@ -183,6 +183,11 @@ components:
           nullable: true
           items:
             $ref: "#/components/schemas/RelationRef"
+        table_structures:
+          type: array
+          description: Server-returned SHOW CREATE TABLE definitions for analyzed physical relations.
+          items:
+            $ref: "#/components/schemas/TableStructure"
         warnings:
           type: array
           items:
@@ -204,6 +209,23 @@ components:
           type: string
         table:
           type: string
+
+    TableStructure:
+      type: object
+      required: [table, status]
+      properties:
+        database:
+          type: string
+        table:
+          type: string
+        create_table_sql:
+          type: string
+          description: Exact SHOW CREATE TABLE output. It contains schema definitions but never table rows.
+        status:
+          type: string
+          enum: [AVAILABLE, UNAVAILABLE]
+        diagnostic:
+          $ref: "#/components/schemas/OptimizerDiagnostic"
 
     Issue:
       type: object
@@ -310,11 +332,9 @@ components:
       enum: [INDEX, JOIN, SORT_GRP, SUBQUERY, SQL, DML]
 
     Severity:
-      type: integer
-      format: int32
-      minimum: 0
-      maximum: 4
-      description: 0=INFO, 1=NOTICE, 2=WARNING, 3=ERROR, 4=CRITICAL.
+      type: string
+      enum: [INFO, NOTICE, WARNING, ERROR, CRITICAL]
+      description: Public label; the corresponding Go rank remains 0 through 4.
 
     Suggestion:
       type: object
@@ -374,7 +394,7 @@ components:
     NativeExplainBaseline:
       type: object
       description: Native MySQL or MariaDB plan facts. Its absolute costs are not comparable with internal what-if costs.
-      required: [engine, query_cost]
+      required: [engine]
       properties:
         engine:
           type: string
@@ -385,7 +405,7 @@ components:
         query_cost:
           type: number
           format: double
-          description: Root query_cost from EXPLAIN FORMAT=JSON.
+          description: Root query_cost from EXPLAIN FORMAT=JSON. Omitted when the server does not report cost_info, including MySQL 5.6. Absence is not zero; a present 0 is a reported zero.
         accesses:
           type: array
           items:
@@ -449,7 +469,7 @@ components:
     WhatIfEvaluation:
       type: object
       description: Whole-query comparison entirely within one internal cost model.
-      required: [status, scope, model, baseline, candidate, change, alignment]
+      required: [status, scope, model, baseline, candidate, change, alignment, candidate_outcome]
       properties:
         status:
           $ref: "#/components/schemas/WhatIfStatus"
@@ -487,6 +507,8 @@ components:
           description: Hypothetical indexes considered by whole-query search, including candidates that were not selected.
           items:
             $ref: "#/components/schemas/WhatIfCandidateIndex"
+        candidate_outcome:
+          $ref: "#/components/schemas/CandidateOutcome"
         rejected_suggestions:
           type: array
           description: Candidate indexes not retained in selected_suggestions, with Logical IR model reasons and statistical evidence.
@@ -508,12 +530,24 @@ components:
           description: Opaque deterministic fingerprint; compare for equality and do not parse.
         warnings:
           type: array
+          description: Display text for degraded statistics, baseline divergence, and skipped candidates. It follows the result language.
           items:
             type: string
+        warning_refs:
+          type: array
+          description: Language-neutral templates for warnings. RenderResult uses these refs to refresh warnings.
+          items:
+            $ref: "#/components/schemas/OptimizerMessageRef"
         unsupported:
           type: array
+          description: Display text for SQL or plan features the internal model could not evaluate.
           items:
             type: string
+        unsupported_refs:
+          type: array
+          description: Language-neutral templates for unsupported diagnostics.
+          items:
+            $ref: "#/components/schemas/OptimizerMessageRef"
         trace:
           $ref: "#/components/schemas/OptimizationTrace"
 
@@ -528,6 +562,398 @@ components:
         - NOT_EVALUABLE_UNSUPPORTED_SQL
         - NOT_EVALUABLE_RELATION_AMBIGUOUS
         - NOT_EVALUABLE_STATS
+
+    CandidateOutcome:
+      type: object
+      description: Canonical evidence and decision record for the complete what-if candidate pipeline, including successful recommendations.
+      required: [decision, primary_disposition, summary_code, recommendation_threshold_percent, counts, search, candidates, reasons, relations]
+      properties:
+        selected_design:
+          $ref: "#/components/schemas/CandidateScenario"
+        decision:
+          $ref: "#/components/schemas/CandidateDecision"
+        primary_disposition:
+          $ref: "#/components/schemas/CandidateDisposition"
+        summary_code:
+          type: string
+        recommendation_threshold_percent:
+          type: number
+          format: double
+          description: Configured minimum modeled efficiency gain, calculated as (baseline/candidate - 1) * 100; it is distinct from cost_reduction_percent.
+        counts:
+          $ref: "#/components/schemas/CandidateCounts"
+        search:
+          $ref: "#/components/schemas/CandidateSearchSummary"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateDecisionRecord"
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateReason"
+        relations:
+          type: array
+          description: Schema and bounded statistical evidence used to assess each physical relation.
+          items:
+            $ref: "#/components/schemas/CandidateRelationEvidence"
+
+    CandidateRelationEvidence:
+      type: object
+      required: [table, statistics]
+      properties:
+        database:
+          type: string
+        table:
+          type: string
+        table_structure:
+          $ref: "#/components/schemas/TableStructure"
+        statistics:
+          $ref: "#/components/schemas/CandidateTableStatistics"
+        columns:
+          type: array
+          description: Statistics for predicate, join, grouping, or ordering columns relevant to candidate selection.
+          items:
+            $ref: "#/components/schemas/WhatIfIndexColumnEvidence"
+
+    CandidateTableStatistics:
+      type: object
+      required: [status, source]
+      properties:
+        status:
+          type: string
+          enum: [AVAILABLE, PARTIAL, UNAVAILABLE]
+        source:
+          type: string
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        version:
+          type: string
+        table_rows:
+          type: integer
+          format: int64
+          minimum: 0
+        total_pages:
+          type: integer
+          format: int64
+          minimum: 0
+        rows_per_page:
+          type: integer
+          format: int64
+          minimum: 0
+        sampled_pages:
+          type: integer
+          minimum: 0
+
+    CandidateDisposition:
+      type: string
+      enum: [ACTIONABLE, EVALUATED_NOT_ACTIONABLE, NO_OPPORTUNITY, FILTERED_BY_POLICY, INSUFFICIENT_EVIDENCE, UNSUPPORTED, INTERNAL_FAILURE]
+
+    CandidateDecision:
+      type: string
+      enum: [RECOMMENDED, NOT_RECOMMENDED, NOT_EVALUABLE]
+
+    CandidateCounts:
+      type: object
+      required: [relations_examined, opportunities_found, candidates_generated, candidates_submitted, candidates_evaluated, candidates_used, candidates_selected, candidates_recommended]
+      properties:
+        relations_examined:
+          type: integer
+        opportunities_found:
+          type: integer
+        candidates_generated:
+          type: integer
+        candidates_submitted:
+          type: integer
+        candidates_evaluated:
+          type: integer
+        candidates_used:
+          type: integer
+        candidates_selected:
+          type: integer
+        candidates_recommended:
+          type: integer
+
+    CandidateSearchSummary:
+      type: object
+      required: [strategy, designs_attempted, designs_evaluated, truncated]
+      properties:
+        strategy:
+          type: string
+          enum: [NOT_STARTED, EXHAUSTIVE, GREEDY]
+        candidate_limit:
+          type: integer
+        design_limit:
+          type: integer
+        designs_attempted:
+          type: integer
+          description: Unique candidate backend attempts, including failures; excludes the precomputed baseline and memo hits.
+        designs_evaluated:
+          type: integer
+        truncated:
+          type: boolean
+
+    CandidateKind:
+      type: string
+      enum: [INDEX, HINT, INDEX_AND_HINT, UNKNOWN]
+
+    CandidateStage:
+      type: string
+      enum: [DISCOVERY, GENERATION, COLLECTION, EVALUATION, SELECTION, RECOMMENDATION]
+
+    CandidateDecisionRecord:
+      type: object
+      required: [candidate_id, kind, stage_reached, disposition, decision_code, submitted, evaluated, valid, used, selected, recommended]
+      properties:
+        sources:
+          type: array
+          description: All originating diagnostics and predicate locations when equivalent physical candidates are merged. These are generation context, not predicates consumed by the chosen access path.
+          items:
+            $ref: "#/components/schemas/CandidateSource"
+        independent_evaluation:
+          $ref: "#/components/schemas/CandidateScenario"
+        best_used_evaluation:
+          $ref: "#/components/schemas/CandidateScenario"
+        candidate_id:
+          type: string
+        suggestion_id:
+          type: string
+        issue_id:
+          type: string
+        rule:
+          type: string
+        kind:
+          $ref: "#/components/schemas/CandidateKind"
+        database:
+          type: string
+        table:
+          type: string
+        table_alias:
+          type: string
+        query_block_id:
+          type: integer
+        clause:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
+        stage_reached:
+          $ref: "#/components/schemas/CandidateStage"
+        disposition:
+          $ref: "#/components/schemas/CandidateDisposition"
+        decision_code:
+          type: string
+        submitted:
+          type: boolean
+        evaluated:
+          type: boolean
+        valid:
+          type: boolean
+        used:
+          type: boolean
+        selected:
+          type: boolean
+        recommended:
+          type: boolean
+        index:
+          $ref: "#/components/schemas/WhatIfCandidateIndex"
+        hint_changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConstraintChangeTrace"
+        evidence:
+          $ref: "#/components/schemas/WhatIfIndexEvidence"
+        evaluation:
+          $ref: "#/components/schemas/CandidateEvaluationSummary"
+        reason:
+          type: string
+        reason_ref:
+          $ref: "#/components/schemas/OptimizerMessageRef"
+        next_action_code:
+          type: string
+
+    CandidateScenario:
+      type: object
+      description: Exact physical design under the enclosing baseline. Independent and best-used comparisons remain separate. No plan is published for unknown or invalid evidence.
+      required: [status, model, actions, used_candidate_ids]
+      properties:
+        status:
+          type: string
+          enum: [NOT_EVALUATED, NOT_EVALUABLE, EVALUATED]
+        design_fingerprint:
+          type: string
+        constraint_fingerprint:
+          type: string
+        statistics_identity:
+          type: string
+        baseline_design_fingerprint:
+          type: string
+        model:
+          $ref: "#/components/schemas/CostModelIdentity"
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateScenarioAction"
+        used_candidate_ids:
+          type: array
+          items:
+            type: string
+        plan:
+          $ref: "#/components/schemas/ModelPlanEstimate"
+        limitations:
+          type: array
+          items:
+            type: string
+
+    CandidateScenarioAction:
+      type: object
+      description: One atomic candidate with schema-qualified physical identity and source occurrence. Index and hint mutations must be applied together.
+      required: [candidate_id, database, table]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateSource"
+        candidate_id:
+          type: string
+        database:
+          type: string
+        table:
+          type: string
+        table_alias:
+          type: string
+        query_block_id:
+          type: integer
+        index:
+          $ref: "#/components/schemas/WhatIfCandidateIndex"
+        hint_changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConstraintChangeTrace"
+
+    CandidateSource:
+      type: object
+      required: [issue_id, suggestion_id]
+      properties:
+        issue_id:
+          type: string
+        suggestion_id:
+          type: string
+        rule:
+          type: string
+        table_alias:
+          type: string
+        query_block_id:
+          type: integer
+        clause:
+          type: string
+        expression:
+          type: string
+          description: Diagnostic display text, not executable SQL.
+        predicates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateSourcePredicate"
+
+    CandidateSourcePredicate:
+      type: object
+      required: [location]
+      properties:
+        location:
+          type: string
+          description: Predicate or JOIN field location within the source's bound relation occurrence.
+        expression:
+          type: string
+          description: Best-effort display text; absent text does not remove the source location. Not a semantic identity or executable SQL.
+
+    CandidateEvaluationSummary:
+      type: object
+      required: [scope]
+      properties:
+        scope:
+          type: string
+          enum: [WHOLE_QUERY]
+        design_fingerprint:
+          type: string
+        co_candidate_ids:
+          type: array
+          description: Other candidates present in the same evaluated design; combination benefit must not be attributed to one candidate in isolation.
+          items:
+            type: string
+        plan_digest:
+          type: string
+        total_cost:
+          type: number
+          format: double
+        cost_ratio:
+          type: number
+          format: double
+        cost_reduction_percent:
+          type: number
+          format: double
+        output_rows:
+          type: integer
+          format: int64
+        rows_examined:
+          type: integer
+          format: int64
+
+    CandidateReason:
+      type: object
+      required: [code, stage, disposition]
+      properties:
+        code:
+          type: string
+        stage:
+          type: string
+        disposition:
+          $ref: "#/components/schemas/CandidateDisposition"
+        rule:
+          type: string
+        database:
+          type: string
+        table:
+          type: string
+        table_alias:
+          type: string
+        query_block_id:
+          type: integer
+        clause:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
+        suggestion_id:
+          type: string
+        observed_value:
+          type: string
+        threshold:
+          type: string
+        existing_index:
+          type: string
+        message:
+          type: string
+        message_ref:
+          $ref: "#/components/schemas/OptimizerMessageRef"
+        next_action_code:
+          type: string
+
+    OptimizerMessageRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        args:
+          type: object
+          additionalProperties: true
+        default:
+          type: string
 
     WhatIfCandidateIndex:
       type: object
@@ -554,6 +980,11 @@ components:
         and `reason_ref` supports later re-rendering. The conclusion and evidence
         belong only to the Logical IR model and do not prove MySQL's actual plan
         choice or measured runtime performance.
+        EVALUATION_FAILED means the available plan evidence is not reliable;
+        it does not establish a lack of benefit. CANDIDATE_NOT_SELECTED does
+        not establish a lack of independent benefit from combination evidence.
+        LOW_CARDINALITY_CANDIDATE_INDEX_NOT_USED is retained for historical
+        results, not newly emitted by the current rejection path.
       required: [suggestion_id, code, reason]
       properties:
         suggestion_id:
@@ -565,6 +996,9 @@ components:
             - LOW_CARDINALITY_CANDIDATE_INDEX_NOT_USED
             - BASELINE_COST_NOT_IMPROVED
             - BELOW_RECOMMENDATION_THRESHOLD
+            - EVALUATION_FAILED
+            - CANDIDATE_NOT_SELECTED
+            - SUPERSEDED
         reason:
           type: string
           description: Localized display explanation for the rejection.
@@ -611,6 +1045,11 @@ components:
           example: SQL_GUNYU_INTERNAL
         version:
           type: string
+          description: Internal accounting revision; whole-query-work-v2 is not comparable to older unversioned totals or native MySQL costs.
+          example: whole-query-work-v2
+        profile:
+          type: string
+          description: Internal constant profile. MySQL 5.6 uses mysql-5.6-internal-5.7-constants because it has no mysql.server_cost table. The value is not a native 5.6 cost.
         unit:
           type: string
           example: INTERNAL_COST_UNIT
@@ -1120,7 +1559,7 @@ components:
 
     AnalysisNativeExplainSummary:
       type: object
-      required: [engine, engine_version, total_cost, root_node_type, estimated_rows]
+      required: [engine, engine_version, root_node_type, estimated_rows]
       properties:
         engine:
           $ref: "#/components/schemas/AnalysisEngine"
@@ -1130,6 +1569,7 @@ components:
           type: number
           format: double
           minimum: 0
+          description: Engine-native total cost. Omitted when the engine does not report one, including MySQL 5.6. Absence is not zero.
         root_node_type:
           type: string
         estimated_rows:

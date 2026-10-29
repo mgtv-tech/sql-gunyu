@@ -85,11 +85,11 @@ func TestDistinctOnOrderMismatchLanguageOverride(t *testing.T) {
 	if english == nil || chinese == nil || override == nil {
 		t.Fatalf("missing issue en=%#v zh-CN=%#v zh=%#v", english, chinese, override)
 	}
-	if english.Description == "" || english.Description == chinese.Description || override.Description != chinese.Description {
-		t.Fatalf("English=%q Chinese=%q override=%q", english.Description, chinese.Description, override.Description)
+	if english.Description.Text == "" || english.Description.Text == chinese.Description.Text || override.Description.Text != chinese.Description.Text {
+		t.Fatalf("English=%q Chinese=%q override=%q", english.Description.Text, chinese.Description.Text, override.Description.Text)
 	}
-	if !containsCJK(chinese.Description) {
-		t.Fatalf("Chinese description must contain CJK: %q", chinese.Description)
+	if !containsCJK(chinese.Description.Text) {
+		t.Fatalf("Chinese description must contain CJK: %q", chinese.Description.Text)
 	}
 	assertDistinctOnMismatchIssue(t, english)
 	assertDistinctOnMismatchIssue(t, chinese)
@@ -115,7 +115,7 @@ func analyzeDistinctOnMismatch(t *testing.T, sql, language string, catalog *loca
 
 func assertDistinctOnMismatchIssue(t *testing.T, issue *analysis.Issue) {
 	t.Helper()
-	if issue.Rule != "PG.DISTINCT_ON_ORDER_MISMATCH" || issue.Type != "DISTINCT_ON_ORDER_MISMATCH" || issue.Severity != analysis.SeverityCritical || issue.Category != "CORRECTNESS" || issue.Clause != "DISTINCT_ON" || issue.Source != analysis.IssueSourceAST || issue.Description == "" {
+	if issue.Rule != "PG.DISTINCT_ON_ORDER_MISMATCH" || issue.Type != "DISTINCT_ON_ORDER_MISMATCH" || issue.Severity != analysis.SeverityCritical || issue.Category != "CORRECTNESS" || issue.Clause != "DISTINCT_ON" || issue.Source != analysis.IssueSourceAST || issue.Description.Text == "" {
 		t.Fatalf("stable fields=%#v", issue)
 	}
 	assertNoExecutableAction(t, issue)

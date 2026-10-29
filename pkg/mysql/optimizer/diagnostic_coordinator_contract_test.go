@@ -149,6 +149,8 @@ func TestDiagnosticCoordinatorReplacementKeepsEveryOtherIssue(t *testing.T) {
 	ctx.RulePolicy.DisabledRules["where_audit.check_has_index"] = false
 	style := &Issue{ID: "style", Rule: "sql_style", Type: IssueType("SELECT_STAR"), Severity: analysis.SeverityNotice, Table: "users"}
 	dml := &Issue{ID: "dml", Rule: "dml", Type: IssueType("UPDATE_NO_WHERE"), Severity: analysis.SeverityWarning, Table: "users"}
+	blockUnindexedFixtureColumns(ctx)
+
 	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx),
 		{Rule: "sql_style", Issues: []*Issue{style}}, {Rule: "dml", Issues: []*Issue{dml}}}
 

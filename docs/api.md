@@ -10,6 +10,40 @@ request envelopes, tenant boundaries, and error model.
 
 ## Compatibility
 
+### MySQL covering-index report attribution
+
+The current MySQL public-report projection represents covering columns as
+ordinary index keys. It does not repeat them in the engine-neutral include
+array. A covering annotation qualifies only when each annotated column occurs
+exactly once among the physical keys and the entire recorded design matches.
+Missing keys, unsupported key properties and unrecorded hint changes do not
+receive attributed benefits or executable SQL.
+
+Candidate and recommendation evaluation references are resolved after scenario
+mapping. Exact comparable action sets receive QUANTIFIED benefits; runtime and
+physical-index validation remain independent and unvalidated. Superseded
+candidates retain their own evaluations and point to a uniquely selected
+replacement where available. Independent evaluations report their actual model
+cost direction, including MODEL_COST_INCREASED, rather than always reporting
+EVALUATED_NO_CHANGE. These observations do not change recommendation thresholds.
+
+The engine-selected design is projected before independent comparisons. A
+selected multi-index design becomes one recommendation with multiple actions
+and one exact-action-set benefit. Independent evaluations stay under
+assessment.evaluations, linked through candidate evaluation IDs; their benefits
+are not added together or substituted for the selected design. Missing or
+incomparable action mappings do not qualify a combined benefit.
+
+Candidate-only index notices show the schema/table, ordered index keys,
+recorded query blocks and aliases, and final disposition. Notices linked to
+one engine-deduplicated candidate are merged while retaining all source targets
+and evidence. Other rule findings remain distinct. Different index key orders
+remain distinct even when their diagnostic column sets match. Below-threshold
+messages explain why adding the index alone is not currently recommended;
+display rounding does not alter thresholds, model costs, or stored arguments.
+
+### Supported environment
+
 - Go: 1.22+
 - Database: MySQL 5.6+; connected analysis uses `EXPLAIN FORMAT=JSON`, so
   MySQL 5.7/8.0+ is recommended
@@ -175,6 +209,32 @@ The public `Agent` entry points after the API naming cleanup are:
 The previous names are no longer exposed by `Agent`. Callers should update their
 integrations when upgrading.
 
+## PostgreSQL Report Assembly
+
+PostgreSQL `Analyze`, `AnalyzeStatic`, `AnalyzeDDL`, `AnalyzeDDLBatch`, and
+`AnalyzeRuntimePlan` return the shared `analysis/v2` report. Request context lives
+under `context`, completion status under `summary`, and native-plan evidence and
+model comparisons under `assessment`. Rule messages retain structured text and
+template references. `RenderResult` re-renders an isolated copy, including
+structured report messages, without parsing SQL or querying a database.
+
+Engine guidance does not by itself prove a structured executable action. Such
+guidance remains advisory, with SQL withheld from legacy issue suggestions as
+well as public recommendations. Known diagnostic stage and feature values are
+preserved in limitation message arguments; raw collection errors are not exposed.
+
+## MySQL Candidate Diagnostics
+
+The existing `analysis/v2` shape is unchanged. Recorded discovery and pruning
+reasons are included in `assessment.evaluations[].limitations`, with relation
+and query-block targets when known. An unevaluable decision includes its
+recorded reason rather than repeating the evaluation title. Related issues
+without recommendations receive `advice.status = NO_RECOMMENDATION` and a
+stable reason code; already recommended candidates are not downgraded.
+Recorded follow-ups appear in `assessment.next_actions` without requiring
+diagnostic or trace options. Issue descriptions retain localized rule details
+instead of repeating their titles. None of these fields authorize execution.
+
 ## Agent Lifecycle
 
 ### Create an Agent
@@ -264,7 +324,9 @@ func (a *Agent) Analyze(
 
 `Analyze` runs full connected analysis: it parses the SQL AST, reads read-only
 metadata and statistics, executes native EXPLAIN, runs optimizer/audit rules, and
-performs whole-query what-if comparison when modelable candidates exist.
+reports the whole-query what-if candidate pipeline. A successful `Analyze` call
+returns `what_if` even when the statement or evidence is not evaluable; callers
+must inspect its status.
 
 `OptimizeResult` uses snake_case JSON fields:
 
@@ -273,7 +335,7 @@ performs whole-query what-if comparison when modelable candidates exist.
 | `sql` | string | Original SQL statement. |
 | `issues` | `Issue[]` | Stable semantic diagnostics and suggestions. |
 | `native_explain` | `NativeExplainBaseline` | Current MySQL/MariaDB native plan facts; omitted when unavailable. |
-| `what_if` | `WhatIfEvaluation` | Internal whole-query candidate comparison; omitted when unavailable. |
+| `what_if` | `WhatIfEvaluation` | Internal whole-query candidate comparison or an explicit `NOT_EVALUABLE_*` result. |
 | `database` | string | Frozen request default database; explicitly qualified relations may use another database. |
 | `status` | string | `COMPLETE`, `PARTIAL`, or `UNSUPPORTED`. |
 | `tables_analyzed` | `RelationRef[]` | Physical relations as `{database, table}`; same table names in different databases remain distinct. |
@@ -281,15 +343,53 @@ performs whole-query what-if comparison when modelable candidates exist.
 Important constraints:
 
 - `native_explain.query_cost` belongs to the database-native EXPLAIN cost space.
+  It is omitted when `EXPLAIN FORMAT=JSON` has no `cost_info`, including MySQL
+  5.6. Omission is not a zero cost; a present `0` is a reported zero.
 - `what_if.baseline.total_cost` and `what_if.candidate.total_cost` belong to the
   same `SQL_GUNYU_INTERNAL` cost space and may be compared with each other.
+  MySQL 5.6 has no `mysql.server_cost` table, so that comparison is labeled
+  `what_if.model.profile=mysql-5.6-internal-5.7-constants`: the internal numeric
+  constants shared with 5.7, not a native 5.6 cost and not comparable with the
+  missing `query_cost`.
 - Native costs and internal costs are not comparable by absolute value. Internal
   costs are not milliseconds or measured execution time.
 - Always inspect `what_if.status` first. When the status starts with
   `NOT_EVALUABLE_`, zero values in `baseline`, `candidate`, and `change` have no
   business meaning.
+- `what_if.candidate_outcome` is always a non-null object. It is the canonical
+  record of candidate discovery, filtering, evaluation, selection, recommendation,
+  bounded-search coverage, and relation/statistics evidence. It is populated for
+  successful recommendations as well as every non-recommendation or not-evaluable
+  result.
+- A candidate evaluation may contain `co_candidate_ids`. Its cost change belongs
+  to that whole design and must not be presented as the isolated effect of one
+  index.
+- Candidate rejection diagnostics no longer infer low-cardinality causality from
+  an unused index. Invalid plan evidence uses `EVALUATION_FAILED` and public
+  `NOT_EVALUABLE`, with no valid numerical candidate comparison. A used but
+  unselected combination may use `CANDIDATE_NOT_SELECTED`; its total benefit
+  must not be attributed to one index. Historical low-cardinality message
+  identifiers remain readable, but are not newly emitted by this rejection path.
+- `candidate_outcome.candidates[].independent_evaluation` and
+  `best_used_evaluation` preserve separate compact scenarios; `selected_design`
+  records the exact selected atomic actions, including unused members. Unknown
+  or invalid scenarios have no numeric plan. `SUPERSEDED` preserves known
+  standalone benefit; `SEARCH_INCOMPLETE` means unknown benefit, not zero.
+- `MinColumnSelectivity` is deprecated for admission. Existing parsing, default
+  resolution, and range validation remain compatible; no value vetoes a legal
+  candidate by NDV/rows. `MinImprovementPercent` is unchanged.
+- Search budgets count unique candidate backend attempts, including failures,
+  excluding the precomputed baseline and memo hits. Public evaluations retain
+  exact action membership; an unsearched candidate is not linked to another
+  candidate's evaluation. Full semantics and compatibility notes are in the
+  [candidate admission and search documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
 - `confidence` is a 0..1 model-quality indicator, not the probability of a
   speedup. Read it together with `alignment`, `warnings`, and `unsupported`.
+- `what_if.warning_refs` and `what_if.unsupported_refs` are the language-neutral
+  templates for `warnings` and `unsupported`. Display text follows the result
+  language. `RenderResult` refreshes that text without re-running analysis.
+  Cost-model diagnostics that do not have a dedicated template keep their
+  original English text through `OptWhatIfDiagnosticLiteral`.
 - Multiple `Suggestion.actions` under one suggestion are an AND relationship.
   Multiple suggestions under one issue are alternatives. The library never
   executes actions automatically.
@@ -475,3 +575,84 @@ responses:
 The upper-layer service must define request bodies, authentication, error
 statuses, rate limits, timeouts, and DSN/schema tenant isolation itself. Those
 concerns are outside the current Go library contract.
+
+### MySQL access-evidence corrections (Phase 3A)
+
+No API field or default policy changes in this packet. Internal plans may change
+because covering checks now include bound residual/JOIN inputs, OR/overflow
+pushdown is conservative, equal range endpoints intersect consistently, and
+branch-local access evidence no longer shares an incomplete cache identity.
+Nested statements without source SQL bypass whole-plan caching. The INNER JOIN
+planner retains one additional legal buffered-scan alternative when needed.
+
+Derived plans marked `MYSQL_ROOT_EXCLUDES_DERIVED_PRODUCER` remain unavailable
+for whole-query recommendation. A lower producer score is not proof of native
+index selection or runtime improvement. See the [semantic access analysis documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#2-semantic-access-path-analysis)
+for the exact scope, snapshot review, measurements, and remaining limitations.
+
+### MySQL candidate combination semantics
+
+Candidate groups are diagnostic provenance, not mutual-exclusion groups.
+Distinct index additions from the same issue may coexist, subject to physical
+compatibility and the unchanged per-table and global design limits. Exact
+existing keys remain excluded; a wider prefix alone does not veto a narrow
+alternative. Independent evaluations precede combinations. Above the exhaustive
+candidate limit, deterministic pair seeds precede greedy extensions; this can
+find pair-only benefits but does not guarantee arbitrary higher-order synergy.
+
+Equivalent physical actions share one candidate and one evaluation. For merged
+candidates, optional `sources` arrays on `CandidateDecisionRecord` and
+`CandidateScenarioAction` retain originating issue/suggestion IDs, aliases,
+query blocks, and bound predicate/lookup-field locations. The original scalar
+IDs name a stable representative. Expression strings are display-only and may
+be absent; source locations and original in-request AST references are retained.
+These sources describe generation context, not predicates consumed by the plan.
+Public reports reuse existing candidate `issue_ids` and `targets` arrays to
+preserve merged references; they do not duplicate executable actions. Historical
+records without `sources` remain readable. No thresholds or default limits change.
+
+See [candidate combination implementation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
+Derived producer and whole-query work accounting are described below.
+
+### MySQL whole-query work accounting
+
+Recommendation baseline and every candidate now use
+`model.version = "whole-query-work-v2"`. The common public report maps this
+value to `model_identity.revision`. Do not compare it with older unversioned
+internal totals, native `query_cost`, or `Last_query_cost`.
+
+`cost.RecommendationOptimizeOptions()` enables `WholeQueryCost`; the low-level
+`DefaultGlobalOptimizeOptions()` retains historical native-display calibration.
+The option is part of the plan-cache identity. The library still executes no
+caller query, recommended DDL, or `EXPLAIN ANALYZE`.
+
+For a standalone uncorrelated derived SELECT, producer work is included once.
+UNION DISTINCT charges duplicate checks and temporary result writes; the derived
+consumer reuses that result rather than writing it twice. Direct COUNT, SUM,
+AVG, MIN and MAX projections have explicit aggregate work and one scalar output
+row without GROUP BY, including an empty derived input. LIMIT applies afterward.
+GROUP and DISTINCT work retain separate input and output cardinalities.
+
+WHERE-subquery filters are attached below aggregation, whose CPU work is
+recomputed from the filtered input. HAVING, DISTINCT aggregate state, aggregate
+expression wrappers, and repeated derived JOIN materialization are
+explicitly unavailable in this objective. Existing `MYSQL_ROOT_EXCLUDES_*`
+markers also prevent actionable whole-query comparison. Other existing planner
+limitations remain; this is not a general optimizer rewrite.
+
+Marginal-statistics, independence, uniformity, range/overlap fallbacks and
+in-memory materialization assumptions are stated in plan details or warnings.
+New operator costs reuse existing coefficients but are not calibrated wall time.
+See [whole-query work accounting](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#3-whole-query-work-cost-model)
+and [live qualification evidence](changes/cost-driven-index-recommendation/VALIDATION.md).
+The bounded MySQL 8.0.36 run does not establish native plan agreement or
+wall-clock benefit for recommendations.
+
+
+Revision v2 uses sampled/histogram access selectivity before hypothetical
+low-NDV adjustments, keeps legal broad/covering alternatives for cost comparison,
+and feeds logical filtered rows into downstream work. Covering ref reads use
+leaf-page/residency evidence when available. Historical display-cost calibration
+remains separate; inclusive logical row bounds are shared. Recommendation
+thresholds and search budgets are unchanged. See the
+[qualification and verification report](changes/cost-driven-index-recommendation/VALIDATION.md#3-13-case-live-mysql-8036-qualification-matrix).

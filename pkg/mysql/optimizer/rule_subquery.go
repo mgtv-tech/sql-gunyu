@@ -316,7 +316,15 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				}
 				issues = append(issues, issue)
 
-				actionSQL := ctx.Localize(OptSugSelectScalarSubqueryActionSQL, map[string]any{
+				actionSQLMessage := OptSugSelectScalarSubqueryActionSQL
+				actionMessage := OptSugSelectScalarSubqueryActionMessage
+				reasonMessage := OptSugSelectScalarSubqueryReason
+				if ctx != nil && ctx.DBCtx != nil && ctx.DBCtx.Version.BeforeMySQL57() {
+					actionSQLMessage = OptSugSelectScalarSubqueryActionSQL56
+					actionMessage = OptSugSelectScalarSubqueryActionMessage56
+					reasonMessage = OptSugSelectScalarSubqueryReason56
+				}
+				actionSQL := ctx.Localize(actionSQLMessage, map[string]any{
 					"Subquery": subText,
 				})
 				issue.Suggestions = append(issue.Suggestions, &Suggestion{
@@ -327,11 +335,11 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					Actions: []*SugAction{{
 						Type:       SugRewriteSQL,
 						SQL:        actionSQL,
-						Message:    ctx.Localize(OptSugSelectScalarSubqueryActionMessage, nil),
-						MessageRef: NewMessageRef(OptSugSelectScalarSubqueryActionMessage, nil),
+						Message:    ctx.Localize(actionMessage, nil),
+						MessageRef: NewMessageRef(actionMessage, nil),
 					}},
-					Reason:     ctx.Localize(OptSugSelectScalarSubqueryReason, nil),
-					ReasonRefs: []*MessageRef{NewMessageRef(OptSugSelectScalarSubqueryReason, nil)},
+					Reason:     ctx.Localize(reasonMessage, nil),
+					ReasonRefs: []*MessageRef{NewMessageRef(reasonMessage, nil)},
 					Priority:   5,
 				})
 			}

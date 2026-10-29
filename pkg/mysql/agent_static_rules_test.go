@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 )
 
@@ -46,13 +47,13 @@ func TestAgentAnalyzeStaticCoversASTAuditRulesOffline(t *testing.T) {
 			if issue == nil {
 				t.Fatalf("missing issue %s; got %#v", test.want, result.Issues)
 			}
-			if issue.Source != optimizer.SourceAST {
+			if issue.Source != analysis.IssueSource(optimizer.SourceAST) {
 				t.Fatalf("issue %s source=%s, want %s", test.want, issue.Source, optimizer.SourceAST)
 			}
 			if issue.Rule == "" {
 				t.Fatalf("issue %s has no stable rule identity: %#v", test.want, issue)
 			}
-			if result.NativeExplain != nil || result.WhatIf != nil {
+			if result.Assessment.NativePlan != nil || len(result.Assessment.Evaluations) != 0 {
 				t.Fatalf("static analysis unexpectedly returned connected evidence: %#v", result)
 			}
 		})
@@ -91,12 +92,12 @@ func TestAgentAnalyzeStaticASTRuleBoundaries(t *testing.T) {
 	}
 }
 
-func findIssueByType(result *optimizer.OptimizeResult, issueType optimizer.IssueType) *optimizer.Issue {
+func findIssueByType(result *analysis.AnalyzeResult, issueType optimizer.IssueType) *analysis.Issue {
 	if result == nil {
 		return nil
 	}
 	for _, issue := range result.Issues {
-		if issue != nil && issue.Type == issueType {
+		if issue != nil && issue.Code == string(issueType) {
 			return issue
 		}
 	}

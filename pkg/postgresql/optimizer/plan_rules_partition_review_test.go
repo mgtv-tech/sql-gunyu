@@ -101,7 +101,7 @@ func TestPartitionPruningNativeIdentityAndEvidenceBoundaries(t *testing.T) {
 			}
 			if len(issues) > 0 {
 				issue := issues[0]
-				if issue.Rule != "PG.PARTITION_PRUNING_INEFFECTIVE" || issue.Source != "COMBINED" || issue.Category != "PERFORMANCE" || issue.Type != "PARTITION_PRUNING_INEFFECTIVE" || issue.Severity != analysis.SeverityWarning || issue.Clause != "PLAN" || issue.Schema != "public" || issue.Table != "events" || issue.Description == "" || len(issue.Suggestions) != 0 {
+				if issue.Rule != "PG.PARTITION_PRUNING_INEFFECTIVE" || issue.Source != "COMBINED" || issue.Category != "PERFORMANCE" || issue.Type != "PARTITION_PRUNING_INEFFECTIVE" || issue.Severity != analysis.SeverityWarning || issue.Clause != "PLAN" || issue.Schema != "public" || issue.Table != "events" || issue.Description.Text == "" || len(issue.Suggestions) != 0 {
 					t.Fatalf("semantic fields=%#v", issue)
 				}
 			}

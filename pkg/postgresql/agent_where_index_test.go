@@ -49,7 +49,7 @@ func TestWhereIndexAgentLanguageAndOfflineBoundary(t *testing.T) {
 					continue
 				}
 				count++
-				if issue.Source != analysis.IssueSourceCombined || (strings.Contains(issue.Description, "索引")) != (language != "en") {
+				if issue.Source != analysis.IssueSourceCombined || (strings.Contains(issue.Description.Text, "索引")) != (language != "en") {
 					t.Fatalf("request %q: %+v", language, issue)
 				}
 			}

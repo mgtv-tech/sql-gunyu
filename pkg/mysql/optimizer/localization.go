@@ -51,6 +51,22 @@ func RenderResult(result *OptimizeResult, catalog *sqli18n.Catalog, lang string)
 	}
 	result.Language = lang
 	if result.WhatIf != nil {
+		result.WhatIf.Warnings = renderDiagnosticTexts(catalog, lang, result.WhatIf.Warnings, result.WhatIf.WarningRefs)
+		result.WhatIf.Unsupported = renderDiagnosticTexts(catalog, lang, result.WhatIf.Unsupported, result.WhatIf.UnsupportedRefs)
+		if result.WhatIf.CandidateOutcome != nil {
+			for i := range result.WhatIf.CandidateOutcome.Reasons {
+				reason := &result.WhatIf.CandidateOutcome.Reasons[i]
+				if text := RenderMessage(catalog, lang, reason.MessageRef); text != "" {
+					reason.Message = text
+				}
+			}
+			for i := range result.WhatIf.CandidateOutcome.Candidates {
+				candidate := &result.WhatIf.CandidateOutcome.Candidates[i]
+				if text := RenderMessage(catalog, lang, candidate.ReasonRef); text != "" {
+					candidate.Reason = text
+				}
+			}
+		}
 		for i := range result.WhatIf.RejectedSuggestions {
 			rejection := &result.WhatIf.RejectedSuggestions[i]
 			if text := RenderMessage(catalog, lang, rejection.ReasonRef); text != "" {

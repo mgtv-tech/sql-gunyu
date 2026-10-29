@@ -57,7 +57,7 @@ func TestReplicaIdentityMissingLanguage(t *testing.T) {
 	}}
 	english := findIssueByRule(NewDefaultRegistry().Analyze(&AnalyzeContext{Statement: statement, Relations: relations, Language: "en", Catalog: catalog}), "PG.REPLICA_IDENTITY_MISSING")
 	chinese := findIssueByRule(NewDefaultRegistry().Analyze(&AnalyzeContext{Statement: statement, Relations: relations, Language: "zh-CN", Catalog: catalog}), "PG.REPLICA_IDENTITY_MISSING")
-	if english == nil || chinese == nil || english.Description == chinese.Description || !containsCJK(chinese.Description) {
-		t.Fatalf("en=%q zh=%q", english.Description, chinese.Description)
+	if english == nil || chinese == nil || english.Description.Text == chinese.Description.Text || !containsCJK(chinese.Description.Text) {
+		t.Fatalf("en=%q zh=%q", english.Description.Text, chinese.Description.Text)
 	}
 }

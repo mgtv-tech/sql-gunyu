@@ -21,7 +21,7 @@ func TestForbiddenFunctionsConfigUsesPostgreSQLNameNormalization(t *testing.T) {
 	for _, issue := range result.Issues {
 		if issue.Rule == "PG.FORBIDDEN_FUNCTION" {
 			forbidden++
-			if issue.Source != analysis.IssueSourceAST || issue.Location == nil || issue.Description == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
+			if issue.Source != analysis.IssueSourceAST || issue.Location == nil || issue.Description.Text == "" || len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
 				t.Fatalf("issue=%#v", issue)
 			}
 		}

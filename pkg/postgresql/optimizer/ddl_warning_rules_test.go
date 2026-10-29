@@ -116,13 +116,13 @@ func TestWarningDDLRulesPositiveNegativeBoundaryAndLanguage(t *testing.T) {
 			if tc.wantCritical {
 				wantSeverity = analysis.SeverityCritical
 			}
-			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Category != "SAFETY" || issue.Severity != wantSeverity || issue.Source != tc.source || issue.Clause != tc.clause || issue.Table != tc.table || issue.Column != tc.column || issue.Description == "" {
+			if issue.Rule != tc.rule || issue.Type != strings.TrimPrefix(tc.rule, "PG.") || issue.Category != "SAFETY" || issue.Severity != wantSeverity || issue.Source != tc.source || issue.Clause != tc.clause || issue.Table != tc.table || issue.Column != tc.column || issue.Description.Text == "" {
 				t.Fatalf("fields=%#v want source=%s clause=%s table=%s column=%s", issue, tc.source, tc.clause, tc.table, tc.column)
 			}
 			assertNoExecutableAction(t, issue)
 			chinese := findIssueByRule(AnalyzeCriticalDDL(statement, tc.ddlCatalog, "zh-CN", catalog), tc.rule)
-			if chinese == nil || chinese.Description == issue.Description || !containsCJK(chinese.Description) {
-				t.Fatalf("i18n en=%q zh=%q", issue.Description, chinese.Description)
+			if chinese == nil || chinese.Description.Text == issue.Description.Text || !containsCJK(chinese.Description.Text) {
+				t.Fatalf("i18n en=%q zh=%q", issue.Description.Text, chinese.Description.Text)
 			}
 		})
 	}
