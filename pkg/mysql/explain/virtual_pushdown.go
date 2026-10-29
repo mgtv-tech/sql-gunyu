@@ -216,22 +216,25 @@ func (c *PushdownChecker) fieldBelongsToTable(field *VirtualField, table *Virtua
 	return false
 }
 
-// ComputePushdown 计算虚拟表的下推字段
-// 遍历 WHERE 和 JOIN 条件，将可下推的字段标记并添加到子表
+// ComputePushdown distributes predicates within each query block. Expression
+// subqueries are visited independently, never as destinations for outer filters.
 func (c *PushdownChecker) ComputePushdown(vt *VirtualTable) {
 	if vt == nil {
 		return
 	}
 
-	// 处理 WHERE 条件中的字段
 	c.pushdownWhereFields(vt)
-
-	// 处理 JOIN 条件中的字段 @TODO
-	// c.pushdownJoinFields(vt)
-
-	// 递归处理子表
+	for _, definition := range vt.CTEDefs {
+		c.ComputePushdown(definition)
+	}
 	for _, child := range vt.Children {
 		c.ComputePushdown(child)
+	}
+	for _, subquery := range vt.SelectSubs {
+		c.ComputePushdown(subquery)
+	}
+	for _, subquery := range vt.WhereSubs {
+		c.ComputePushdown(subquery)
 	}
 }
 
@@ -354,9 +357,12 @@ func (c *PushdownChecker) buildPushedDNFForChild(child *VirtualTable,
 
 	for _, conj := range dnf.Conjuncts {
 		pushedConj := c.buildPushedConjunctForChild(conj, child, needNullRejectedCheck)
-		if pushedConj != nil && !c.isEmptyConjunct(pushedConj) {
-			pushedConjuncts = append(pushedConjuncts, pushedConj)
+		// Projecting an OR arm without a local restriction yields TRUE.
+		// Dropping that arm would strengthen the predicate and lose rows.
+		if pushedConj == nil || c.isEmptyConjunct(pushedConj) {
+			return nil
 		}
+		pushedConjuncts = append(pushedConjuncts, pushedConj)
 	}
 
 	if len(pushedConjuncts) == 0 {
@@ -366,6 +372,7 @@ func (c *PushdownChecker) buildPushedDNFForChild(child *VirtualTable,
 	return &DNFResult{
 		Conjuncts:   pushedConjuncts,
 		IsSimpleAnd: len(pushedConjuncts) == 1,
+		Overflow:    dnf.Overflow,
 	}
 }
 
@@ -507,6 +514,7 @@ func (c *PushdownChecker) mergeDNFWithAnd(dnf1, dnf2 *DNFResult) *DNFResult {
 	return &DNFResult{
 		Conjuncts:   result,
 		IsSimpleAnd: len(result) == 1,
+		Overflow:    dnf1.Overflow || dnf2.Overflow,
 	}
 }
 

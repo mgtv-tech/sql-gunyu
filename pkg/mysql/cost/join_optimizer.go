@@ -17,6 +17,8 @@ type joinMemoEntry struct {
 	plan       *PlanNode
 	confidence float64
 	warnings   []string
+	// A range scan cannot replace a reusable scan in MySQL's join-buffer model.
+	scanAlternative *PlanNode
 }
 
 func (b *InternalWhatIfBackend) optimizeInnerJoin(ctx context.Context, query *LogicalQuery, design *PhysicalDesign,
@@ -77,6 +79,9 @@ func (b *InternalWhatIfBackend) optimizeInnerJoinWithCTEMode(ctx context.Context
 	for _, table := range query.Tables {
 		mask := 1 << table.ID
 		memo[mask] = []*joinMemoEntry{basePlans[table.ID]}
+		if scan := basePlans[table.ID].scanAlternative; scan != nil {
+			memo[mask] = append(memo[mask], &joinMemoEntry{plan: scan, confidence: basePlans[table.ID].confidence, warnings: basePlans[table.ID].warnings})
+		}
 	}
 
 	fullMask := (1 << tableCount) - 1
@@ -106,8 +111,10 @@ func (b *InternalWhatIfBackend) optimizeInnerJoinWithCTEMode(ctx context.Context
 					}
 					lookup, lookupConfidence, lookupWarnings := b.parameterizedLookupPlan(innerTable, predicates, design,
 						basePlans[innerTable.ID].plan, options)
+					probe := joinLookupOuterPlan(outer.plan, outerMask, basePlans)
+					// Native prefix calibration is distinct from repeated lookup executions.
 					joinCostRows := parameterizedJoinCostRows(outer.plan, lookup, subsetCostRows[mask])
-					nestedLoop := buildNestedLoopPlan(outer.plan, lookup, subsetRows[mask], joinCostRows, predicates)
+					nestedLoop := buildNestedLoopPlan(probe, lookup, subsetRows[mask], joinCostRows, predicates)
 					nlEntry := &joinMemoEntry{
 						plan:       nestedLoop,
 						confidence: minFloat(outer.confidence, lookupConfidence, cardinalityConfidence),
@@ -126,14 +133,21 @@ func (b *InternalWhatIfBackend) optimizeInnerJoinWithCTEMode(ctx context.Context
 					}
 
 					if hasEquiJoinPredicate(predicates) {
-						hashJoin := b.buildHashJoinPlan(outer.plan, basePlans[innerTable.ID].plan,
-							subsetRows[mask], subsetCostRows[mask], predicates)
-						hashEntry := &joinMemoEntry{
-							plan:       hashJoin,
-							confidence: minFloat(outer.confidence, basePlans[innerTable.ID].confidence, cardinalityConfidence),
-							warnings:   uniqueCostStrings(append(append(append([]string(nil), outer.warnings...), basePlans[innerTable.ID].warnings...), cardinalityWarnings...)),
+						// Keep both access classes: the locally cheaper range can be
+						// much more expensive when repeated by a join-buffer plan.
+						for _, inner := range memo[innerBit] {
+							hashJoin := b.buildInnerHashJoinPlan(outer.plan, inner.plan,
+								subsetRows[mask], subsetCostRows[mask], predicates, options)
+							hashEntry := &joinMemoEntry{
+								plan:       hashJoin,
+								confidence: minFloat(outer.confidence, basePlans[innerTable.ID].confidence, cardinalityConfidence),
+								warnings:   uniqueCostStrings(append(append(append([]string(nil), outer.warnings...), basePlans[innerTable.ID].warnings...), cardinalityWarnings...)),
+							}
+							if hashJoin.Details["cost_accounting"] == RecommendationModelVersion {
+								hashEntry.warnings = append(hashEntry.warnings, innerHashWorkWarning)
+							}
+							frontier = addJoinMemoCandidate(frontier, hashEntry)
 						}
-						frontier = addJoinMemoCandidate(frontier, hashEntry)
 					}
 				}
 			}
@@ -157,15 +171,25 @@ func addJoinMemoCandidate(frontier []*joinMemoEntry, candidate *joinMemoEntry) [
 		return frontier
 	}
 	candidateRows := planCostRows(candidate.plan)
+	// Decide dominance before compacting the shared slice. A later dominator
+	// must not leave earlier frontier entries overwritten on the return path.
+	for _, existing := range frontier {
+		if existing != nil && existing.plan != nil &&
+			sameJoinOrdering(existing.plan.Properties.Ordering, candidate.plan.Properties.Ordering) &&
+			existing.plan.TotalCost <= candidate.plan.TotalCost && planCostRows(existing.plan) <= candidateRows {
+			return frontier
+		}
+	}
 	kept := frontier[:0]
 	for _, existing := range frontier {
 		if existing == nil || existing.plan == nil {
 			continue
 		}
-		existingRows := planCostRows(existing.plan)
-		if existing.plan.TotalCost <= candidate.plan.TotalCost && existingRows <= candidateRows {
-			return frontier
+		if !sameJoinOrdering(existing.plan.Properties.Ordering, candidate.plan.Properties.Ordering) {
+			kept = append(kept, existing)
+			continue
 		}
+		existingRows := planCostRows(existing.plan)
 		if candidate.plan.TotalCost <= existing.plan.TotalCost && candidateRows <= existingRows {
 			continue
 		}
@@ -243,6 +267,9 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 		return &joinMemoEntry{plan: plan, confidence: source.Confidence, warnings: source.Warnings}, nil
 	}
 	cacheKey := b.joinAccessPathCacheKey(table, design, options.PlanConstraints)
+	if cacheKey != "" && options.WholeQueryCost {
+		cacheKey += ":whole-work"
+	}
 	if cached, ok := b.getJoinAccessPath(cacheKey); ok {
 		return cached, nil
 	}
@@ -261,13 +288,31 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 	if err != nil {
 		return nil, err
 	}
-	path := BestAccessPath(EnumerateAccessPaths(b.DBCtx, resolved.Indexes, table.Node,
-		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force}))
+	paths := EnumerateAccessPaths(b.DBCtx, resolved.Indexes, table.Node,
+		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force, WholeQueryCost: options.WholeQueryCost})
+	path := BestAccessPath(paths)
 	if path == nil || path.TotalCost <= 0 {
 		return nil, nil
 	}
 	plan := path.PlanNode(tableKey, table.RealName, table.Alias)
+	plan.Properties.Ordering = joinAccessOrdering(table, path, info)
 	addPartitionDetails(plan.Details, pruning)
+	var scanAlternative *PlanNode
+	if path.AccessMethod == AccessMethodIndexRangeScan {
+		for _, alternative := range paths {
+			if accessPathIdentity(alternative) == accessPathIdentity(path) {
+				continue
+			}
+			if alternative.AccessMethod != AccessMethodTableScan && alternative.AccessMethod != AccessMethodIndexScan {
+				continue
+			}
+			if scanAlternative == nil || alternative.TotalCost < scanAlternative.TotalCost {
+				scanAlternative = alternative.PlanNode(tableKey, table.RealName, table.Alias)
+				scanAlternative.Properties.Ordering = joinAccessOrdering(table, alternative, info)
+				addPartitionDetails(scanAlternative.Details, pruning)
+			}
+		}
+	}
 	confidence := 0.65
 	warnings := []string{fmt.Sprintf("table %s cardinality uses heuristic predicate estimates", table.Alias)}
 	if info.HasPageSamples() || len(info.GetHistogram()) > 0 {
@@ -283,9 +328,26 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 		confidence = math.Min(confidence, 0.5)
 	}
 	warnings = append(warnings, resolved.Warnings...)
-	entry := &joinMemoEntry{plan: plan, confidence: confidence, warnings: warnings}
+	entry := &joinMemoEntry{plan: plan, confidence: confidence, warnings: warnings, scanAlternative: scanAlternative}
 	b.putJoinAccessPath(cacheKey, entry)
 	return entry, nil
+}
+
+// joinLookupOuterPlan uses one reference access estimate for nested-loop lookup
+// counts across a base relation's scan alternatives. Native join-buffer pricing
+// and BKA calibration retain their original estimates; only NL gets a copy.
+func joinLookupOuterPlan(plan *PlanNode, mask int, bases []*joinMemoEntry) *PlanNode {
+	if mask == 0 || mask&(mask-1) != 0 {
+		return plan
+	}
+	for id, base := range bases {
+		if mask == 1<<id && plan.CostRows != base.plan.CostRows {
+			result := clonePlanNode(plan)
+			result.CostRows = base.plan.CostRows
+			return result
+		}
+	}
+	return plan
 }
 
 func (b *InternalWhatIfBackend) estimateDerivedRelation(ctx context.Context, table *LogicalTable,
@@ -293,6 +355,37 @@ func (b *InternalWhatIfBackend) estimateDerivedRelation(ctx context.Context, tab
 	producer, err := b.Optimize(ctx, table.SourceQuery, design, options)
 	if err != nil || producer == nil || !producer.Valid || producer.Root == nil {
 		return nil, err
+	}
+	if options.WholeQueryCost {
+		model := NewCostContext(b.DBCtx).Cost
+		rows := producer.OutputRows
+		writeCost := model.MemoryTempTableCreateCost + float64(rows)*model.MemoryTempTableRowCost
+		if producer.Root.Operator == PlanUnionDistinct && producer.Root.Properties.Materialized {
+			// The UNION temporary result is the derived relation's storage.
+			writeCost = 0
+		}
+		readCost := float64(rows) * model.MemoryTempTableRowCost
+		startup := producer.TotalCost + writeCost
+		examined := producer.RowsExamined
+		if examined > math.MaxInt64-rows {
+			examined = math.MaxInt64
+		} else {
+			examined += rows
+		}
+		plan := &PlanNode{
+			Operator: PlanDerivedScan, Children: []*PlanNode{producer.Root},
+			StartupCost: startup, RunCost: readCost, TotalCost: startup + readCost,
+			OutputRows: rows, CostRows: rows,
+			RowsExamined: examined,
+			Properties:   PhysicalProperties{Materialized: true},
+			UsedIndexes:  append([]IndexRef(nil), producer.UsedIndexes...), Pipeline: true,
+			Details: map[string]any{"table": table.DerivedName, "alias": table.Alias,
+				"strategy": "MATERIALIZED", "materialized_rows": rows,
+				"producer_cost": producer.TotalCost, "write_cost": writeCost, "read_cost": readCost,
+				"cost_accounting": "WHOLE_QUERY_WORK_V1", "storage_assumption": "in_memory_no_spill"},
+		}
+		warnings := append(append([]string(nil), producer.Warnings...), "derived materialization assumes memory residency; spill and row-width costs are not calibrated")
+		return &joinMemoEntry{plan: plan, confidence: minFloat(producer.Confidence, 0.65), warnings: warnings}, nil
 	}
 	rows := maxInt64(planCostRows(producer.Root), 1)
 	readCost := float64(rows) * NewCostContext(b.DBCtx).Cost.MemoryTempTableRowCost
@@ -513,7 +606,9 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 			constantColumns[column] = true
 		}
 	}
-	if table.Node != nil && table.Node.GetWhereDNF() != nil {
+	// A ref lookup binds one key tuple. Constants from separate OR branches
+	// cannot be combined into that tuple without dropping qualifying rows.
+	if table.Node != nil && table.Node.GetWhereDNF() != nil && len(table.Node.GetWhereDNF().Conjuncts) == 1 {
 		for _, conjunct := range table.Node.GetWhereDNF().Conjuncts {
 			if conjunct == nil || conjunct.OpConditions == nil {
 				continue
@@ -641,7 +736,9 @@ func parameterizedRangeSuffixSelectivity(table *LogicalTable, index *db.VirtualI
 	}
 	column := index.ColumnsL[prefix]
 	dnf := table.Node.GetWhereDNF()
-	if dnf == nil {
+	// A range suffix must constrain every row admitted by the predicate, not
+	// just the first disjunct. Multi-range parameterized probes are not modeled.
+	if dnf == nil || len(dnf.Conjuncts) != 1 {
 		return 0, false
 	}
 	for _, conjunct := range dnf.Conjuncts {
@@ -817,6 +914,7 @@ func buildNestedLoopPlan(outer, lookup *PlanNode, outputRows, costRows int64, pr
 		CostRows:     maxInt64(costRows, 1),
 		RowsExamined: clampRows(float64(outer.RowsExamined) + executions*float64(lookup.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, lookup.UsedIndexes),
+		Properties:   PhysicalProperties{Ordering: append([]OrderKey(nil), outer.Properties.Ordering...)},
 		Details:      map[string]any{"predicates": joinPredicateDetails(predicates)},
 		Pipeline:     outer.Pipeline && lookup.Pipeline,
 	}
@@ -1014,16 +1112,29 @@ func (b *InternalWhatIfBackend) applyJoinRootOperators(query *LogicalQuery, root
 func (b *InternalWhatIfBackend) applyJoinRootOperatorsWithOptions(query *LogicalQuery, root *PlanNode,
 	design *PhysicalDesign, options OptimizeOptions) *PlanNode {
 	model := NewCostContext(b.DBCtx).Cost
-	if query.Root.HasGroupBy() {
+	if options.WholeQueryCost {
+		groupedRows := minInt64(root.OutputRows, clampRows(math.Sqrt(float64(root.OutputRows))*2))
+		root = b.applyWorkAggregation(query, root, query.Root.HasGroupBy(), groupedRows)
+	} else if query.Root.HasGroupBy() {
 		groupedRows := clampRows(math.Sqrt(float64(root.OutputRows)) * 2)
 		root = wrapPlanNode(root, PlanGroup, 0, groupedRows, true)
 	}
 	if query.Root.Distinct {
 		distinctRows := clampRows(math.Sqrt(float64(root.OutputRows)) * 2)
+		if options.WholeQueryCost {
+			distinctRows = minInt64(root.OutputRows, distinctRows)
+		}
 		root = wrapPlanNode(root, PlanDistinct, float64(planCostRows(root))*model.RowEvaluateCost, distinctRows, true)
+		if options.WholeQueryCost {
+			root.CostRows = distinctRows
+		}
 	}
 	root = b.applyWindowOperatorsWithOptions(query, root, design, options)
-	if query.Root.HasOrderBy() {
+	ordered := false
+	if len(query.Subqueries) == 0 {
+		root, ordered = orderedJoinPlan(query, root, design, options)
+	}
+	if query.Root.HasOrderBy() && !ordered {
 		sortBufferRows := calcSortBufferRows(getSortBufferSize(b.DBCtx), 100)
 		sortCost := estimateSortCost80(NewCostContext(b.DBCtx), planCostRows(root), sortBufferRows)
 		if limit := logicalQueryLimit(query.Statement); limit != nil {

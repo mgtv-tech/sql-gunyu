@@ -564,6 +564,7 @@ func classifyCondition(expr parser.ExprNode, conj *Conjunct) {
 						Value:   e,
 						Op:      parser.OpLike,
 						Code:    OpConditionCodeLike,
+						Expr:    e,
 					}
 					conj.OpConditions.Append(opCond)
 					return

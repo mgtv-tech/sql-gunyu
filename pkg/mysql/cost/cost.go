@@ -471,6 +471,9 @@ func estimateSingleIndexCost80WithOptions(ctx *CostContext, index *db.VirtualInd
 			// MySQL formula for ref access: page_read_cost(num_rows)
 			if isCovering {
 				rowLookupCost = indexOnlyReadCost80(ctx, index, estimatedRows)
+				if ctx.wholeQueryCost {
+					rowLookupCost = workIndexReadCost(ctx, index, tableInfo, estimatedRows)
+				}
 			} else {
 				rowLookupCost = pageReadCost(ctx, lookupPages, dataFileLength, bufferPoolSize)
 			}
@@ -801,8 +804,9 @@ func estimateGroupedRows(table *explain.VirtualTable, tinfo *db.TableInfo, estim
 }
 
 type CostContext struct {
-	DB   *db.DBContext
-	Cost *costModel
+	wholeQueryCost bool
+	DB             *db.DBContext
+	Cost           *costModel
 }
 
 // costModel 存储 MySQL 成本常量
@@ -812,6 +816,10 @@ type costModel struct {
 	// Storage Engine Cost Constants (mysql.engine_cost)
 	MemoryBlockReadCost float64 // memory_block_read_cost
 	IOBlockReadCost     float64 // io_block_read_cost
+
+	// Profile names the internal constant set. Empty keeps the historical
+	// unlabeled model. MySQL 5.6 sets InternalCostProfileMySQL56.
+	Profile string
 
 	// Server Cost Constants (mysql.server_cost)
 	RowEvaluateCost           float64 // row_evaluate_cost
@@ -837,10 +845,17 @@ type engineCostRow struct {
 	DefaultValue float64  `gorm:"column:default_value"`
 }
 
+// InternalCostProfileMySQL56 labels the internal constants used for MySQL 5.6.
+// The numbers match the MySQL 5.7 constants because 5.6 has no mysql.server_cost
+// table. This is not a native 5.6 cost and must not be compared with EXPLAIN
+// query_cost, which MySQL 5.6 does not report.
+const InternalCostProfileMySQL56 = "mysql-5.6-internal-5.7-constants"
+
 // newCostModel 创建一个使用默认值的 costModel
 // 根据 MySQL 版本选择不同的默认值：
 //   - MySQL 8.0+: 使用 8.0 的成本常量
-//   - MySQL 5.7: 使用 5.7 的成本常量
+//   - MySQL 5.7 和 MySQL 5.6: 使用同一组 5.7 数值。5.6 没有 mysql.server_cost，
+//     因此标成 InternalCostProfileMySQL56，不是 5.6 原生代价。
 //   - 其他/未知: 使用 8.0 的成本常量作为默认
 func newCostModel(version *util.MySQLVersion) *costModel {
 	cm := &costModel{
@@ -866,10 +881,11 @@ func newCostModel(version *util.MySQLVersion) *costModel {
 
 	// 根据版本选择不同的 Server Cost Constants
 	if version != nil && version.IsValid() && version.IsMySQL() && !version.GEV8() {
-		// MySQL 5.7
+		// MySQL 5.6 and 5.7 share these numeric constants. MySQL 5.6 cannot
+		// read mysql.server_cost, so the profile marks them as internal.
 
 		// 评估每行条件的成本
-		// MySQL 5.7: row_evaluate_cost = 0.2
+		// MySQL 5.7 constants, also used as the MySQL 5.6 internal profile: row_evaluate_cost = 0.2
 		cm.RowEvaluateCost = 0.2
 
 		// 比较键值的成本
@@ -883,6 +899,9 @@ func newCostModel(version *util.MySQLVersion) *costModel {
 		// 磁盘临时表每行的成本
 		// MySQL 5.7: disk_temptable_row_cost = 1.0
 		cm.DiskTempTableRowCost = 1.0
+		if version.BeforeMySQL57() {
+			cm.Profile = InternalCostProfileMySQL56
+		}
 	} else {
 		// MySQL 8.0+ 或 未知版本
 
@@ -997,8 +1016,8 @@ func NewCostContext(dbCtx *db.DBContext) *CostContext {
 	}
 }
 
-// isCoveringIndex 检查索引是否覆盖了查询的字段
-// table是物理表
+// isCoveringIndex requires every bound dependency, including residual filters
+// and join keys, to be available without fetching the clustered row.
 func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex, tableInfo *db.TableInfo) bool {
 	if table == nil || index == nil {
 		return false
@@ -1017,6 +1036,13 @@ func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex, tableI
 		}
 		meta := tableInfo.GetColumn(column)
 		return meta != nil && meta.PrimaryKey
+	}
+	if table.AllColumns != nil {
+		for _, column := range table.AllColumns.Items() {
+			if !coveredColumn(column) {
+				return false
+			}
+		}
 	}
 	// @TODO
 	// SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY city

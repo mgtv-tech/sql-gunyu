@@ -39,6 +39,7 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 		confidence = minFloat(confidence, innerConfidence)
 		warnings = append(warnings, innerWarnings...)
 	}
+	root, rootOperators = removeSatisfiedJoinSort(query, root, rootOperators, design, options)
 	root = reapplyPostFilterRootOperators(root, rootOperators, excludeSelectSubquerySort)
 	for _, subquery := range query.Subqueries {
 		if subquery == nil || subquery.Query == nil || subquery.Location == "WHERE" {
@@ -348,6 +349,21 @@ func reapplyPostFilterRootOperators(root *PlanNode, operators []*PlanNode, exclu
 			operatorCost = 0
 		}
 		cloned := *original
+		if unitCost, ok := original.Details["aggregation_unit_cost"].(float64); ok && original.Operator == PlanGroup {
+			// WHERE subqueries run below aggregation. Reprice the work objective
+			// for the filtered input rather than reusing its pre-filter CPU cost.
+			operatorCost = float64(root.OutputRows) * unitCost
+			cloned.Details = make(map[string]any, len(original.Details))
+			for key, value := range original.Details {
+				cloned.Details[key] = value
+			}
+			cloned.Details["input_rows"] = root.OutputRows
+			cloned.Details["operator_cost"] = operatorCost
+			if scalar, _ := original.Details["scalar_aggregate"].(bool); !scalar {
+				cloned.OutputRows = minInt64(original.OutputRows, root.OutputRows)
+			}
+			cloned.CostRows = cloned.OutputRows
+		}
 		cloned.Children = []*PlanNode{root}
 		cloned.TotalCost = root.TotalCost + operatorCost
 		cloned.RowsExamined = root.RowsExamined
@@ -838,6 +854,7 @@ func buildFirstMatchSubqueryPlan(outer, lookup *PlanNode, executions int64, subq
 		CostRows:     planCostRows(outer),
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(executions)*float64(rowsPerExecution)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, lookup.UsedIndexes),
+		Properties:   PhysicalProperties{Ordering: append([]OrderKey(nil), outer.Properties.Ordering...)},
 		Details:      map[string]any{"location": subquery.Location, "strategy": "FIRST_MATCH", "executions": executions},
 		Pipeline:     outer.Pipeline && lookup.Pipeline,
 	}

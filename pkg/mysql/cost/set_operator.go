@@ -30,7 +30,7 @@ func (b *InternalWhatIfBackend) optimizeSetOperation(ctx context.Context, query 
 	}
 	root := branchPlans[0].Root
 	for i, operator := range query.SetOp.Operators {
-		root = b.combineSetPlans(root, branchPlans[i+1].Root, operator)
+		root = b.combineSetPlansWithOptions(root, branchPlans[i+1].Root, operator, options)
 	}
 	root = b.applyJoinRootOperatorsWithOptions(query, root, design, options)
 	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: confidence, Warnings: uniqueCostStrings(warnings)}
@@ -39,6 +39,10 @@ func (b *InternalWhatIfBackend) optimizeSetOperation(ctx context.Context, query 
 }
 
 func (b *InternalWhatIfBackend) combineSetPlans(left, right *PlanNode, operator parser.SetOprType) *PlanNode {
+	return b.combineSetPlansWithOptions(left, right, operator, DefaultGlobalOptimizeOptions())
+}
+
+func (b *InternalWhatIfBackend) combineSetPlansWithOptions(left, right *PlanNode, operator parser.SetOprType, options OptimizeOptions) *PlanNode {
 	baseTotal := left.TotalCost + right.TotalCost
 	rowsExamined := clampRows(float64(left.RowsExamined) + float64(right.RowsExamined))
 	used := mergeIndexRefs(left.UsedIndexes, right.UsedIndexes)
@@ -46,6 +50,12 @@ func (b *InternalWhatIfBackend) combineSetPlans(left, right *PlanNode, operator 
 	case parser.UnionAll:
 		outputRows := clampRows(float64(left.OutputRows) + float64(right.OutputRows))
 		costRows := clampRows(float64(planCostRows(left)) + float64(planCostRows(right)))
+		if options.WholeQueryCost {
+			if left.OutputRows == 0 && right.OutputRows == 0 {
+				outputRows = 0
+			}
+			costRows = outputRows
+		}
 		startup := left.StartupCost
 		return &PlanNode{
 			Operator: PlanAppend, Children: []*PlanNode{left, right},
@@ -54,6 +64,22 @@ func (b *InternalWhatIfBackend) combineSetPlans(left, right *PlanNode, operator 
 			Details: map[string]any{"set_operation": "UNION_ALL"}, Pipeline: left.Pipeline && right.Pipeline,
 		}
 	case parser.Union:
+		if options.WholeQueryCost {
+			model := NewCostContext(b.DBCtx).Cost
+			inputRows := float64(left.OutputRows) + float64(right.OutputRows)
+			// No joint projection NDV is available. Retain the existing overlap
+			// fallback, label it, and charge all input rows for duplicate checks.
+			rows := maxInt64(left.OutputRows, right.OutputRows)
+			setCost := model.MemoryTempTableCreateCost + inputRows*model.KeyCompareCost + float64(rows)*model.MemoryTempTableRowCost
+			total := baseTotal + setCost
+			return &PlanNode{Operator: PlanUnionDistinct, Children: []*PlanNode{left, right},
+				StartupCost: total, TotalCost: total, OutputRows: rows, CostRows: rows,
+				Properties:   PhysicalProperties{Materialized: true},
+				RowsExamined: rowsExamined, UsedIndexes: used, Pipeline: false,
+				Details: map[string]any{"set_operation": "UNION_DISTINCT", "input_rows": inputRows,
+					"operator_cost": setCost, "cardinality_assumption": "max_branch_rows_overlap_fallback",
+					"storage_assumption": "in_memory_no_spill"}}
+		}
 		// The classic optimizer's statement cost sums each query block's
 		// best_read (sql/sql_select.cc:accumulate_statement_cost). The UNION
 		// result temporary table remains a blocking execution property, but its

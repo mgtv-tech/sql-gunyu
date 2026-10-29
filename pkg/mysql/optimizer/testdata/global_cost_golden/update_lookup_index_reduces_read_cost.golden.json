@@ -70,8 +70,8 @@
   },
   "after": {
     "plan_digest": "be1efcd205cd27b5",
-    "startup_cost": 37.868421,
-    "total_cost": 37.868421,
+    "startup_cost": 54.8125,
+    "total_cost": 54.8125,
     "output_rows": 100,
     "rows_examined": 100,
     "confidence": 0.6,
@@ -83,9 +83,9 @@
     ],
     "root": {
       "operator": "UPDATE",
-      "startup_cost": 37.868421,
+      "startup_cost": 54.8125,
       "run_cost": 0,
-      "total_cost": 37.868421,
+      "total_cost": 54.8125,
       "output_rows": 100,
       "cost_rows": 0,
       "rows_examined": 100,
@@ -99,7 +99,7 @@
         "affected_rows": 100,
         "database": "test",
         "maintained_indexes": 0,
-        "read_cost": 11.868421,
+        "read_cost": 28.8125,
         "table": "orders",
         "target_writes": [
           {
@@ -118,9 +118,9 @@
       "children": [
         {
           "operator": "INDEX_SCAN",
-          "startup_cost": 1.186842,
-          "run_cost": 10.681579,
-          "total_cost": 11.868421,
+          "startup_cost": 2.88125,
+          "run_cost": 25.93125,
+          "total_cost": 28.8125,
           "output_rows": 100,
           "cost_rows": 100,
           "rows_examined": 100,

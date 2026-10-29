@@ -14,6 +14,8 @@ import (
 // operators such as sort, group, join, and subquery execution are deliberately
 // outside this layer.
 type AccessPathOptions struct {
+	// WholeQueryCost uses observed filtering evidence for recommendation work.
+	WholeQueryCost bool
 	// RequireIndex models FORCE INDEX-style evaluation. A table scan remains the
 	// fallback when no legal index path can be constructed.
 	RequireIndex bool
@@ -66,10 +68,14 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	}
 
 	costCtx := NewCostContext(dbCtx)
+	costCtx.wholeQueryCost = options.WholeQueryCost
 	whereDNF, excludedSubqueryPredicates := accessPathDNFWithoutSubqueryComparisons(table.GetWhereDNF())
 	logicalRows := estimateVirtualTableOutputRows(table, info)
 	if excludedSubqueryPredicates {
 		logicalRows = clampRows(float64(info.GetTableRows()) * estimateDNFLogicalSelectivity(whereDNF, info))
+	}
+	if options.WholeQueryCost && whereDNF != nil && !whereDNF.Overflow && len(whereDNF.Conjuncts) > 0 {
+		logicalRows = workLogicalRows(whereDNF, info, logicalRows)
 	}
 	if logicalRows < 1 {
 		logicalRows = 1
@@ -81,6 +87,11 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 			return
 		}
 		path := accessPathFromQueryCost(qc, logicalRows, physicalRelationKey(table), table.GetRealNameL(), pathIndexes)
+		if options.WholeQueryCost {
+			path.Details["display_cost_rows"] = path.CostRows
+			path.Details["work_rows_source"] = "logical_filter_estimate"
+			path.CostRows = logicalRows
+		}
 		path.Warnings = append(path.Warnings, warnings...)
 		paths = appendDistinctAccessPath(paths, path)
 	}
@@ -112,9 +123,9 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 
 	// Full index scans are separate candidates when the query explicitly needs
 	// ORDER/GROUP properties, or when there is no filtering predicate. For a
-	// filtered query, manufacturing an index-full-scan candidate solely because
-	// it is covering can substantially understate MySQL's range/window prefix
-	// accounting; predicate paths above remain authoritative in that case.
+	// filtered query, the historical display-cost mode excludes covering-only
+	// alternatives to preserve range/window prefix calibration. Work mode keeps
+	// those legal alternatives and lets their complete costs compete.
 	scanSelectivity := accessPathScanSelectivity(table)
 	if excludedSubqueryPredicates {
 		scanSelectivity = estimateDNFLogicalSelectivity(whereDNF, nil)
@@ -122,12 +133,15 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	filteredRows := int64(math.Max(float64(info.GetTableRows())*scanSelectivity, 1))
 	enumerateFullIndexScans := table.HasOrderBy() || table.HasGroupBy() ||
 		table.GetWhereExpr() == nil || !dnfFiltersRows(whereDNF) || options.RequireIndex
-	if enumerateFullIndexScans {
+	if enumerateFullIndexScans || options.WholeQueryCost {
 		for _, index := range indexes {
 			if index == nil {
 				continue
 			}
 			covering := isCoveringIndex(table, index, info)
+			if !enumerateFullIndexScans && !covering {
+				continue
+			}
 			qc := estimateIndexScanCost80(costCtx, index, info, scanSelectivity, filteredRows, covering)
 			addCost(qc, []*db.VirtualIndex{index}, warnings...)
 		}
@@ -142,6 +156,9 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	}
 
 	sort.SliceStable(paths, func(i, j int) bool {
+		if options.WholeQueryCost && paths[i].TotalCost == paths[j].TotalCost {
+			return len(paths[i].UsedIndexes) < len(paths[j].UsedIndexes)
+		}
 		return paths[i].TotalCost < paths[j].TotalCost
 	})
 	return paths

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -371,7 +372,14 @@ func TableStatsVersion(tableInfos map[relation.Key]*db.TableInfo) string {
 
 func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design *PhysicalDesign,
 	options OptimizeOptions) string {
+	// Nested SELECTs may have no source text. The legacy query fingerprint
+	// cannot distinguish their complete semantics, so never cache a partial key.
+	if !hasQueryCacheIdentity(query) {
+		return ""
+	}
 	parts := []string{
+		"access-semantics-v4-join-input-rows",
+		RecommendationModelVersion,
 		logicalQueryFingerprint(query),
 		design.Fingerprint(),
 		tableStatsFingerprint(b.TableInfos),
@@ -380,6 +388,10 @@ func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:])
+}
+
+func hasQueryCacheIdentity(query *LogicalQuery) bool {
+	return query != nil && query.Statement != nil && strings.TrimSpace(query.Statement.Text()) != ""
 }
 
 func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, design *PhysicalDesign,
@@ -395,11 +407,11 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 		if table.Node.StmtNode != nil {
 			nodeText = table.Node.StmtNode.Text()
 		}
-		if table.Node.GetWhereExpr() != nil {
-			var where strings.Builder
-			table.Node.GetWhereExpr().Format(&where)
-			nodeText += "|" + where.String()
+		fingerprint, ok := accessNodeFingerprint(table.Node)
+		if !ok {
+			return ""
 		}
+		nodeText += "|" + fingerprint
 	}
 	constraintFingerprint := ""
 	if constraints != nil {
@@ -409,6 +421,75 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 		design.TableFingerprint(tableKey), stats, constraintFingerprint)
 	sum := sha256.Sum256([]byte(parts + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)))
 	return hex.EncodeToString(sum[:])
+}
+
+// accessNodeFingerprint includes pushed predicates absent from a leaf's
+// WhereExpr and occurrence-local dependencies absent from its SELECT list.
+// Sorting copies keeps cache identity deterministic without mutating the IR.
+func accessNodeFingerprint(node *explain.VirtualTable) (string, bool) {
+	where, ok := accessExpressionFingerprint(node.GetWhereExpr())
+	if !ok {
+		return "", false
+	}
+	parts := []any{node.QueryBlockID, where}
+	if node.AllColumns != nil {
+		columns := append([]string(nil), node.AllColumns.Items()...)
+		sort.Strings(columns)
+		parts = append(parts, columns)
+	}
+	for _, fields := range []*explain.VirtualFieldSet{node.SelectFields, node.JoinFields, node.OrderFields, node.GroupFields} {
+		var columns []string
+		if fields != nil {
+			columns = fields.GetColumnNames()
+		}
+		parts = append(parts, columns)
+	}
+	if dnf := node.GetWhereDNF(); dnf != nil {
+		parts = append(parts, fmt.Sprintf("overflow:%t", dnf.Overflow))
+		var arms []string
+		for _, conjunct := range dnf.Conjuncts {
+			if conjunct == nil {
+				arms = append(arms, "null")
+				continue
+			}
+			var conditions []string
+			for _, condition := range conjunct.OpConditions.Data() {
+				if condition == nil {
+					continue
+				}
+				value, ok := accessExpressionFingerprint(condition.Expr)
+				if !ok {
+					return "", false
+				}
+				if condition.Expr == nil {
+					encoded, err := json.Marshal(condition.Value)
+					if err != nil {
+						return "", false
+					}
+					value = string(encoded)
+				}
+				encoded, _ := json.Marshal([]string{condition.SchemaL, condition.TableL, condition.RealTableL, condition.ColumnL,
+					fmt.Sprint(condition.Code), fmt.Sprint(condition.Op), value})
+				conditions = append(conditions, string(encoded))
+			}
+			for _, condition := range conjunct.OtherConditions.Data() {
+				value, ok := accessExpressionFingerprint(condition)
+				if !ok {
+					return "", false
+				}
+				conditions = append(conditions, value)
+			}
+			sort.Strings(conditions)
+			encoded, _ := json.Marshal(conditions)
+			arms = append(arms, string(encoded))
+		}
+		sort.Strings(arms)
+		encoded, _ := json.Marshal(arms)
+		parts = append(parts, string(encoded))
+	}
+	encoded, _ := json.Marshal(parts)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), true
 }
 
 func (b *InternalWhatIfBackend) getJoinAccessPath(key string) (*joinMemoEntry, bool) {
@@ -429,7 +510,7 @@ func (b *InternalWhatIfBackend) getJoinAccessPath(key string) (*joinMemoEntry, b
 		return nil, false
 	}
 	return &joinMemoEntry{plan: clonePlanNode(entry.plan), confidence: entry.confidence,
-		warnings: append([]string(nil), entry.warnings...)}, true
+		warnings: append([]string(nil), entry.warnings...), scanAlternative: clonePlanNode(entry.scanAlternative)}, true
 }
 
 func (b *InternalWhatIfBackend) putJoinAccessPath(key string, entry *joinMemoEntry) {
@@ -438,11 +519,14 @@ func (b *InternalWhatIfBackend) putJoinAccessPath(key string, entry *joinMemoEnt
 	}
 	b.accessCache.mu.Lock()
 	b.accessCache.entries[key] = &joinMemoEntry{plan: clonePlanNode(entry.plan), confidence: entry.confidence,
-		warnings: append([]string(nil), entry.warnings...)}
+		warnings: append([]string(nil), entry.warnings...), scanAlternative: clonePlanNode(entry.scanAlternative)}
 	b.accessCache.mu.Unlock()
 }
 
 func (b *InternalWhatIfBackend) cachedJoinSubsetRows(query *LogicalQuery, baseRows []int64) (map[int]int64, float64, []string) {
+	if !hasQueryCacheIdentity(query) {
+		return b.estimateJoinSubsetRows(query, baseRows)
+	}
 	keyText := logicalQueryFingerprint(query) + "|" + tableStatsFingerprint(b.TableInfos) + fmt.Sprintf("|%v", baseRows)
 	sum := sha256.Sum256([]byte(keyText))
 	key := hex.EncodeToString(sum[:])
@@ -618,10 +702,10 @@ func optimizeOptionsFingerprint(options OptimizeOptions) string {
 	if options.PlanConstraints != nil {
 		constraintFingerprint = options.PlanConstraints.Fingerprint()
 	}
-	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%t:%t:%s", options.RecursiveCTEMaxIterations,
+	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%t:%t:%t:%s", options.RecursiveCTEMaxIterations,
 		options.RecursiveCTEMemoryBytes, options.RecursiveCTEDefaultRowWidth,
 		options.BKAJoinBufferBytes, options.MRRBufferBytes, options.BKAMinOuterRows,
-		options.DisableBKA, options.DisableMRR, constraintFingerprint)
+		options.DisableBKA, options.DisableMRR, options.WholeQueryCost, constraintFingerprint)
 }
 
 func cloneQueryPlanEstimate(plan *QueryPlanEstimate) *QueryPlanEstimate {

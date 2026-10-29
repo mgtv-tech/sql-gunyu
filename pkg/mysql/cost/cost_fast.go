@@ -26,6 +26,8 @@ const (
 	CandidateIndexColumnTypeRange
 	CandidateIndexColumnTypeSort
 	CandidateIndexColumnTypeGroup
+	// CandidateIndexColumnTypeSubqueryIn requires whole-query cardinality evidence.
+	CandidateIndexColumnTypeSubqueryIn
 )
 
 // FastEstimateSelectivityForCandidate 使用前缀基数快速估算选择性。
@@ -49,6 +51,10 @@ func FastEstimateSelectivityForCandidate(ctx *CostContext, index *CandidateIndex
 
 	for _, col := range index.Columns {
 		switch col.Type {
+		case CandidateIndexColumnTypeSubqueryIn:
+			// Unknown membership cardinality is not a short literal list. Do not
+			// claim selectivity or usable trailing keys in the local estimate.
+			goto done
 		case CandidateIndexColumnTypeEq, CandidateIndexColumnTypeJoin:
 			ndv := int64(0)
 			if tableInfo != nil {
@@ -165,7 +171,7 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 			switch col.Type {
 			case CandidateIndexColumnTypeEq, CandidateIndexColumnTypeJoin, CandidateIndexColumnTypeIn:
 				// Eq/Join/In 列产生常量前缀，不截断有序性
-			case CandidateIndexColumnTypeRange:
+			case CandidateIndexColumnTypeRange, CandidateIndexColumnTypeSubqueryIn:
 				rangeEncountered = true
 			case CandidateIndexColumnTypeSort:
 				if !rangeEncountered {

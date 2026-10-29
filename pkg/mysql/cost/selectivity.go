@@ -498,6 +498,13 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 	var prevFreq float64 = 0.0
 
 	for i := range histogram.Buckets {
+		// A gap has no mass, but later buckets still satisfy the predicate.
+		if comparator.LT(value, histogram.Buckets[i].LowerBound) {
+			if i == 0 {
+				return 1
+			}
+			return 1 - histogram.Buckets[i-1].Frequency
+		}
 		if comparator.ValueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
 			bucketIndex = i
 			if i > 0 {
@@ -518,6 +525,10 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 
 	// Estimate position within bucket using comparator
 	// For greater than, we want the portion from value to upper bound
+	// A point bucket contains only the boundary value, never a greater value.
+	if comparator.Equal(bucket.LowerBound, bucket.UpperBound) {
+		return 1.0 - bucket.Frequency
+	}
 	position := comparator.EstimatePosition(value, bucket.LowerBound, bucket.UpperBound)
 	intraBucketRatio := 1.0 - position
 
@@ -541,6 +552,13 @@ func estimateLessThan80(value any, histogram *db.Histogram) float64 {
 	var prevFreq float64 = 0.0
 
 	for i := range histogram.Buckets {
+		// Preserve the cumulative mass preceding a gap between buckets.
+		if comparator.LT(value, histogram.Buckets[i].LowerBound) {
+			if i == 0 {
+				return 0
+			}
+			return histogram.Buckets[i-1].Frequency
+		}
 		if comparator.ValueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
 			bucketIndex = i
 			if i > 0 {

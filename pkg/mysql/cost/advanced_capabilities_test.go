@@ -117,7 +117,7 @@ func TestSharedOptimizationCacheReusesPlanAcrossBackends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	query := &LogicalQuery{ConstantRows: 1, Root: &explain.VirtualTable{}}
+	query := &LogicalQuery{Statement: testParseSQLToNode(t, "SELECT 1"), ConstantRows: 1, Root: &explain.VirtualTable{}}
 	design := NewPhysicalDesign(nil)
 	first := NewInternalWhatIfBackendWithCache(nil, nil, cache)
 	if _, err := first.Optimize(context.Background(), query, design, DefaultGlobalOptimizeOptions()); err != nil {

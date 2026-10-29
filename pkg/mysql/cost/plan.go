@@ -151,6 +151,9 @@ func planCostRows(node *PlanNode) int64 {
 // QueryPlanEstimate is the complete internal estimate returned by a what-if
 // backend. Its costs are model units, not native optimizer costs or durations.
 type QueryPlanEstimate struct {
+	// UnsupportedScope distinguishes a known semantic/accounting boundary from
+	// missing statistics. It is not a numerical estimate.
+	UnsupportedScope bool `json:"-"`
 	// Valid reports whether Root and its estimates can be used for comparison.
 	Valid bool
 
@@ -198,6 +201,9 @@ func planDigestText(node *PlanNode) string {
 		return ""
 	}
 	parts := []string{string(node.Operator)}
+	if direction, ok := node.Details["scan_direction"].(string); ok {
+		parts = append(parts, "scan_direction="+direction)
+	}
 	if database, ok := node.Details["database"].(string); ok && database != "" {
 		parts = append(parts, "database="+database)
 	}

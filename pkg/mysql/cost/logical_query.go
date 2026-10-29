@@ -1467,7 +1467,7 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 		}
 	}
 	var correlations []LogicalJoinPredicate
-	hasOuterRef := expressionReferencesTables(expr, outerNames)
+	hasOuterRef := expressionReferencesOuterTables(expr, innerNames, outerNames)
 	hasResidualCorrelation := false
 	var visit func(parser.ExprNode) error
 	visit = func(node parser.ExprNode) error {
@@ -1484,7 +1484,7 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 			left, leftOK := e.L.(*parser.ColumnNameExpr)
 			right, rightOK := e.R.(*parser.ColumnNameExpr)
 			if !leftOK || !rightOK {
-				if expressionReferencesTables(e, outerNames) {
+				if expressionReferencesOuterTables(e, innerNames, outerNames) {
 					hasResidualCorrelation = true
 				}
 				return nil
@@ -1494,7 +1494,7 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 			crossesBoundary := (leftKind == "inner" && rightKind == "outer") ||
 				(leftKind == "outer" && rightKind == "inner")
 			if !crossesBoundary {
-				if expressionReferencesTables(e, outerNames) {
+				if expressionReferencesOuterTables(e, innerNames, outerNames) {
 					hasResidualCorrelation = true
 				}
 				return nil
@@ -1510,7 +1510,7 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 				correlations = append(correlations, LogicalJoinPredicate{Left: rightRef, Right: leftRef, Op: parser.OpEQ})
 			}
 		default:
-			if expressionReferencesTables(node, outerNames) {
+			if expressionReferencesOuterTables(node, innerNames, outerNames) {
 				hasResidualCorrelation = true
 			}
 		}
@@ -1523,6 +1523,10 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 }
 
 func expressionReferencesTables(expr parser.ExprNode, names map[string]bool) bool {
+	return expressionReferencesOuterTables(expr, nil, names)
+}
+
+func expressionReferencesOuterTables(expr parser.ExprNode, innerNames map[string]int, names map[string]bool) bool {
 	if expr == nil || len(names) == 0 {
 		return false
 	}
@@ -1534,12 +1538,8 @@ func expressionReferencesTables(expr parser.ExprNode, names map[string]bool) boo
 		}
 		switch e := node.(type) {
 		case *parser.ColumnNameExpr:
-			for _, name := range columnTableNames(e.Name) {
-				if names[name] {
-					result = true
-					return
-				}
-			}
+			kind, _ := classifyCorrelationColumn(e.Name, innerNames, names)
+			result = kind == "outer"
 		case *parser.BinaryOperationExpr:
 			visit(e.L)
 			visit(e.R)
@@ -1568,7 +1568,15 @@ func classifyCorrelationColumn(column *parser.ColumnName, innerNames map[string]
 		return "", ColumnRef{}
 	}
 	columnName := strings.ToLower(column.GetColumnNameL())
-	for _, tableName := range columnTableNames(column) {
+	names := columnTableNames(column)
+	// An explicit qualifier identifies an occurrence, not every occurrence of
+	// its resolved physical table. Inner aliases also shadow outer aliases.
+	if column.Table.L != "" {
+		names = []string{strings.ToLower(column.Table.L)}
+	} else if column.CachedTableRef != nil && column.CachedTableRef.AsName.L != "" {
+		names = []string{strings.ToLower(column.CachedTableRef.AsName.L)}
+	}
+	for _, tableName := range names {
 		if tableID, ok := innerNames[tableName]; ok {
 			return "inner", ColumnRef{TableID: tableID, Table: tableName, Column: columnName}
 		}

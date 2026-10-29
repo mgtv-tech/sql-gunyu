@@ -1929,8 +1929,8 @@ func fieldBelongsToVirtualTable(col *parser.ColumnName, vt *VirtualTable) bool {
 	return false
 }
 
-// propagateJoinFields 递归传播 JoinFields 到嵌套子表。
-// 单通路 DFS：每个 JOIN 节点只执行一次分发，避免双路径重复写入。
+// propagateJoinFields distributes each query block's join keys exactly once,
+// including joins inside expression subqueries and CTE definitions.
 func propagateJoinFields(vt *VirtualTable) {
 	if vt == nil {
 		return
@@ -1950,6 +1950,12 @@ func propagateJoinFields(vt *VirtualTable) {
 
 	for _, child := range vt.Children {
 		propagateJoinFields(child)
+	}
+	for _, subquery := range vt.SelectSubs {
+		propagateJoinFields(subquery)
+	}
+	for _, subquery := range vt.WhereSubs {
+		propagateJoinFields(subquery)
 	}
 }
 
@@ -1987,6 +1993,57 @@ func (b *VirtualTableBuilder) postProcess(vt *VirtualTable) {
 
 	// 收集所有列名到 AllColumns
 	b.collectAllColumns(vt)
+	b.distributeRequiredColumns(vt)
+}
+
+// distributeRequiredColumns preserves dependencies even when a predicate cannot
+// be pushed to a scan. Binding and query-block identity, not DNF consumption,
+// determine which physical occurrence must supply each column.
+func (b *VirtualTableBuilder) distributeRequiredColumns(root *VirtualTable) {
+	tablesByBlock := make(map[int][]*VirtualTable)
+	root.Walk(func(node *VirtualTable) bool {
+		if node.IsPhysical() {
+			tablesByBlock[node.QueryBlockID] = append(tablesByBlock[node.QueryBlockID], node)
+		}
+		return true
+	})
+	root.Walk(func(node *VirtualTable) bool {
+		tables := tablesByBlock[node.QueryBlockID]
+		add := func(column *parser.ColumnName) {
+			if column == nil {
+				return
+			}
+			if column.CachedTableRef != nil {
+				if source, ok := column.CachedTableRef.Source.(*parser.TableName); ok {
+					for _, table := range tables {
+						if table.TableName == source {
+							table.AllColumns.Add(column.GetColumnNameL())
+							return
+						}
+					}
+					return
+				}
+			}
+			if table := projectedColumnTable(column, tables); table != nil {
+				table.AllColumns.Add(column.GetColumnNameL())
+			}
+		}
+		for _, fields := range []*VirtualFieldSet{node.SelectFields, node.WhereFields, node.JoinFields, node.OrderFields, node.GroupFields} {
+			if fields == nil {
+				continue
+			}
+			for _, field := range fields.All() {
+				add(field.Column)
+				for _, column := range field.Columns {
+					add(column)
+				}
+			}
+		}
+		for _, column := range extractColumnsFromExprCustom(node.Having) {
+			add(column)
+		}
+		return true
+	})
 }
 
 // collectProjectedColumns preserves the physical dependencies of each

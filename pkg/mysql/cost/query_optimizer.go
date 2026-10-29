@@ -14,6 +14,9 @@ import (
 )
 
 type OptimizeOptions struct {
+	// WholeQueryCost includes producer and blocking-operator work omitted by
+	// MySQL's displayed query-block cost. It is not Last_query_cost calibration.
+	WholeQueryCost              bool
 	RecursiveCTEMaxIterations   int
 	RecursiveCTEMemoryBytes     int64
 	RecursiveCTEDefaultRowWidth int64
@@ -76,6 +79,11 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		return nil, fmt.Errorf("logical query is empty")
 	}
 
+	if options.WholeQueryCost {
+		if reason := unsupportedWholeQueryWork(query); reason != "" {
+			return &QueryPlanEstimate{Valid: false, UnsupportedScope: true, Unsupported: []string{reason}}, nil
+		}
+	}
 	options = b.applyOptimizerSwitches(options)
 	options = normalizeOptimizeOptions(options)
 	if err := validatePlanConstraints(query.Root, design, options.PlanConstraints); err != nil {
@@ -113,7 +121,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 	case len(query.Tables) == 1 && query.Tables[0].SourceQuery != nil && query.Tables[0].DerivedName != "":
 		estimate, err = b.optimizeSingleDerived(ctx, query, design, options)
 	case query.ConstantRows > 0:
-		estimate, err = b.optimizeConstantQuery(query, design)
+		estimate, err = b.optimizeConstantQuery(query, design, options)
 	default:
 		estimate, err = b.optimizeSingleTable(ctx, query, design, options)
 	}
@@ -127,6 +135,12 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		if err != nil {
 			return estimate, err
 		}
+	}
+	if options.WholeQueryCost && estimate != nil && estimate.Valid && (query.SetOp != nil || queryAggregateCount(query) > 0 || (len(query.Tables) == 1 && query.Tables[0].DerivedName != "")) {
+		estimate.Warnings = uniqueCostStrings(append(estimate.Warnings,
+			"whole-query work uses existing operator coefficients; added materialization, deduplication and aggregation work is not calibrated to wall time",
+			"selectivity uses available marginal statistics; uniformity, predicate independence, range and overlap fallbacks do not represent observed joint statistics"))
+		estimate.Confidence = math.Min(estimate.Confidence, 0.65)
 	}
 	// Store a defensive copy through the plan cache implementation; callers also
 	// receive clones on cache hits so later plan decoration cannot mutate entries.
@@ -182,7 +196,7 @@ func normalizeOptimizeOptions(options OptimizeOptions) OptimizeOptions {
 	return options
 }
 
-func (b *InternalWhatIfBackend) optimizeConstantQuery(query *LogicalQuery, design *PhysicalDesign) (*QueryPlanEstimate, error) {
+func (b *InternalWhatIfBackend) optimizeConstantQuery(query *LogicalQuery, design *PhysicalDesign, options OptimizeOptions) (*QueryPlanEstimate, error) {
 	rows := query.ConstantRows
 	if rows <= 0 {
 		rows = 1
@@ -193,7 +207,7 @@ func (b *InternalWhatIfBackend) optimizeConstantQuery(query *LogicalQuery, desig
 		Operator: PlanValues, RunCost: total, TotalCost: total,
 		OutputRows: rows, Details: map[string]any{"rows": rows}, Pipeline: true,
 	}
-	root = b.applyJoinRootOperators(query, root, design)
+	root = b.applyJoinRootOperatorsWithOptions(query, root, design, options)
 	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: 0.95}
 	finalizePlanEstimate(estimate)
 	return estimate, nil
@@ -216,12 +230,19 @@ func (b *InternalWhatIfBackend) optimizeSingleDerived(ctx context.Context, query
 		selectivity := estimateExprTreeSelectivity(query.Root.GetWhereExpr(), nil)
 		outputRows := clampRows(float64(root.OutputRows) * selectivity)
 		costRows := clampRows(float64(planCostRows(root)) * selectivity)
+		filterCost := 0.0
+		if options.WholeQueryCost {
+			filterCost = float64(root.OutputRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
+			if root.OutputRows == 0 {
+				outputRows, costRows = 0, 0
+			}
+		}
 		root = &PlanNode{
 			Operator:     PlanFilter,
 			Children:     []*PlanNode{root},
 			StartupCost:  root.StartupCost,
-			RunCost:      root.RunCost,
-			TotalCost:    root.TotalCost,
+			RunCost:      root.RunCost + filterCost,
+			TotalCost:    root.TotalCost + filterCost,
 			OutputRows:   outputRows,
 			CostRows:     costRows,
 			RowsExamined: root.RowsExamined,
@@ -262,7 +283,7 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil
 	}
 	paths := EnumerateAccessPaths(b.DBCtx, resolved.Indexes, query.Table,
-		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force})
+		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force, WholeQueryCost: options.WholeQueryCost})
 	if len(paths) == 0 {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not enumerate an access path"}}, nil
 	}
@@ -351,7 +372,10 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 	orderOrdered := accessPathSupportsOrderGroup(path, query.Table, query.Table.OrderFields, info,
 		design, options.PlanConstraints, IndexScopeOrderBy)
 	hasGroup := query.Table.HasGroupBy()
-	if hasGroup {
+	if options.WholeQueryCost {
+		groupedRows := estimateGroupedRows(query.Table, info, root.OutputRows)
+		root = b.applyWorkAggregation(query, root, hasGroup, minInt64(root.OutputRows, groupedRows))
+	} else if hasGroup {
 		groupedRows := estimateGroupedRows(query.Table, info, root.OutputRows)
 		if groupedRows < 1 {
 			groupedRows = 1
@@ -362,8 +386,14 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 	}
 	if query.Table.Distinct {
 		distinctRows := int64(math.Max(1, math.Min(float64(root.OutputRows), math.Sqrt(float64(root.OutputRows))*2)))
+		if options.WholeQueryCost {
+			distinctRows = minInt64(root.OutputRows, distinctRows)
+		}
 		distinctCost := float64(root.OutputRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
 		root = wrapPlanNode(root, PlanDistinct, distinctCost, distinctRows, true)
+		if options.WholeQueryCost {
+			root.CostRows = distinctRows
+		}
 	}
 	root = b.applyWindowOperatorsWithOptions(query, root, design, options)
 
@@ -516,7 +546,7 @@ func estimateVirtualTableOutputRows(table interface {
 	if table.GetWhereExpr() == nil && table.GetWhereDNF() != nil {
 		selectivity = estimateDNFLogicalSelectivity(table.GetWhereDNF(), info)
 	}
-	return int64(math.Max(float64(rows)*selectivity, 1))
+	return minInt64(rows, int64(math.Max(float64(rows)*clampSelectivity(selectivity), 1)))
 }
 
 func estimateDNFLogicalSelectivity(dnf *explain.DNFResult, info *db.TableInfo) float64 {
@@ -529,12 +559,18 @@ func estimateDNFLogicalSelectivity(dnf *explain.DNFResult, info *db.TableInfo) f
 			continue
 		}
 		andSelectivity := float64(1)
+		seen := make(map[parser.ExprNode]bool)
 		for _, condition := range conjunct.OpConditions.Data() {
 			if condition == nil {
 				continue
 			}
 			conditionSelectivity := float64(0.1)
 			if condition.Expr != nil {
+				// BETWEEN contributes two access bounds backed by one predicate.
+				if seen[condition.Expr] {
+					continue
+				}
+				seen[condition.Expr] = true
 				conditionSelectivity = estimateExprTreeSelectivity(condition.Expr, info)
 			} else {
 				switch condition.Code {
@@ -553,6 +589,10 @@ func estimateDNFLogicalSelectivity(dnf *explain.DNFResult, info *db.TableInfo) f
 			andSelectivity *= clampSelectivity(conditionSelectivity)
 		}
 		for _, condition := range conjunct.OtherConditions.Data() {
+			if seen[condition] {
+				continue
+			}
+			seen[condition] = true
 			andSelectivity *= clampSelectivity(estimateExprTreeSelectivity(condition, info))
 		}
 		combined = combined + andSelectivity - combined*andSelectivity

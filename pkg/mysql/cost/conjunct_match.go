@@ -72,10 +72,15 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		}
 
 		// 计算索引选择率（索引扫描的行数）
-		indexSelectivity := calculateIndexSelectivityForConjunct(conjunct, match, tableInfo)
+		var indexSelectivity float64
+		if ctx.wholeQueryCost {
+			indexSelectivity = workIndexSelectivity(conjunct, match, tableInfo)
+		} else {
+			indexSelectivity = calculateIndexSelectivityForConjunct(conjunct, match, tableInfo)
+		}
 
 		// 选择性太差的索引不使用（基于索引选择率判断）
-		if (index.Exist && indexSelectivity > 0.5) || (!index.Exist && indexSelectivity > 0.8) {
+		if !ctx.wholeQueryCost && ((index.Exist && indexSelectivity > 0.5) || (!index.Exist && indexSelectivity > 0.8)) {
 			continue
 		}
 
@@ -409,8 +414,9 @@ func indexColumnsOverlap(left, right *db.VirtualIndex) bool {
 	return false
 }
 
-// MaxInValuesForIndexDive MySQL 默认 eq_range_index_dive_limit = 200
-// 超过此数量的 IN 值将不再展开，而是视为范围条件
+// MaxInValuesForIndexDive is the MySQL 5.7+/8.0 default eq_range_index_dive_limit.
+// matchCompositeIndexForConjunct uses db.IndexDiveLimit, which is 10 for MySQL
+// 5.6 statistics and this value when no server limit was captured.
 const MaxInValuesForIndexDive = 200
 
 // matchCompositeIndexForConjunct 使用 Conjunct 匹配索引
@@ -461,7 +467,13 @@ func matchCompositeIndexForConjunct(conjunct *explain.Conjunct, index *db.Virtua
 				}
 				inVals, ok := cond.Value.([]any)
 				if ok && len(inVals) > 0 {
-					if len(inVals) > 0 && len(inVals) <= MaxInValuesForIndexDive {
+					limit := db.IndexDiveLimit(tableInfo)
+					if limit <= 0 {
+						limit = MaxInValuesForIndexDive
+					}
+					// MySQL dives only when the equality-range count is strictly
+					// below eq_range_index_dive_limit.
+					if len(inVals) < limit {
 						// IN 条件可以展开，作为等值前缀继续
 						match.MatchedPrefixLen = i + 1
 						match.InConditionColumns = append(match.InConditionColumns, colL)
@@ -871,9 +883,14 @@ func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL s
 			condLower, condUpper, condIncludeLower, condIncludeUpper := rangeBoundsForOpCondition(cond, colL)
 			if condLower != nil && (lower == nil || compareValues(condLower, lower) > 0) {
 				lower, includeLower = condLower, condIncludeLower
+			} else if condLower != nil && compareValues(condLower, lower) == 0 {
+				// Equal endpoints intersect: an exclusive bound always wins.
+				includeLower = includeLower && condIncludeLower
 			}
 			if condUpper != nil && (upper == nil || compareValues(condUpper, upper) < 0) {
 				upper, includeUpper = condUpper, condIncludeUpper
+			} else if condUpper != nil && compareValues(condUpper, upper) == 0 {
+				includeUpper = includeUpper && condIncludeUpper
 			}
 		}
 		if (index == nil || index.Exist) && (lower != nil || upper != nil) {
