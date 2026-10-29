@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"sync"
+	"text/template"
 
 	"github.com/BurntSushi/toml"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
@@ -87,6 +88,7 @@ func (c *Catalog) Localize(lang string, msg *goi18n.Message, args map[string]any
 	localized, err := localizer.Localize(&goi18n.LocalizeConfig{
 		DefaultMessage: msg,
 		TemplateData:   args,
+		Funcs:          template.FuncMap{"formatPercent": FormatPercent, "formatMultiple": FormatMultiple},
 	})
 	if err != nil {
 		var notFoundErr *goi18n.MessageNotFoundErr
