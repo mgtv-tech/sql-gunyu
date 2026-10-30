@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "tenant-small-v1",
+  "catalog_id": "tenant-v1",
+  "tables": {
+    "fixture.tenant": {
+      "row_estimate": 50,
+      "distribution": "unavailable",
+      "reason": "permission"
+    }
+  }
+}

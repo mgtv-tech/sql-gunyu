@@ -1,0 +1,616 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.recursive_no_limit.boundary",
+      "description": "Legacy P2-AST-cte-recursive_no_limit-boundary preserves cte.recursive_no_limit with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.recursive_no_limit",
+        "boundary"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte) SELECT * FROM cte",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-recursive-no-limit",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_RECURSIVE_NO_LIMIT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTERecursiveNoLimitMessage"
+                  },
+                  "title": {
+                    "eq": "Recursive CTE 'cte' has no LIMIT or termination depth control, risk of infinite recursion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-recursive_no_limit-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.recursive_no_limit.minimal",
+      "description": "Legacy P2-AST-cte-recursive_no_limit-minimal preserves cte.recursive_no_limit with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.recursive_no_limit",
+        "minimal"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte) SELECT * FROM cte",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-recursive-no-limit",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_RECURSIVE_NO_LIMIT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTERecursiveNoLimitMessage"
+                  },
+                  "title": {
+                    "eq": "Recursive CTE 'cte' has no LIMIT or termination depth control, risk of infinite recursion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-recursive_no_limit-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.recursive_no_limit.negative",
+      "description": "Legacy P2-AST-cte-recursive_no_limit-negative preserves absence of cte.recursive_no_limit.",
+      "tags": [
+        "legacy",
+        "cte.recursive_no_limit",
+        "negative"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte WHERE n < 10) SELECT * FROM cte LIMIT 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-cte-recursive-no-limit",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_RECURSIVE_NO_LIMIT"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-cte-recursive_no_limit-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.recursive_no_limit.nested",
+      "description": "Legacy P2-AST-cte-recursive_no_limit-nested preserves cte.recursive_no_limit with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.recursive_no_limit",
+        "nested"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte) SELECT * FROM (SELECT * FROM cte) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-recursive-no-limit",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_RECURSIVE_NO_LIMIT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTERecursiveNoLimitMessage"
+                  },
+                  "title": {
+                    "eq": "Recursive CTE 'cte' has no LIMIT or termination depth control, risk of infinite recursion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-recursive_no_limit-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.recursive_no_limit.nested2",
+      "description": "Legacy P2-AST-cte-recursive_no_limit-nested2 preserves cte.recursive_no_limit with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.recursive_no_limit",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte), cte2 AS (SELECT 1 AS x) SELECT * FROM cte, cte2",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-recursive-no-limit",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_RECURSIVE_NO_LIMIT"
+                },
+                "count": {
+                  "eq": 2
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTERecursiveNoLimitMessage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-recursive_no_limit-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.single_ref_materialize.boundary",
+      "description": "Legacy P2-AST-cte-single_ref_materialize-boundary preserves cte.single_ref_materialize with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.single_ref_materialize",
+        "boundary"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT id FROM users WHERE id > 0) SELECT * FROM cte",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-single-ref-materialize",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_SINGLE_REF_MATERIALIZE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTESingleRefMaterializeMessage"
+                  },
+                  "title": {
+                    "eq": "CTE 'cte' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-single_ref_materialize-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.single_ref_materialize.minimal",
+      "description": "Legacy P2-AST-cte-single_ref_materialize-minimal preserves cte.single_ref_materialize with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.single_ref_materialize",
+        "minimal"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1 AS x) SELECT * FROM cte",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-single-ref-materialize",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_SINGLE_REF_MATERIALIZE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTESingleRefMaterializeMessage"
+                  },
+                  "title": {
+                    "eq": "CTE 'cte' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-single_ref_materialize-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.single_ref_materialize.negative",
+      "description": "Legacy P2-AST-cte-single_ref_materialize-negative preserves absence of cte.single_ref_materialize.",
+      "tags": [
+        "legacy",
+        "cte.single_ref_materialize",
+        "negative"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1 AS x) SELECT * FROM cte c1 JOIN cte c2 ON c1.x = c2.x",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-cte-single-ref-materialize",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_SINGLE_REF_MATERIALIZE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-cte-single_ref_materialize-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.single_ref_materialize.nested",
+      "description": "Legacy P2-AST-cte-single_ref_materialize-nested preserves cte.single_ref_materialize with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.single_ref_materialize",
+        "nested"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1 AS x) SELECT * FROM (SELECT * FROM cte) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-single-ref-materialize",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_SINGLE_REF_MATERIALIZE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTESingleRefMaterializeMessage"
+                  },
+                  "title": {
+                    "eq": "CTE 'cte' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-single_ref_materialize-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.cte.single_ref_materialize.nested2",
+      "description": "Legacy P2-AST-cte-single_ref_materialize-nested2 preserves cte.single_ref_materialize with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "cte.single_ref_materialize",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte1 AS (SELECT 1 AS a), cte2 AS (SELECT * FROM cte1) SELECT * FROM cte2",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-cte-single-ref-materialize",
+                "kind": "issue",
+                "select": {
+                  "rule": "cte",
+                  "code": "CTE_SINGLE_REF_MATERIALIZE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptCTESingleRefMaterializeMessage"
+                  },
+                  "title": {
+                    "eq": "CTE 'cte2' is referenced only once but materialized; consider rewriting as a derived table (subquery) to avoid materialization overhead"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-cte-single_ref_materialize-nested2"
+      }
+    }
+  ]
+}

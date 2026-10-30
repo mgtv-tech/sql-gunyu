@@ -2039,7 +2039,7 @@ func (b *VirtualTableBuilder) distributeRequiredColumns(root *VirtualTable) {
 				}
 			}
 		}
-		for _, column := range extractColumnsFromExprCustom(node.Having) {
+		for _, column := range havingDependencyColumns(node) {
 			add(column)
 		}
 		return true
@@ -2184,9 +2184,9 @@ func (b *VirtualTableBuilder) collectAllColumns(vt *VirtualTable) {
 	addFieldSetToAllColumns(vt.GroupFields, vt.AllColumns)
 	addFieldSetToAllColumns(vt.JoinFields, vt.AllColumns)
 
-	// HAVING 表达式
+	// HAVING aliases contribute their SELECT expression's physical inputs.
 	if vt.Having != nil {
-		addColumnsToSet(extractColumnsFromExprCustom(vt.Having), vt.AllColumns)
+		addColumnsToSet(havingDependencyColumns(vt), vt.AllColumns)
 	}
 
 	// UPDATE SET 子句中的列
@@ -2200,6 +2200,28 @@ func (b *VirtualTableBuilder) collectAllColumns(vt *VirtualTable) {
 			}
 		}
 	}
+}
+
+// havingDependencyColumns resolves aliases within their owning query block
+// without rewriting the predicate or crossing into nested subqueries.
+func havingDependencyColumns(vt *VirtualTable) []*parser.ColumnName {
+	if vt == nil || vt.Having == nil {
+		return nil
+	}
+	var columns []*parser.ColumnName
+	for _, column := range extractColumnsFromExprCustom(vt.Having) {
+		if column.Table.L == "" && column.Schema.L == "" && vt.SelectFields != nil {
+			if selected := vt.SelectFields.FindByAlias(column.Name.L); selected != nil {
+				if selected.Column != nil {
+					columns = append(columns, selected.Column)
+				}
+				columns = append(columns, selected.Columns...)
+				continue
+			}
+		}
+		columns = append(columns, column)
+	}
+	return columns
 }
 
 // addFieldSetToAllColumns 从字段集合提取列名添加到 AllColumns

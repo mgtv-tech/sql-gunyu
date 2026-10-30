@@ -327,6 +327,11 @@ func TestRecordedReplayFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runRecordedReplayFixtures(t, cases, paths)
+}
+
+func runRecordedReplayFixtures(t *testing.T, cases []benchCase, paths []string) {
+	t.Helper()
 	if len(paths) != len(cases) {
 		t.Fatalf("recorded replay fixture count=%d, want one for each of %d canonical cases", len(paths), len(cases))
 	}
@@ -337,11 +342,25 @@ func TestRecordedReplayFixtures(t *testing.T) {
 	seenCases := make(map[string]bool, len(paths))
 	for _, path := range paths {
 		path := path
+		fixture, err := loadReplayFixture(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Inventory is independent of product success and subtest selection.
+		wantCase, ok := wantCases[fixture.Case.ID]
+		if !ok {
+			t.Fatalf("fixture case %s is not in the canonical regression suite", fixture.Case.ID)
+		}
+		if fixture.Case.SQL != wantCase.SQL ||
+			!equalStrings(fixture.Case.Tables, wantCase.Tables) ||
+			!equalCandidateIndexes(fixture.Case.CandidateIndexes, wantCase.CandidateIndexes) {
+			t.Fatalf("fixture case %s does not match its canonical SQL and candidate indexes", fixture.Case.ID)
+		}
+		if seenCases[fixture.Case.ID] {
+			t.Fatalf("duplicate fixture for canonical case %s", fixture.Case.ID)
+		}
+		seenCases[fixture.Case.ID] = true
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			fixture, err := loadReplayFixture(path)
-			if err != nil {
-				t.Fatal(err)
-			}
 			report := replayOneFixture(context.Background(), fixture)
 			digestErrors, otherErrors := splitReplayDigestErrors(report.Errors)
 			if *updatePlanDigests {
@@ -358,24 +377,11 @@ func TestRecordedReplayFixtures(t *testing.T) {
 			} else if len(report.Errors) > 0 {
 				t.Fatalf("%s: %v", report.CaseID, report.Errors)
 			}
-			wantCase, ok := wantCases[fixture.Case.ID]
-			if !ok {
-				t.Fatalf("fixture case %s is not in the canonical regression suite", fixture.Case.ID)
-			}
-			if fixture.Case.ID != wantCase.ID || fixture.Case.SQL != wantCase.SQL ||
-				!equalStrings(fixture.Case.Tables, wantCase.Tables) ||
-				!equalCandidateIndexes(fixture.Case.CandidateIndexes, wantCase.CandidateIndexes) {
-				t.Fatalf("fixture case %s does not match its canonical SQL and candidate indexes", fixture.Case.ID)
-			}
-			if seenCases[fixture.Case.ID] {
-				t.Fatalf("duplicate fixture for canonical case %s", fixture.Case.ID)
-			}
-			seenCases[fixture.Case.ID] = true
 		})
 	}
-	for id := range wantCases {
-		if !seenCases[id] {
-			t.Errorf("canonical case %s has no recorded replay fixture", id)
+	for _, caseDef := range cases {
+		if !seenCases[caseDef.ID] {
+			t.Errorf("canonical case %s has no recorded replay fixture", caseDef.ID)
 		}
 	}
 }

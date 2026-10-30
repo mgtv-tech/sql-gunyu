@@ -1,0 +1,3350 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_const_or_ordinal.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_const_or_ordinal-boundary preserves groupby_orderby.groupby_const_or_ordinal with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_const_or_ordinal",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id, COUNT(*) FROM users GROUP BY 'const'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-const-or-ordinal",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_CONST_OR_ORDINAL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByConstOrOrdinalMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses constant or ordinal position"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_const_or_ordinal-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_const_or_ordinal.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_const_or_ordinal-minimal preserves groupby_orderby.groupby_const_or_ordinal with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_const_or_ordinal",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id, COUNT(*) FROM users GROUP BY 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-const-or-ordinal",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_CONST_OR_ORDINAL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByConstOrOrdinalMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses constant or ordinal position"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_const_or_ordinal-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_const_or_ordinal.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_const_or_ordinal-negative preserves absence of groupby_orderby.groupby_const_or_ordinal.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_const_or_ordinal",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id, COUNT(*) FROM users GROUP BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-const-or-ordinal",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_CONST_OR_ORDINAL"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_const_or_ordinal-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_const_or_ordinal.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_const_or_ordinal-nested preserves groupby_orderby.groupby_const_or_ordinal with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_const_or_ordinal",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id, COUNT(*) FROM (SELECT id FROM users) t GROUP BY 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-const-or-ordinal",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_CONST_OR_ORDINAL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByConstOrOrdinalMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses constant or ordinal position"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_const_or_ordinal-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_const_or_ordinal.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_const_or_ordinal-nested2 preserves groupby_orderby.groupby_const_or_ordinal with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_const_or_ordinal",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id, COUNT(*) FROM users GROUP BY 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-const-or-ordinal",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_CONST_OR_ORDINAL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByConstOrOrdinalMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses constant or ordinal position"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_const_or_ordinal-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_diff_table.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_diff_table-boundary preserves groupby_orderby.groupby_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_diff_table",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.user_id, COUNT(*) FROM users u JOIN orders o ON u.id = o.user_id GROUP BY u.id, o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY columns reference multiple tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_diff_table-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_diff_table.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_diff_table-minimal preserves groupby_orderby.groupby_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_diff_table",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.status, COUNT(*) FROM users u JOIN orders o ON u.id = o.user_id GROUP BY u.id, o.status",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY columns reference multiple tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_diff_table-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_diff_table.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_diff_table-negative preserves absence of groupby_orderby.groupby_diff_table.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_diff_table",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT u.id, u.name, COUNT(*) FROM users u JOIN orders o ON u.id = o.user_id GROUP BY u.id, u.name",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_diff_table-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_diff_table.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_diff_table-nested preserves groupby_orderby.groupby_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_diff_table",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.status FROM (SELECT id FROM users) u JOIN orders o ON u.id = o.user_id GROUP BY u.id, o.status",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY columns reference multiple tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_diff_table-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_diff_table.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_diff_table-nested2 preserves groupby_orderby.groupby_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_diff_table",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT u.id, o.status FROM users u JOIN orders o ON u.id = o.user_id GROUP BY u.id, o.status",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY columns reference multiple tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_diff_table-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_no_order_by.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_no_order_by-boundary preserves groupby_orderby.groupby_no_order_by with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_no_order_by",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT city, status, COUNT(*) FROM users GROUP BY city, status",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-no-order-by",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NO_ORDER_BY"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByNoOrderByMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY query has no ORDER BY clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_no_order_by-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_no_order_by.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_no_order_by-minimal preserves groupby_orderby.groupby_no_order_by with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_no_order_by",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT city, COUNT(*) FROM users GROUP BY city",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-no-order-by",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NO_ORDER_BY"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByNoOrderByMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY query has no ORDER BY clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_no_order_by-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_no_order_by.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_no_order_by-negative preserves absence of groupby_orderby.groupby_no_order_by.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_no_order_by",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT city, COUNT(*) FROM users GROUP BY city ORDER BY city",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-no-order-by",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NO_ORDER_BY"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_no_order_by-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_no_order_by.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_no_order_by-nested preserves groupby_orderby.groupby_no_order_by with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_no_order_by",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.city, COUNT(*) FROM (SELECT city FROM users) t GROUP BY t.city",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-no-order-by",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NO_ORDER_BY"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByNoOrderByMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY query has no ORDER BY clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_no_order_by-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_no_order_by.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_no_order_by-nested2 preserves groupby_orderby.groupby_no_order_by with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_no_order_by",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT city, COUNT(*) FROM users GROUP BY city",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-no-order-by",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NO_ORDER_BY"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByNoOrderByMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY query has no ORDER BY clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_no_order_by-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_nondeterministic.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_nondeterministic-boundary keeps GROUPBY_NONDETERMINISTIC absent. The old subrule mapper did not translate this issue type.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_nondeterministic",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users GROUP BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-nondeterministic",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NONDETERMINISTIC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The assertion checks the reviewed issue code directly instead of the incomplete legacy name mapping.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_nondeterministic-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_nondeterministic.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_nondeterministic-minimal keeps GROUPBY_NONDETERMINISTIC absent. The old subrule mapper did not translate this issue type.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_nondeterministic",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id, name, COUNT(*) FROM users GROUP BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-nondeterministic",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NONDETERMINISTIC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The assertion checks the reviewed issue code directly instead of the incomplete legacy name mapping.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_nondeterministic-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_nondeterministic.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_nondeterministic-negative keeps GROUPBY_NONDETERMINISTIC absent. The old subrule mapper did not translate this issue type.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_nondeterministic",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id, COUNT(*) FROM users GROUP BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-nondeterministic",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NONDETERMINISTIC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The assertion checks the reviewed issue code directly instead of the incomplete legacy name mapping.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_nondeterministic-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_nondeterministic.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_nondeterministic-nested keeps GROUPBY_NONDETERMINISTIC absent. The old subrule mapper did not translate this issue type.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_nondeterministic",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id, name, COUNT(*) FROM users GROUP BY id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-nondeterministic",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NONDETERMINISTIC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The assertion checks the reviewed issue code directly instead of the incomplete legacy name mapping.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_nondeterministic-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_nondeterministic.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_nondeterministic-nested2 keeps GROUPBY_NONDETERMINISTIC absent. The old subrule mapper did not translate this issue type.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_nondeterministic",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id, name, COUNT(*) FROM users GROUP BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-nondeterministic",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_NONDETERMINISTIC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The assertion checks the reviewed issue code directly instead of the incomplete legacy name mapping.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_nondeterministic-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_op_on_item.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_op_on_item-boundary preserves groupby_orderby.groupby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_op_on_item",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id + 1, COUNT(*) FROM users GROUP BY id + 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_op_on_item-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_op_on_item.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_op_on_item-minimal preserves groupby_orderby.groupby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_op_on_item",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT DATE(create_time), COUNT(*) FROM users GROUP BY DATE(create_time)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_op_on_item-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_op_on_item.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_op_on_item-negative preserves absence of groupby_orderby.groupby_op_on_item.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_op_on_item",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT create_time, COUNT(*) FROM users GROUP BY create_time",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_op_on_item-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_op_on_item.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_op_on_item-nested preserves groupby_orderby.groupby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_op_on_item",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT DATE(t.create_time), COUNT(*) FROM (SELECT create_time FROM users) t GROUP BY DATE(t.create_time)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_op_on_item-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_op_on_item.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_op_on_item-nested2 preserves groupby_orderby.groupby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_op_on_item",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT YEAR(create_time), COUNT(*) FROM users GROUP BY YEAR(create_time)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_op_on_item-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_too_many_item.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_too_many_item-boundary preserves groupby_orderby.groupby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_too_many_item",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT c1, c2, c3, c4, c5, COUNT(*) FROM users GROUP BY c1, c2, c3, c4, c5",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY has 5 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_too_many_item-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_too_many_item.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_too_many_item-minimal preserves groupby_orderby.groupby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_too_many_item",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT c1, c2, c3, COUNT(*) FROM users GROUP BY c1, c2, c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_too_many_item-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_too_many_item.negative",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_too_many_item-negative preserves absence of groupby_orderby.groupby_too_many_item.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_too_many_item",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT c1, COUNT(*) FROM users GROUP BY c1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-groupby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_too_many_item-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_too_many_item.nested",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_too_many_item-nested preserves groupby_orderby.groupby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_too_many_item",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.c1, t.c2, t.c3, COUNT(*) FROM (SELECT c1, c2, c3 FROM users) t GROUP BY t.c1, t.c2, t.c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_too_many_item-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.groupby_too_many_item.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-groupby_too_many_item-nested2 preserves groupby_orderby.groupby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.groupby_too_many_item",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT c1, c2, c3, COUNT(*) FROM users GROUP BY c1, c2, c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-groupby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "GROUPBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptGroupByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "GROUP BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-groupby_too_many_item-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_const_item.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_const_item-boundary preserves groupby_orderby.orderby_const_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_const_item",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY 'const'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-const-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_CONST_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByConstItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses constant value"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_const_item-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_const_item.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_const_item-minimal preserves groupby_orderby.orderby_const_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_const_item",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY 'const'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-const-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_CONST_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByConstItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses constant value"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_const_item-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_const_item.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_const_item-negative preserves absence of groupby_orderby.orderby_const_item.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_const_item",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-const-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_CONST_ITEM"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_const_item-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_const_item.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_const_item-nested preserves groupby_orderby.orderby_const_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_const_item",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id FROM (SELECT id FROM users) t ORDER BY 'const'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-const-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_CONST_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByConstItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses constant value"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_const_item-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_const_item.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_const_item-nested2 preserves groupby_orderby.orderby_const_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_const_item",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY 'const'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-const-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_CONST_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByConstItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses constant value"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_const_item-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_mixed_asc_desc-boundary preserves groupby_orderby.orderby_mixed_asc_desc with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_mixed_asc_desc",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1 DESC, c2 ASC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-mixed-asc-desc",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_MIXED_ASC_DESC"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByMixedAscDescMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY mixes ASC and DESC directions"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_mixed_asc_desc-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_mixed_asc_desc-minimal preserves groupby_orderby.orderby_mixed_asc_desc with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_mixed_asc_desc",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1 ASC, c2 DESC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-mixed-asc-desc",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_MIXED_ASC_DESC"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByMixedAscDescMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY mixes ASC and DESC directions"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_mixed_asc_desc-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_mixed_asc_desc-negative preserves absence of groupby_orderby.orderby_mixed_asc_desc.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_mixed_asc_desc",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1 ASC, c2 ASC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-mixed-asc-desc",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_MIXED_ASC_DESC"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_mixed_asc_desc-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_mixed_asc_desc-nested preserves groupby_orderby.orderby_mixed_asc_desc with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_mixed_asc_desc",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id FROM (SELECT id, c1, c2 FROM users) t ORDER BY t.c1 ASC, t.c2 DESC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-mixed-asc-desc",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_MIXED_ASC_DESC"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByMixedAscDescMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY mixes ASC and DESC directions"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_mixed_asc_desc-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_mixed_asc_desc-nested2 preserves groupby_orderby.orderby_mixed_asc_desc with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_mixed_asc_desc",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY c1 ASC, c2 DESC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-mixed-asc-desc",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_MIXED_ASC_DESC"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByMixedAscDescMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY mixes ASC and DESC directions"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_mixed_asc_desc-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_not_column.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_not_column-boundary preserves groupby_orderby.orderby_not_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_not_column",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY (SELECT max(id) FROM orders)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-not-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_NOT_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByNotColumnMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item is not a column reference"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_not_column-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_not_column.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_not_column-minimal preserves groupby_orderby.orderby_not_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_not_column",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY (SELECT 1)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-not-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_NOT_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByNotColumnMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item is not a column reference"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_not_column-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_not_column.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_not_column-negative preserves absence of groupby_orderby.orderby_not_column.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_not_column",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-not-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_NOT_COLUMN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_not_column-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_not_column.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_not_column-nested preserves groupby_orderby.orderby_not_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_not_column",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id FROM (SELECT id FROM users) t ORDER BY (SELECT 1)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-not-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_NOT_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByNotColumnMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item is not a column reference"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_not_column-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_not_column.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_not_column-nested2 preserves groupby_orderby.orderby_not_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_not_column",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY (SELECT 1)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-not-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_NOT_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByNotColumnMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item is not a column reference"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_not_column-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_op_on_item.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_op_on_item-boundary preserves groupby_orderby.orderby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_op_on_item",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY id + 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_op_on_item-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_op_on_item.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_op_on_item-minimal preserves groupby_orderby.orderby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_op_on_item",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY RAND()",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_op_on_item-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_op_on_item.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_op_on_item-negative preserves absence of groupby_orderby.orderby_op_on_item.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_op_on_item",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_op_on_item-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_op_on_item.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_op_on_item-nested preserves groupby_orderby.orderby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_op_on_item",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id FROM (SELECT id FROM users) t ORDER BY RAND()",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_op_on_item-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_op_on_item.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_op_on_item-nested2 preserves groupby_orderby.orderby_op_on_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_op_on_item",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY LENGTH(name)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-op-on-item",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_OP_ON_ITEM"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByOpOnItemMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY item uses function or arithmetic operation, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_op_on_item-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_too_many_item.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_too_many_item-boundary preserves groupby_orderby.orderby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_too_many_item",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1, c2, c3, c4, c5",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY has 5 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_too_many_item-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_too_many_item.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_too_many_item-minimal preserves groupby_orderby.orderby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_too_many_item",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1, c2, c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_too_many_item-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_too_many_item.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_too_many_item-negative preserves absence of groupby_orderby.orderby_too_many_item.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_too_many_item",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY c1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_too_many_item-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_too_many_item.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_too_many_item-nested preserves groupby_orderby.orderby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_too_many_item",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT t.id FROM (SELECT id, c1, c2, c3 FROM users) t ORDER BY t.c1, t.c2, t.c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_too_many_item-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.groupby_orderby.orderby_too_many_item.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_too_many_item-nested2 preserves groupby_orderby.orderby_too_many_item with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_too_many_item",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY c1, c2, c3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-orderby-too-many-items",
+                "kind": "issue",
+                "select": {
+                  "rule": "groupby_orderby",
+                  "code": "ORDERBY_TOO_MANY_ITEMS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptOrderByTooManyItemsMessage"
+                  },
+                  "title": {
+                    "eq": "ORDER BY has 3 columns, too many items may impact performance"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_too_many_item-nested2"
+      }
+    }
+  ]
+}

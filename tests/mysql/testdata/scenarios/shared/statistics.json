@@ -1,0 +1,711 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "statistics.sampled.mysql8_0_45",
+      "description": "Sampled statistics support a rare-city index recommendation through real collection and public Analyze.",
+      "tags": [
+        "statistics",
+        "candidate",
+        "version"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/sampled-commerce-v1.json",
+        "statistics_ref": "statistics/commerce-sampled-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 100000,
+              "rows_produced_per_join": 1000,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 125
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 128
+                }
+              },
+              {
+                "id": "candidate-index",
+                "kind": "candidate",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "sampled-statistics",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 100000
+                  }
+                }
+              },
+              {
+                "id": "positive-recommendation",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  },
+                  "availability": {
+                    "eq": [
+                      "AVAILABLE"
+                    ]
+                  },
+                  "action_kinds": {
+                    "eq": [
+                      "INDEX"
+                    ]
+                  },
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "model_cost_decreased": {
+                    "eq": true
+                  },
+                  "same_output_rows": {
+                    "eq": true
+                  },
+                  "same_cost_space": {
+                    "eq": true
+                  },
+                  "candidate_index_used": {
+                    "eq": true
+                  }
+                }
+              },
+              {
+                "id": "version-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/tables/0/statistics/columns/0/name": {
+                    "eq": "city"
+                  },
+                  "/tables/0/statistics/columns/0/estimated_distinct_values/value": {
+                    "eq": 2
+                  },
+                  "/tables/0/statistics/columns/0/histogram_status": {
+                    "eq": "AVAILABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "statistics.sampled.mysql8_4_0",
+      "description": "Sampled statistics support a rare-city index recommendation through real collection and public Analyze.",
+      "tags": [
+        "statistics",
+        "candidate",
+        "version"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.4.0",
+        "catalog_ref": "catalogs/sampled-commerce-v1.json",
+        "statistics_ref": "statistics/commerce-sampled-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 100000,
+              "rows_produced_per_join": 1000,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 125
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 128
+                }
+              },
+              {
+                "id": "candidate-index",
+                "kind": "candidate",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "sampled-statistics",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 100000
+                  }
+                }
+              },
+              {
+                "id": "positive-recommendation",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  },
+                  "availability": {
+                    "eq": [
+                      "AVAILABLE"
+                    ]
+                  },
+                  "action_kinds": {
+                    "eq": [
+                      "INDEX"
+                    ]
+                  },
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "model_cost_decreased": {
+                    "eq": true
+                  },
+                  "same_output_rows": {
+                    "eq": true
+                  },
+                  "same_cost_space": {
+                    "eq": true
+                  },
+                  "candidate_index_used": {
+                    "eq": true
+                  }
+                }
+              },
+              {
+                "id": "version-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/engine_version": {
+                    "eq": "8.4.0"
+                  },
+                  "/tables/0/statistics/columns/0/name": {
+                    "eq": "city"
+                  },
+                  "/tables/0/statistics/columns/0/estimated_distinct_values/value": {
+                    "eq": 2
+                  },
+                  "/tables/0/statistics/columns/0/histogram_status": {
+                    "eq": "AVAILABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "statistics.sampled.existing_index",
+      "description": "An existing city index avoids a full scan and a duplicate index recommendation.",
+      "tags": [
+        "statistics",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/sampled-commerce-v1.json",
+        "statistics_ref": "statistics/commerce-sampled-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ref",
+              "rows_examined_per_scan": 100,
+              "rows_produced_per_join": 100,
+              "filtered": "100.00",
+              "key": "idx_city",
+              "possible_keys": [
+                "idx_city"
+              ],
+              "used_key_parts": [
+                "city"
+              ]
+            }
+          }
+        },
+        "variant_ref": "variants/sampled-users-with-city-index-v1.json"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 115
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 118
+                }
+              },
+              {
+                "id": "sampled-statistics",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 100000
+                  }
+                }
+              },
+              {
+                "id": "no-duplicate-recommendation",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "version-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/tables/0/statistics/columns/0/name": {
+                    "eq": "city"
+                  },
+                  "/tables/0/statistics/columns/0/estimated_distinct_values/value": {
+                    "eq": 2
+                  },
+                  "/tables/0/statistics/columns/0/histogram_status": {
+                    "eq": "AVAILABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "statistics.sampled.small_population",
+      "description": "A two-row population retains sampled NULL/NDV evidence without an index recommendation.",
+      "tags": [
+        "statistics",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/sampled-commerce-v1.json",
+        "statistics_ref": "statistics/commerce-sampled-small-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 2,
+              "rows_produced_per_join": 1,
+              "filtered": "50.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 115
+                }
+              },
+              {
+                "id": "wildcard-issue",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 118
+                }
+              },
+              {
+                "id": "sampled-statistics",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 2
+                  }
+                }
+              },
+              {
+                "id": "no-small-table-recommendation",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "version-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/tables/0/statistics/columns/0/name": {
+                    "eq": "city"
+                  },
+                  "/tables/0/statistics/columns/0/estimated_distinct_values/value": {
+                    "eq": 1
+                  },
+                  "/tables/0/statistics/columns/0/histogram_status": {
+                    "eq": "AVAILABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Synthetic two-row population with adjacent integer keys and one NULL city; every bounded read returns the entire population. This is a small-table boundary, not production evidence."
+      }
+    }
+  ]
+}

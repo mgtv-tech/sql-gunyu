@@ -340,8 +340,10 @@ func reportIssueID(issue *Issue) string {
 		issue.Table, strings.ToLower(strings.TrimSpace(issue.TableAlias)),
 		strconv.Itoa(issue.QueryBlockID), strconv.Itoa(issue.ExplainLine), strings.TrimSpace(issue.PlanPath),
 		strings.Join(columns, ","), issue.Clause, start, end}
-	// Candidate key order is semantic even when diagnostic column sets match.
-	if issue.MessageRef != nil && issue.MessageRef.ID == OptBetterIndexFoundMessage.ID {
+	// Missing-index and better-index findings can represent different physical
+	// candidates with the same diagnostic column set. Preserve ordered designs
+	// just as internal candidate deduplication does.
+	if issue.MessageRef != nil && (issue.MessageRef.ID == OptBetterIndexFoundMessage.ID || issue.MessageRef.ID == OptMissingIndexMessage.ID) {
 		definitions := []string{}
 		for _, s := range issue.Suggestions {
 			if s != nil && s.Index != nil {

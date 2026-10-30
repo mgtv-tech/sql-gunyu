@@ -1,0 +1,627 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "analyze.session.canceled",
+      "description": "Preserve the database-switch sentinel and typed underlying cause.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "use_canceled"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "default",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database_switch.canceled"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 2
+                }
+              },
+              {
+                "id": "no-issues",
+                "kind": "collection",
+                "exact": []
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "analyze.session.deadline",
+      "description": "Preserve the database-switch sentinel and typed underlying cause.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "use_deadline"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "default",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database_switch.deadline"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 2
+                }
+              },
+              {
+                "id": "no-issues",
+                "kind": "collection",
+                "exact": []
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "analyze.session.permission",
+      "description": "Preserve the database-switch sentinel and typed underlying cause.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "use_permission"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "default",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database_switch.permission"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 2
+                }
+              },
+              {
+                "id": "no-issues",
+                "kind": "collection",
+                "exact": []
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.fault.explain_canceled",
+      "description": "Propagate the named EXPLAIN failure without returning a successful report.",
+      "tags": [
+        "step4",
+        "fault"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "explain_canceled"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.canceled"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.canceled"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Propagate the named EXPLAIN failure without returning a successful report. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.fault.explain_deadline",
+      "description": "Propagate the named EXPLAIN failure without returning a successful report.",
+      "tags": [
+        "step4",
+        "fault"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "explain_deadline"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.deadline"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.deadline"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Propagate the named EXPLAIN failure without returning a successful report. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.fault.explain_malformed",
+      "description": "Propagate the named EXPLAIN failure without returning a successful report.",
+      "tags": [
+        "step4",
+        "fault"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "explain_malformed"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.malformed"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.malformed"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Propagate the named EXPLAIN failure without returning a successful report. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.fault.explain_permission",
+      "description": "Propagate the named EXPLAIN failure without returning a successful report.",
+      "tags": [
+        "step4",
+        "fault"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "explain_permission"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.permission"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "failure",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "explain.permission"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Propagate the named EXPLAIN failure without returning a successful report. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.fault.metadata_permission",
+      "description": "Denied relation metadata must remain unavailable rather than inventing an empty table or index advice.",
+      "tags": [
+        "step4",
+        "fault"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "fault": "metadata_permission"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "degraded",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 9
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "degraded",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 12
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/summary/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/structure/status": {
+                    "eq": "NOT_COLLECTED"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Denied relation metadata must remain unavailable rather than inventing an empty table or index advice. Synthetic protocol evidence is not native adoption or runtime evidence. Public absent metadata uses the existing NOT_COLLECTED structure contract; METADATA_UNAVAILABLE remains an assessment limitation."
+      }
+    }
+  ]
+}

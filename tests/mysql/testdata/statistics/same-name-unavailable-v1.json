@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "same-name-unavailable-v1",
+  "catalog_id": "same-name-v1",
+  "tables": {
+    "fixture.users": {
+      "row_estimate": 1000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    },
+    "archive.users": {
+      "row_estimate": 2000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    }
+  }
+}

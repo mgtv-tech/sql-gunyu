@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "matrix.safety.ddl",
+      "description": "Analyze a CREATE TABLE statement without executing caller DDL or attempting EXPLAIN.",
+      "tags": [
+        "step4",
+        "safety"
+      ],
+      "input": {
+        "sql": "CREATE TABLE new_items (id BIGINT NOT NULL PRIMARY KEY)",
+        "database": "fixture",
+        "version": "8.0.45",
+        "execution": "session_only"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "read_only",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 4
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/assessment/evaluations/0/status": {
+                    "eq": "NOT_EVALUABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Analyze a CREATE TABLE statement without executing caller DDL or attempting EXPLAIN. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.safety.delete",
+      "description": "Analyze caller DML using read-only EXPLAIN without executing it.",
+      "tags": [
+        "step4",
+        "safety"
+      ],
+      "input": {
+        "sql": "DELETE FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00",
+              "delete": true
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "read_only",
+            "assertions": [
+              {
+                "id": "success",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "read_only",
+            "assertions": [
+              {
+                "id": "success",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "no-index-advice",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit SQL matching allows EXPLAIN and metadata reads only; all caller DML execution is forbidden."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.safety.update",
+      "description": "Analyze caller DML using read-only EXPLAIN without executing it.",
+      "tags": [
+        "step4",
+        "safety"
+      ],
+      "input": {
+        "sql": "UPDATE users SET city = 'South' WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00",
+              "update": true
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "read_only",
+            "assertions": [
+              {
+                "id": "success",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "read_only",
+            "assertions": [
+              {
+                "id": "success",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "no-index-advice",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit SQL matching allows EXPLAIN and metadata reads only; all caller DML execution is forbidden."
+      }
+    }
+  ]
+}

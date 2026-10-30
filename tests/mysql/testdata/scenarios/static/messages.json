@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.select_star.absent",
+      "description": "Explicit projection with a predicate produces no selected wildcard diagnostic.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1"
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "default",
+            "rules": [
+              "sql_style.select_star"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "empty-issues",
+                "kind": "collection",
+                "exact": []
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.select_star.message",
+      "description": "Verify wildcard diagnostics without inferring native index adoption.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1"
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "default",
+            "language": "",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "source": {
+                    "eq": "AST"
+                  },
+                  "description": {
+                    "eq": "Specify only needed columns to reduce network transfer and IO overhead, and enable covering index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          },
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "source": {
+                    "eq": "AST"
+                  },
+                  "description": {
+                    "eq": "Specify only needed columns to reduce network transfer and IO overhead, and enable covering index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          },
+          {
+            "id": "chinese",
+            "language": "zh",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "避免使用 SELECT *，可能会读取不必要的列"
+                  },
+                  "source": {
+                    "eq": "AST"
+                  },
+                  "description": {
+                    "eq": "仅选择需要的列可减少网络传输和 IO 开销，并更容易命中覆盖索引"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          },
+          {
+            "id": "fallback",
+            "language": "zz",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "source": {
+                    "eq": "AST"
+                  },
+                  "description": {
+                    "eq": "Specify only needed columns to reduce network transfer and IO overhead, and enable covering index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    }
+  ]
+}

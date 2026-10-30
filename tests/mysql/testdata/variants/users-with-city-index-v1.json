@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "catalog_id": "commerce-v1",
+  "statistics_id": "commerce-unavailable-v1",
+  "relation": "fixture.users",
+  "add_index": {
+    "name": "idx_city",
+    "columns": [
+      "city"
+    ],
+    "unique": false
+  }
+}

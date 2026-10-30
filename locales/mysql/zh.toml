@@ -591,10 +591,10 @@ other = "子查询过多会增加查询复杂度，建议拆分查询或改写�
 other = "子查询数量 {{.Count}} 超过最大值 {{.MaxCount}}"
 
 [OptMissingIndexDetail]
-other = "{{.Count}} 组条件缺少索引覆盖，创建联合索引可显著提升查询性能"
+other = "{{.Count}} 组条件缺少可用的索引查找路径。候选索引还可能包含 JOIN 列或覆盖列，请查看各候选的评估结果；模型收益不代表实测性能提升。"
 
 [OptMissingIndexMessage]
-other = "表 {{.Table}} 的 WHERE 条件缺少索引覆盖，建议创建索引"
+other = "表 {{.Table}}{{if .Columns}} 涉及列 {{.Columns}} 的条件{{else}} 的条件{{end}}在本次分析中缺少可用的索引查找路径"
 
 [OptWhatIfRecommendedReason]
 other = "所选设计使整查询模型效率提升 {{.ImprovementPercent}}%，达到 {{.ThresholdPercent}}% 的推荐阈值，因此该候选被转为可执行建议。"
@@ -1137,3 +1137,6 @@ other = "该候选经单独评估具有模型收益，但另一个已评估设�
 
 [OptCandidateSearchIncomplete]
 other = "该候选未能在搜索预算内或取消前完成评估，其收益未知，不能视为零收益。"
+
+[report.mysql.index_design_exploration]
+other = "本次探索了其他索引设计；仅生成候选方案不代表存在缺少索引的问题，请查看评估结果和最终决策。"

@@ -1,0 +1,2645 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.01-single-select",
+      "description": "Legacy P2-ROBUST-robustness-01-single-select preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-01-single-select"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.02-single-where-and",
+      "description": "Legacy P2-ROBUST-robustness-02-single-where-and preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE age > 18 AND status = 'ACTIVE'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-02-single-where-and"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.03-single-between-order",
+      "description": "Legacy P2-ROBUST-robustness-03-single-between-order preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE id BETWEEN 1 AND 100 ORDER BY id ASC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-03-single-between-order"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.04-single-group-having",
+      "description": "Legacy P2-ROBUST-robustness-04-single-group-having preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT city, COUNT(*) as cnt FROM users WHERE age > 20 GROUP BY city HAVING COUNT(*) > 5 ORDER BY cnt DESC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-04-single-group-having"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.05-single-distinct",
+      "description": "Legacy P2-ROBUST-robustness-05-single-distinct preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT DISTINCT city FROM users WHERE status = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-05-single-distinct"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.06-join-inner",
+      "description": "Legacy P2-ROBUST-robustness-06-join-inner preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u INNER JOIN orders o ON u.id = o.user_id WHERE u.id > 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-06-join-inner"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.07-join-left",
+      "description": "Legacy P2-ROBUST-robustness-07-join-left preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u LEFT JOIN orders o ON u.id = o.user_id WHERE u.status = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-07-join-left"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.08-join-right",
+      "description": "Legacy P2-ROBUST-robustness-08-join-right preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u RIGHT JOIN orders o ON u.id = o.user_id WHERE o.amount > 50",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-08-join-right"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.09-join-cross",
+      "description": "Legacy P2-ROBUST-robustness-09-join-cross preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u CROSS JOIN orders o WHERE u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-09-join-cross"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.10-join-comma",
+      "description": "Legacy P2-ROBUST-robustness-10-join-comma preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u, orders o WHERE u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-10-join-comma"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.11-join-3table",
+      "description": "Legacy P2-ROBUST-robustness-11-join-3table preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id, p.id FROM users u JOIN orders o ON u.id = o.user_id JOIN payments p ON o.id = p.order_id WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-11-join-3table"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.12-join-4table",
+      "description": "Legacy P2-ROBUST-robustness-12-join-4table preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id, p.id, l.id FROM users u JOIN orders o ON u.id = o.user_id JOIN payments p ON o.id = p.order_id JOIN logs l ON l.user_id = u.id WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-12-join-4table"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.13-join-mixed-left-inner",
+      "description": "Legacy P2-ROBUST-robustness-13-join-mixed-left-inner preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id, p.id FROM users u LEFT JOIN orders o ON u.id = o.user_id INNER JOIN payments p ON o.id = p.order_id WHERE u.status = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-13-join-mixed-left-inner"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.14-join-multi-on-cond",
+      "description": "Legacy P2-ROBUST-robustness-14-join-multi-on-cond preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id AND u.tenant_id = o.tenant_id WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-14-join-multi-on-cond"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.15-join-using",
+      "description": "Legacy P2-ROBUST-robustness-15-join-using preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u JOIN orders o USING(tenant_id) WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-15-join-using"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.16-derived-1level",
+      "description": "Legacy P2-ROBUST-robustness-16-derived-1level preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT t.id, t.name FROM (SELECT id, name FROM users WHERE id > 10) t WHERE t.id < 100",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-16-derived-1level"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.17-derived-2level",
+      "description": "Legacy P2-ROBUST-robustness-17-derived-2level preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT t2.id FROM (SELECT t1.id FROM (SELECT id FROM users WHERE id > 5) t1 WHERE t1.id < 50) t2 WHERE t2.id = 20",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-17-derived-2level"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.18-derived-3level",
+      "description": "Legacy P2-ROBUST-robustness-18-derived-3level preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT t3.id FROM (SELECT t2.id FROM (SELECT t1.id FROM (SELECT id FROM users WHERE id > 0) t1) t2) t3 WHERE t3.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-18-derived-3level"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.19-derived-alias-shadow",
+      "description": "Legacy P2-ROBUST-robustness-19-derived-alias-shadow preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id FROM (SELECT id FROM users WHERE id = 1) u WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-19-derived-alias-shadow"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.20-derived-join",
+      "description": "Legacy P2-ROBUST-robustness-20-derived-join preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT t.id, o.id FROM (SELECT id FROM users WHERE status = 1) t JOIN orders o ON t.id = o.user_id WHERE t.id > 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-20-derived-join"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.21-cte-single",
+      "description": "Legacy P2-ROBUST-robustness-21-cte-single preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH user_cte AS (SELECT id, name FROM users WHERE id > 10) SELECT id FROM user_cte WHERE id < 50",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-21-cte-single"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.22-cte-multi",
+      "description": "Legacy P2-ROBUST-robustness-22-cte-multi preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH c1 AS (SELECT id FROM users WHERE id = 1), c2 AS (SELECT user_id FROM orders WHERE amount > 100) SELECT c1.id FROM c1 JOIN c2 ON c1.id = c2.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-22-cte-multi"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.23-cte-recursive",
+      "description": "Legacy P2-ROBUST-robustness-23-cte-recursive preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH RECURSIVE nums AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM nums WHERE n < 5) SELECT n FROM nums LIMIT 5",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-23-cte-recursive"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.24-cte-union",
+      "description": "Legacy P2-ROBUST-robustness-24-cte-union preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH c1 AS (SELECT id FROM users WHERE id < 10 UNION SELECT id FROM orders WHERE id < 10) SELECT id FROM c1 WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-24-cte-union"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.25-cte-join",
+      "description": "Legacy P2-ROBUST-robustness-25-cte-join preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH c1 AS (SELECT id FROM users WHERE id = 1) SELECT c1.id, o.id FROM c1 JOIN orders o ON c1.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-25-cte-join"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.26-window-row-number",
+      "description": "Legacy P2-ROBUST-robustness-26-window-row-number preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY id ASC) as rn FROM users WHERE id > 0",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-26-window-row-number"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.27-window-rank",
+      "description": "Legacy P2-ROBUST-robustness-27-window-rank preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, RANK() OVER (ORDER BY score DESC) as rk FROM users WHERE score > 50",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-27-window-rank"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.28-window-dense-rank",
+      "description": "Legacy P2-ROBUST-robustness-28-window-dense-rank preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, DENSE_RANK() OVER (ORDER BY score DESC) as drk FROM users WHERE score > 50",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-28-window-dense-rank"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.29-window-sum-partition",
+      "description": "Legacy P2-ROBUST-robustness-29-window-sum-partition preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, SUM(amount) OVER (PARTITION BY user_id) as total FROM orders WHERE amount > 0",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-29-window-sum-partition"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.30-window-moving-avg",
+      "description": "Legacy P2-ROBUST-robustness-30-window-moving-avg preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, AVG(amount) OVER (PARTITION BY user_id ORDER BY id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) as moving_avg FROM orders",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-30-window-moving-avg"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.31-union-distinct",
+      "description": "Legacy P2-ROBUST-robustness-31-union-distinct preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id < 10 UNION SELECT user_id as id FROM orders WHERE user_id < 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-31-union-distinct"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.32-union-all",
+      "description": "Legacy P2-ROBUST-robustness-32-union-all preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id < 10 UNION ALL SELECT user_id as id FROM orders WHERE user_id < 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-32-union-all"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.33-union-3way",
+      "description": "Legacy P2-ROBUST-robustness-33-union-3way preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1 UNION ALL SELECT id FROM orders WHERE id = 2 UNION ALL SELECT id FROM payments WHERE id = 3",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-33-union-3way"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.34-union-in-subquery",
+      "description": "Legacy P2-ROBUST-robustness-34-union-in-subquery preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE id < 5 UNION SELECT id FROM orders WHERE id < 5) t WHERE t.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-34-union-in-subquery"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.35-union-order-by",
+      "description": "Legacy P2-ROBUST-robustness-35-union-order-by preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id < 10 UNION SELECT id FROM orders WHERE id < 10 ORDER BY id ASC",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-35-union-order-by"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.36-subquery-scalar-select",
+      "description": "Legacy P2-ROBUST-robustness-36-subquery-scalar-select preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, (SELECT name FROM profiles WHERE user_id = users.id LIMIT 1) as profile_name FROM users WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-36-subquery-scalar-select"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.37-subquery-scalar-where",
+      "description": "Legacy P2-ROBUST-robustness-37-subquery-scalar-where preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = (SELECT user_id FROM orders WHERE id = 100)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-37-subquery-scalar-where"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.38-subquery-in",
+      "description": "Legacy P2-ROBUST-robustness-38-subquery-in preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id IN (SELECT user_id FROM orders WHERE amount > 500)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-38-subquery-in"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.39-subquery-not-in",
+      "description": "Legacy P2-ROBUST-robustness-39-subquery-not-in preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders WHERE amount > 500)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-39-subquery-not-in"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.40-subquery-exists",
+      "description": "Legacy P2-ROBUST-robustness-40-subquery-exists preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id AND orders.amount > 100)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-40-subquery-exists"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.41-corr-1level",
+      "description": "Legacy P2-ROBUST-robustness-41-corr-1level preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users u WHERE age > (SELECT AVG(age) FROM users WHERE city = u.city)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-41-corr-1level"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.42-corr-2level",
+      "description": "Legacy P2-ROBUST-robustness-42-corr-2level preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'SUCCESS'))",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-42-corr-2level"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.43-corr-scalar-select",
+      "description": "Legacy P2-ROBUST-robustness-43-corr-scalar-select preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id, (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) as order_cnt FROM users u WHERE u.id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-43-corr-scalar-select"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.44-corr-having",
+      "description": "Legacy P2-ROBUST-robustness-44-corr-having preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT dept_id, COUNT(*) FROM users u GROUP BY dept_id HAVING COUNT(*) > (SELECT AVG(cnt) FROM (SELECT COUNT(*) as cnt FROM users GROUP BY dept_id) t)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-44-corr-having"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.45-corr-not-exists",
+      "description": "Legacy P2-ROBUST-robustness-45-corr-not-exists preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-45-corr-not-exists"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.46-dml-insert-values",
+      "description": "Legacy P2-ROBUST-robustness-46-dml-insert-values preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name, age) VALUES (1, 'Alice', 30)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-46-dml-insert-values"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.47-dml-insert-select",
+      "description": "Legacy P2-ROBUST-robustness-47-dml-insert-select preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name) SELECT user_id, user_name FROM staging_users WHERE status = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-47-dml-insert-select"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.48-dml-update-where",
+      "description": "Legacy P2-ROBUST-robustness-48-dml-update-where preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "UPDATE users SET status = 'INACTIVE' WHERE last_login < '2025-01-01'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-48-dml-update-where"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.49-dml-delete-where",
+      "description": "Legacy P2-ROBUST-robustness-49-dml-delete-where preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "DELETE FROM orders WHERE status = 'CANCELLED' AND created_at < '2025-01-01'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-49-dml-delete-where"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.50-dml-replace",
+      "description": "Legacy P2-ROBUST-robustness-50-dml-replace preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "REPLACE INTO users (id, name, age) VALUES (1, 'Bob', 25)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-50-dml-replace"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.51-param-single",
+      "description": "Legacy P2-ROBUST-robustness-51-param-single preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE id = ?",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-51-param-single"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.52-param-multi",
+      "description": "Legacy P2-ROBUST-robustness-52-param-multi preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE id = ? AND status = ? AND age > ?",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-52-param-multi"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.53-literal-escapes",
+      "description": "Legacy P2-ROBUST-robustness-53-literal-escapes preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users WHERE name = 'O\\'Connor' AND note = 'line1\\nline2'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-53-literal-escapes"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.54-ident-backticks",
+      "description": "Legacy P2-ROBUST-robustness-54-ident-backticks preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT `id`, `name` FROM `users` WHERE `status` = 'ACTIVE'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-54-ident-backticks"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.55-comments-whitespace",
+      "description": "Legacy P2-ROBUST-robustness-55-comments-whitespace preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "/* query header */ SELECT id, name -- comment\n FROM users /* middle */ WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-55-comments-whitespace"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.56-syntax-error-keyword",
+      "description": "Legacy P2-ROBUST-robustness-56-syntax-error-keyword preserves the static parse failure.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELEEEECT * FROM users",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "parse"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-56-syntax-error-keyword"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.57-syntax-error-clause",
+      "description": "Legacy P2-ROBUST-robustness-57-syntax-error-clause preserves the static parse failure.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT FROM WHERE",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "parse"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-57-syntax-error-clause"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.58-multi-statement",
+      "description": "Legacy P2-ROBUST-robustness-58-multi-statement preserves the static parse failure.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT 1; SELECT 2;",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "parse"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-58-multi-statement"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.59-complex-3tier-nested",
+      "description": "Legacy P2-ROBUST-robustness-59-complex-3tier-nested preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "SELECT t.city, COUNT(*) FROM (SELECT u.city, u.id FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.amount > 100)) t GROUP BY t.city",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-59-complex-3tier-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.robustness.60-complex-cte-window-union",
+      "description": "Legacy P2-ROBUST-robustness-60-complex-cte-window-union preserves successful static parsing. Incidental diagnostics are not promoted to expectations.",
+      "tags": [
+        "legacy",
+        "syntax_robustness",
+        "robustness"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT id, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC) as rn FROM employees UNION ALL SELECT id, 0 as rn FROM contractors) SELECT c1.id FROM cte c1 JOIN cte c2 ON c1.id = c2.id WHERE c1.rn = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline matrix. Determinism and stable issue contracts stay in the runner.",
+        "legacy_id": "P2-ROBUST-robustness-60-complex-cte-window-union"
+      }
+    }
+  ]
+}

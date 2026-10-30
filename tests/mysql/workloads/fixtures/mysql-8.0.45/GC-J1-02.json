@@ -9121,9 +9121,9 @@
     }
   },
   "expected": {
-    "internal_before_cost": 22334.350000000002,
+    "internal_before_cost": 22505.600000000002,
     "internal_after_cost": 1.5500000000000003,
-    "before_plan_digest": "17e0cfe7f6004eb2",
+    "before_plan_digest": "924e0d6768de2ed9",
     "after_plan_digest": "78930f451ef23fbe",
     "before_output_rows": 2,
     "after_output_rows": 2,

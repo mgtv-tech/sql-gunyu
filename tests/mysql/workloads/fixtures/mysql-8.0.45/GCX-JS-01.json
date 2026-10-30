@@ -12720,9 +12720,9 @@
     "internal_before_cost": 483993.85000000003,
     "internal_after_cost": 52014.5,
     "before_plan_digest": "d77fe62b7614fd87",
-    "after_plan_digest": "1ff0351eb637b7be",
-    "before_output_rows": 1,
-    "after_output_rows": 1,
+    "after_plan_digest": "daf7bde3b570ecb1",
+    "before_output_rows": 300,
+    "after_output_rows": 300,
     "internal_used_candidate_indexes": [
       "gc_logs.idx_gc_x_js_01_user_level_created",
       "gc_orders.idx_gc_x_js_01_status_created_user"

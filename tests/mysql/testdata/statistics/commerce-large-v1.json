@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "commerce-large-v1",
+  "catalog_id": "commerce-v1",
+  "tables": {
+    "fixture.users": {
+      "row_estimate": 100000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    }
+  }
+}

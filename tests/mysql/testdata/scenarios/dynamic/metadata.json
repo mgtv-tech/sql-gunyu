@@ -1,0 +1,2748 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.dml.insert_autoincrement.boundary",
+      "description": "Legacy P2-AST-dml-insert_autoincrement-boundary checks dml.insert_autoincrement against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "dml.insert_autoincrement",
+        "boundary"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id) VALUES (1)",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-autoincrement-v1.json",
+        "statistics_ref": "statistics/stats-autoincrement-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-autoincrement",
+                "kind": "issue",
+                "select": {
+                  "code": "INSERT_AUTOINCREMENT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertAutoIncrementMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT/UPDATE statement explicitly sets auto-increment column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "dml.insert_autoincrement"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-dml-insert_autoincrement-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.dml.insert_autoincrement.minimal",
+      "description": "Legacy P2-AST-dml-insert_autoincrement-minimal checks dml.insert_autoincrement against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "dml.insert_autoincrement",
+        "minimal"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name) VALUES (1, 'a')",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-autoincrement-v1.json",
+        "statistics_ref": "statistics/stats-autoincrement-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-autoincrement",
+                "kind": "issue",
+                "select": {
+                  "code": "INSERT_AUTOINCREMENT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertAutoIncrementMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT/UPDATE statement explicitly sets auto-increment column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "dml.insert_autoincrement"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-dml-insert_autoincrement-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.dml.insert_autoincrement.negative",
+      "description": "Legacy P2-AST-dml-insert_autoincrement-negative checks dml.insert_autoincrement against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "dml.insert_autoincrement",
+        "negative"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (name) VALUES ('a')",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-autoincrement-v1.json",
+        "statistics_ref": "statistics/stats-autoincrement-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-insert-autoincrement",
+                "kind": "issue",
+                "select": {
+                  "code": "INSERT_AUTOINCREMENT"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "dml.insert_autoincrement"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-dml-insert_autoincrement-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.dml.insert_autoincrement.nested",
+      "description": "Legacy P2-AST-dml-insert_autoincrement-nested checks dml.insert_autoincrement against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "dml.insert_autoincrement",
+        "nested"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name) SELECT id, name FROM (SELECT 1 AS id, 'a' AS name) t",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-autoincrement-v1.json",
+        "statistics_ref": "statistics/stats-autoincrement-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-autoincrement",
+                "kind": "issue",
+                "select": {
+                  "code": "INSERT_AUTOINCREMENT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertAutoIncrementMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT/UPDATE statement explicitly sets auto-increment column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "dml.insert_autoincrement"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-dml-insert_autoincrement-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.dml.insert_autoincrement.nested2",
+      "description": "Legacy P2-AST-dml-insert_autoincrement-nested2 checks dml.insert_autoincrement against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "dml.insert_autoincrement",
+        "nested2"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name) WITH cte AS (SELECT 1 AS id, 'a' AS name) SELECT id, name FROM cte",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-autoincrement-v1.json",
+        "statistics_ref": "statistics/stats-autoincrement-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-autoincrement",
+                "kind": "issue",
+                "select": {
+                  "code": "INSERT_AUTOINCREMENT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertAutoIncrementMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT/UPDATE statement explicitly sets auto-increment column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "dml.insert_autoincrement"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-dml-insert_autoincrement-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.groupby_orderby.orderby_column_length.boundary",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_column_length-boundary keeps groupby_orderby.orderby_column_length absent. Character length and EXPLAIN stay unset, matching the historical context.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_column_length",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY note DESC",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-base-v1.json",
+        "statistics_ref": "statistics/stats-base-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-column-length",
+                "kind": "issue",
+                "select": {
+                  "code": "ORDERBY_COLUMN_LENGTH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "groupby_orderby.orderby_column_length"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit catalog replaces the hidden metadata setup. Unset character length is preserved rather than invented.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_column_length-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.groupby_orderby.orderby_column_length.minimal",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_column_length-minimal keeps groupby_orderby.orderby_column_length absent. Character length and EXPLAIN stay unset, matching the historical context.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_column_length",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY note",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-base-v1.json",
+        "statistics_ref": "statistics/stats-base-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-column-length",
+                "kind": "issue",
+                "select": {
+                  "code": "ORDERBY_COLUMN_LENGTH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "groupby_orderby.orderby_column_length"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit catalog replaces the hidden metadata setup. Unset character length is preserved rather than invented.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_column_length-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.groupby_orderby.orderby_column_length.negative",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_column_length-negative keeps groupby_orderby.orderby_column_length absent. Character length and EXPLAIN stay unset, matching the historical context.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_column_length",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users ORDER BY id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-base-v1.json",
+        "statistics_ref": "statistics/stats-base-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-column-length",
+                "kind": "issue",
+                "select": {
+                  "code": "ORDERBY_COLUMN_LENGTH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "groupby_orderby.orderby_column_length"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit catalog replaces the hidden metadata setup. Unset character length is preserved rather than invented.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_column_length-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.groupby_orderby.orderby_column_length.nested",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_column_length-nested keeps groupby_orderby.orderby_column_length absent. Character length and EXPLAIN stay unset, matching the historical context.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_column_length",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users ORDER BY note) t",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-base-v1.json",
+        "statistics_ref": "statistics/stats-base-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-column-length",
+                "kind": "issue",
+                "select": {
+                  "code": "ORDERBY_COLUMN_LENGTH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "groupby_orderby.orderby_column_length"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit catalog replaces the hidden metadata setup. Unset character length is preserved rather than invented.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_column_length-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.groupby_orderby.orderby_column_length.nested2",
+      "description": "Legacy P2-AST-groupby_orderby-orderby_column_length-nested2 keeps groupby_orderby.orderby_column_length absent. Character length and EXPLAIN stay unset, matching the historical context.",
+      "tags": [
+        "legacy",
+        "groupby_orderby.orderby_column_length",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users ORDER BY note",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-base-v1.json",
+        "statistics_ref": "statistics/stats-base-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-orderby-column-length",
+                "kind": "issue",
+                "select": {
+                  "code": "ORDERBY_COLUMN_LENGTH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "groupby_orderby.orderby_column_length"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Explicit catalog replaces the hidden metadata setup. Unset character length is preserved rather than invented.",
+        "legacy_id": "P2-AST-groupby_orderby-orderby_column_length-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_charset.boundary",
+      "description": "Legacy P2-AST-join_static-on_col_charset-boundary checks join_static.on_col_charset against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_charset",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN profiles p USING(nick)",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-charset-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-charset-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-charset-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_CHARSET_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColCharsetMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns nick and nick have different character sets (utf8mb4 vs latin1)"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_charset"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_charset-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_charset.minimal",
+      "description": "Legacy P2-AST-join_static-on_col_charset-minimal checks join_static.on_col_charset against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_charset",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN profiles p ON u.name = p.user_name",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-charset-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-charset-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-charset-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_CHARSET_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColCharsetMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns name and user_name have different character sets (utf8mb4 vs latin1)"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_charset"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_charset-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_charset.negative",
+      "description": "Legacy P2-AST-join_static-on_col_charset-negative checks join_static.on_col_charset against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_charset",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN profiles p ON u.name = p.name",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-charset-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-charset-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-on-col-charset-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_CHARSET_MISMATCH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_charset"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_charset-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_charset.nested",
+      "description": "Legacy P2-AST-join_static-on_col_charset-nested checks join_static.on_col_charset against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_charset",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT name FROM users) u JOIN profiles p ON u.name = p.user_name",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-charset-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-charset-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-charset-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_CHARSET_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColCharsetMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns name and user_name have different character sets (utf8mb4 vs latin1)"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_charset"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_charset-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_charset.nested2",
+      "description": "Legacy P2-AST-join_static-on_col_charset-nested2 checks join_static.on_col_charset against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_charset",
+        "nested2"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN (profiles p JOIN logs l ON p.id = l.profile_id) ON u.name = p.user_name",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-charset-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-charset-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-charset-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_CHARSET_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColCharsetMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns name and user_name have different character sets (utf8mb4 vs latin1)"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_charset"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_charset-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_type.boundary",
+      "description": "Legacy P2-AST-join_static-on_col_type-boundary checks join_static.on_col_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_type",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o USING(account_id)",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-type-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-type-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-type-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_TYPE_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColTypeMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns account_id and account_id have different data types (bigint(20) vs varchar(64)), may cause implicit conversion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_type-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_type.minimal",
+      "description": "Legacy P2-AST-join_static-on_col_type-minimal checks join_static.on_col_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_type",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-type-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-type-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-type-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_TYPE_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColTypeMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns id and user_id have different data types (bigint vs varchar), may cause implicit conversion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_type-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_type.negative",
+      "description": "Legacy P2-AST-join_static-on_col_type-negative checks join_static.on_col_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_type",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-type-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-type-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ],
+        "variant_ref": "variants/orders-primary-for-type-mismatch-v1.json"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-on-col-type-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_TYPE_MISMATCH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_type-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_type.nested",
+      "description": "Legacy P2-AST-join_static-on_col_type-nested checks join_static.on_col_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_type",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users) u JOIN orders o ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-type-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-type-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-type-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_TYPE_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColTypeMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns id and user_id have different data types (bigint vs varchar), may cause implicit conversion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_type-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_col_type.nested2",
+      "description": "Legacy P2-AST-join_static-on_col_type-nested2 checks join_static.on_col_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_col_type",
+        "nested2"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN (orders o JOIN logs l ON o.id = l.order_id) ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-type-mismatch-v1.json",
+        "statistics_ref": "statistics/stats-type-mismatch-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-col-type-mismatch",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_COL_TYPE_MISMATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnColTypeMismatchMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON columns id and user_id have different data types (bigint vs varchar), may cause implicit conversion"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_col_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_col_type-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_not_index.boundary",
+      "description": "Legacy P2-AST-join_static-on_not_index-boundary checks join_static.on_not_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_not_index",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o USING(user_id)",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-not-index-ast",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_NOT_INDEX_AST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnNotIndexASTMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON column orders.user_id lacks an index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_not_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_not_index-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_not_index.minimal",
+      "description": "Legacy P2-AST-join_static-on_not_index-minimal checks join_static.on_not_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_not_index",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-not-index-ast",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_NOT_INDEX_AST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnNotIndexASTMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON column orders.user_id lacks an index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_not_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_not_index-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_not_index.negative",
+      "description": "Legacy P2-AST-join_static-on_not_index-negative checks join_static.on_not_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_not_index",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ],
+        "variant_ref": "variants/orders-primary-for-users-primary-v1.json"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-on-not-index-ast",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_NOT_INDEX_AST"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_not_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_not_index-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_not_index.nested",
+      "description": "Legacy P2-AST-join_static-on_not_index-nested checks join_static.on_not_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_not_index",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users) u JOIN orders o ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-not-index-ast",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_NOT_INDEX_AST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnNotIndexASTMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON column orders.user_id lacks an index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_not_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_not_index-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.join_static.on_not_index.nested2",
+      "description": "Legacy P2-AST-join_static-on_not_index-nested2 checks join_static.on_not_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "join_static.on_not_index",
+        "nested2"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN (orders o JOIN logs l ON o.id = l.order_id) ON u.id = o.user_id",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-not-index-ast",
+                "kind": "issue",
+                "select": {
+                  "code": "JOIN_ON_NOT_INDEX_AST"
+                },
+                "count": {
+                  "eq": 2
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnNotIndexASTMessage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "join_static.on_not_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-join_static-on_not_index-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_has_index.boundary",
+      "description": "Legacy P2-AST-where_audit-check_has_index-boundary checks where_audit.check_has_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_has_index",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE status = 1",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-has-index",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_HAS_INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckHasIndexMessage"
+                  },
+                  "title": {
+                    "eq": "WHERE conditions on table users do not hit any index, columns without index: status"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_has_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_has_index-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_has_index.minimal",
+      "description": "Legacy P2-AST-where_audit-check_has_index-minimal checks where_audit.check_has_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_has_index",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE age = 10",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-has-index",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_HAS_INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckHasIndexMessage"
+                  },
+                  "title": {
+                    "eq": "WHERE conditions on table users do not hit any index, columns without index: age"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_has_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_has_index-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_has_index.negative",
+      "description": "Legacy P2-AST-where_audit-check_has_index-negative checks where_audit.check_has_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_has_index",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 10",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-check-has-index",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_HAS_INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_has_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_has_index-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_has_index.nested",
+      "description": "Legacy P2-AST-where_audit-check_has_index-nested checks where_audit.check_has_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_has_index",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users WHERE age = 10) t",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-has-index",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_HAS_INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckHasIndexMessage"
+                  },
+                  "title": {
+                    "eq": "WHERE conditions on table users do not hit any index, columns without index: age"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_has_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_has_index-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_has_index.nested2",
+      "description": "Legacy P2-AST-where_audit-check_has_index-nested2 checks where_audit.check_has_index against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_has_index",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users WHERE age = 10",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-has-index",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_HAS_INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckHasIndexMessage"
+                  },
+                  "title": {
+                    "eq": "WHERE conditions on table users do not hit any index, columns without index: age"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_has_index"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_has_index-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_index_val_type.boundary",
+      "description": "Legacy P2-AST-where_audit-check_index_val_type-boundary checks where_audit.check_index_val_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_index_val_type",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = name",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-name-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-name-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-index-val-type",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_INDEX_VAL_TYPE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckIndexValTypeMessage"
+                  },
+                  "title": {
+                    "eq": "Index column name (type varchar) compared with mismatched value type bigint"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_index_val_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_index_val_type-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_index_val_type.minimal",
+      "description": "Legacy P2-AST-where_audit-check_index_val_type-minimal checks where_audit.check_index_val_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_index_val_type",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = created_at",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-name-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-name-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-index-val-type",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_INDEX_VAL_TYPE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckIndexValTypeMessage"
+                  },
+                  "title": {
+                    "eq": "Index column id (type bigint) compared with mismatched value type datetime"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_index_val_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_index_val_type-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_index_val_type.negative",
+      "description": "Legacy P2-AST-where_audit-check_index_val_type-negative checks where_audit.check_index_val_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_index_val_type",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 10",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-name-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-name-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-check-index-val-type",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_INDEX_VAL_TYPE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_index_val_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_index_val_type-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_index_val_type.nested",
+      "description": "Legacy P2-AST-where_audit-check_index_val_type-nested checks where_audit.check_index_val_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_index_val_type",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users WHERE id = created_at) t",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-name-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-name-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-index-val-type",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_INDEX_VAL_TYPE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckIndexValTypeMessage"
+                  },
+                  "title": {
+                    "eq": "Index column id (type bigint) compared with mismatched value type datetime"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_index_val_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_index_val_type-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.check_index_val_type.nested2",
+      "description": "Legacy P2-AST-where_audit-check_index_val_type-nested2 checks where_audit.check_index_val_type against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.check_index_val_type",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users WHERE id = created_at",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-users-primary-name-v1.json",
+        "statistics_ref": "statistics/stats-users-primary-name-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-check-index-val-type",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_CHECK_INDEX_VAL_TYPE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCheckIndexValTypeMessage"
+                  },
+                  "title": {
+                    "eq": "Index column id (type bigint) compared with mismatched value type datetime"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.check_index_val_type"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-check_index_val_type-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.combine_index_leftmost.boundary",
+      "description": "Legacy P2-AST-where_audit-combine_index_leftmost-boundary checks where_audit.combine_index_leftmost against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.combine_index_leftmost",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE age = 20",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-composite-v1.json",
+        "statistics_ref": "statistics/stats-composite-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-combine-index-leftmost",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_COMBINE_INDEX_LEFTMOST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCombineIndexLeftMessage"
+                  },
+                  "title": {
+                    "eq": "Composite index leftmost prefix column not used in WHERE condition"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.combine_index_leftmost"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-combine_index_leftmost-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.combine_index_leftmost.minimal",
+      "description": "Legacy P2-AST-where_audit-combine_index_leftmost-minimal checks where_audit.combine_index_leftmost against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.combine_index_leftmost",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'Beijing'",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-composite-v1.json",
+        "statistics_ref": "statistics/stats-composite-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-combine-index-leftmost",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_COMBINE_INDEX_LEFTMOST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCombineIndexLeftMessage"
+                  },
+                  "title": {
+                    "eq": "Composite index leftmost prefix column not used in WHERE condition"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.combine_index_leftmost"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-combine_index_leftmost-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.combine_index_leftmost.negative",
+      "description": "Legacy P2-AST-where_audit-combine_index_leftmost-negative checks where_audit.combine_index_leftmost against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.combine_index_leftmost",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE name = 'Alice' AND city = 'Beijing'",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-composite-v1.json",
+        "statistics_ref": "statistics/stats-composite-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-combine-index-leftmost",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_COMBINE_INDEX_LEFTMOST"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.combine_index_leftmost"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-combine_index_leftmost-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.combine_index_leftmost.nested",
+      "description": "Legacy P2-AST-where_audit-combine_index_leftmost-nested checks where_audit.combine_index_leftmost against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.combine_index_leftmost",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users WHERE city = 'Beijing') t",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-composite-v1.json",
+        "statistics_ref": "statistics/stats-composite-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-combine-index-leftmost",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_COMBINE_INDEX_LEFTMOST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCombineIndexLeftMessage"
+                  },
+                  "title": {
+                    "eq": "Composite index leftmost prefix column not used in WHERE condition"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.combine_index_leftmost"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-combine_index_leftmost-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.legacy.where_audit.combine_index_leftmost.nested2",
+      "description": "Legacy P2-AST-where_audit-combine_index_leftmost-nested2 checks where_audit.combine_index_leftmost against an explicit catalog rather than hidden per-rule metadata.",
+      "tags": [
+        "legacy",
+        "where_audit.combine_index_leftmost",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users WHERE city = 'Beijing'",
+        "database": "test",
+        "version": "8.0.45",
+        "execution": "metadata",
+        "catalog_ref": "catalogs/metadata-composite-v1.json",
+        "statistics_ref": "statistics/stats-composite-v1.json",
+        "relations": [
+          "test.users",
+          "test.orders",
+          "test.profiles"
+        ]
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-combine-index-leftmost",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_COMBINE_INDEX_LEFTMOST"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCombineIndexLeftMessage"
+                  },
+                  "title": {
+                    "eq": "Composite index leftmost prefix column not used in WHERE condition"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ],
+            "rules": [
+              "where_audit.combine_index_leftmost"
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Catalog and variant differences replace the legacy rule-name and SQL-text metadata switches.",
+        "legacy_id": "P2-AST-where_audit-combine_index_leftmost-nested2"
+      }
+    }
+  ]
+}

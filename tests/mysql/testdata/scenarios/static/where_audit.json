@@ -1,0 +1,2461 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.compare_null.boundary",
+      "description": "Legacy P2-AST-where_audit-compare_null-boundary preserves where_audit.compare_null with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.compare_null",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id != NULL",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-compare-null",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_COMPARE_NULL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCompareNullMessage"
+                  },
+                  "title": {
+                    "eq": "Comparing column with NULL using = or != operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-compare_null-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.compare_null.minimal",
+      "description": "Legacy P2-AST-where_audit-compare_null-minimal preserves where_audit.compare_null with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.compare_null",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = NULL",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-compare-null",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_COMPARE_NULL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCompareNullMessage"
+                  },
+                  "title": {
+                    "eq": "Comparing column with NULL using = or != operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-compare_null-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.compare_null.negative",
+      "description": "Legacy P2-AST-where_audit-compare_null-negative preserves absence of where_audit.compare_null.",
+      "tags": [
+        "legacy",
+        "where_audit.compare_null",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id IS NULL",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-compare-null",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_COMPARE_NULL"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-compare_null-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.compare_null.nested",
+      "description": "Legacy P2-AST-where_audit-compare_null-nested preserves where_audit.compare_null with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.compare_null",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE id = NULL) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-compare-null",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_COMPARE_NULL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCompareNullMessage"
+                  },
+                  "title": {
+                    "eq": "Comparing column with NULL using = or != operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-compare_null-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.compare_null.nested2",
+      "description": "Legacy P2-AST-where_audit-compare_null-nested2 preserves where_audit.compare_null with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.compare_null",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE id <> NULL",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-compare-null",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_COMPARE_NULL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereCompareNullMessage"
+                  },
+                  "title": {
+                    "eq": "Comparing column with NULL using = or != operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-compare_null-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_not.boundary",
+      "description": "Legacy P2-AST-where_audit-index_invalid_not-boundary preserves where_audit.index_invalid_not with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_not",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id NOT IN (1, 2)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-index-invalid-not",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_INDEX_INVALID_NOT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereIndexInvalidNotMessage"
+                  },
+                  "title": {
+                    "eq": "NOT operator used in WHERE condition, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_not-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_not.minimal",
+      "description": "Legacy P2-AST-where_audit-index_invalid_not-minimal preserves where_audit.index_invalid_not with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_not",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE !id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-index-invalid-not",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_INDEX_INVALID_NOT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereIndexInvalidNotMessage"
+                  },
+                  "title": {
+                    "eq": "NOT operator used in WHERE condition, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_not-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_not.negative",
+      "description": "Legacy P2-AST-where_audit-index_invalid_not-negative preserves absence of where_audit.index_invalid_not.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_not",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id IN (1, 2)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-index-invalid-not",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_INDEX_INVALID_NOT"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_not-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_not.nested",
+      "description": "Legacy P2-AST-where_audit-index_invalid_not-nested preserves where_audit.index_invalid_not with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_not",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE id NOT IN (1, 2)) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-index-invalid-not",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_INDEX_INVALID_NOT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereIndexInvalidNotMessage"
+                  },
+                  "title": {
+                    "eq": "NOT operator used in WHERE condition, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_not-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_not.nested2",
+      "description": "Legacy P2-AST-where_audit-index_invalid_not-nested2 preserves where_audit.index_invalid_not with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_not",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE name NOT LIKE 'abc%'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-index-invalid-not",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_INDEX_INVALID_NOT"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereIndexInvalidNotMessage"
+                  },
+                  "title": {
+                    "eq": "NOT operator used in WHERE condition, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_not-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_op.boundary",
+      "description": "Legacy P2-AST-where_audit-index_invalid_op-boundary preserves where_audit.index_invalid_op with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_op",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE SUBSTR(name, 1, 3) = 'abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column name"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_op-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_op.minimal",
+      "description": "Legacy P2-AST-where_audit-index_invalid_op-minimal preserves where_audit.index_invalid_op with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_op",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id + 1 = 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_op-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_op.negative",
+      "description": "Legacy P2-AST-where_audit-index_invalid_op-negative preserves absence of where_audit.index_invalid_op.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_op",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 9",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_op-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_op.nested",
+      "description": "Legacy P2-AST-where_audit-index_invalid_op-nested preserves where_audit.index_invalid_op with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_op",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE id + 1 = 10) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_op-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.index_invalid_op.nested2",
+      "description": "Legacy P2-AST-where_audit-index_invalid_op-nested2 preserves where_audit.index_invalid_op with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.index_invalid_op",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE id + 1 = 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-index_invalid_op-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_fuzzy_match.boundary",
+      "description": "Legacy P2-AST-where_audit-like_fuzzy_match-boundary preserves where_audit.like_fuzzy_match with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_fuzzy_match",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name LIKE '%abc%'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-fuzzy-match",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_FUZZY_MATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeFuzzyMatchMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern starts with wildcard character, cannot use index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_fuzzy_match-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_fuzzy_match.minimal",
+      "description": "Legacy P2-AST-where_audit-like_fuzzy_match-minimal preserves where_audit.like_fuzzy_match with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_fuzzy_match",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name LIKE '%abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-fuzzy-match",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_FUZZY_MATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeFuzzyMatchMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern starts with wildcard character, cannot use index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_fuzzy_match-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_fuzzy_match.negative",
+      "description": "Legacy P2-AST-where_audit-like_fuzzy_match-negative preserves absence of where_audit.like_fuzzy_match.",
+      "tags": [
+        "legacy",
+        "where_audit.like_fuzzy_match",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name LIKE 'abc%'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-like-fuzzy-match",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_FUZZY_MATCH"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-like_fuzzy_match-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_fuzzy_match.nested",
+      "description": "Legacy P2-AST-where_audit-like_fuzzy_match-nested preserves where_audit.like_fuzzy_match with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_fuzzy_match",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE name LIKE '%abc') t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-fuzzy-match",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_FUZZY_MATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeFuzzyMatchMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern starts with wildcard character, cannot use index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_fuzzy_match-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_fuzzy_match.nested2",
+      "description": "Legacy P2-AST-where_audit-like_fuzzy_match-nested2 preserves where_audit.like_fuzzy_match with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_fuzzy_match",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE name LIKE '%abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-fuzzy-match",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_FUZZY_MATCH"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeFuzzyMatchMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern starts with wildcard character, cannot use index"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_fuzzy_match-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_no_wildcard.boundary",
+      "description": "Legacy P2-AST-where_audit-like_no_wildcard-boundary preserves where_audit.like_no_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_no_wildcard",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name LIKE 'payload'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_NO_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeNoWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern has no wildcard character, consider using = operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_no_wildcard-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_no_wildcard.minimal",
+      "description": "Legacy P2-AST-where_audit-like_no_wildcard-minimal preserves where_audit.like_no_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_no_wildcard",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name LIKE 'abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_NO_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeNoWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern has no wildcard character, consider using = operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_no_wildcard-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_no_wildcard.negative",
+      "description": "Legacy P2-AST-where_audit-like_no_wildcard-negative preserves absence of where_audit.like_no_wildcard.",
+      "tags": [
+        "legacy",
+        "where_audit.like_no_wildcard",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE name = 'abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-like-no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_NO_WILDCARD"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-like_no_wildcard-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_no_wildcard.nested",
+      "description": "Legacy P2-AST-where_audit-like_no_wildcard-nested preserves where_audit.like_no_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_no_wildcard",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE name LIKE 'abc') t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_NO_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeNoWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern has no wildcard character, consider using = operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_no_wildcard-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.like_no_wildcard.nested2",
+      "description": "Legacy P2-AST-where_audit-like_no_wildcard-nested2 preserves where_audit.like_no_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.like_no_wildcard",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE name LIKE 'abc'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-like-no-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_LIKE_NO_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereLikeNoWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "LIKE pattern has no wildcard character, consider using = operator"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-like_no_wildcard-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.no_where.boundary",
+      "description": "Legacy P2-AST-where_audit-no_where-boundary preserves where_audit.no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.no_where",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM users",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-no_where-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.no_where.minimal",
+      "description": "Legacy P2-AST-where_audit-no_where-minimal preserves where_audit.no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.no_where",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-no_where-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.no_where.negative",
+      "description": "Legacy P2-AST-where_audit-no_where-negative preserves absence of where_audit.no_where.",
+      "tags": [
+        "legacy",
+        "where_audit.no_where",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-no_where-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.no_where.nested",
+      "description": "Legacy P2-AST-where_audit-no_where-nested preserves where_audit.no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.no_where",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-no_where-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.no_where.nested2",
+      "description": "Legacy P2-AST-where_audit-no_where-nested2 preserves where_audit.no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.no_where",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT id FROM users) SELECT * FROM cte",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 2
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-no_where-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.op_on_column.boundary",
+      "description": "Legacy P2-AST-where_audit-op_on_column-boundary preserves where_audit.op_on_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.op_on_column",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id + 1 = 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-op_on_column-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.op_on_column.minimal",
+      "description": "Legacy P2-AST-where_audit-op_on_column-minimal preserves where_audit.op_on_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.op_on_column",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE DATE(create_time) = '2026-01-01'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column create_time"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-op_on_column-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.op_on_column.negative",
+      "description": "Legacy P2-AST-where_audit-op_on_column-negative preserves absence of where_audit.op_on_column.",
+      "tags": [
+        "legacy",
+        "where_audit.op_on_column",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE create_time >= '2026-01-01'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-op_on_column-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.op_on_column.nested",
+      "description": "Legacy P2-AST-where_audit-op_on_column-nested preserves where_audit.op_on_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.op_on_column",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE DATE(create_time) = '2026-01-01') t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column create_time"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-op_on_column-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.op_on_column.nested2",
+      "description": "Legacy P2-AST-where_audit-op_on_column-nested2 preserves where_audit.op_on_column with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.op_on_column",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users WHERE id * 2 = 10",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-op-on-column",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OP_ON_COLUMN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOpOnColumnMessage"
+                  },
+                  "title": {
+                    "eq": "Function or operation on WHERE condition column id"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-op_on_column-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.or_diff_table.boundary",
+      "description": "Legacy P2-AST-where_audit-or_diff_table-boundary preserves where_audit.or_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.or_diff_table",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE (u.age = 20 OR o.status = 'PAID')",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-or-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OR_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOrDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "OR condition branches reference different tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-or_diff_table-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.or_diff_table.minimal",
+      "description": "Legacy P2-AST-where_audit-or_diff_table-minimal preserves where_audit.or_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.or_diff_table",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE u.id = 1 OR o.id = 2",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-or-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OR_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOrDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "OR condition branches reference different tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-or_diff_table-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.or_diff_table.negative",
+      "description": "Legacy P2-AST-where_audit-or_diff_table-negative preserves absence of where_audit.or_diff_table.",
+      "tags": [
+        "legacy",
+        "where_audit.or_diff_table",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE u.id = 1 OR u.age = 20",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-where-or-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OR_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-where_audit-or_diff_table-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.or_diff_table.nested",
+      "description": "Legacy P2-AST-where_audit-or_diff_table-nested preserves where_audit.or_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.or_diff_table",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id, age FROM users) u JOIN orders o ON u.id = o.user_id WHERE u.id = 1 OR o.id = 2",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-or-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OR_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOrDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "OR condition branches reference different tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-or_diff_table-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.where_audit.or_diff_table.nested2",
+      "description": "Legacy P2-AST-where_audit-or_diff_table-nested2 preserves where_audit.or_diff_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "where_audit.or_diff_table",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE u.id = 1 OR o.id = 2",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-where-or-diff-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "where_audit",
+                  "code": "WHERE_OR_DIFF_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptWhereOrDiffTableMessage"
+                  },
+                  "title": {
+                    "eq": "OR condition branches reference different tables"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-where_audit-or_diff_table-nested2"
+      }
+    }
+  ]
+}

@@ -1,0 +1,750 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "matrix.reject.database_invalid",
+      "description": "Reject invalid SQL or request context before any session or evidence operation.",
+      "tags": [
+        "step4",
+        "reject"
+      ],
+      "input": {
+        "sql": "SELECT 1",
+        "version": "8.0.45",
+        "execution": "preflight"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "rejected",
+            "agent_database": "fixture",
+            "request_databases": [
+              "bad\u0000name"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database.invalid"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reject invalid SQL or request context before any session or evidence operation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.reject.database_overlong",
+      "description": "Reject invalid SQL or request context before any session or evidence operation.",
+      "tags": [
+        "step4",
+        "reject"
+      ],
+      "input": {
+        "sql": "SELECT 1",
+        "version": "8.0.45",
+        "execution": "preflight"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "rejected",
+            "agent_database": "fixture",
+            "request_databases": [
+              "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database.invalid"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reject invalid SQL or request context before any session or evidence operation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.reject.database_required",
+      "description": "Reject invalid SQL or request context before any session or evidence operation.",
+      "tags": [
+        "step4",
+        "reject"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users",
+        "version": "8.0.45",
+        "execution": "preflight"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "rejected",
+            "agent_database": "",
+            "request_databases": [],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "database.required"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reject invalid SQL or request context before any session or evidence operation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.reject.parse",
+      "description": "Reject invalid SQL or request context before any session or evidence operation.",
+      "tags": [
+        "step4",
+        "reject"
+      ],
+      "input": {
+        "sql": "SELECT FROM",
+        "version": "8.0.45",
+        "execution": "preflight"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "rejected",
+            "agent_database": "fixture",
+            "request_databases": [],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "parse"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reject invalid SQL or request context before any session or evidence operation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.request.database",
+      "description": "Request database overrides and last nonempty semantics bind the declared physical relation.",
+      "tags": [
+        "step4",
+        "request"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "override",
+            "agent_database": "other",
+            "request_databases": [
+              "fixture"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/tables/0/identity/schema": {
+                    "eq": "fixture"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "last_nonempty",
+            "agent_database": "other",
+            "request_databases": [
+              "first",
+              "",
+              "fixture",
+              ""
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/tables/0/identity/schema": {
+                    "eq": "fixture"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "empty_keeps_default",
+            "agent_database": "fixture",
+            "request_databases": [
+              ""
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/tables/0/identity/schema": {
+                    "eq": "fixture"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Request database overrides and last nonempty semantics bind the declared physical relation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.request.reporting",
+      "description": "Reporting options change detail exposure without qualifying executable rewrites from missing evidence.",
+      "tags": [
+        "step4",
+        "request"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "summary",
+            "diagnostic_details": false,
+            "optimization_trace": false,
+            "executable_rewrites": true,
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/recording/requested_level": {
+                    "eq": "SUMMARY"
+                  },
+                  "/context/recording/effective_level": {
+                    "eq": "SUMMARY"
+                  }
+                }
+              },
+              {
+                "id": "optional-diagnostics",
+                "kind": "report",
+                "fields": {
+                  "/diagnostics": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          },
+          {
+            "id": "details",
+            "diagnostic_details": true,
+            "optimization_trace": false,
+            "executable_rewrites": true,
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/recording/requested_level": {
+                    "eq": "DETAILS"
+                  },
+                  "/context/recording/effective_level": {
+                    "eq": "DETAILS"
+                  }
+                }
+              },
+              {
+                "id": "optional-diagnostics",
+                "kind": "report",
+                "fields": {
+                  "/diagnostics": {
+                    "present": true
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          },
+          {
+            "id": "trace",
+            "diagnostic_details": false,
+            "optimization_trace": true,
+            "executable_rewrites": true,
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/context/recording/requested_level": {
+                    "eq": "SUMMARY"
+                  },
+                  "/context/recording/effective_level": {
+                    "eq": "DETAILS"
+                  }
+                }
+              },
+              {
+                "id": "optional-diagnostics",
+                "kind": "report",
+                "fields": {
+                  "/diagnostics": {
+                    "present": true
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reporting options change detail exposure without qualifying executable rewrites from missing evidence. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.request.rules.agent_default",
+      "description": "Request rule selection overrides Agent defaults without fabricating native plan findings.",
+      "tags": [
+        "step4",
+        "request"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "execution": "base_only"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "agent_default",
+            "agent_rules": [
+              "sql_style.select_star"
+            ],
+            "rules": [],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 11
+                }
+              },
+              {
+                "id": "select-star",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              },
+              {
+                "id": "no-native-plan",
+                "kind": "report",
+                "fields": {
+                  "/assessment/native_plan": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Request rule selection overrides Agent defaults without fabricating native plan findings. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.request.rules.disabled_by_selection",
+      "description": "Request rule selection overrides Agent defaults without fabricating native plan findings.",
+      "tags": [
+        "step4",
+        "request"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "execution": "no_explain"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "disabled_by_selection",
+            "agent_rules": [
+              "sql_style.select_star"
+            ],
+            "rules": [
+              "where_audit.no_where"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 29
+                }
+              },
+              {
+                "id": "select-star",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "no-native-plan",
+                "kind": "report",
+                "fields": {
+                  "/assessment/native_plan": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Request rule selection overrides Agent defaults without fabricating native plan findings. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.request.rules.request_override",
+      "description": "Request rule selection overrides Agent defaults without fabricating native plan findings.",
+      "tags": [
+        "step4",
+        "request"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "execution": "base_only"
+      },
+      "expectations": {
+        "analyze": [
+          {
+            "id": "request_override",
+            "agent_rules": [
+              "where_audit.no_where"
+            ],
+            "rules": [
+              "sql_style.select_star"
+            ],
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 11
+                }
+              },
+              {
+                "id": "select-star",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              },
+              {
+                "id": "no-native-plan",
+                "kind": "report",
+                "fields": {
+                  "/assessment/native_plan": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Request rule selection overrides Agent defaults without fabricating native plan findings. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    }
+  ]
+}

@@ -1,0 +1,855 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "metadata.projection.city",
+      "description": "Verify wildcard diagnostics without inferring native index adoption.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'city_a'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "wire-contract",
+                "kind": "report",
+                "fields": {
+                  "/schema_version": {
+                    "eq": "analysis/v2"
+                  },
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/context/mode": {
+                    "eq": "CONNECTED"
+                  },
+                  "/context/language": {
+                    "eq": "en"
+                  },
+                  "/summary/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/identity/name": {
+                    "eq": "users"
+                  },
+                  "/assessment/native_plan": {
+                    "present": true
+                  },
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/assessment/native_plan/provider": {
+                    "eq": "MYSQL_NATIVE"
+                  },
+                  "/assessment/native_plan/summary/total_cost": {
+                    "eq": 201
+                  },
+                  "/tables/0/statistics/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/statistics/estimated_rows/value": {
+                    "eq": 1000
+                  },
+                  "/tables/0/structure/indexes/0/name": {
+                    "eq": "PRIMARY"
+                  },
+                  "/tables/0/structure/indexes/1/name": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "metadata.projection.city-index",
+      "description": "Verify wildcard diagnostics without inferring native index adoption.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'city_a'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        },
+        "variant_ref": "variants/users-with-city-index-v1.json"
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "wire-contract",
+                "kind": "report",
+                "fields": {
+                  "/schema_version": {
+                    "eq": "analysis/v2"
+                  },
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/context/mode": {
+                    "eq": "CONNECTED"
+                  },
+                  "/context/language": {
+                    "eq": "en"
+                  },
+                  "/summary/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/identity/name": {
+                    "eq": "users"
+                  },
+                  "/assessment/native_plan": {
+                    "present": true
+                  },
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/assessment/native_plan/provider": {
+                    "eq": "MYSQL_NATIVE"
+                  },
+                  "/assessment/native_plan/summary/total_cost": {
+                    "eq": 201
+                  },
+                  "/tables/0/statistics/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/statistics/estimated_rows/value": {
+                    "eq": 1000
+                  },
+                  "/tables/0/structure/indexes/0/name": {
+                    "eq": "idx_city"
+                  },
+                  "/tables/0/structure/indexes/1/name": {
+                    "eq": "PRIMARY"
+                  }
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "metadata.projection.primary",
+      "description": "Verify wildcard diagnostics without inferring native index adoption.",
+      "tags": [
+        "sql_style.select_star",
+        "message"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  },
+                  "description": {
+                    "contains": "needed columns",
+                    "not_contains": "will use an index"
+                  }
+                }
+              },
+              {
+                "id": "predicate-present",
+                "kind": "issue",
+                "select": {
+                  "code": "WHERE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "wire-contract",
+                "kind": "report",
+                "fields": {
+                  "/schema_version": {
+                    "eq": "analysis/v2"
+                  },
+                  "/context/database": {
+                    "eq": "fixture"
+                  },
+                  "/context/mode": {
+                    "eq": "CONNECTED"
+                  },
+                  "/context/language": {
+                    "eq": "en"
+                  },
+                  "/summary/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/identity/name": {
+                    "eq": "users"
+                  },
+                  "/assessment/native_plan": {
+                    "present": true
+                  },
+                  "/context/engine_version": {
+                    "eq": "8.0.45"
+                  },
+                  "/assessment/native_plan/provider": {
+                    "eq": "MYSQL_NATIVE"
+                  },
+                  "/assessment/native_plan/summary/total_cost": {
+                    "eq": 201
+                  },
+                  "/tables/0/statistics/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/statistics/estimated_rows/value": {
+                    "eq": 1000
+                  },
+                  "/tables/0/structure/indexes/0/name": {
+                    "eq": "PRIMARY"
+                  },
+                  "/tables/0/structure/indexes/1/name": {
+                    "present": false
+                  }
+                }
+              },
+              {
+                "id": "native-scan-diagnostic",
+                "kind": "issue",
+                "select": {
+                  "rule": "table_index",
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  },
+                  "title": {
+                    "eq": "Table users has only 1000 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "default",
+            "language": "",
+            "agent_language": "",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          },
+          {
+            "id": "chinese",
+            "language": "zh",
+            "agent_language": "",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "避免使用 SELECT *，可能会读取不必要的列"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          },
+          {
+            "id": "request-override",
+            "language": "en",
+            "agent_language": "zh",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          },
+          {
+            "id": "fallback",
+            "language": "zz",
+            "agent_language": "",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard-title",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR",
+                  "rule": "sql_style"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "SELECT * may read unnecessary columns"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              }
+            ]
+          }
+        ],
+        "static": [
+          {
+            "id": "shared-assets-unused",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "sql_style",
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              },
+              {
+                "id": "no-evidence-reads",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Reviewed SQL and metadata prove projection and binding facts, not runtime performance."
+      }
+    }
+  ]
+}

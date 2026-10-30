@@ -103,8 +103,8 @@ func TestBuildLocaleCatalogChineseOptimizerTranslations(t *testing.T) {
 			name:    "missing index",
 			msg:     optimizer.OptMissingIndexMessage,
 			data:    map[string]any{"Table": "orders"},
-			want:    "缺少索引覆盖",
-			notWant: "lack index coverage",
+			want:    "缺少可用的索引查找路径",
+			notWant: "usable index search path",
 		},
 		{
 			name:    "create index suggestion",

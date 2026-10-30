@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "commerce-sampled-small-v1",
+  "catalog_id": "sampled-commerce-v1",
+  "versions": [
+    "8.0.45"
+  ],
+  "tables": {
+    "fixture.users": {
+      "row_estimate": 2,
+      "distribution": "sampled",
+      "reason": "",
+      "sample": {
+        "column": "id",
+        "min": 1,
+        "max": 2,
+        "rows": [
+          {
+            "count": 1,
+            "values": [
+              1,
+              "North"
+            ]
+          },
+          {
+            "count": 1,
+            "values": [
+              2,
+              null
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

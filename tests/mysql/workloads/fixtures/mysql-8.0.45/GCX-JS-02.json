@@ -199,7 +199,7 @@
     "after_output_rows": 80,
     "after_plan_digest": "843fc204c773e7db",
     "before_output_rows": 80,
-    "before_plan_digest": "ebd06a0842ea729f",
+    "before_plan_digest": "9eb2225ac93000aa",
     "direction_match": true,
     "index_usage_match": true,
     "internal_after_cost": 24271.727974613546,

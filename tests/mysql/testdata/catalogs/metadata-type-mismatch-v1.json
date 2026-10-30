@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "id": "metadata-type-mismatch-v1",
+  "tables": [
+    {
+      "database": "test",
+      "name": "users",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "data_type": "bigint",
+          "column_type": "bigint(20)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "name",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "city",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "age",
+          "type": "int",
+          "nullable": false,
+          "data_type": "int",
+          "column_type": "int(11)",
+          "charset": "",
+          "auto_increment": false
+        },
+        {
+          "name": "status",
+          "type": "int",
+          "nullable": false,
+          "data_type": "int",
+          "column_type": "int(11)",
+          "charset": "",
+          "auto_increment": false
+        },
+        {
+          "name": "created_at",
+          "type": "datetime",
+          "nullable": false,
+          "data_type": "datetime",
+          "column_type": "datetime",
+          "charset": "",
+          "auto_increment": false
+        },
+        {
+          "name": "note",
+          "type": "varchar(512)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(512)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "account_id",
+          "type": "bigint",
+          "nullable": false,
+          "data_type": "bigint",
+          "column_type": "bigint(20)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "nick",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "database": "test",
+      "name": "orders",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "data_type": "bigint",
+          "column_type": "bigint(20)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "account_id",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "database": "test",
+      "name": "profiles",
+      "columns": [
+        {
+          "name": "user_name",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        },
+        {
+          "name": "name",
+          "type": "varchar(64)",
+          "nullable": false,
+          "data_type": "varchar",
+          "column_type": "varchar(64)",
+          "charset": "utf8mb4",
+          "auto_increment": false
+        }
+      ],
+      "indexes": []
+    }
+  ]
+}

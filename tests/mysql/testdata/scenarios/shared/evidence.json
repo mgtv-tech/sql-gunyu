@@ -1,0 +1,396 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "matrix.legacy.full_scan.boundary",
+      "description": "A 50-row relation with reviewed ALL access retains the small-table scan notice, not an index benefit claim.",
+      "tags": [
+        "step4",
+        "legacy"
+      ],
+      "input": {
+        "sql": "SELECT id FROM tenant WHERE name = 'tenant_1'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/tenant-v1.json",
+        "statistics_ref": "statistics/tenant-small-v1.json",
+        "relations": [
+          "fixture.tenant"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "tenant",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 50,
+              "rows_produced_per_join": 1,
+              "filtered": "2.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "Table tenant has only 50 rows, indexing benefit is limited"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "title": {
+                    "eq": "Table tenant has only 50 rows, indexing benefit is limited"
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "A 50-row relation with reviewed ALL access retains the small-table scan notice, not an index benefit claim. Synthetic protocol evidence is not native adoption or runtime evidence.",
+        "legacy_id": "P3-RULE-table_index-full_scan-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.native.primary_lookup",
+      "description": "A reviewed native const lookup must not emit a full scan finding.",
+      "tags": [
+        "step4",
+        "native"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "const",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "possible_keys": [
+                "PRIMARY"
+              ],
+              "key": "PRIMARY",
+              "used_key_parts": [
+                "id"
+              ]
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "select-star",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "select-star",
+                "kind": "issue",
+                "select": {
+                  "code": "SELECT_STAR"
+                },
+                "count": {
+                  "eq": 1
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "A reviewed native const lookup must not emit a full scan finding. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.statistics.unavailable",
+      "description": "Missing distributions retain table metadata but must not fabricate an executable index recommendation.",
+      "tags": [
+        "step4",
+        "statistics"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE id = 1",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "source": {
+                    "eq": "EXPLAIN"
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/tables/0/statistics/status": {
+                    "eq": "PARTIAL"
+                  },
+                  "/tables/0/statistics/estimated_rows/value": {
+                    "eq": 1000
+                  },
+                  "/summary/status": {
+                    "eq": "PARTIAL"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Missing distributions retain table metadata but must not fabricate an executable index recommendation. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    }
+  ]
+}

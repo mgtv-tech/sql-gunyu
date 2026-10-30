@@ -1,0 +1,910 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.insert_require_columns.boundary",
+      "description": "Legacy P2-AST-dml-insert_require_columns-boundary preserves dml.insert_require_columns with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.insert_require_columns",
+        "boundary"
+      ],
+      "input": {
+        "sql": "INSERT INTO users VALUES (1)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-require-columns",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "INSERT_REQUIRE_COLUMNS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertRequireColsMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT statement does not specify column list"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-insert_require_columns-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.insert_require_columns.minimal",
+      "description": "Legacy P2-AST-dml-insert_require_columns-minimal preserves dml.insert_require_columns with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.insert_require_columns",
+        "minimal"
+      ],
+      "input": {
+        "sql": "INSERT INTO users VALUES (1, 'a')",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-require-columns",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "INSERT_REQUIRE_COLUMNS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertRequireColsMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT statement does not specify column list"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-insert_require_columns-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.insert_require_columns.negative",
+      "description": "Legacy P2-AST-dml-insert_require_columns-negative preserves absence of dml.insert_require_columns.",
+      "tags": [
+        "legacy",
+        "dml.insert_require_columns",
+        "negative"
+      ],
+      "input": {
+        "sql": "INSERT INTO users (id, name) VALUES (1, 'a')",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-insert-require-columns",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "INSERT_REQUIRE_COLUMNS"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-dml-insert_require_columns-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.insert_require_columns.nested",
+      "description": "Legacy P2-AST-dml-insert_require_columns-nested preserves dml.insert_require_columns with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.insert_require_columns",
+        "nested"
+      ],
+      "input": {
+        "sql": "INSERT INTO users SELECT id FROM orders",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-require-columns",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "INSERT_REQUIRE_COLUMNS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertRequireColsMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT statement does not specify column list"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-insert_require_columns-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.insert_require_columns.nested2",
+      "description": "Legacy P2-AST-dml-insert_require_columns-nested2 preserves dml.insert_require_columns with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.insert_require_columns",
+        "nested2"
+      ],
+      "input": {
+        "sql": "INSERT INTO users SELECT * FROM (SELECT 1 AS id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-insert-require-columns",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "INSERT_REQUIRE_COLUMNS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptInsertRequireColsMessage"
+                  },
+                  "title": {
+                    "eq": "INSERT statement does not specify column list"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-insert_require_columns-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.lock_update.boundary",
+      "description": "Legacy P2-AST-dml-lock_update-boundary preserves dml.lock_update with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.lock_update",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1 FOR UPDATE NOWAIT",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-lock-update",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "LOCK_UPDATE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptLockUpdateMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement uses FOR UPDATE lock"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-lock_update-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.lock_update.minimal",
+      "description": "Legacy P2-AST-dml-lock_update-minimal preserves dml.lock_update with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.lock_update",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1 FOR UPDATE",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-lock-update",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "LOCK_UPDATE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptLockUpdateMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement uses FOR UPDATE lock"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-lock_update-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.lock_update.negative",
+      "description": "Legacy P2-AST-dml-lock_update-negative preserves absence of dml.lock_update.",
+      "tags": [
+        "legacy",
+        "dml.lock_update",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-lock-update",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "LOCK_UPDATE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-dml-lock_update-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.lock_update.nested",
+      "description": "Legacy P2-AST-dml-lock_update-nested preserves dml.lock_update with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.lock_update",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users WHERE id = 1) t FOR UPDATE",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-lock-update",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "LOCK_UPDATE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptLockUpdateMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement uses FOR UPDATE lock"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-lock_update-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.lock_update.nested2",
+      "description": "Legacy P2-AST-dml-lock_update-nested2 preserves dml.lock_update with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.lock_update",
+        "nested2"
+      ],
+      "input": {
+        "sql": "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id FOR UPDATE",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-lock-update",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "LOCK_UPDATE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptLockUpdateMessage"
+                  },
+                  "title": {
+                    "eq": "SELECT statement uses FOR UPDATE lock"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-lock_update-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.update_delete_no_where.boundary",
+      "description": "Legacy P2-AST-dml-update_delete_no_where-boundary preserves dml.update_delete_no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.update_delete_no_where",
+        "boundary"
+      ],
+      "input": {
+        "sql": "DELETE FROM users",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-update-delete-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "UPDATE_DELETE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptUpdateDeleteNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "DELETE statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-update_delete_no_where-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.update_delete_no_where.minimal",
+      "description": "Legacy P2-AST-dml-update_delete_no_where-minimal preserves dml.update_delete_no_where with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "dml.update_delete_no_where",
+        "minimal"
+      ],
+      "input": {
+        "sql": "UPDATE users SET name = 'a'",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-update-delete-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "UPDATE_DELETE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptUpdateDeleteNoWhereMessage"
+                  },
+                  "title": {
+                    "eq": "UPDATE statement has no WHERE clause"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-dml-update_delete_no_where-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.update_delete_no_where.negative",
+      "description": "Legacy P2-AST-dml-update_delete_no_where-negative preserves absence of dml.update_delete_no_where.",
+      "tags": [
+        "legacy",
+        "dml.update_delete_no_where",
+        "negative"
+      ],
+      "input": {
+        "sql": "UPDATE users SET name = 'a' WHERE id = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-update-delete-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "UPDATE_DELETE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-dml-update_delete_no_where-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.update_delete_no_where.nested",
+      "description": "Legacy P2-AST-dml-update_delete_no_where-nested preserves absence of dml.update_delete_no_where.",
+      "tags": [
+        "legacy",
+        "dml.update_delete_no_where",
+        "nested"
+      ],
+      "input": {
+        "sql": "UPDATE users SET name = 'a' WHERE id IN (SELECT id FROM (SELECT 1 AS id) t)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-update-delete-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "UPDATE_DELETE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-dml-update_delete_no_where-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.dml.update_delete_no_where.nested2",
+      "description": "Legacy P2-AST-dml-update_delete_no_where-nested2 preserves absence of dml.update_delete_no_where.",
+      "tags": [
+        "legacy",
+        "dml.update_delete_no_where",
+        "nested2"
+      ],
+      "input": {
+        "sql": "DELETE FROM users WHERE id IN (SELECT user_id FROM orders)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-update-delete-no-where",
+                "kind": "issue",
+                "select": {
+                  "rule": "dml",
+                  "code": "UPDATE_DELETE_NO_WHERE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-dml-update_delete_no_where-nested2"
+      }
+    }
+  ]
+}

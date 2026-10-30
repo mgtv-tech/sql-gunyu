@@ -31,12 +31,10 @@ func TestSameIssueComplementaryDesign(t *testing.T) {
 func TestActualORIndexesShareDiagnostic(t *testing.T) {
 	pt, ctx, info := buildORIndexMergeContext(t, "SELECT * FROM users WHERE no_index_col_a = 123 OR no_index_col_b = 23")
 	issues := indexIssuesAfterDedup(t, ctx, pt, info)
-	if len(issues) != 2 {
-		t.Fatalf("expected two branch candidates, got %d", len(issues))
+	if len(issues) != 1 || len(issues[0].Suggestions) != 2 {
+		t.Fatalf("expected one diagnosis owning two branch candidates: %+v", issues)
 	}
-	shared := *issues[0]
-	shared.Suggestions = append(append([]*Suggestion(nil), issues[0].Suggestions...), issues[1].Suggestions...)
-	result := computeWhatIfEvaluation(ctx, []*Issue{&shared})
+	result := computeWhatIfEvaluation(ctx, issues)
 	if result.Status != StatusEvaluatedImproved || len(result.UsedSuggestedIndexes) != 2 || len(result.SelectedSuggestions) != 2 {
 		t.Fatalf("real model excluded same-diagnostic OR combination: %+v", result)
 	}

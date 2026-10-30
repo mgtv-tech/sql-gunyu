@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "stats-base-v1",
+  "catalog_id": "metadata-base-v1",
+  "tables": {
+    "test.users": {
+      "row_estimate": 1000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    },
+    "test.orders": {
+      "row_estimate": 1000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    },
+    "test.profiles": {
+      "row_estimate": 1000,
+      "distribution": "unavailable",
+      "reason": "permission"
+    }
+  }
+}

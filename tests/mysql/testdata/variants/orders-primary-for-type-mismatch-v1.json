@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "catalog_id": "metadata-type-mismatch-v1",
+  "statistics_id": "stats-type-mismatch-v1",
+  "relation": "test.orders",
+  "add_index": {
+    "name": "PRIMARY",
+    "columns": [
+      "id"
+    ],
+    "unique": true
+  }
+}

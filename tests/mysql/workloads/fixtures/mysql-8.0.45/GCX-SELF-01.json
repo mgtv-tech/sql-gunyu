@@ -4517,10 +4517,10 @@
     }
   },
   "expected": {
-    "internal_before_cost": 4448932.2,
-    "internal_after_cost": 2.5500000000000003,
-    "before_plan_digest": "d6810954b706ca1b",
-    "after_plan_digest": "d91915d71b121868",
+    "internal_before_cost": 4449274.2,
+    "internal_after_cost": 1.5500000000000003,
+    "before_plan_digest": "0d5428c79b2c1fae",
+    "after_plan_digest": "5fe68927c865fbde",
     "before_output_rows": 1,
     "after_output_rows": 1,
     "internal_used_candidate_indexes": [

@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "matrix.relations.cross_database",
+      "description": "Keep schema identity and binder-owned aliases distinct through public serialization.",
+      "tags": [
+        "step4",
+        "relations"
+      ],
+      "input": {
+        "sql": "SELECT a.*, b.* FROM fixture.users a JOIN archive.users b ON a.id = b.id",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/same-name-v1.json",
+        "statistics_ref": "statistics/same-name-unavailable-v1.json",
+        "relations": [
+          "fixture.users",
+          "archive.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "nested_loop": [
+              {
+                "table": {
+                  "table_name": "a",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 1000,
+                  "rows_produced_per_join": 10,
+                  "filtered": "1.00"
+                }
+              },
+              {
+                "table": {
+                  "table_name": "b",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 2000,
+                  "rows_produced_per_join": 10,
+                  "filtered": "1.00"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "bound",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 52
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 2
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "bound",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 55
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "table-fixture-users",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "aliases": {
+                    "eq": [
+                      "a"
+                    ]
+                  },
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 1000
+                  }
+                }
+              },
+              {
+                "id": "table-archive-users",
+                "kind": "table",
+                "select": {
+                  "database": "archive",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "aliases": {
+                    "eq": [
+                      "b"
+                    ]
+                  },
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 2000
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Keep schema identity and binder-owned aliases distinct through public serialization. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.relations.same_table_aliases",
+      "description": "Keep schema identity and binder-owned aliases distinct through public serialization.",
+      "tags": [
+        "step4",
+        "relations"
+      ],
+      "input": {
+        "sql": "SELECT a.*, b.* FROM users a JOIN users b ON a.id = b.id",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unavailable-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "nested_loop": [
+              {
+                "table": {
+                  "table_name": "a",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 1000,
+                  "rows_produced_per_join": 10,
+                  "filtered": "1.00"
+                }
+              },
+              {
+                "table": {
+                  "table_name": "b",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 1000,
+                  "rows_produced_per_join": 10,
+                  "filtered": "1.00"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "bound",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 27
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 2
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "bound",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 30
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "table-fixture-users",
+                "kind": "table",
+                "select": {
+                  "database": "fixture",
+                  "table": "users"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "aliases": {
+                    "eq": [
+                      "a",
+                      "b"
+                    ]
+                  },
+                  "statistics_status": {
+                    "eq": "PARTIAL"
+                  },
+                  "estimated_rows": {
+                    "eq": 1000
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Keep schema identity and binder-owned aliases distinct through public serialization. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    }
+  ]
+}

@@ -1,0 +1,3013 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-boundary",
+      "description": "Pending live case P3-RULE-groupby_orderby-orderby_column_length-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "groupby_orderby.orderby_column_length"
+      ],
+      "input": {
+        "sql": "SELECT id, body FROM wide_note WHERE id < 10 ORDER BY body",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-groupby_orderby-orderby_column_length-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "historical_reason": "Wide column body sorting with limit/filter",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-complex1",
+      "description": "Pending live case P3-RULE-groupby_orderby-orderby_column_length-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "groupby_orderby.orderby_column_length"
+      ],
+      "input": {
+        "sql": "SELECT w.id, w.body, t.name FROM wide_note w JOIN tenant t ON w.id = t.id ORDER BY w.body",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-groupby_orderby-orderby_column_length-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "groupby_orderby.orderby_column_length",
+          "WHERE_NO_WHERE",
+          "table_index.full_scan",
+          "join.full_scan"
+        ],
+        "historical_reason": "Wide column sorting in join query",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-complex2",
+      "description": "Pending live case P3-RULE-groupby_orderby-orderby_column_length-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "groupby_orderby.orderby_column_length"
+      ],
+      "input": {
+        "sql": "SELECT w.id, w.body FROM wide_note w JOIN (SELECT id FROM tenant WHERE id < 10) t ON w.id = t.id ORDER BY w.body",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-groupby_orderby-orderby_column_length-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "groupby_orderby.orderby_column_length",
+          "WHERE_NO_WHERE"
+        ],
+        "historical_reason": "Wide column sorting in join with derived table subquery",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-minimal",
+      "description": "Pending live case P3-RULE-groupby_orderby-orderby_column_length-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "groupby_orderby.orderby_column_length"
+      ],
+      "input": {
+        "sql": "SELECT id, body FROM wide_note ORDER BY body",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-groupby_orderby-orderby_column_length-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "groupby_orderby.orderby_column_length",
+          "WHERE_NO_WHERE",
+          "table_index.full_scan"
+        ],
+        "historical_reason": "Wide column body (length 1000 > 255) sorted under active EXPLAIN",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-negative",
+      "description": "Pending live case P3-RULE-groupby_orderby-orderby_column_length-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "groupby_orderby.orderby_column_length"
+      ],
+      "input": {
+        "sql": "SELECT id, name FROM tenant ORDER BY name",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-groupby_orderby-orderby_column_length-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "groupby_orderby.orderby_column_length"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "table_index.full_scan"
+        ],
+        "historical_reason": "Column name has character length 64 <= 255, does not trigger wide column warning",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-buffer-boundary",
+      "description": "Pending live case P3-RULE-join-buffer-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.buffer"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c STRAIGHT_JOIN orders o ON c.created_at = o.created_at WHERE c.id < 100",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-buffer-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.buffer"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index",
+          "join.no_index",
+          "join.buffer"
+        ],
+        "historical_reason": "Filtered outer table with unindexed inner still uses join buffer",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-buffer-complex1",
+      "description": "Pending live case P3-RULE-join-buffer-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.buffer"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c STRAIGHT_JOIN orders o ON c.created_at = o.created_at JOIN tenant t ON c.tenant_id = t.id WHERE t.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-buffer-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.buffer"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index",
+          "join.no_index",
+          "join.buffer"
+        ],
+        "historical_reason": "Multi-table join using join buffer on unindexed datetime condition",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-buffer-complex2",
+      "description": "Pending live case P3-RULE-join-buffer-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.buffer"
+      ],
+      "input": {
+        "sql": "SELECT c_id, o_id FROM (SELECT c.id AS c_id, o.id AS o_id FROM customer c STRAIGHT_JOIN orders o ON c.created_at = o.created_at) d",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-buffer-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.buffer"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.no_index",
+          "join.no_index",
+          "join.buffer"
+        ],
+        "historical_reason": "Join buffer in derived query block",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-buffer-minimal",
+      "description": "Pending live case P3-RULE-join-buffer-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.buffer"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c STRAIGHT_JOIN orders o ON c.created_at = o.created_at",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-buffer-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.buffer"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index",
+          "WHERE_NO_WHERE",
+          "join.no_index",
+          "join.buffer"
+        ],
+        "historical_reason": "Hash join uses join buffer on unindexed datetime join",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-buffer-negative",
+      "description": "Pending live case P3-RULE-join-buffer-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.buffer"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN orders o ON c.id = o.customer_id WHERE c.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-buffer-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "join.buffer"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index"
+        ],
+        "historical_reason": "Indexed join does not use join buffer",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-driver-table-boundary",
+      "description": "Pending live case P3-RULE-join-driver_table-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.driver_table"
+      ],
+      "input": {
+        "sql": "SELECT c.id, t.id FROM customer c JOIN tenant t ON c.tenant_id = t.id WHERE c.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-driver_table-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [],
+        "historical_reason": "Unique lookup on customer drives join cleanly",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-driver-table-complex1",
+      "description": "Pending live case P3-RULE-join-driver_table-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.driver_table"
+      ],
+      "input": {
+        "sql": "SELECT o.id, t.name, i.sku FROM orders o STRAIGHT_JOIN tenant t ON o.tenant_id = t.id JOIN order_item i ON o.id = i.order_id WHERE o.amount > 100.0",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-driver_table-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.driver_table"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.no_index",
+          "join.driver_table"
+        ],
+        "historical_reason": "Orders driving multiple joined dimension/detail tables",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-driver-table-complex2",
+      "description": "Pending live case P3-RULE-join-driver_table-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.driver_table"
+      ],
+      "input": {
+        "sql": "SELECT o_id, t_name FROM (SELECT o.id AS o_id, t.name AS t_name FROM orders o STRAIGHT_JOIN tenant t ON o.tenant_id = t.id) d",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-driver_table-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.driver_table"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.no_index",
+          "join.driver_table"
+        ],
+        "historical_reason": "Driver table issue inside derived table query block",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-driver-table-minimal",
+      "description": "Pending live case P3-RULE-join-driver_table-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.driver_table"
+      ],
+      "input": {
+        "sql": "SELECT o.id, t.name FROM orders o STRAIGHT_JOIN tenant t ON o.tenant_id = t.id",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-driver_table-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.driver_table"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.no_index",
+          "join.driver_table"
+        ],
+        "historical_reason": "Large fact table orders (100k) straight join driving small tenant table (50)",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-driver-table-negative",
+      "description": "Pending live case P3-RULE-join-driver_table-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.driver_table"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c JOIN orders o ON c.id = o.customer_id WHERE c.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-driver_table-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "join.driver_table"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index"
+        ],
+        "historical_reason": "Single row driver table is optimal",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-full-scan-boundary",
+      "description": "Pending live case P3-RULE-join-full_scan-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT t.id, c.id FROM tenant t JOIN customer c ON t.id = c.tenant_id WHERE t.name = 'tenant_1'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-full_scan-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_CHECK_HAS_INDEX",
+          "table_index.full_scan",
+          "join.full_scan"
+        ],
+        "historical_reason": "Small table tenant (50 rows) full scan in join boundary",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-full-scan-complex1",
+      "description": "Pending live case P3-RULE-join-full_scan-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id, i.id, p.id FROM customer c JOIN orders o ON o.customer_id = c.id JOIN order_item i ON i.order_id = o.id JOIN payment p ON p.order_id = o.id WHERE c.status = 'active'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-full_scan-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "join.full_scan",
+          "JOIN_MAX_TABLE",
+          "join.no_index"
+        ],
+        "historical_reason": "4-table join with unindexed scan on intermediate fact table",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-full-scan-complex2",
+      "description": "Pending live case P3-RULE-join-full_scan-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT c_id, o_id FROM (SELECT c.id AS c_id, o.id AS o_id FROM customer c JOIN orders o ON o.id = c.id WHERE c.status = 'active') d",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-full_scan-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "join.full_scan"
+        ],
+        "historical_reason": "Derived table join scan",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-full-scan-minimal",
+      "description": "Pending live case P3-RULE-join-full_scan-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c JOIN orders o ON o.id = c.id WHERE c.status = 'active'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-full_scan-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "join.full_scan"
+        ],
+        "historical_reason": "Full table scan in join on driver table customer",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-full-scan-negative",
+      "description": "Pending live case P3-RULE-join-full_scan-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c JOIN orders o ON o.customer_id = c.id WHERE c.id = 42 AND o.id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-full_scan-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "join.full_scan"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index"
+        ],
+        "historical_reason": "Direct primary key joins avoid full scan",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-no-index-boundary",
+      "description": "Pending live case P3-RULE-join-no_index-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.no_index"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c JOIN orders o ON c.note = o.status WHERE c.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-no_index-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.no_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index"
+        ],
+        "historical_reason": "Single-row driver table still reports unindexed join condition",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-no-index-complex1",
+      "description": "Pending live case P3-RULE-join-no_index-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.no_index"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id, i.id FROM customer c JOIN orders o ON c.email = o.status JOIN order_item i ON o.id = i.order_id",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-no_index-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.no_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.full_scan",
+          "join.no_index",
+          "join.buffer"
+        ],
+        "historical_reason": "Multi-table join with unindexed condition between customer and orders",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-no-index-complex2",
+      "description": "Pending live case P3-RULE-join-no_index-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.no_index"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT c.id FROM customer c JOIN (SELECT status, customer_id FROM orders) o ON c.email = o.status) d",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-no_index-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.no_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "WHERE_NO_WHERE",
+          "join.no_index"
+        ],
+        "historical_reason": "Join with derived table on unindexed columns",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-no-index-minimal",
+      "description": "Pending live case P3-RULE-join-no_index-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.no_index"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN orders o ON c.email = o.status",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-no_index-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "join.no_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.no_index"
+        ],
+        "historical_reason": "Join condition has no index on join columns",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-join-no-index-negative",
+      "description": "Pending live case P3-RULE-join-no_index-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "join.no_index"
+      ],
+      "input": {
+        "sql": "SELECT o.id, i.id AS item_id FROM orders o JOIN order_item i ON o.id = i.order_id WHERE o.id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-join-no_index-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "join.no_index"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [],
+        "historical_reason": "Join between primary key orders.id and indexed order_item.order_id has full index coverage",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-filesort-boundary",
+      "description": "Pending live case P3-RULE-sort_group-filesort-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.filesort"
+      ],
+      "input": {
+        "sql": "SELECT id, created_at FROM orders WHERE status = 'paid' ORDER BY created_at DESC LIMIT 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-filesort-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_filesort is hoisted to ordering_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-filesort-complex1",
+      "description": "Pending live case P3-RULE-sort_group-filesort-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.filesort"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.created_at FROM customer c JOIN orders o ON o.customer_id = c.id WHERE c.status = 'active' ORDER BY o.created_at DESC",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-filesort-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_filesort is hoisted to ordering_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-filesort-complex2",
+      "description": "Pending live case P3-RULE-sort_group-filesort-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.filesort"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id, created_at FROM orders WHERE status = 'paid' ORDER BY created_at DESC LIMIT 10) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-filesort-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_filesort is hoisted to ordering_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-filesort-minimal",
+      "description": "Pending live case P3-RULE-sort_group-filesort-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.filesort"
+      ],
+      "input": {
+        "sql": "SELECT id, created_at FROM orders WHERE status = 'paid' ORDER BY created_at DESC LIMIT 100",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-filesort-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_filesort is hoisted to ordering_operation node, so SortGroupRule does not see it on TableAccess",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-filesort-negative",
+      "description": "Pending live case P3-RULE-sort_group-filesort-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.filesort"
+      ],
+      "input": {
+        "sql": "SELECT id, created_at FROM orders WHERE customer_id = 42 ORDER BY id",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-filesort-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_filesort is hoisted to ordering_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-temp-table-boundary",
+      "description": "Pending live case P3-RULE-sort_group-temp_table-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.temp_table"
+      ],
+      "input": {
+        "sql": "SELECT status, COUNT(*) FROM orders WHERE id < 100 GROUP BY status",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-temp_table-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_temporary_table is hoisted to grouping_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-temp-table-complex1",
+      "description": "Pending live case P3-RULE-sort_group-temp_table-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.temp_table"
+      ],
+      "input": {
+        "sql": "SELECT DATE(o.created_at), COUNT(*) FROM customer c JOIN orders o ON c.id = o.customer_id GROUP BY DATE(o.created_at)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-temp_table-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_temporary_table is hoisted to grouping_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-temp-table-complex2",
+      "description": "Pending live case P3-RULE-sort_group-temp_table-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.temp_table"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT status, COUNT(*) as c FROM orders GROUP BY status) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-temp_table-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_temporary_table is hoisted to grouping_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-temp-table-minimal",
+      "description": "Pending live case P3-RULE-sort_group-temp_table-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.temp_table"
+      ],
+      "input": {
+        "sql": "SELECT status, COUNT(*) FROM orders GROUP BY status ORDER BY status",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-temp_table-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_temporary_table is hoisted to grouping_operation node",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-sort-group-temp-table-negative",
+      "description": "Pending live case P3-RULE-sort_group-temp_table-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "sort_group.temp_table"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-sort_group-temp_table-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, using_temporary_table is hoisted to grouping_operation",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-dependent-boundary",
+      "description": "Pending live case P3-RULE-subquery-dependent-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.dependent"
+      ],
+      "input": {
+        "sql": "SELECT c.id, (SELECT o.amount FROM orders o WHERE o.customer_id = c.id LIMIT 1) AS amt FROM customer c WHERE c.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-dependent-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.dependent"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.dependent"
+        ],
+        "historical_reason": "Select-list scalar subquery with filtered outer table",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-dependent-complex1",
+      "description": "Pending live case P3-RULE-subquery-dependent-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.dependent"
+      ],
+      "input": {
+        "sql": "SELECT c.id, t.name, (SELECT AVG(o.amount) FROM orders o WHERE o.customer_id = c.id) AS avg_amt FROM customer c JOIN tenant t ON c.tenant_id = t.id WHERE t.id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-dependent-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.dependent"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.dependent"
+        ],
+        "historical_reason": "Join with select-list correlated subquery",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-dependent-complex2",
+      "description": "Pending live case P3-RULE-subquery-dependent-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.dependent"
+      ],
+      "input": {
+        "sql": "SELECT c.id, (SELECT AVG(o.amount) FROM (SELECT customer_id, amount FROM orders WHERE amount > 10.0) o WHERE o.customer_id = c.id) AS avg_amt FROM customer c WHERE c.tenant_id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-dependent-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.dependent"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.dependent",
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Correlated dependent subquery containing derived table",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-dependent-minimal",
+      "description": "Pending live case P3-RULE-subquery-dependent-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.dependent"
+      ],
+      "input": {
+        "sql": "SELECT c.id, (SELECT AVG(o.amount) FROM orders o WHERE o.customer_id = c.id) AS avg_amt FROM customer c",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-dependent-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.dependent"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.full_scan",
+          "join.full_scan",
+          "WHERE_NO_WHERE",
+          "subquery.no_scalar_subquery",
+          "subquery.dependent"
+        ],
+        "historical_reason": "Select-list correlated scalar subquery retains dependent subquery execution in MySQL 8.0",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-dependent-negative",
+      "description": "Pending live case P3-RULE-subquery-dependent-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.dependent"
+      ],
+      "input": {
+        "sql": "SELECT c.id, (SELECT AVG(o.amount) FROM orders o WHERE o.customer_id = 42) AS avg_amt FROM customer c WHERE c.tenant_id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-dependent-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.dependent"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Uncorrelated scalar subquery is independent/cacheable, not dependent",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-materialize-boundary",
+      "description": "Pending live case P3-RULE-subquery-materialize-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.materialize"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE tenant_id IN (SELECT id FROM tenant WHERE region = 'ap-east-1')",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-materialize-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, cacheable subqueries are not inspected in attached_subqueries",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-materialize-complex1",
+      "description": "Pending live case P3-RULE-subquery-materialize-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.materialize"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.amount FROM customer c JOIN orders o ON c.id = o.customer_id WHERE c.id IN (SELECT customer_id FROM orders WHERE amount > 300.0)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-materialize-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, cacheable subqueries are not inspected in attached_subqueries",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-materialize-complex2",
+      "description": "Pending live case P3-RULE-subquery-materialize-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.materialize"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id FROM customer WHERE tenant_id IN (SELECT id FROM tenant WHERE region = 'ap-east-1')) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-materialize-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, cacheable subqueries are not inspected in attached_subqueries",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-materialize-minimal",
+      "description": "Pending live case P3-RULE-subquery-materialize-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.materialize"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c WHERE c.id IN (SELECT customer_id FROM orders WHERE status = 'paid')",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-materialize-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, un-correlated subqueries with cacheable: true are placed in select_list_subqueries or optimized_away_subqueries, which are not inspected for IssueExpensiveMaterialize by SubqueryRule",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-materialize-negative",
+      "description": "Pending live case P3-RULE-subquery-materialize-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.materialize"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN tenant t ON c.tenant_id = t.id WHERE t.region = 'ap-east-1')",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-materialize-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0 JSON EXPLAIN, cacheable subqueries are not inspected in attached_subqueries",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-count-boundary",
+      "description": "Pending live case P3-RULE-subquery-max_count-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_count"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id > (SELECT 1) AND id > (SELECT 2) AND id > (SELECT 3) AND id > (SELECT 4) AND id > (SELECT 5) AND id > (SELECT 6) AND id > (SELECT 7) AND id > (SELECT 8) AND id > (SELECT 9) AND id > (SELECT 10)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_count-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.max_nested",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_reason": "10 subqueries exactly equals threshold, does not trigger exceed rule",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-count-complex1",
+      "description": "Pending live case P3-RULE-subquery-max_count-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_count"
+      ],
+      "input": {
+        "sql": "SELECT (SELECT 1), (SELECT 2), (SELECT 3), (SELECT 4), (SELECT 5), (SELECT 6), (SELECT 7), (SELECT 8), (SELECT 9), (SELECT 10), (SELECT 11) FROM customer WHERE id = 1",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_count-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_count"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "subquery.max_count",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.max_nested",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_reason": "11 projection subqueries exceed max count",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-count-complex2",
+      "description": "Pending live case P3-RULE-subquery-max_count-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_count"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM customer WHERE id > (SELECT 1) AND id > (SELECT 2) AND id > (SELECT 3) AND id > (SELECT 4) AND id > (SELECT 5) AND id > (SELECT 6) AND id > (SELECT 7) AND id > (SELECT 8) AND id > (SELECT 9) AND id > (SELECT 10) AND id > (SELECT 11)) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_count-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_count"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "subquery.no_scalar_subquery",
+          "subquery.max_nested",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.max_count",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "SELECT_STAR"
+        ],
+        "historical_reason": "Derived table with 11 subqueries exceeds max count",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-count-minimal",
+      "description": "Pending live case P3-RULE-subquery-max_count-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_count"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id > (SELECT MAX(id) FROM orders) AND id > (SELECT 1) AND id > (SELECT 2) AND id > (SELECT 3) AND id > (SELECT 4) AND id > (SELECT 5) AND id > (SELECT 6) AND id > (SELECT 7) AND id > (SELECT 8) AND id > (SELECT 9) AND id > (SELECT 10)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_count-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_count"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.max_count",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.max_nested",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_reason": "11 subqueries exceed max count threshold of 10",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-count-negative",
+      "description": "Pending live case P3-RULE-subquery-max_count-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_count"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id > (SELECT 1) AND id > (SELECT 2)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_count-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.max_count"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "subquery.no_scalar_subquery",
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_reason": "2 subqueries well below threshold",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-nested-boundary",
+      "description": "Pending live case P3-RULE-subquery-max_nested-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_nested"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders WHERE id IN (SELECT order_id FROM order_item WHERE order_id IN (SELECT id FROM orders)))",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_nested-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.max_nested"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "WHERE_IN_NO_WHERE"
+        ],
+        "historical_reason": "Subquery depth 3 is at upper limit (<= 3), does not exceed limit",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-nested-complex1",
+      "description": "Pending live case P3-RULE-subquery-max_nested-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_nested"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c WHERE c.id IN (SELECT o.customer_id FROM orders o WHERE o.id IN (SELECT i.order_id FROM order_item i WHERE i.price > 10 AND i.order_id IN (SELECT p.order_id FROM payment p WHERE p.method = 'alipay' AND p.order_id IN (SELECT o2.id FROM orders o2))))",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_nested-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_nested"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.full_scan",
+          "subquery.max_nested",
+          "WHERE_IN_NO_WHERE",
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Deeply nested subquery with condition filters",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-nested-complex2",
+      "description": "Pending live case P3-RULE-subquery-max_nested-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_nested"
+      ],
+      "input": {
+        "sql": "WITH deep AS (SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders WHERE id IN (SELECT order_id FROM order_item WHERE order_id IN (SELECT id FROM orders WHERE customer_id IN (SELECT id FROM customer))))) SELECT * FROM deep",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_nested-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_nested"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "WHERE_IN_NO_WHERE",
+          "WHERE_NO_WHERE",
+          "WHERE_CHECK_HAS_INDEX",
+          "subquery.max_nested",
+          "CTE_SINGLE_REF_MATERIALIZE",
+          "SELECT_STAR"
+        ],
+        "historical_reason": "CTE containing excessive subquery depth",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-nested-minimal",
+      "description": "Pending live case P3-RULE-subquery-max_nested-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_nested"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders WHERE id IN (SELECT order_id FROM order_item WHERE order_id IN (SELECT id FROM orders WHERE customer_id IN (SELECT id FROM customer))))",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_nested-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.max_nested"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "WHERE_CHECK_HAS_INDEX",
+          "subquery.max_nested",
+          "WHERE_IN_NO_WHERE"
+        ],
+        "historical_reason": "Subquery depth exceeds threshold 3",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-max-nested-negative",
+      "description": "Pending live case P3-RULE-subquery-max_nested-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.max_nested"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-max_nested-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.max_nested"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.full_scan",
+          "join.full_scan",
+          "WHERE_IN_NO_WHERE"
+        ],
+        "historical_reason": "Single level subquery is well within depth limits",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-no-scalar-subquery-boundary",
+      "description": "Pending live case P3-RULE-subquery-no_scalar_subquery-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.no_scalar_subquery"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE amount = (SELECT MAX(amount) FROM orders WHERE customer_id = 1)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-no_scalar_subquery-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.no_scalar_subquery"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "table_index.full_scan",
+          "join.full_scan",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.materialize"
+        ],
+        "historical_reason": "Single scalar comparison with MAX aggregate",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-no-scalar-subquery-complex1",
+      "description": "Pending live case P3-RULE-subquery-no_scalar_subquery-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.no_scalar_subquery"
+      ],
+      "input": {
+        "sql": "SELECT c.id, (SELECT AVG(o.amount) FROM orders o WHERE o.customer_id = c.id) AS avg_amount FROM customer c WHERE c.id < 10",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-no_scalar_subquery-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.no_scalar_subquery"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.full_scan",
+          "table_index.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.dependent"
+        ],
+        "historical_reason": "Correlated scalar subquery in SELECT projection list",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-no-scalar-subquery-complex2",
+      "description": "Pending live case P3-RULE-subquery-no_scalar_subquery-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.no_scalar_subquery"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id FROM customer WHERE tenant_id > (SELECT AVG(tenant_id) FROM customer)) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-no_scalar_subquery-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.no_scalar_subquery"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "subquery.materialize",
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_reason": "Scalar subquery embedded in derived table",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-no-scalar-subquery-minimal",
+      "description": "Pending live case P3-RULE-subquery-no_scalar_subquery-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.no_scalar_subquery"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE tenant_id > (SELECT AVG(tenant_id) FROM customer)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-no_scalar_subquery-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.no_scalar_subquery"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.full_scan",
+          "subquery.no_scalar_subquery",
+          "subquery.materialize"
+        ],
+        "historical_reason": "Scalar subquery in WHERE clause",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-no-scalar-subquery-negative",
+      "description": "Pending live case P3-RULE-subquery-no_scalar_subquery-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.no_scalar_subquery"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN (SELECT AVG(tenant_id) as avg_t FROM customer) a ON c.tenant_id > a.avg_t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-no_scalar_subquery-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.no_scalar_subquery"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "join.full_scan"
+        ],
+        "historical_reason": "Subquery rewritten to JOIN avoids scalar subquery rule",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-not-in-null-boundary",
+      "description": "Pending live case P3-RULE-subquery-not_in_null-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.not_in_null"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE email NOT IN (SELECT email FROM customer WHERE id = 1)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-not_in_null-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.not_in_null"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "subquery.not_in_null",
+          "WHERE_INDEX_INVALID_NOT"
+        ],
+        "historical_reason": "Filtered NOT IN subquery on nullable column email still vulnerable to NULLs",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-not-in-null-complex1",
+      "description": "Pending live case P3-RULE-subquery-not_in_null-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.not_in_null"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.amount FROM customer c JOIN orders o ON c.id = o.customer_id WHERE c.email NOT IN (SELECT email FROM customer WHERE id < 10)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-not_in_null-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.not_in_null"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "join.no_index",
+          "subquery.not_in_null",
+          "WHERE_INDEX_INVALID_NOT"
+        ],
+        "historical_reason": "Join query with NOT IN subquery on nullable column",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-not-in-null-complex2",
+      "description": "Pending live case P3-RULE-subquery-not_in_null-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.not_in_null"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id, email FROM customer) c WHERE c.email NOT IN (SELECT email FROM customer)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-not_in_null-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.not_in_null"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "subquery.not_in_null",
+          "WHERE_IN_NO_WHERE",
+          "WHERE_INDEX_INVALID_NOT"
+        ],
+        "historical_reason": "Derived query block NOT IN on nullable email",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-not-in-null-minimal",
+      "description": "Pending live case P3-RULE-subquery-not_in_null-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.not_in_null"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE email NOT IN (SELECT email FROM customer)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-not_in_null-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "subquery.not_in_null"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "MISSING_INDEX_BLOCKED",
+          "WHERE_NO_WHERE",
+          "subquery.not_in_null",
+          "WHERE_IN_NO_WHERE",
+          "WHERE_INDEX_INVALID_NOT"
+        ],
+        "historical_reason": "NOT IN subquery on nullable column email triggers three-valued logic warning",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-not-in-null-negative",
+      "description": "Pending live case P3-RULE-subquery-not_in_null-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.not_in_null"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id NOT IN (SELECT id FROM customer)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-not_in_null-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "subquery.not_in_null"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_NO_WHERE",
+          "WHERE_IN_NO_WHERE",
+          "WHERE_INDEX_INVALID_NOT"
+        ],
+        "historical_reason": "Primary key id is NOT NULL, safe from three-valued logic pitfalls",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-to-join-boundary",
+      "description": "Pending live case P3-RULE-subquery-to_join-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.to_join"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders WHERE id < 100)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-to_join-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: SubqueryRule explicitly skips subquery.to_join on MySQL 8.0+",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-to-join-complex1",
+      "description": "Pending live case P3-RULE-subquery-to_join-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.to_join"
+      ],
+      "input": {
+        "sql": "SELECT c.id, c.email FROM customer c WHERE c.id IN (SELECT o.customer_id FROM orders o JOIN order_item i ON o.id = i.order_id WHERE i.qty > 3)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-to_join-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: SubqueryRule explicitly skips subquery.to_join on MySQL 8.0+",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-to-join-complex2",
+      "description": "Pending live case P3-RULE-subquery-to_join-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.to_join"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT c.id FROM customer c WHERE c.id IN (SELECT o.customer_id FROM orders o)) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-to_join-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: SubqueryRule explicitly skips subquery.to_join on MySQL 8.0+",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-to-join-minimal",
+      "description": "Pending live case P3-RULE-subquery-to_join-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.to_join"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id IN (SELECT customer_id FROM orders)",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-to_join-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: In MySQL 8.0+, SubqueryRule explicitly returns early and skips subquery.to_join due to engine native semi-join rewrite",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-subquery-to-join-negative",
+      "description": "Pending live case P3-RULE-subquery-to_join-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "subquery.to_join"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN orders o ON c.id = o.customer_id",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-subquery-to_join-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: SubqueryRule explicitly skips subquery.to_join on MySQL 8.0+",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-force-index-boundary",
+      "description": "Pending live case P3-RULE-table_index-force_index-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.force_index"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders FORCE INDEX (idx_orders_status) WHERE status = 'completed'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-force_index-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.force_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.force_index"
+        ],
+        "historical_reason": "FORCE INDEX on low cardinality status",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-force-index-complex1",
+      "description": "Pending live case P3-RULE-table_index-force_index-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.force_index"
+      ],
+      "input": {
+        "sql": "SELECT o.id FROM orders o FORCE INDEX (idx_orders_status) JOIN customer c ON c.id = o.customer_id WHERE o.status = 'paid'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-force_index-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.force_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index",
+          "table_index.force_index"
+        ],
+        "historical_reason": "FORCE INDEX in join query",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-force-index-complex2",
+      "description": "Pending live case P3-RULE-table_index-force_index-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.force_index"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id FROM orders FORCE INDEX (idx_orders_status) WHERE status = 'paid' AND customer_id = 42) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-force_index-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.force_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.force_index"
+        ],
+        "historical_reason": "FORCE INDEX inside derived table query block",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-force-index-minimal",
+      "description": "Pending live case P3-RULE-table_index-force_index-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.force_index"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders FORCE INDEX (idx_orders_status) WHERE status = 'paid' AND customer_id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-force_index-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.force_index"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.force_index"
+        ],
+        "historical_reason": "FORCE INDEX forces suboptimal idx_orders_status",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-force-index-negative",
+      "description": "Pending live case P3-RULE-table_index-force_index-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.force_index"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE status = 'paid' AND customer_id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-force_index-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "table_index.force_index"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Natural query without FORCE INDEX",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-full-scan-boundary",
+      "description": "Pending live case P3-RULE-table_index-full_scan-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT id FROM tenant WHERE name = 'tenant_1'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-full_scan-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "WHERE_CHECK_HAS_INDEX",
+          "table_index.full_scan"
+        ],
+        "historical_reason": "Small table (50 rows < LargeTableRows 10000) full scan notice",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-full-scan-complex1",
+      "description": "Pending live case P3-RULE-table_index-full_scan-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT o.id, o.amount FROM orders o WHERE o.customer_id > 100) t WHERE t.amount > 50.0",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-full_scan-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan",
+          "SELECT_STAR"
+        ],
+        "historical_reason": "Multi-table join scan on orders/customer",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-full-scan-complex2",
+      "description": "Pending live case P3-RULE-table_index-full_scan-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id FROM orders WHERE customer_id = 42) t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-full_scan-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan"
+        ],
+        "historical_reason": "Derived table inner query block has full scan on orders",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-full-scan-minimal",
+      "description": "Pending live case P3-RULE-table_index-full_scan-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE customer_id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-full_scan-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.full_scan"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.full_scan"
+        ],
+        "historical_reason": "Full table scan on orders due to lack of index on customer_id",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-full-scan-negative",
+      "description": "Pending live case P3-RULE-table_index-full_scan-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.full_scan"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-full_scan-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "table_index.full_scan"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [],
+        "historical_reason": "Primary key lookup avoids full scan",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-implicit-conversion-boundary",
+      "description": "Pending live case P3-RULE-table_index-implicit_conversion-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.implicit_conversion"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id = '0'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-implicit_conversion-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: TableIndexRule in codebase does not emit IssueImplicitConversion",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-implicit-conversion-complex1",
+      "description": "Pending live case P3-RULE-table_index-implicit_conversion-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.implicit_conversion"
+      ],
+      "input": {
+        "sql": "SELECT c.id FROM customer c JOIN orders o ON c.id = o.status",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-implicit_conversion-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: TableIndexRule in codebase does not emit IssueImplicitConversion",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-implicit-conversion-complex2",
+      "description": "Pending live case P3-RULE-table_index-implicit_conversion-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.implicit_conversion"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id FROM customer WHERE id = '42') t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-implicit_conversion-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: TableIndexRule in codebase does not emit IssueImplicitConversion",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-implicit-conversion-minimal",
+      "description": "Pending live case P3-RULE-table_index-implicit_conversion-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.implicit_conversion"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id = '42'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-implicit_conversion-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: TableIndexRule in codebase does not emit IssueImplicitConversion (handled by where_audit.check_index_val_type in static mode)",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-implicit-conversion-negative",
+      "description": "Pending live case P3-RULE-table_index-implicit_conversion-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.implicit_conversion"
+      ],
+      "input": {
+        "sql": "SELECT id FROM customer WHERE id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-implicit_conversion-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "GAP",
+        "historical_actual_rules": [],
+        "historical_reason": "GAP: TableIndexRule in codebase does not emit IssueImplicitConversion",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-poor-selectivity-boundary",
+      "description": "Pending live case P3-RULE-table_index-poor_selectivity-boundary. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.poor_selectivity"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE status = 'paid'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-poor_selectivity-boundary"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Status 'paid' covers 4% of rows (< 30% threshold), not triggering poor selectivity warning",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-poor-selectivity-complex1",
+      "description": "Pending live case P3-RULE-table_index-poor_selectivity-complex1. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.poor_selectivity"
+      ],
+      "input": {
+        "sql": "SELECT c.id, o.id FROM customer c JOIN orders o ON c.id = o.customer_id WHERE o.status = 'completed'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-poor_selectivity-complex1"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "join.no_index",
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Join with status = 'completed' index scan has poor selectivity",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-poor-selectivity-complex2",
+      "description": "Pending live case P3-RULE-table_index-poor_selectivity-complex2. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.poor_selectivity"
+      ],
+      "input": {
+        "sql": "SELECT id FROM (SELECT id, status FROM orders WHERE status = 'completed') t",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-poor_selectivity-complex2"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Derived table inner scan on completed status has poor selectivity",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-poor-selectivity-minimal",
+      "description": "Pending live case P3-RULE-table_index-poor_selectivity-minimal. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.poor_selectivity"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE status = 'completed'",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-poor_selectivity-minimal"
+      },
+      "retained_live_contract": {
+        "expected_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "unexpected_rules": [],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "historical_reason": "Index scan on status visits 95% of rows, triggering poor selectivity",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "dynamic.live.p3-rule-table-index-poor-selectivity-negative",
+      "description": "Pending live case P3-RULE-table_index-poor_selectivity-negative. Historical evidence is retained; this file is not an offline pass.",
+      "tags": [
+        "live-pending",
+        "table_index.poor_selectivity"
+      ],
+      "input": {
+        "sql": "SELECT id FROM orders WHERE id = 42",
+        "database": "sql_gunyu_test_release",
+        "version": "8.0.45",
+        "execution": "live"
+      },
+      "provenance": {
+        "kind": "historical",
+        "rationale": "Ported from the live release case. Expected rules and the 2026-10-16 verdict are retained without re-execution.",
+        "legacy_id": "P3-RULE-table_index-poor_selectivity-negative"
+      },
+      "retained_live_contract": {
+        "expected_rules": [],
+        "unexpected_rules": [
+          "table_index.poor_selectivity"
+        ],
+        "historical_verdict": "PASS",
+        "historical_actual_rules": [],
+        "historical_reason": "Unique primary key lookup has perfect selectivity",
+        "expected_table": "",
+        "expected_columns": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,2154 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.cross_schema.boundary",
+      "description": "Legacy P2-AST-join_static-cross_schema-boundary preserves join_static.cross_schema with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.cross_schema",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM db1.users u JOIN db2.orders o USING(user_id)",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-cross-schema",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_CROSS_SCHEMA"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinCrossSchemaMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN references tables across databases (db1, db2), cross-database JOIN is forbidden"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-cross_schema-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.cross_schema.minimal",
+      "description": "Legacy P2-AST-join_static-cross_schema-minimal preserves join_static.cross_schema with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.cross_schema",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM db1.users u JOIN db2.orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-cross-schema",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_CROSS_SCHEMA"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinCrossSchemaMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN references tables across databases (db1, db2), cross-database JOIN is forbidden"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-cross_schema-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.cross_schema.negative",
+      "description": "Legacy P2-AST-join_static-cross_schema-negative preserves absence of join_static.cross_schema.",
+      "tags": [
+        "legacy",
+        "join_static.cross_schema",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM db1.users u JOIN db1.orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-cross-schema",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_CROSS_SCHEMA"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-cross_schema-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.cross_schema.nested",
+      "description": "Legacy P2-AST-join_static-cross_schema-nested preserves join_static.cross_schema with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.cross_schema",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM db1.users u JOIN db2.orders o ON u.id = o.user_id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-cross-schema",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_CROSS_SCHEMA"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinCrossSchemaMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN references tables across databases (db1, db2), cross-database JOIN is forbidden"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-cross_schema-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.cross_schema.nested2",
+      "description": "Legacy P2-AST-join_static-cross_schema-nested2 preserves join_static.cross_schema with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.cross_schema",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM db1.users u JOIN db2.orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-cross-schema",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_CROSS_SCHEMA"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinCrossSchemaMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN references tables across databases (db1, db2), cross-database JOIN is forbidden"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-cross_schema-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_no_alias.boundary",
+      "description": "Legacy P2-AST-join_static-field_no_alias-boundary preserves join_static.field_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_no_alias",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT name, status FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN SELECT field lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_no_alias-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_no_alias.minimal",
+      "description": "Legacy P2-AST-join_static-field_no_alias-minimal preserves join_static.field_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_no_alias",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT id FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN SELECT field lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_no_alias-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_no_alias.negative",
+      "description": "Legacy P2-AST-join_static-field_no_alias-negative preserves absence of join_static.field_no_alias.",
+      "tags": [
+        "legacy",
+        "join_static.field_no_alias",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-field-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-field_no_alias-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_no_alias.nested",
+      "description": "Legacy P2-AST-join_static-field_no_alias-nested preserves join_static.field_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_no_alias",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT id FROM users u JOIN orders o ON u.id = o.user_id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN SELECT field lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_no_alias-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_no_alias.nested2",
+      "description": "Legacy P2-AST-join_static-field_no_alias-nested2 preserves join_static.field_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_no_alias",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT id FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN SELECT field lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_no_alias-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_wildcard.boundary",
+      "description": "Legacy P2-AST-join_static-field_wildcard-boundary preserves join_static.field_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_wildcard",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT u.*, o.* FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN query uses SELECT *, recommend specifying columns explicitly"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_wildcard-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_wildcard.minimal",
+      "description": "Legacy P2-AST-join_static-field_wildcard-minimal preserves join_static.field_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_wildcard",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN query uses SELECT *, recommend specifying columns explicitly"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_wildcard-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_wildcard.negative",
+      "description": "Legacy P2-AST-join_static-field_wildcard-negative preserves absence of join_static.field_wildcard.",
+      "tags": [
+        "legacy",
+        "join_static.field_wildcard",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-field-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_WILDCARD"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-field_wildcard-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_wildcard.nested",
+      "description": "Legacy P2-AST-join_static-field_wildcard-nested preserves join_static.field_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_wildcard",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users u JOIN orders o ON u.id = o.user_id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN query uses SELECT *, recommend specifying columns explicitly"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_wildcard-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.field_wildcard.nested2",
+      "description": "Legacy P2-AST-join_static-field_wildcard-nested2 preserves join_static.field_wildcard with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.field_wildcard",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-field-wildcard",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_FIELD_WILDCARD"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinFieldWildcardMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN query uses SELECT *, recommend specifying columns explicitly"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-field_wildcard-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.max_table.boundary",
+      "description": "Legacy P2-AST-join_static-max_table-boundary preserves join_static.max_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.max_table",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM t1 JOIN t2 ON t1.id=t2.id JOIN t3 ON t2.id=t3.id JOIN t4 ON t3.id=t4.id JOIN t5 ON t4.id=t5.id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-max-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_MAX_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinMaxTableMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN involves 5 tables, exceeding the maximum of 3"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-max_table-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.max_table.minimal",
+      "description": "Legacy P2-AST-join_static-max_table-minimal preserves join_static.max_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.max_table",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM t1 JOIN t2 ON t1.id=t2.id JOIN t3 ON t2.id=t3.id JOIN t4 ON t3.id=t4.id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-max-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_MAX_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinMaxTableMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN involves 4 tables, exceeding the maximum of 3"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-max_table-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.max_table.negative",
+      "description": "Legacy P2-AST-join_static-max_table-negative preserves absence of join_static.max_table.",
+      "tags": [
+        "legacy",
+        "join_static.max_table",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM t1 JOIN t2 ON t1.id=t2.id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-max-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_MAX_TABLE"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-max_table-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.max_table.nested",
+      "description": "Legacy P2-AST-join_static-max_table-nested preserves join_static.max_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.max_table",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM t1 JOIN t2 ON t1.id=t2.id JOIN t3 ON t2.id=t3.id JOIN t4 ON t3.id=t4.id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-max-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_MAX_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinMaxTableMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN involves 4 tables, exceeding the maximum of 3"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-max_table-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.max_table.nested2",
+      "description": "Legacy P2-AST-join_static-max_table-nested2 preserves join_static.max_table with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.max_table",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1 AS x) SELECT * FROM t1 JOIN t2 ON t1.id=t2.id JOIN t3 ON t2.id=t3.id JOIN t4 ON t3.id=t4.id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-max-table",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_MAX_TABLE"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinMaxTableMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN involves 4 tables, exceeding the maximum of 3"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-max_table-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.no_condition.boundary",
+      "description": "Legacy P2-AST-join_static-no_condition-boundary preserves join_static.no_condition with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.no_condition",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u INNER JOIN orders o",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-no-condition",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_NO_CONDITION"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinNoConditionMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN without ON condition, may produce Cartesian product"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-no_condition-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.no_condition.minimal",
+      "description": "Legacy P2-AST-join_static-no_condition-minimal preserves join_static.no_condition with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.no_condition",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-no-condition",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_NO_CONDITION"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinNoConditionMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN without ON condition, may produce Cartesian product"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-no_condition-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.no_condition.negative",
+      "description": "Legacy P2-AST-join_static-no_condition-negative preserves absence of join_static.no_condition.",
+      "tags": [
+        "legacy",
+        "join_static.no_condition",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-no-condition",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_NO_CONDITION"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-no_condition-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.no_condition.nested",
+      "description": "Legacy P2-AST-join_static-no_condition-nested preserves join_static.no_condition with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.no_condition",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users u JOIN orders o) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-no-condition",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_NO_CONDITION"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinNoConditionMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN without ON condition, may produce Cartesian product"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-no_condition-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.no_condition.nested2",
+      "description": "Legacy P2-AST-join_static-no_condition-nested2 preserves join_static.no_condition with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.no_condition",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users u JOIN orders o",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-no-condition",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_NO_CONDITION"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinNoConditionMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN without ON condition, may produce Cartesian product"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-no_condition-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.on_op_col.boundary",
+      "description": "Legacy P2-AST-join_static-on_op_col-boundary preserves join_static.on_op_col with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.on_op_col",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON DATE(u.created_at) = o.order_date",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-op-col",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_ON_OP_COL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnOpColMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-on_op_col-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.on_op_col.minimal",
+      "description": "Legacy P2-AST-join_static-on_op_col-minimal preserves join_static.on_op_col with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.on_op_col",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id + 1 = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-op-col",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_ON_OP_COL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnOpColMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-on_op_col-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.on_op_col.negative",
+      "description": "Legacy P2-AST-join_static-on_op_col-negative preserves absence of join_static.on_op_col.",
+      "tags": [
+        "legacy",
+        "join_static.on_op_col",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-on-op-col",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_ON_OP_COL"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-on_op_col-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.on_op_col.nested",
+      "description": "Legacy P2-AST-join_static-on_op_col-nested preserves join_static.on_op_col with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.on_op_col",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users u JOIN orders o ON u.id + 1 = o.user_id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-op-col",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_ON_OP_COL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnOpColMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-on_op_col-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.on_op_col.nested2",
+      "description": "Legacy P2-AST-join_static-on_op_col-nested2 preserves join_static.on_op_col with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.on_op_col",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users u JOIN orders o ON u.id + 1 = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-on-op-col",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_ON_OP_COL"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinOnOpColMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition has function or arithmetic operation on column, may prevent index usage"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-on_op_col-nested2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.where_col_no_alias.boundary",
+      "description": "Legacy P2-AST-join_static-where_col_no_alias-boundary preserves join_static.where_col_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.where_col_no_alias",
+        "boundary"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON id = o.user_id AND status = 1",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-where-col-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_WHERE_COL_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinWhereColNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition column lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-where_col_no_alias-boundary"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.where_col_no_alias.minimal",
+      "description": "Legacy P2-AST-join_static-where_col_no_alias-minimal preserves join_static.where_col_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.where_col_no_alias",
+        "minimal"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-where-col-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_WHERE_COL_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinWhereColNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition column lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-where_col_no_alias-minimal"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.where_col_no_alias.negative",
+      "description": "Legacy P2-AST-join_static-where_col_no_alias-negative preserves absence of join_static.where_col_no_alias.",
+      "tags": [
+        "legacy",
+        "join_static.where_col_no_alias",
+        "negative"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users u JOIN orders o ON u.id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "absent-join-where-col-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_WHERE_COL_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Absence is checked by issue code, not by an exact report snapshot.",
+        "legacy_id": "P2-AST-join_static-where_col_no_alias-negative"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.where_col_no_alias.nested",
+      "description": "Legacy P2-AST-join_static-where_col_no_alias-nested preserves join_static.where_col_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.where_col_no_alias",
+        "nested"
+      ],
+      "input": {
+        "sql": "SELECT * FROM (SELECT * FROM users u JOIN orders o ON id = o.user_id) t",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-where-col-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_WHERE_COL_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinWhereColNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition column lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-where_col_no_alias-nested"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "static.legacy.join_static.where_col_no_alias.nested2",
+      "description": "Legacy P2-AST-join_static-where_col_no_alias-nested2 preserves join_static.where_col_no_alias with its reviewed English message identity.",
+      "tags": [
+        "legacy",
+        "join_static.where_col_no_alias",
+        "nested2"
+      ],
+      "input": {
+        "sql": "WITH cte AS (SELECT 1) SELECT * FROM users u JOIN orders o ON id = o.user_id",
+        "forbidden_functions": [
+          "sysdate",
+          "sleep"
+        ]
+      },
+      "expectations": {
+        "static": [
+          {
+            "id": "legacy",
+            "language": "en",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "present-join-where-col-no-alias",
+                "kind": "issue",
+                "select": {
+                  "rule": "join_static",
+                  "code": "JOIN_WHERE_COL_NO_ALIAS"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "message_id": {
+                    "eq": "OptJoinWhereColNoAliasMessage"
+                  },
+                  "title": {
+                    "eq": "JOIN ON condition column lacks table alias prefix"
+                  }
+                }
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Migrated from the legacy offline AST matrix. Incidental diagnostics remain outside the assertion.",
+        "legacy_id": "P2-AST-join_static-where_col_no_alias-nested2"
+      }
+    }
+  ]
+}

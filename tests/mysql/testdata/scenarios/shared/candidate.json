@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "matrix.candidate.city_attribution",
+      "description": "The city predicate generates a city-first index attributed to the full-scan issue and physical users table.",
+      "tags": [
+        "step4",
+        "candidate"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-large-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 100000,
+              "rows_produced_per_join": 1000,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 31
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 34
+                }
+              },
+              {
+                "id": "candidate-index",
+                "kind": "candidate",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "The city predicate generates a city-first index attributed to the full-scan issue and physical users table. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "matrix.candidate.unknown_rows",
+      "description": "Retain a generated city index candidate but reject quantitative evaluation without a credible row estimate.",
+      "tags": [
+        "step4",
+        "candidate"
+      ],
+      "input": {
+        "sql": "SELECT * FROM users WHERE city = 'North'",
+        "database": "fixture",
+        "version": "8.0.45",
+        "catalog_ref": "catalogs/commerce-v1.json",
+        "statistics_ref": "statistics/commerce-unknown-rows-v1.json",
+        "relations": [
+          "fixture.users"
+        ],
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
+      },
+      "expectations": {
+        "dynamic": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 29
+                }
+              },
+              {
+                "id": "full-table-scan",
+                "kind": "issue",
+                "select": {
+                  "code": "FULL_TABLE_SCAN"
+                },
+                "count": {
+                  "eq": 1
+                }
+              }
+            ]
+          }
+        ],
+        "analyze": [
+          {
+            "id": "english",
+            "assertions": [
+              {
+                "id": "error-contract",
+                "kind": "error",
+                "error": "none"
+              },
+              {
+                "id": "io-bound",
+                "kind": "io",
+                "count": {
+                  "eq": 32
+                }
+              },
+              {
+                "id": "candidate-index",
+                "kind": "candidate",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 1
+                },
+                "fields": {
+                  "columns": {
+                    "eq": [
+                      [
+                        "city"
+                      ]
+                    ]
+                  },
+                  "issue_codes": {
+                    "eq": [
+                      "FULL_TABLE_SCAN"
+                    ]
+                  },
+                  "targets": {
+                    "eq": [
+                      {
+                        "binding_status": "BOUND",
+                        "database": "fixture",
+                        "table": "users"
+                      }
+                    ]
+                  },
+                  "disposition": {
+                    "eq": "NOT_EVALUABLE"
+                  }
+                }
+              },
+              {
+                "id": "recommendation-index",
+                "kind": "recommendation",
+                "select": {
+                  "kind": "INDEX"
+                },
+                "count": {
+                  "eq": 0
+                }
+              },
+              {
+                "id": "public-contract",
+                "kind": "report",
+                "fields": {
+                  "/assessment/evaluations/0/status": {
+                    "eq": "NOT_EVALUABLE"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "provenance": {
+        "kind": "synthetic",
+        "rationale": "Retain a generated city index candidate but reject quantitative evaluation without a credible row estimate. Synthetic protocol evidence is not native adoption or runtime evidence."
+      }
+    }
+  ]
+}
