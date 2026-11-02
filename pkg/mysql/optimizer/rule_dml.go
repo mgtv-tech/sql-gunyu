@@ -12,9 +12,17 @@ import (
 // 检查 INSERT/UPDATE 是否显式设置自增列、SELECT FOR UPDATE 锁等
 type DMLRule struct{}
 
-func (r *DMLRule) Name() string { return "dml" }
-func (r *DMLRule) SubRules() []string {
-	return []string{"insert_require_columns", "insert_autoincrement", "lock_update", "update_delete_no_where"}
+func (r *DMLRule) Name() string       { return "dml" }
+func (r *DMLRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *DMLRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "insert_require_columns", Requires: RequiresAST},
+		{Name: "insert_autoincrement", Requires: RequiresAST | RequiresMetadata},
+		{Name: "lock_update", Requires: RequiresAST},
+		{Name: "update_delete_no_where", Requires: RequiresAST},
+	}
 }
 func (r *DMLRule) Requires() AnalyzerRequires { return RequiresAST }
 

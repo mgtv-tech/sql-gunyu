@@ -72,7 +72,7 @@ func TestRunConnectedRulesLoadsExplainBeforeTableIndex(t *testing.T) {
 	if !hasCreateIndexSuggestion(results[0].Issues) {
 		t.Fatalf("table_index issues = %#v, want CREATE_INDEX suggestion", results[0].Issues)
 	}
-	whatIf := computeWhatIfEvaluation(ctx, flattenRuleResults(results))
+	whatIf := evaluateIssueSuggestions(ctx, flattenRuleResults(results))
 	if whatIf == nil || whatIf.Status == StatusNotEvaluableNoCandidate {
 		t.Fatalf("what-if = %#v, want the generated index candidate to be evaluated", whatIf)
 	}
@@ -138,7 +138,7 @@ func TestRunConnectedRulesEvaluatesIndexCandidateFromMySQL56Explain(t *testing.T
 	if !hasCreateIndexSuggestion(issues) {
 		t.Fatalf("table_index issues = %#v, want CREATE_INDEX suggestion", issues)
 	}
-	whatIf := computeWhatIfEvaluation(ctx, issues)
+	whatIf := evaluateIssueSuggestions(ctx, issues)
 	if whatIf == nil || whatIf.Status == StatusNotEvaluableNoCandidate || len(whatIf.CandidateIndexes) == 0 {
 		t.Fatalf("what-if = %#v, want the MySQL 5.6 candidate to be evaluated", whatIf)
 	}

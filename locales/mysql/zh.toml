@@ -1140,3 +1140,27 @@ other = "该候选未能在搜索预算内或取消前完成评估，其收益�
 
 [report.mysql.index_design_exploration]
 other = "本次探索了其他索引设计；仅生成候选方案不代表存在缺少索引的问题，请查看评估结果和最终决策。"
+
+["report.mysql.index_design_improvement.title"]
+other = "发现更优索引设计"
+
+["report.mysql.index_design_improvement.single"]
+other = "与当前索引设计相比，内部成本模型估计，在 {{.QualifiedTable}} 上使用建议索引 {{.IndexDefinition}} 可将整条查询的模型成本从 {{.BaselineCost}} 降至 {{.CandidateCost}}（降低 {{.ImprovementPercent}}%），并满足已记录的模型效率增益阈值 {{.ThresholdPercent}}%。所选模型计划实际使用了该备选索引。这表明此 SQL 存在索引优化空间，并不意味着现有索引无效。"
+
+["report.mysql.index_design_improvement.combined"]
+other = "与当前索引设计及计划约束相比，包含 {{.TargetSummary}} 的所选设计将整条查询的估算模型成本从 {{.BaselineCost}} 降至 {{.CandidateCost}}（降低 {{.ImprovementPercent}}%），并满足已记录的模型效率增益阈值 {{.ThresholdPercent}}%。该估算针对完整的建议动作集，包括已记录的 hint 变更；它不是任何单个索引的独立收益。"
+
+["report.mysql.index_design_improvement.validation"]
+other = "这是内部模型估算，不是实测运行时间改善，也不保证 MySQL 会选择该模型计划。应用前应使用有代表性的工作负载和原生执行计划证据验证建议设计，并评估写入开销、存储成本及对其他查询的影响。不要仅凭本次比较删除现有索引。"
+
+["report.mysql.remove_index_hint"]
+other = "作为完整评估设计的一部分，移除 {{.Table}} 上已记录的 {{.HintType}} 索引 hint（{{.Indexes}}）。"
+
+["report.mysql.composite_model_design"]
+other = "完整的索引及 hint 设计已通过记录的模型推荐策略。请一并审查并验证所有动作；本报告不提供可执行 SQL。"
+
+["report.notice.INDEX_IMPROVEMENT_EVIDENCE_INCOMPLETE"]
+other = "所选设计缺少可归因的索引使用或完整动作集证据，尚不足以形成索引优化诊断。候选评估仍然保留；本报告不据此新增诊断。"
+
+["analysis.stage.incomplete"]
+other = "分析阶段 {{.Stage}}：{{.Reason}}。"

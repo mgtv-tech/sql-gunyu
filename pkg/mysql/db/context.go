@@ -57,16 +57,30 @@ func NewDBContextForRequest(
 	canonicalizer relation.Canonicalizer,
 	tableCache *TableInfoLayeredCache,
 ) *DBContext {
+	version := GetMySQLVersion(ctx, pinnedDB)
+	var resolved util.MySQLVersion
+	if version != nil {
+		resolved = *version
+	}
+	return NewDBContextForRequestWithVersion(ctx, pinnedDB, requestDefault, canonicalizer, tableCache, resolved)
+}
+
+// NewDBContextForRequestWithVersion constructs a request-local context using
+// an already observed server version without querying it again. The version is
+// copied, and a shared table cache remains authoritative for relation identity.
+func NewDBContextForRequestWithVersion(
+	ctx context.Context,
+	pinnedDB *gorm.DB,
+	requestDefault string,
+	canonicalizer relation.Canonicalizer,
+	tableCache *TableInfoLayeredCache,
+	version util.MySQLVersion,
+) *DBContext {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if tableCache != nil {
 		canonicalizer = tableCache.Canonicalizer()
-	}
-	version := GetMySQLVersion(ctx, pinnedDB)
-	var resolved util.MySQLVersion
-	if version != nil {
-		resolved = *version
 	}
 	return &DBContext{
 		Context:          ctx,
@@ -78,7 +92,7 @@ func NewDBContextForRequest(
 		tableCache:       tableCache,
 		canonicalizer:    canonicalizer,
 		canonicalizerSet: true,
-		Version:          resolved,
+		Version:          version,
 	}
 }
 

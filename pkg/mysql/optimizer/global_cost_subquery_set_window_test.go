@@ -124,7 +124,7 @@ func TestComputeWhatIfEvaluationUnionBranchesShareCandidateDesign(t *testing.T) 
 	issues := []*Issue{{ID: "IDX_UNION", Suggestions: []*Suggestion{{
 		ID: "SUG_UNION_TENANT", Table: "orders", IndexColumns: []string{"tenant_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison=%#v, want improved UNION ALL", comparison)
 	}
@@ -206,7 +206,7 @@ func TestComputeWhatIfEvaluationWindowReusesSuggestedOrdering(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_WINDOW", Suggestions: []*Suggestion{{
 		ID: "SUG_WINDOW_ORDER", Table: "orders", IndexColumns: []string{"customer_id", "created_at"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved || len(comparison.UsedSuggestedIndexes) != 1 {
 		t.Fatalf("comparison=%#v, want selected window index", comparison)
 	}

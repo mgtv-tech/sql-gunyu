@@ -108,7 +108,9 @@ func (r *TableIndexRule) Analyze(ctx *AnalyzeContext) *RuleResult {
 		}
 		if len(covered) > 0 || (len(missing) == 0 && (pt.OrderFields.Len() > 0 || pt.GroupFields.Len() > 0)) {
 			// 已有索引覆盖，或没有缺失索引时，继续检查排序和分组。
-			result.Issues = append(result.Issues, bindIssuesToVirtualTable(handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes), pt)...)
+			exploration := handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, tableInfo, covered, existingIndexes)
+			result.Issues = append(result.Issues, bindIssuesToVirtualTable(exploration.Issues, pt)...)
+			result.Opportunities = append(result.Opportunities, exploration.Opportunities...)
 		}
 	}
 

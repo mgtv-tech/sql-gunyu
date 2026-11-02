@@ -8,9 +8,7 @@ import (
 	"time"
 
 	gomysql "github.com/go-sql-driver/mysql"
-	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -21,10 +19,20 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	mysqlparser "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 // Agent is the main entry point for SQL analysis
 type Agent struct {
+	lifecycleMu   sync.Mutex
+	active        sync.WaitGroup
+	closeDone     chan struct{} // Non-nil once shutdown starts; closed after cleanup.
+	initializing  chan struct{}
+	retryAfter    time.Time
+	initErr       error
+	dsn           string
+	openResources func(context.Context, string) (*onlineResources, error)
+
 	server            analysis.ServerVersion
 	opts              *agentOptions
 	db                *gorm.DB
@@ -39,10 +47,20 @@ type Agent struct {
 	canonicalizerSet  bool
 }
 
-// NewAgent creates a new Agent with the given DSN and options.
+// NewAgent validates and freezes local configuration without opening a connection.
+// An empty DSN enables offline use. Nonempty malformed DSNs fail immediately;
+// connectivity and authentication failures are reported by online requests.
 // If WithLocaleCatalog is not provided, it builds an agent-scoped catalog
 // that loads built-in common/mysql locales to avoid cross-dialect collisions.
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if dsn != "" {
+		if _, err := gomysql.ParseDSN(dsn); err != nil {
+			return nil, errors.New("invalid MySQL DSN")
+		}
+	}
 	options := defaultOptions()
 	for _, opt := range opts {
 		if opt != nil {
@@ -76,44 +94,33 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error) {
 		return nil, err
 	}
 
-	connector, err := newDB(dsn)
-	if err != nil {
-		return nil, err
-	}
-	canonicalizer, err := db.GetRelationCanonicalizer(ctx, connector)
-	if err != nil {
-		if sqlDB, dbErr := connector.DB(); dbErr == nil {
-			_ = sqlDB.Close()
-		}
-		return nil, fmt.Errorf("initialize MySQL identifier canonicalizer: %w", err)
-	}
-
 	agent := &Agent{
 		opts: options,
-		db:   connector,
+		dsn:  dsn,
 		optimizer: optimizer.NewOptimizerWithPolicies(
 			config.RulePolicy,
 			config.OptimizationConfig,
 			config.DiagnosticPolicy,
 		),
-		catalog:          catalog,
-		defaultDatabase:  options.schema,
-		canonicalizer:    canonicalizer,
-		canonicalizerSet: true,
+		catalog:         catalog,
+		defaultDatabase: options.schema,
+		canonicalizer:   relation.MustCanonicalizer(0),
 	}
 
 	if options.tableCache != nil {
-		agent.tableCache = db.NewTableInfoLayeredCacheWithCanonicalizer(options.tableCache, canonicalizer)
+		copy := *options.tableCache
+		options.tableCache = &copy
 	}
 	if options.optimizationCache != nil {
-		agent.optimizationCache, err = cost.NewSharedOptimizationCache(options.optimizationCache)
-		if err != nil {
-			agent.Close()
-			return nil, err
-		}
+		copy := *options.optimizationCache
+		options.optimizationCache = &copy
+	}
+	if options.ruleSet != nil {
+		copy := *options.ruleSet
+		copy.Rules = append([]string(nil), copy.Rules...)
+		options.ruleSet = &copy
 	}
 
-	agent.initializeServerVersion(ctx)
 	return agent, nil
 }
 
@@ -125,39 +132,24 @@ func getSchemaFromDSN(dsn string) string {
 	return cfg.DBName
 }
 
-func newDB(dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
-		Logger: logger.Discard,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, err
-	}
-	sqlDB.SetMaxOpenConns(5)
-	sqlDB.SetMaxIdleConns(1)
-	sqlDB.SetConnMaxIdleTime(2 * time.Minute)
-	sqlDB.SetConnMaxLifetime(time.Hour)
-
-	return db, nil
-}
-
 type analysisRequest struct {
-	options         analysis.RequestOptions
-	requestDefault  string
-	sessionDatabase string
-	language        string
-	canonicalizer   relation.Canonicalizer
+	options            analysis.RequestOptions
+	requestDefault     string
+	sessionDatabase    string
+	language           string
+	canonicalizer      relation.Canonicalizer
+	canonicalizerKnown bool
 }
 
 func (a *Agent) canonicalizerSnapshot() relation.Canonicalizer {
-	if a != nil && a.canonicalizerSet {
-		return a.canonicalizer
+	if a != nil {
+		a.lifecycleMu.Lock()
+		defer a.lifecycleMu.Unlock()
+		if a.canonicalizerSet {
+			return a.canonicalizer
+		}
 	}
-	return relation.MustCanonicalizer(1)
+	return relation.MustCanonicalizer(0)
 }
 
 func (a *Agent) defaultDatabaseSnapshot() string {
@@ -176,9 +168,11 @@ func (a *Agent) defaultDatabaseSnapshot() string {
 
 func (a *Agent) prepareRequest(opts ...RequestOption) (analysisRequest, error) {
 	req := analysisRequest{
-		canonicalizer: a.canonicalizerSnapshot(),
-		options:       analysis.ResolveRequestOptions(opts...),
+		options: analysis.ResolveRequestOptions(opts...),
 	}
+	a.lifecycleMu.Lock()
+	req.canonicalizer, req.canonicalizerKnown = a.canonicalizer, a.canonicalizerSet
+	a.lifecycleMu.Unlock()
 	if req.options.RuleSelectionError != nil {
 		return analysisRequest{}, req.options.RuleSelectionError
 	}
@@ -282,6 +276,14 @@ func (a *Agent) UseDatabase(ctx context.Context, database string) error {
 	if err := relation.ValidateIdentifier(database); err != nil {
 		return fmt.Errorf("database %q: %w: %w", database, ErrInvalidDatabaseName, err)
 	}
+	if err := a.accept(ctx); err != nil {
+		return err
+	}
+	defer a.active.Done()
+	if err := a.ensureOnline(ctx); err != nil {
+		return err
+	}
+
 	if a == nil || a.db == nil {
 		return fmt.Errorf("database %q: %w: Agent has no connection pool", database, ErrDatabaseSwitchFailed)
 	}
@@ -298,6 +300,19 @@ func (a *Agent) UseDatabase(ctx context.Context, database string) error {
 
 // Close closes the agent and releases resources
 func (a *Agent) Close() {
+	if a == nil {
+		return
+	}
+	a.lifecycleMu.Lock()
+	if done := a.closeDone; done != nil {
+		a.lifecycleMu.Unlock()
+		<-done
+		return
+	}
+	done := make(chan struct{})
+	a.closeDone = done
+	a.lifecycleMu.Unlock()
+	a.active.Wait()
 	if a.optimizationCache != nil {
 		_ = a.optimizationCache.Close()
 	}
@@ -305,11 +320,11 @@ func (a *Agent) Close() {
 		a.tableCache.Close()
 	}
 	if a.db != nil {
-		db, err := a.db.DB()
-		if err == nil {
-			db.Close()
+		if conn, err := a.db.DB(); err == nil {
+			_ = conn.Close()
 		}
 	}
+	close(done)
 }
 
 // Analyze performs connected SQL analysis using AST rules, read-only metadata,
@@ -320,42 +335,11 @@ func (a *Agent) Close() {
 // comparisons. Callers must inspect each evaluation's status and the declared
 // model identity before using its estimates.
 func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error) {
-	facts, err := a.analyzeFacts(ctx, sql, opts...)
-	if err != nil {
+	if err := a.accept(ctx); err != nil {
 		return nil, err
 	}
-	return publicReport(a, facts, analysis.ResolveRequestOptions(opts...), "CONNECTED"), nil
-}
-
-func (a *Agent) analyzeFacts(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
-	req, err := a.prepareRequest(opts...)
-	if err != nil {
-		return nil, err
-	}
-	stmt, err := parseStatement(sql)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.resolveSessionDatabase(&req, stmt); err != nil {
-		return nil, err
-	}
-	if a == nil || a.db == nil {
-		return nil, errors.New("MySQL Agent has no connection pool")
-	}
-
-	var result *optimizer.OptimizeResult
-	err = a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
-		if err := useDatabase(conn, req.sessionDatabase); err != nil {
-			return fmt.Errorf("switch database %q: %w: %w", req.sessionDatabase, ErrDatabaseSwitchFailed, err)
-		}
-		dbCtx, err := a.newDBContext(ctx, conn, req)
-		if err != nil {
-			return err
-		}
-		result, err = a.optimizer.AnalyzePreparedWithOptions(dbCtx, sql, stmt, a.analyzeOptions(req)...)
-		return err
-	})
-	return result, err
+	defer a.active.Done()
+	return a.analyzeUnified(ctx, sql, false, opts...)
 }
 
 // AnalyzeStatic analyzes SQL text without querying database metadata or
@@ -363,37 +347,17 @@ func (a *Agent) analyzeFacts(ctx context.Context, sql string, opts ...RequestOpt
 // or modeled whole-query evaluation. The context is accepted for symmetry with
 // connected entry points but is not consumed by the synchronous parser.
 func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error) {
-	if err := ctx.Err(); err != nil {
+	if err := a.accept(ctx); err != nil {
 		return nil, err
 	}
-	facts, err := a.analyzeStaticFacts(ctx, sql, opts...)
-	if err != nil {
-		return nil, err
-	}
-
-	return publicReport(a, facts, analysis.ResolveRequestOptions(opts...), "STATIC"), nil
-}
-
-func (a *Agent) analyzeStaticFacts(ctx context.Context, sql string, opts ...RequestOption) (*optimizer.OptimizeResult, error) {
-	_ = ctx
-	req, err := a.prepareRequest(opts...)
-	if err != nil {
-		return nil, err
-	}
-	result, err := a.optimizer.AnalyzeStatic(
-		sql,
-		req.language,
-		a.analyzeOptions(req)...,
-	)
-	if errors.Is(err, relation.ErrInvalidIdentifier) {
-		return nil, fmt.Errorf("analyze static relation: %w: %w", ErrInvalidDatabaseName, err)
-	}
-	return result, err
+	defer a.active.Done()
+	return a.analyzeUnified(ctx, sql, true, opts...)
 }
 
 func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
 	options := []optimizer.AnalyzeOption{
 		optimizer.WithAnalyzeCatalog(a.catalog),
+		optimizer.WithAnalyzeServerMajor(a.ServerVersion().Major),
 		optimizer.WithAnalyzeReport(analysis.AnalysisContext{
 			EngineVersion: a.ServerVersion().Raw,
 			Profile:       a.VersionProfile(),
@@ -402,6 +366,10 @@ func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
 		optimizer.WithAnalyzeDefaultDatabase(req.requestDefault),
 		optimizer.WithAnalyzeCanonicalizer(req.canonicalizer),
 	}
+	if !req.canonicalizerKnown {
+		options = append(options, optimizer.WithAnalyzeUnprobedServer())
+	}
+
 	if len(req.options.RuleNames) > 0 {
 		options = append(options, optimizer.WithAnalyzeRuleSet(&optimizer.RuleSet{
 			Name:  "request",
@@ -417,6 +385,14 @@ func (a *Agent) ListRules() []optimizer.RuleDescriptor { return optimizer.Defaul
 
 // InvalidateTableInfoCache removes the sampled metadata entry for one table.
 func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
+	if a == nil {
+		return
+	}
+	a.lifecycleMu.Lock()
+	defer a.lifecycleMu.Unlock()
+	if a.closeDone != nil {
+		return
+	}
 	if a == nil || a.tableCache == nil {
 		return
 	}
@@ -425,6 +401,14 @@ func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string) {
 
 // InvalidateTableCacheAll removes all cached metadata levels for one table.
 func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
+	if a == nil {
+		return
+	}
+	a.lifecycleMu.Lock()
+	defer a.lifecycleMu.Unlock()
+	if a.closeDone != nil {
+		return
+	}
 	if a == nil || a.tableCache == nil {
 		return
 	}
@@ -433,7 +417,14 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
 
 // newDBContext creates a request context around the callback's pinned connection.
 func (a *Agent) newDBContext(ctx context.Context, conn *gorm.DB, req analysisRequest) (*db.DBContext, error) {
-	dbCtx := db.NewDBContextForRequest(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache)
+	version := util.ParseVersion(a.ServerVersion().Raw)
+	var dbCtx *db.DBContext
+	if version.IsValid() {
+		dbCtx = db.NewDBContextForRequestWithVersion(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache, version)
+	} else {
+		// Legacy package-local Agents may attach a pool without initialization.
+		dbCtx = db.NewDBContextForRequest(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache)
+	}
 	dbCtx.Language = req.language
 	dbCtx.SetLocaleCatalog(a.catalog)
 	if a.optimizationCache != nil {
@@ -504,15 +495,4 @@ type SQLExplainResult struct {
 	ExplainRowHeaders []string `json:"explainRowHeaders"`
 	// ExplainRows contains normalized native EXPLAIN rows in execution order.
 	ExplainRows []optimizer.ExplainRow `json:"explainRows"`
-}
-
-// publicReport adds only server metadata observed by this Agent. Rule facts and
-// request context remain owned by the optimizer call.
-func publicReport(agent *Agent, facts *optimizer.OptimizeResult, options analysis.RequestOptions, mode string) *analysis.AnalyzeResult {
-	return optimizer.BuildPublicReport(facts, analysis.AnalysisContext{
-		EngineVersion: agent.ServerVersion().Raw,
-		Profile:       agent.VersionProfile(),
-		Capabilities:  agent.Capabilities(),
-		Mode:          mode,
-	}, options, agent.catalog)
 }

@@ -50,7 +50,7 @@ func scenarioEvidence(ctx *AnalyzeContext, e *globalCandidateSearchEvaluation) *
 	}
 	for _, c := range e.Candidates {
 		a := CandidateScenarioAction{CandidateID: candidateIDForGlobal(c), Database: c.Database, Table: c.Table, TableAlias: c.TableAlias, QueryBlockID: c.QueryBlockID, HintChanges: nil}
-		if len(c.Sources) > 1 {
+		if len(c.Sources) > 1 || (len(c.Sources) == 1 && c.Sources[0].OpportunityID != "") {
 			a.Sources = cloneCandidateSources(c.Sources)
 		}
 		for _, h := range c.HintChanges {

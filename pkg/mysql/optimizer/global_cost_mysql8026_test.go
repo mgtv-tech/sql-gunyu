@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 )
@@ -80,7 +81,7 @@ func TestComputeWhatIfEvaluationNonCorrelatedInSubquery(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_SUB", Suggestions: []*Suggestion{{
 		ID: "SUG_ORDERS_TENANT", Table: "orders", IndexColumns: []string{"tenant_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want improved IN subquery evaluation", comparison)
 	}
@@ -115,7 +116,7 @@ func TestComputeWhatIfEvaluationCorrelatedExistsUsesLookupIndex(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_CORRELATED", Suggestions: []*Suggestion{{
 		ID: "SUG_ORDERS_USER", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want improved correlated subquery evaluation", comparison)
 	}
@@ -208,6 +209,39 @@ func TestComputeWhatIfEvaluationCorrelatedExistsSuffixFilterUsesLooseScan(t *tes
 	if !planHasOperator(plan.Root, cost.PlanLooseScan) {
 		t.Fatalf("indexed correlated EXISTS suffix filter does not use Loose Scan: %s", plan.Root)
 	}
+	loose := findPlanNode(plan.Root, cost.PlanLooseScan)
+	if len(loose.Children) != 2 {
+		t.Fatalf("LooseScan must record both the driving scan and outer lookup, got %d children", len(loose.Children))
+	}
+	scan, lookup := loose.Children[0], loose.Children[1]
+	if lookup.Operator != cost.PlanParameterizedLookup || lookup.Details["alias"] != "u" || lookup.Details["access_method"] != "eq_ref" {
+		t.Fatalf("missing unique outer lookup: %#v", lookup)
+	}
+	lookups, ok := globalDetailInt64(loose.Details["distinct_rows"])
+	if !ok || lookups <= 1 {
+		t.Fatalf("expected repeated outer lookups, got %#v", loose.Details)
+	}
+	if want := scan.TotalCost + float64(lookups)*lookup.TotalCost; math.Abs(loose.TotalCost-want) > 1e-9 {
+		t.Fatalf("lookup cost must be counted once: got %f, want %f", loose.TotalCost, want)
+	}
+	if loose.RowsExamined != scan.RowsExamined+lookups*lookup.RowsExamined {
+		t.Fatalf("lookup rows must be counted once: %#v", loose)
+	}
+	snapshot := modelPlanEstimateFromPlan(plan)
+	if len(snapshot.Accesses) != 2 || snapshot.Accesses[1].PhysicalTable != "users" || snapshot.Accesses[1].RowsExamined != 1 {
+		t.Fatalf("incomplete per-invocation access snapshot: %#v", snapshot.Accesses)
+	}
+	public := publicPlanAlternative(&snapshot, analysis.EvaluationContext{}, "candidate")
+	if len(public.Plan.Accesses) != 2 || len(public.UsedIndexes) != 2 || public.Plan.Accesses[1].RowScope != "PER_INVOCATION" || public.Plan.Accesses[1].Method != "eq_ref" {
+		t.Fatalf("public plan lost the outer lookup: %#v", public)
+	}
+	if public.Plan.Summary.TotalCost != snapshot.TotalCost || *public.Plan.Summary.RowsExamined != float64(snapshot.RowsExamined) {
+		t.Fatalf("public projection changed whole-query estimates: %#v", public.Plan.Summary)
+	}
+	baseline, err := cost.NewInternalWhatIfBackend(nil, keyedTableInfos(infos)).Optimize(context.Background(), logical, cost.NewPhysicalDesign(keyedTableInfos(infos)), cost.DefaultGlobalOptimizeOptions())
+	if err != nil || baseline == nil || !baseline.Valid || plan.OutputRows != baseline.OutputRows {
+		t.Fatalf("physical design changed logical output rows: baseline=%#v candidate=%#v err=%v", baseline, plan, err)
+	}
 }
 
 func TestComputeWhatIfEvaluationInSubquerySwitchesToLooseScan(t *testing.T) {
@@ -249,7 +283,7 @@ func TestComputeWhatIfEvaluationInSubquerySwitchesToLooseScan(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_LOOSE_SCAN", Suggestions: []*Suggestion{{
 		ID: "SUG_ORDERS_USER_LOOSE", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved || len(comparison.UsedSuggestedIndexes) != 1 {
 		t.Fatalf("comparison=%#v, want selected Loose Scan index", comparison)
 	}
@@ -309,7 +343,7 @@ func TestComputeWhatIfEvaluationSimpleCTEUsesSameDesign(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_CTE", Suggestions: []*Suggestion{{
 		ID: "SUG_CTE_TENANT", Table: "orders", IndexColumns: []string{"tenant_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want improved CTE evaluation", comparison)
 	}
@@ -344,7 +378,7 @@ func TestComputeWhatIfEvaluationSharedCTEMaterialization(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_SHARED_CTE", Suggestions: []*Suggestion{{
 		ID: "SUG_SHARED_CTE_TENANT", Table: "orders", IndexColumns: []string{"tenant_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want improved shared CTE evaluation", comparison)
 	}

@@ -136,6 +136,8 @@ type ModelAccessSnapshot struct {
 	AccessMethod  string `json:"access_method"`
 	IndexUsed     string `json:"index_used,omitempty"`
 	RowsExamined  int64  `json:"rows_examined"`
+	// indexNames preserves exact request-local identities; IndexUsed is display-only.
+	indexNames []string
 }
 
 // PredictedChange contains scale-independent changes between the internal
@@ -411,7 +413,8 @@ type CandidateTableStatistics struct {
 // be numerically compared with NativeExplainBaseline.QueryCost.
 type WhatIfEvaluation struct {
 	// appliedDesign preserves request-local overlay evidence independently of policy.
-	appliedDesign []recordedDesign
+	appliedDesign   []recordedDesign
+	opportunityUses map[string]bool
 
 	// Status states whether evaluation completed and whether the selected
 	// candidate improved on the baseline. For NOT_EVALUABLE_* values, Baseline,
@@ -619,6 +622,7 @@ func modelPlanEstimateFromPlan(plan *cost.QueryPlanEstimate) ModelPlanEstimate {
 			AccessMethod:  access.Method,
 			IndexUsed:     indexUsed,
 			RowsExamined:  access.Rows,
+			indexNames:    append([]string(nil), access.Indexes...),
 		})
 	}
 	if len(estimate.Accesses) == 1 {

@@ -93,7 +93,7 @@ func TestComputeWhatIfEvaluationNoCandidateIsExplicit(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10000})
 	info.CreateTableSQL = "CREATE TABLE `orders` (`id` bigint NOT NULL, `user_id` bigint NOT NULL)"
 	ctx := buildGlobalCostContext(t, "SELECT user_id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	evaluation := computeWhatIfEvaluation(ctx, nil)
+	evaluation := evaluateIssueSuggestions(ctx, nil)
 	if evaluation == nil || evaluation.Status != StatusNotEvaluableNoCandidate {
 		t.Fatalf("what-if = %#v, want explicit no-candidate status", evaluation)
 	}
@@ -129,7 +129,7 @@ func TestComputeWhatIfEvaluationRelationAmbiguityHasCandidateOutcome(t *testing.
 		Message: "native EXPLAIN relation cannot be mapped uniquely",
 	})
 
-	evaluation := computeWhatIfEvaluation(ctx, nil)
+	evaluation := evaluateIssueSuggestions(ctx, nil)
 	if evaluation == nil || evaluation.Status != StatusNotEvaluableRelationAmbiguous || evaluation.CandidateOutcome == nil {
 		t.Fatalf("evaluation = %#v, want relation-ambiguous candidate outcome", evaluation)
 	}
@@ -156,7 +156,7 @@ func TestComputeWhatIfEvaluationExplainsExistingIndexCoveredCandidate(t *testing
 		}},
 	}}
 
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := evaluateIssueSuggestions(ctx, issues)
 	if evaluation == nil || evaluation.Status != StatusNotEvaluableNoCandidate || evaluation.CandidateOutcome == nil {
 		t.Fatalf("evaluation = %#v, want explained no-candidate result", evaluation)
 	}
@@ -183,9 +183,9 @@ func TestHandleOptimizationScenarioRecordsExistingIndexCoverage(t *testing.T) {
 		t.Fatalf("physical tables = %#v, want one table with predicates", tables)
 	}
 	pt := tables[0]
-	issues := handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, info, pt.WhereDNF.Conjuncts, info.GetVirtualIndexes())
-	if len(issues) != 0 {
-		t.Fatalf("issues = %#v, want existing index to avoid a new suggestion", issues)
+	exploration := handleOptimizationScenario(&AdvisorContext{AnalyzeContext: ctx}, pt, info, pt.WhereDNF.Conjuncts, info.GetVirtualIndexes())
+	if len(exploration.Issues) != 0 || len(exploration.Opportunities) != 0 {
+		t.Fatalf("issues = %#v, want existing index to avoid a new suggestion", exploration)
 	}
 	if len(ctx.CandidateReasons) != 1 {
 		t.Fatalf("candidate reasons = %#v, want one terminal explanation", ctx.CandidateReasons)
@@ -198,7 +198,7 @@ func TestHandleOptimizationScenarioRecordsExistingIndexCoverage(t *testing.T) {
 		len(reason.Columns) != 1 || reason.Columns[0] != "user_id" {
 		t.Fatalf("candidate reason = %#v, want existing-index evidence", reason)
 	}
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := computeWhatIfEvaluation(ctx, collectEvaluationInputs(exploration.Issues, exploration.Opportunities))
 	if evaluation == nil || evaluation.CandidateOutcome == nil || evaluation.CandidateOutcome.Counts.CandidatesGenerated != 1 ||
 		evaluation.CandidateOutcome.Counts.CandidatesSubmitted != 0 {
 		t.Fatalf("candidate outcome counts = %#v, want generated=1 submitted=0", evaluation)
@@ -213,7 +213,7 @@ func TestComputeWhatIfEvaluationLocalizesNoCandidateReason(t *testing.T) {
 	if err := ctx.Catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "common", "zh.toml")); err != nil {
 		t.Fatalf("load common zh catalog: %v", err)
 	}
-	evaluation := computeWhatIfEvaluation(ctx, nil)
+	evaluation := evaluateIssueSuggestions(ctx, nil)
 	if evaluation == nil || evaluation.CandidateOutcome == nil || len(evaluation.CandidateOutcome.Reasons) != 1 {
 		t.Fatalf("candidate outcome = %#v", evaluation)
 	}
@@ -231,7 +231,7 @@ func TestComputeWhatIfEvaluationOuterJoinUsingIsEvaluated(t *testing.T) {
 	issues := []*Issue{{ID: "IDX001", Suggestions: []*Suggestion{{
 		ID: "SUG001", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want evaluated USING OUTER JOIN", comparison)
 	}
@@ -285,7 +285,7 @@ func TestComputeWhatIfEvaluationLeftJoinUsesInnerLookupIndex(t *testing.T) {
 	issues := []*Issue{{ID: "IDX_LEFT_JOIN", Suggestions: []*Suggestion{{
 		ID: "SUG_LEFT_JOIN_USER", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved || len(comparison.UsedSuggestedIndexes) != 1 {
 		t.Fatalf("comparison=%#v, want improved LEFT JOIN", comparison)
 	}
@@ -596,7 +596,7 @@ func TestComputeWhatIfEvaluationInnerJoinUsesParameterizedSuggestedIndexes(t *te
 		}}},
 	}
 
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison = %#v, want improved INNER JOIN evaluation", comparison)
 	}
@@ -682,7 +682,7 @@ func TestComputeWhatIfEvaluationKeepsRawCostsWhenBaselineMatchesNative(t *testin
 	issues := []*Issue{{ID: "IDX_JOIN", Suggestions: []*Suggestion{{
 		ID: "SUG_JOIN", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison=%#v", comparison)
 	}

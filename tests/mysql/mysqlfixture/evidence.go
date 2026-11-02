@@ -31,7 +31,7 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 	m.MatchExpectationsInOrder(false)
 	if agent {
 		m.ExpectQuery("SELECT VERSION()").WillReturnRows(sqlmock.NewRows([]string{"VERSION()"}).AddRow(s.Input.Version)).RowsWillBeClosed()
-		if s.Input.Execution == "preflight" {
+		if s.Input.Execution == "preflight" || s.Input.Execution == "session_only" {
 			return
 		}
 		use := m.ExpectExec("USE `" + s.Input.Database + "`")
@@ -48,13 +48,16 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 		default:
 			use.WillReturnResult(sqlmock.NewResult(0, 0))
 		}
+		m.ExpectQuery("EXPLAIN " + s.Input.SQL).WillReturnRows(sqlmock.NewRows([]string{"id", "select_type", "table", "type", "Extra"}).AddRow(1, "SIMPLE", "users", "ALL", "")).RowsWillBeClosed()
 		expectSchema(m, s.Input.Database)
 		if s.Input.Execution == "session_only" {
 			m.ExpectQuery("SELECT VERSION()").WillReturnRows(sqlmock.NewRows([]string{"VERSION()"}).AddRow(s.Input.Version)).RowsWillBeClosed()
 			return
 		}
+	} else {
+		// Agent requests reuse the version observed during initialization.
+		m.ExpectQuery("SELECT VERSION()").WillReturnRows(sqlmock.NewRows([]string{"VERSION()"}).AddRow(s.Input.Version)).RowsWillBeClosed()
 	}
-	m.ExpectQuery("SELECT VERSION()").WillReturnRows(sqlmock.NewRows([]string{"VERSION()"}).AddRow(s.Input.Version)).RowsWillBeClosed()
 	schemas := map[string]bool{}
 	for _, table := range d.Catalog.Tables {
 		if !schemas[table.Database] {
@@ -72,7 +75,7 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 		// Wildcard binding collects base metadata. Two richer requests each try
 		// upgrading it and then retry collection before retaining the base evidence.
 		expectMetadata(m, table, estimate, true)
-		if s.Input.Execution == "base_only" {
+		if s.Input.Execution == "base_only" || s.Input.Execution == "base_native" {
 			continue
 		}
 		stats := d.Statistics.Tables[table.Database+"."+table.Name]
@@ -90,7 +93,7 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 			expectUnavailableStatistics(m, table)
 		}
 	}
-	if s.Input.Execution == "no_explain" || s.Input.Execution == "base_only" {
+	if !agent && (s.Input.Execution == "no_explain" || s.Input.Execution == "base_only") {
 		return
 	}
 	query := m.ExpectQuery("EXPLAIN FORMAT=JSON " + s.Input.SQL)

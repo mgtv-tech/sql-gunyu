@@ -66,13 +66,18 @@ func TestAgentOfflineAcceptance(t *testing.T) {
 				}
 				result, analysisErr := agent.Analyze(context.Background(), s.Input.SQL, options...)
 				if result != nil && analysisErr != nil {
-					t.Fatal("failed analysis returned a report")
+					if result.Execution == nil || result.Execution.Status == "COMPLETED" {
+						t.Fatal("failed analysis claimed complete execution")
+					}
+					if err := result.ValidateResult(); err != nil {
+						t.Fatal(err)
+					}
 				}
 				if err := io.Verify(); err != nil {
 					t.Fatalf("I/O calls=%d: %v; analysis: %v", io.Calls(), err, analysisErr)
 				}
 				observed := testkit.Observation{Error: acceptanceError(analysisErr), Calls: io.Calls()}
-				if result != nil {
+				if result != nil && (result.Execution == nil || result.Execution.ReportStatus == "AVAILABLE") {
 					observed.Tables = mysqlfixture.PublicTables(result)
 					if err := mysqlfixture.CheckPublicReferences(result); err != nil {
 						t.Fatal(err)
@@ -117,6 +122,10 @@ func acceptanceError(err error) string {
 		case errors.Is(err, context.DeadlineExceeded):
 			return "database_switch.deadline"
 		}
+	}
+	var structured *analysis.AnalysisError
+	if errors.As(err, &structured) && structured.Cause != nil {
+		return mysqlfixture.AnalysisError(structured.Cause)
 	}
 	return mysqlfixture.AnalysisError(err)
 }

@@ -103,7 +103,7 @@ func TestBuildIndexSuggestion_DedupColumnsInActionSQL(t *testing.T) {
 		joinCols:    "log_text,log_text,created_at,created_at",
 	}
 
-	sug := buildIndexSuggestion(ctx, "logs", candidate, nil, tableInfo)
+	sug := buildIndexSuggestion(ctx, "logs", candidate, "", tableInfo)
 	if sug == nil {
 		t.Fatal("expected suggestion not nil")
 	}
@@ -141,7 +141,7 @@ func TestBuildIndexSuggestion_RejectsUnknownPhysicalColumn(t *testing.T) {
 		columnNames: []string{"qty", "item_total", "sku", "price"},
 	}
 
-	if sug := buildIndexSuggestion(ctx, "order_items", candidate, nil, tableInfo); sug != nil {
+	if sug := buildIndexSuggestion(ctx, "order_items", candidate, "", tableInfo); sug != nil {
 		t.Fatalf("expected unknown aggregate alias to reject suggestion, got %#v", sug)
 	}
 }

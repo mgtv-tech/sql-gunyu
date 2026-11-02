@@ -28,17 +28,23 @@ import (
 // 因为 DNF 会拆掉或误分类这些事实。
 type WhereAuditRule struct{}
 
-func (r *WhereAuditRule) Name() string { return "where_audit" }
-func (r *WhereAuditRule) SubRules() []string {
-	return []string{
-		"no_where",
-		"like_fuzzy_match", "like_no_wildcard",
-		"compare_null",
-		"or_diff_table",
-		"op_on_column",
-		"index_invalid_not", "index_invalid_op",
-		"check_has_index", "check_index_val_type",
-		"combine_index_leftmost",
+func (r *WhereAuditRule) Name() string       { return "where_audit" }
+func (r *WhereAuditRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *WhereAuditRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "no_where", Requires: RequiresAST},
+		{Name: "like_fuzzy_match", Requires: RequiresAST},
+		{Name: "like_no_wildcard", Requires: RequiresAST},
+		{Name: "compare_null", Requires: RequiresAST},
+		{Name: "or_diff_table", Requires: RequiresAST, RequiresServerSemantics: true},
+		{Name: "op_on_column", Requires: RequiresAST},
+		{Name: "index_invalid_not", Requires: RequiresAST},
+		{Name: "index_invalid_op", Requires: RequiresAST | RequiresMetadata},
+		{Name: "check_has_index", Requires: RequiresAST | RequiresMetadata},
+		{Name: "check_index_val_type", Requires: RequiresAST | RequiresMetadata},
+		{Name: "combine_index_leftmost", Requires: RequiresAST | RequiresMetadata},
 	}
 }
 func (r *WhereAuditRule) Requires() AnalyzerRequires { return RequiresAST }
@@ -108,7 +114,15 @@ func (r *WhereAuditRule) checkNoWhere(ctx *AnalyzeContext) []*Issue {
 				}
 
 				message, messageRef := localized(ctx, OptWhereNoWhereMessage, nil)
+				// Nested SELECT nodes may have no origin offset; their first field
+				// retains a source position that distinguishes statement occurrences.
+				offset := s.OriginTextPosition()
+				if s.Fields != nil && len(s.Fields.Fields) > 0 && s.Fields.Fields[0] != nil {
+					offset = s.Fields.Fields[0].Offset
+				}
 				issues = append(issues, &Issue{
+					StartOffset: offset,
+					EndOffset:   offset + 1,
 					ID:          nextIssueID("AST"),
 					Source:      SourceAST,
 					Category:    IssueCategorySQLStyle,

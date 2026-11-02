@@ -780,6 +780,8 @@ type RawMySQLDiagnostic struct {
 
 // ExplainResult is the stable public summary returned by Agent.Explain.
 type ExplainResult struct {
+	// Execution records the narrow native-plan request, when supplied by the engine.
+	Execution *ExecutionReport `json:"execution,omitempty"`
 	// Rows retains traditional native EXPLAIN fields without a physical binding claim.
 	Rows          []NativeExplainRow    `json:"rows,omitempty"`
 	SQL           string                `json:"sql"`
@@ -796,14 +798,17 @@ type ExplainResult struct {
 
 // ExplainFieldAnalysis contains localized diagnostics for a native plan field.
 type ExplainFieldAnalysis struct {
-	ToolTip string               `json:"tool_tip,omitempty"`
-	Results []ExplainFieldResult `json:"results,omitempty"`
+	ToolTipRefs      []MessageRef         `json:"tool_tip_refs,omitempty"`
+	ToolTipSeparator *MessageRef          `json:"tool_tip_separator,omitempty"`
+	ToolTip          string               `json:"tool_tip,omitempty"`
+	Results          []ExplainFieldResult `json:"results,omitempty"`
 }
 
 // ExplainFieldResult preserves the diagnostic severity emitted by the engine.
 type ExplainFieldResult struct {
-	Message  string   `json:"message"`
-	Severity Severity `json:"severity"`
+	MessageRef *MessageRef `json:"message_ref,omitempty"`
+	Message    string      `json:"message"`
+	Severity   Severity    `json:"severity"`
 }
 
 // NativeExplainRow is a traditional plan row, not an executable recommendation.

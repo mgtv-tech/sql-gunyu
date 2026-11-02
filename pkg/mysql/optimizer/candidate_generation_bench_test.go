@@ -35,7 +35,7 @@ func BenchmarkCandidateCollection(b *testing.B) {
 	b.ResetTimer()
 	var groups []globalCandidateGroup
 	for i := 0; i < b.N; i++ {
-		groups, _, _ = collectGlobalIndexCandidates(ctx, issues, nil)
+		groups, _, _ = collectIssueCandidates(ctx, issues, nil)
 	}
 	b.ReportMetric(float64(len(groups)), "physical_candidates/op")
 	b.ReportMetric(float64(len(issues)), "source_occurrences/op")

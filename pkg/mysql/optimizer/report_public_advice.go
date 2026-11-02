@@ -7,7 +7,7 @@ import (
 
 // publishIndexCandidate retains the engine decision without treating every
 // generated design as approved advice or promoting legacy SQL to executable DDL.
-func (p *publicReportProjector) publishIndexCandidate(c analysis.CandidateReport, issueID string, suggestion *Suggestion) {
+func (p *publicReportProjector) publishIndexCandidate(c analysis.CandidateReport, suggestion *Suggestion) {
 	disposition, code := "NOT_EVALUATED", "EVALUATION_DISABLED"
 	message := c.FinalDecision.Message
 	if w := p.facts.WhatIf; w != nil {
@@ -58,12 +58,8 @@ func (p *publicReportProjector) publishIndexCandidate(c analysis.CandidateReport
 	if len(c.EvaluationIDs) > 0 {
 		c.FinalDecision.EvaluationID = c.EvaluationIDs[0]
 	}
-	var issue *analysis.Issue
 	var related []*analysis.Issue
 	for _, entry := range p.report.Issues {
-		if entry.ID == issueID {
-			issue = entry
-		}
 		for _, sourceID := range c.IssueIDs {
 			if entry.ID == sourceID {
 				related = append(related, entry)
@@ -73,9 +69,7 @@ func (p *publicReportProjector) publishIndexCandidate(c analysis.CandidateReport
 		}
 	}
 	p.report.Assessment.Candidates = append(p.report.Assessment.Candidates, c)
-	if issue == nil {
-		return
-	}
+
 	if disposition != "RECOMMENDED" {
 		for _, source := range related {
 			if source.Advice.Status != "RECOMMENDATION_AVAILABLE" && source.Advice.Status != "ADVISORY_ONLY" {
@@ -90,6 +84,12 @@ func (p *publicReportProjector) publishIndexCandidate(c analysis.CandidateReport
 		reason = &value
 	}
 	rec := analysisreport.Proposal(c, suggestion.Priority, c.FinalDecision.Message, reason, p.report.Context.Language, p.catalog)
+	// The complete modeled index-plus-hint design can be recommended without
+	// claiming semantic execution qualification or publishing executable SQL.
+	if c.Kind == "COMPOSITE" && p.recordedIndex(suggestion) && c.Disposition == "RECOMMENDED" {
+		rec.Decision.Outcome, rec.Decision.Code = "RECOMMEND", "RECORDED_COMPOSITE_MODEL_DESIGN"
+		rec.Decision.Message = analysisreport.Message(p.catalog, p.report.Context.Language, "report.mysql.composite_model_design", "The complete index and hint design passed the recorded model policy. Review and validate every action together; executable SQL is not supplied.", nil)
+	}
 	// Selected IDs alone do not prove a one-to-one match between the legacy SQL
 	// actions and the public definition. Keep execution closed until it is proven.
 	if sql := p.qualifiedIndexSQL(c, suggestion); sql != "" && rec.Decision.Outcome == "RECOMMEND" {

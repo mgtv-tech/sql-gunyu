@@ -360,7 +360,7 @@ func validateMetric(m MetricComparison, e EvaluationReport) error {
 		}
 	}
 	if m.Status == "COMPARABLE" {
-		if m.Baseline == nil || m.Candidate == nil || m.AbsoluteChange == nil || *m.AbsoluteChange != *m.Candidate-*m.Baseline {
+		if m.Baseline == nil || m.Candidate == nil || m.AbsoluteChange == nil || !recordedMetricDifferenceMatches(*m.Baseline, *m.Candidate, *m.AbsoluteChange) {
 			return fmt.Errorf("invalid comparable metric %s", e.ID)
 		}
 		if *m.Baseline == 0 && (m.ReductionPercent != nil || m.ReasonCode != "ZERO_BASELINE") {
@@ -376,6 +376,32 @@ func validateMetric(m MetricComparison, e EvaluationReport) error {
 		return fmt.Errorf("unavailable metric has invented changes %s", e.ID)
 	}
 	return nil
+}
+
+// recordedMetricDifferenceMatches allows only binary64 storage roundoff, not
+// model error. Four ULPs at the operand scale cover rounding of both operands,
+// the recorded difference, and subtraction. There is no absolute epsilon floor.
+func recordedMetricDifferenceMatches(baseline, candidate, recorded float64) bool {
+	for _, value := range []float64{baseline, candidate, recorded} {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return false
+		}
+	}
+	expected := candidate - baseline
+	if math.IsInf(expected, 0) {
+		return false
+	}
+	if recorded == expected {
+		return true
+	}
+	// Never turn equality into a benefit, erase a change, or reverse its sign.
+	if recorded == 0 || expected == 0 || math.Signbit(recorded) != math.Signbit(expected) {
+		return false
+	}
+	scale := math.Max(math.Abs(baseline), math.Abs(candidate))
+	// The inward neighbor remains finite even at MaxFloat64.
+	ulp := scale - math.Nextafter(scale, 0)
+	return math.Abs(recorded-expected) <= 4*ulp
 }
 
 func validatePlanChange(change PlanChange, e EvaluationReport, check func(string, string) error) error {

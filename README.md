@@ -31,12 +31,29 @@ model qualification does not imply physical-index or runtime validation.
 
 When the selected MySQL design contains multiple indexes, its public proposal
 reports their combined whole-query benefit. Independent index evaluations
-remain available as comparisons, not additive per-index gains. Candidate-only
-notices identify ordered keys, recorded query locations, and final decisions.
+remain available as comparisons, not additive per-index gains. Missing-index
+problems are created once during diagnosis, before generating their alternative
+index designs. Optional designs for already-covered predicates remain independent
+candidates during discovery. A selected, used design with exact whole-query
+model benefit and a recorded policy pass now produces one INFO-level
+INDEX_DESIGN_IMPROVEMENT finding in the final report. Compound gains belong to
+the complete selected action set, not each index. The Agent envelope is unchanged;
+legacy candidate sources add an optional opportunity_id provenance field.
+Diagnostic identities do not depend on candidate designs. Physical candidates
+on `(a, b)` and `(b, a)` retain separate identities and evaluations.
+Diagnostic IDs are report-local references, not cross-analysis storage keys.
+Recorded numeric differences allow bounded binary64 storage roundoff without
+rewriting evidence or changing recommendation policy; see the
+[numeric validation contract](docs/api.md#recorded-numeric-differences).
 
 - `Explain`: returns normalized EXPLAIN rows for plan visualization.
 - `Analyze`: returns a complete diagnostic report, including issues, suggestions, and cost comparisons.
 - `AnalyzeStatic`: performs static analysis without a database connection.
+- MySQL `NewAgent` initializes locally, with an empty DSN for offline use.
+  `Analyze` runs static checks before acquiring online resources and retains
+  partial results, recorded EXPLAIN rows, and execution-stage outcomes. Storage
+  budgets and persisted finding projections remain the caller's responsibility.
+  See the [staged analysis API](docs/api.md#mysql-staged-analysis).
 - Configurable rule thresholds, disabled rules, severity overrides, and suggestion priorities.
 - Localized diagnostics, with English as the default and Chinese available per request.
 
@@ -503,3 +520,18 @@ safety notes.
   indexes and the public generated-design pipeline have live evidence;
   numerical calibration and release qualification remain incomplete.
   See [qualification evidence](docs/changes/cost-driven-index-recommendation/VALIDATION.md).
+
+### MySQL Agent lifecycle
+
+MySQL `NewAgent` performs local validation only; an empty DSN supports offline
+analysis. `Analyze` prepares static facts before lazy online initialization and
+can return a useful partial result together with an error. Preserve that result
+and inspect `Execution` before handling the error. The same result includes
+collected traditional `Explain` rows, avoiding a second public Explain call.
+Use `analysis.ExecutionStatus*` and `analysis.ReportStatus*` constants when
+checking execution and report availability; issue IDs remain report-local.
+Cancellation preserves completed Explain evidence as partial execution; static
+fallbacks do not claim an online physical binding. Execution-only failures cannot
+carry summary conclusions, including deferred translation references.
+`AnalyzeStatic` remains network-free. PostgreSQL behavior is unchanged. See
+[the API lifecycle contract](docs/api.md#mysql-lazy-agent-and-unified-execution).

@@ -151,7 +151,7 @@ func TestAdmissionIgnoresDeprecatedDistinctness(t *testing.T) {
 	}
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"status": 100000, "id": 100000})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders", map[string]*db.TableInfo{"orders": info})
-	result := computeWhatIfEvaluation(ctx, []*Issue{{ID: "I", Suggestions: []*Suggestion{{ID: "S", Table: "orders", IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}})
+	result := evaluateIssueSuggestions(ctx, []*Issue{{ID: "I", Suggestions: []*Suggestion{{ID: "S", Table: "orders", IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}})
 	if result == nil || len(result.SelectedSuggestions) != 0 || result.CandidateOutcome.Counts.CandidatesEvaluated != 1 {
 		t.Fatalf("high NDV alone produced a recommendation: %+v", result)
 	}

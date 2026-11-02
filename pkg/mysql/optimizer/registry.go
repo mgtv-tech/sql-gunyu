@@ -33,6 +33,7 @@ type PostProcessor interface {
 // Registry 规则和后处理器的注册表
 type Registry struct {
 	rules          []Rule
+	executionRules []Rule
 	postProcessors []PostProcessor
 	disabled       map[string]bool
 }
@@ -47,6 +48,17 @@ func NewRegistry() *Registry {
 // RegisterRule 注册规则
 func (r *Registry) RegisterRule(rule Rule) {
 	r.rules = append(r.rules, rule)
+	r.executionRules = append(r.executionRules, registerChecks(rule))
+}
+
+func (r *Registry) executableRules() []Rule {
+	var result []Rule
+	for _, rule := range r.executionRules {
+		if !r.disabled[rule.Name()] {
+			result = append(result, rule)
+		}
+	}
+	return result
 }
 
 // RegisterPostProcessor 注册后处理器

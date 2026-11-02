@@ -1026,12 +1026,32 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 	}
 	tableNameO := pt.GetRealNameO()
 	lang := ctx.Language
+	issueType, severity := IssueFullTableScan, analysis.SeverityError
+	if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
+		issueType, severity = IssueOptIndexScan, analysis.SeverityWarning
+	}
+	groups := make([]int, len(uncoveredCNFs))
+	for i := range groups {
+		groups[i] = i
+	}
+	// The diagnosis precedes candidate generation. Alternative designs all
+	// address this predicate gap on this relation occurrence.
+	issue := buildMissingIndexIssue(tableNameO, groups, lang, ctx.Catalog, issueType, severity)
+	issue.Columns = missingPredicateColumns(pt, uncoveredCNFs)
+	args := map[string]interface{}{"Table": tableNameO, "Columns": strings.Join(issue.Columns, ", ")}
+	issue.MessageRef = NewMessageRef(OptMissingIndexMessage, args)
+	issue.Message = ctx.Localize(OptMissingIndexMessage, args)
+	blocked := func(reasons []string) []*Issue {
+		unavailable := buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang, reasons)
+		unavailable.ID = issue.ID
+		unavailable.Columns = append([]string(nil), issue.Columns...)
+		return []*Issue{unavailable}
+	}
 
 	// 使用新算法生成候选索引
 	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, uncoveredCNFs, existingIndexes)
 	if len(candidates) == 0 {
-		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoCandidate, nil)))}
+		return blocked(blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoCandidate, nil)))
 	}
 
 	// Phase 1: 快速筛选
@@ -1042,76 +1062,18 @@ func handleMissingIndexByNew(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 	}
 	if len(passed) == 0 {
-		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))}
+		return blocked(blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonQuickRejected, nil)))
 	}
 
-	// Keep one diagnostic for a single conjunct; physical compatibility is
-	// decided separately by global search, not by issue membership.
-	if len(uncoveredCNFs) == 1 {
-		issueType := IssueFullTableScan
-		severity := analysis.SeverityError
-		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
-			issueType = IssueOptIndexScan
-			severity = analysis.SeverityWarning
+	for _, candidate := range passed {
+		if suggestion := buildIndexSuggestion(ctx, tableNameO, candidate, issue.ID, tableInfo); suggestion != nil {
+			issue.Suggestions = append(issue.Suggestions, suggestion)
 		}
-		issue := buildMissingIndexIssue(tableNameO, []int{0}, lang, ctx.Catalog, issueType, severity)
-		for _, candidate := range passed {
-			if suggestion := buildIndexSuggestion(ctx, tableNameO, candidate, issue, tableInfo); suggestion != nil {
-				issue.Suggestions = append(issue.Suggestions, suggestion)
-			}
-		}
-		if len(issue.Suggestions) > 0 {
-			return []*Issue{issue}
-		}
-		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))}
 	}
-
-	var issues []*Issue
-
-	for _, c := range passed {
-		issueType := IssueFullTableScan
-		severity := analysis.SeverityError
-		if pt.TableAccess != nil && !pt.TableAccess.AccessIsAll() {
-			issueType = IssueOptIndexScan
-			severity = analysis.SeverityWarning
-		}
-
-		issue := buildMissingIndexIssue(tableNameO, c.sourceCNFIdxs, lang, ctx.Catalog, issueType, severity)
-		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
-		if sug == nil {
-			continue
-		}
-		issue.Suggestions = append(issue.Suggestions, sug)
-		// Each passed candidate covers a different conjunct and must be eligible
-		// for combination. Record its column identity so deduplicateIssues does
-		// not fold these issues into one mutually exclusive suggestion group.
-		stampCombinableIndexIssue(issue, sug.IndexColumns)
-		issues = append(issues, issue)
+	if len(issue.Suggestions) == 0 {
+		return blocked(blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))
 	}
-
-	if len(issues) == 0 {
-		return []*Issue{buildMissingIndexBlockedIssue(ctx, pt, tableNameO, uncoveredCNFs, lang,
-			blockedReasonsWithWarnings(warnings, ctx.Localize(OptMissingIndexBlockedReasonNoSuggestion, nil)))}
-	}
-	return issues
-}
-
-// stampCombinableIndexIssue keeps one physical index candidate distinct from
-// other candidates that the whole-query search is allowed to apply together.
-// This only fills an empty diagnostic identity. Column order is retained in
-// ExprSQL because MergeKey
-// sorts Columns, and different orders of the same set can still be different
-// indexes (for example (a,id,b) and (b,id,a) for two OR branches).
-func stampCombinableIndexIssue(issue *Issue, columns []string) {
-	if issue == nil || len(columns) == 0 || len(issue.Columns) > 0 {
-		return
-	}
-	issue.Columns = append([]string(nil), columns...)
-	if strings.TrimSpace(issue.ExprSQL) == "" {
-		issue.ExprSQL = strings.Join(columns, ",")
-	}
+	return []*Issue{issue}
 }
 
 // buildMissingIndexIssue 构建缺失索引 Issue

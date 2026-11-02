@@ -46,12 +46,14 @@ type RuleSet struct {
 
 func DefaultRuleCatalog() []RuleDescriptor {
 	var out []RuleDescriptor
-	for _, r := range DefaultRegistry().rules {
+	for _, r := range DefaultRegistry().executableRules() {
+		registered := registerChecks(r)
 		for _, sub := range r.SubRules() {
 			p := r.Name()
-			req := r.Requires()
+			req := registered.requirements[p+"."+sub]
 			src := SourceExplain
-			if req == RequiresAST {
+			// Preserve legacy source groups; dependencies determine execution.
+			if r.Requires() == RequiresAST {
 				src = SourceAST
 			}
 			cat := IssueCategorySQLStyle

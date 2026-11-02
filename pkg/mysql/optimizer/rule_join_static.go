@@ -14,12 +14,22 @@ import (
 // 通过 AST 分析 JOIN 相关写法问题（不依赖 EXPLAIN）
 type JoinStaticRule struct{}
 
-func (r *JoinStaticRule) Name() string { return "join_static" }
-func (r *JoinStaticRule) SubRules() []string {
-	return []string{
-		"max_table", "no_condition", "cross_schema",
-		"where_col_no_alias", "field_no_alias", "field_wildcard",
-		"on_op_col", "on_not_index", "on_col_type", "on_col_charset",
+func (r *JoinStaticRule) Name() string       { return "join_static" }
+func (r *JoinStaticRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *JoinStaticRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "max_table", Requires: RequiresAST},
+		{Name: "no_condition", Requires: RequiresAST},
+		{Name: "cross_schema", Requires: RequiresAST, RequiresServerSemantics: true},
+		{Name: "where_col_no_alias", Requires: RequiresAST},
+		{Name: "field_no_alias", Requires: RequiresAST},
+		{Name: "field_wildcard", Requires: RequiresAST},
+		{Name: "on_op_col", Requires: RequiresAST},
+		{Name: "on_not_index", Requires: RequiresAST | RequiresMetadata},
+		{Name: "on_col_type", Requires: RequiresAST | RequiresMetadata},
+		{Name: "on_col_charset", Requires: RequiresAST | RequiresMetadata},
 	}
 }
 func (r *JoinStaticRule) Requires() AnalyzerRequires { return RequiresAST }

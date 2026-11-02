@@ -83,21 +83,21 @@ type candidateOutcomeState struct {
 // computeWhatIfEvaluation orchestrates whole-query candidate search and returns
 // one comparison whose baseline and candidate remain in the same internal cost
 // space. Native EXPLAIN data is used only for baseline structural validation.
-func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvaluation {
+func computeWhatIfEvaluation(ctx *AnalyzeContext, inputs []evaluationInput) *WhatIfEvaluation {
 	if ctx == nil || ctx.VTable == nil || ctx.Stmt == nil {
 		return nil
 	}
 	for _, diagnostic := range ctx.Unsupported {
 		if diagnostic.Code == "EXPLAIN_RELATION_AMBIGUOUS" {
 			evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableRelationAmbiguous, nil, []string{diagnostic.Message})
-			return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{})
+			return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{})
 		}
 	}
 	// Treat optimizer hints from the current statement as part of the
 	// baseline contract. Candidate hint removals are modeled by changing these
 	// constraints, not by editing SQL text.
 	baselineConstraints := cost.BuildPlanConstraints(ctx.VTable)
-	groups, candidateWarnings, candidateReasons := collectGlobalIndexCandidates(ctx, issues, baselineConstraints)
+	groups, candidateWarnings, candidateReasons := collectGlobalIndexCandidates(ctx, inputs, baselineConstraints)
 	if len(groups) == 0 {
 		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableNoCandidate, candidateWarnings, nil)
 		allReasons := append(append([]CandidateReason(nil), candidateReasons...), ctx.CandidateReasons...)
@@ -111,7 +111,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 				}
 			}
 		}
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 			Groups: groups, CollectedReasons: candidateReasons,
 		})
 	}
@@ -121,7 +121,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	logicalQuery, err := cost.BuildLogicalQuery(ctx.Stmt, ctx.VTable)
 	if err != nil {
 		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{err.Error()})
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 			Groups: groups, CollectedReasons: candidateReasons,
 		})
 	}
@@ -142,7 +142,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 	beforeModel, err := backend.Optimize(goCtx, logicalQuery, baselineDesign, baselineOptions)
 	if err != nil {
 		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, err.Error()), nil)
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 			Groups: groups, CollectedReasons: candidateReasons,
 		})
 	}
@@ -158,14 +158,14 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 			status = StatusNotEvaluableUnsupported
 		}
 		evaluation := notEvaluableWhatIfEvaluation(ctx, status, warnings, unsupported)
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 			Groups: groups, CollectedReasons: candidateReasons,
 		})
 	}
 
 	if unsupportedRecommendationScope(beforeModel) {
 		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableUnsupported, candidateWarnings, []string{"producer work is excluded from the model root; whole-query recommendation comparison is unavailable"})
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{Groups: groups, CollectedReasons: candidateReasons})
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{Groups: groups, CollectedReasons: candidateReasons})
 	}
 
 	// Search candidate designs under the same logical query and cost model used
@@ -175,7 +175,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 		groups, ctx.OptimizationConfig, beforeModel)
 	if !search.Valid || search.BestPlan == nil || search.SearchSummary.DesignsEvaluated == 0 {
 		evaluation := notEvaluableWhatIfEvaluation(ctx, StatusNotEvaluableStats, append(candidateWarnings, search.Warnings...), search.Unsupported)
-		return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+		return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 			Groups: groups, CollectedReasons: candidateReasons, Search: &search,
 		})
 	}
@@ -210,7 +210,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvalua
 		baselineConstraints, afterConstraints)
 	evaluation.Warnings = uniqueGlobalStrings(append(append(evaluation.Warnings, candidateWarnings...), search.Warnings...))
 	evaluation.Unsupported = uniqueGlobalStrings(append(evaluation.Unsupported, search.Unsupported...))
-	return finalizeCandidateOutcome(ctx, issues, evaluation, candidateOutcomeState{
+	return finalizeCandidateOutcome(ctx, inputs, evaluation, candidateOutcomeState{
 		Groups: groups, CollectedReasons: candidateReasons, Search: &search, Recommended: recommendedCandidates,
 	})
 }
@@ -256,157 +256,173 @@ func retainWhatIfSelectedIndexSuggestions(issues []*Issue, evaluation *WhatIfEva
 	}
 }
 
-// collectGlobalIndexCandidates converts local issue suggestions into atomic
+// collectGlobalIndexCandidates converts typed suggestion origins into atomic
 // whole-query mutations. Equivalent actions share evaluation and retain sources.
-func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
+func collectGlobalIndexCandidates(ctx *AnalyzeContext, inputs []evaluationInput,
 	baselineConstraints *cost.PlanConstraints) ([]globalCandidateGroup, []string, []CandidateReason) {
 	groups := make([]globalCandidateGroup, 0)
 	warnings := make([]string, 0)
 	reasons := make([]CandidateReason, 0)
 	globalSeen := make(map[string]*globalIndexCandidate)
-	for _, issue := range issues {
-		if issue == nil {
+	for _, input := range inputs {
+		origin, suggestion := &input.Origin, input.Suggestion
+		group := globalCandidateGroup{IssueID: origin.issueID()}
+		if suggestion == nil {
 			continue
 		}
-		group := globalCandidateGroup{IssueID: issue.ID}
-		for _, suggestion := range issue.Suggestions {
-			if suggestion == nil {
-				continue
-			}
-			baseReason := candidateReasonForSuggestion(issue, suggestion)
-			if len(suggestion.Actions) == 0 {
-				continue
-			}
-			if suggestion.Table == "" {
-				baseReason.Code = "SUGGESTION_INCOMPLETE"
-				baseReason.Disposition = CandidateDispositionUnsupported
-				setCandidateReasonMessage(ctx, &baseReason, OptCandidateSuggestionIncomplete, nil)
-				reasons = append(reasons, baseReason)
-				continue
-			}
-			hasIndexAction, hasHintAction, supported := globalSuggestionActionKinds(suggestion)
-			if !supported || (!hasIndexAction && !hasHintAction) {
-				if issue.Category == IssueCategoryIndex {
-					baseReason.Code = "UNSUPPORTED_SUGGESTION_ACTION"
-					baseReason.Disposition = CandidateDispositionUnsupported
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateUnsupportedSuggestionAction, nil)
-					reasons = append(reasons, baseReason)
-				}
-				continue
-			}
-			relationKey, ok := ctx.relationKeyForName(suggestion.Database, suggestion.Table)
-			if !ok {
-				message := fmt.Sprintf("candidate %s skipped: relation %s.%s is unresolved or ambiguous", suggestion.ID, suggestion.Database, suggestion.Table)
-				warnings = append(warnings, message)
-				baseReason.Code = "RELATION_UNRESOLVED"
-				baseReason.Disposition = CandidateDispositionInsufficientEvidence
-				setCandidateReasonMessage(ctx, &baseReason, OptCandidateRelationUnresolved, map[string]any{"Table": suggestion.Table})
-				baseReason.NextAction = "CHECK_RELATION_BINDING"
-				reasons = append(reasons, baseReason)
-				continue
-			}
-			tableL := relationKey.Table
-			// A suggestion may combine a physical index addition and a hint
-			// removal. Keep them together because the suggestion semantics are
-			// "apply all actions" rather than independent alternatives.
-			candidate := &globalIndexCandidate{
-				Sources:      []CandidateSource{candidateSource(issue, suggestion)},
-				SuggestionID: suggestion.ID, IssueID: issue.ID, Relation: relationKey,
-				Database: relationKey.Database, Table: tableL, TableAlias: issue.TableAlias, QueryBlockID: issue.QueryBlockID,
-			}
-			candidate.TableAlias = candidate.Sources[0].TableAlias
-			candidate.QueryBlockID = candidate.Sources[0].QueryBlockID
-			if hasIndexAction {
-				info := ctx.TableInfo(relationKey)
-				if info == nil {
-					message := fmt.Sprintf("candidate %s skipped: metadata for table %s is unavailable", suggestion.ID, suggestion.Table)
-					warnings = append(warnings, message)
-					baseReason.Code = "METADATA_UNAVAILABLE"
-					baseReason.Disposition = CandidateDispositionInsufficientEvidence
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateMetadataUnavailable, map[string]any{"Table": suggestion.Table})
-					baseReason.NextAction = "CHECK_METADATA_PERMISSIONS"
-					reasons = append(reasons, baseReason)
-					continue
-				}
-				columns := normalizeColumns(suggestion.IndexColumns)
-				// Skip redundant index candidates early; the global search should
-				// spend its budget on designs that can actually change access paths.
-				if len(columns) == 0 {
-					baseReason.Code = "INDEX_COLUMNS_INVALID"
-					baseReason.Disposition = CandidateDispositionUnsupported
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateColumnsInvalid, nil)
-					reasons = append(reasons, baseReason)
-					continue
-				}
-				if existingIndex := existingCoveringIndex(info.GetVirtualIndexes(), columns); existingIndex != "" {
-					baseReason.Code = "EXISTING_INDEX_COVERS"
-					baseReason.Disposition = CandidateDispositionNoOpportunity
-					baseReason.Columns = append([]string(nil), columns...)
-					baseReason.ExistingIndex = existingIndex
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateExistingIndexCovers, map[string]any{
-						"Table": suggestion.Table, "Columns": strings.Join(columns, ", "),
-					})
-					reasons = append(reasons, baseReason)
-					continue
-				}
-				index, err := info.BuildVirtualIndex(suggestion.Table, columns, false)
-				if err != nil {
-					message := fmt.Sprintf("candidate %s skipped: %v", suggestion.ID, err)
-					warnings = append(warnings, message)
-					baseReason.Code = "VIRTUAL_INDEX_BUILD_FAILED"
-					baseReason.Disposition = CandidateDispositionInternalFailure
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateVirtualIndexBuildFailed, map[string]any{"Table": suggestion.Table})
-					reasons = append(reasons, baseReason)
-					continue
-				}
-				candidate.Columns = columns
-				candidate.Index = index
-				candidate.Evidence = buildIndexEvidence(info, columns)
-				if info.Stats != nil && info.Stats.TotalRows > 0 {
-					candidate.TableRows = info.Stats.TotalRows
-				} else if info.Meta != nil {
-					candidate.TableRows = info.Meta.Rows
-				}
-			}
-			if hasHintAction {
-				// Hint mutations must reference a structured hint discovered in the
-				// baseline. Free-form hint text is intentionally not rewritten here.
-				for _, change := range suggestion.HintChanges {
-					if change.Operation != HintChangeRemove || change.HintID == "" ||
-						baselineConstraints == nil || !baselineConstraints.HasHint(change.HintID) {
-						continue
-					}
-					copyChange := change
-					copyChange.IndexNames = append([]string(nil), change.IndexNames...)
-					candidate.HintChanges = append(candidate.HintChanges, copyChange)
-				}
-				if len(candidate.HintChanges) == 0 {
-					message := fmt.Sprintf("candidate %s skipped: structured hint mutation is unavailable", suggestion.ID)
-					warnings = append(warnings, message)
-					baseReason.Code = "HINT_MUTATION_UNAVAILABLE"
-					baseReason.Disposition = CandidateDispositionUnsupported
-					setCandidateReasonMessage(ctx, &baseReason, OptCandidateHintMutationUnavailable, nil)
-					reasons = append(reasons, baseReason)
-					continue
-				}
-			}
-			keyParts := []string{relationKey.Encode(), strings.Join(candidate.Columns, ",")}
-			for _, change := range candidate.HintChanges {
-				keyParts = append(keyParts, change.HintID+":"+string(change.Operation))
-			}
-			sort.Strings(keyParts[2:])
-			key := strings.Join(keyParts, "|")
-			if existing := globalSeen[key]; existing != nil {
-				mergeCandidateSources(existing, candidate)
-				baseReason.Code = "DEDUPLICATED_EQUIVALENT_CANDIDATE"
-				baseReason.Disposition = CandidateDispositionFilteredByPolicy
-				setCandidateReasonMessage(ctx, &baseReason, OptCandidateDeduplicatedEquivalent, nil)
-				reasons = append(reasons, baseReason)
-				continue
-			}
-			globalSeen[key] = candidate
-			group.Candidates = append(group.Candidates, candidate)
+		baseReason := candidateReasonForSuggestion(origin, suggestion)
+		if origin.Kind == evaluationOriginOpportunity && origin.opportunityKind != OpportunityIndexDesign {
+			baseReason.Code, baseReason.Disposition = "UNSUPPORTED_OPPORTUNITY_KIND", CandidateDispositionUnsupported
+			setCandidateReasonMessage(ctx, &baseReason, OptCandidateUnsupportedSuggestionAction, nil)
+			reasons = append(reasons, baseReason)
+			continue
 		}
+
+		if len(suggestion.Actions) == 0 {
+			continue
+		}
+		if suggestion.Table == "" {
+			baseReason.Code = "SUGGESTION_INCOMPLETE"
+			baseReason.Disposition = CandidateDispositionUnsupported
+			setCandidateReasonMessage(ctx, &baseReason, OptCandidateSuggestionIncomplete, nil)
+			reasons = append(reasons, baseReason)
+			continue
+		}
+		hasIndexAction, hasHintAction, supported := globalSuggestionActionKinds(suggestion)
+		if !supported || (!hasIndexAction && !hasHintAction) {
+			if origin.isIndex() {
+				baseReason.Code = "UNSUPPORTED_SUGGESTION_ACTION"
+				baseReason.Disposition = CandidateDispositionUnsupported
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateUnsupportedSuggestionAction, nil)
+				reasons = append(reasons, baseReason)
+			}
+			continue
+		}
+		if origin.Kind == evaluationOriginOpportunity && !bindOpportunityOrigin(ctx, origin, suggestion) {
+			baseReason.Code, baseReason.Disposition = "RELATION_UNRESOLVED", CandidateDispositionInsufficientEvidence
+			baseReason.NextAction = "CHECK_RELATION_BINDING"
+			setCandidateReasonMessage(ctx, &baseReason, OptCandidateRelationUnresolved, map[string]any{"Table": origin.Target.Relation.Table})
+			reasons = append(reasons, baseReason)
+			continue
+		}
+		relationKey, ok := ctx.relationKeyForName(suggestion.Database, suggestion.Table)
+		if !ok {
+			message := fmt.Sprintf("candidate %s skipped: relation %s.%s is unresolved or ambiguous", suggestion.ID, suggestion.Database, suggestion.Table)
+			warnings = append(warnings, message)
+			baseReason.Code = "RELATION_UNRESOLVED"
+			baseReason.Disposition = CandidateDispositionInsufficientEvidence
+			setCandidateReasonMessage(ctx, &baseReason, OptCandidateRelationUnresolved, map[string]any{"Table": suggestion.Table})
+			baseReason.NextAction = "CHECK_RELATION_BINDING"
+			reasons = append(reasons, baseReason)
+			continue
+		}
+		tableL := relationKey.Table
+		// A suggestion may combine a physical index addition and a hint
+		// removal. Keep them together because the suggestion semantics are
+		// "apply all actions" rather than independent alternatives.
+		candidate := &globalIndexCandidate{
+			Sources:      []CandidateSource{candidateSource(origin, suggestion)},
+			SuggestionID: suggestion.ID, IssueID: origin.issueID(), Relation: relationKey,
+			Database: relationKey.Database, Table: tableL, TableAlias: origin.Target.TableAlias, QueryBlockID: origin.Target.QueryBlockID,
+		}
+		candidate.TableAlias = candidate.Sources[0].TableAlias
+		candidate.QueryBlockID = candidate.Sources[0].QueryBlockID
+		if hasIndexAction {
+			if !supportedPhysicalIndexSuggestion(suggestion) {
+				baseReason.Code, baseReason.Disposition = "UNSUPPORTED_INDEX_DEFINITION", CandidateDispositionUnsupported
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateUnsupportedSuggestionAction, nil)
+				reasons = append(reasons, baseReason)
+				continue
+			}
+			info := ctx.TableInfo(relationKey)
+			if info == nil {
+				message := fmt.Sprintf("candidate %s skipped: metadata for table %s is unavailable", suggestion.ID, suggestion.Table)
+				warnings = append(warnings, message)
+				baseReason.Code = "METADATA_UNAVAILABLE"
+				baseReason.Disposition = CandidateDispositionInsufficientEvidence
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateMetadataUnavailable, map[string]any{"Table": suggestion.Table})
+				baseReason.NextAction = "CHECK_METADATA_PERMISSIONS"
+				reasons = append(reasons, baseReason)
+				continue
+			}
+			columns := normalizeColumns(suggestion.IndexColumns)
+			// Skip redundant index candidates early; the global search should
+			// spend its budget on designs that can actually change access paths.
+			if len(columns) == 0 {
+				baseReason.Code = "INDEX_COLUMNS_INVALID"
+				baseReason.Disposition = CandidateDispositionUnsupported
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateColumnsInvalid, nil)
+				reasons = append(reasons, baseReason)
+				continue
+			}
+			if existingIndex := existingCoveringIndex(info.GetVirtualIndexes(), columns); existingIndex != "" {
+				baseReason.Code = "EXISTING_INDEX_COVERS"
+				baseReason.Disposition = CandidateDispositionNoOpportunity
+				baseReason.Columns = append([]string(nil), columns...)
+				baseReason.ExistingIndex = existingIndex
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateExistingIndexCovers, map[string]any{
+					"Table": suggestion.Table, "Columns": strings.Join(columns, ", "),
+				})
+				reasons = append(reasons, baseReason)
+				continue
+			}
+			index, err := info.BuildVirtualIndex(suggestion.Table, columns, false)
+			if err != nil {
+				message := fmt.Sprintf("candidate %s skipped: %v", suggestion.ID, err)
+				warnings = append(warnings, message)
+				baseReason.Code = "VIRTUAL_INDEX_BUILD_FAILED"
+				baseReason.Disposition = CandidateDispositionInternalFailure
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateVirtualIndexBuildFailed, map[string]any{"Table": suggestion.Table})
+				reasons = append(reasons, baseReason)
+				continue
+			}
+			candidate.Columns = columns
+			candidate.Index = index
+			candidate.Evidence = buildIndexEvidence(info, columns)
+			if info.Stats != nil && info.Stats.TotalRows > 0 {
+				candidate.TableRows = info.Stats.TotalRows
+			} else if info.Meta != nil {
+				candidate.TableRows = info.Meta.Rows
+			}
+		}
+		if hasHintAction {
+			// Hint mutations must reference a structured hint discovered in the
+			// baseline. Free-form hint text is intentionally not rewritten here.
+			for _, change := range suggestion.HintChanges {
+				if change.Operation != HintChangeRemove || change.HintID == "" ||
+					baselineConstraints == nil || !baselineConstraints.HasHint(change.HintID) {
+					continue
+				}
+				copyChange := change
+				copyChange.IndexNames = append([]string(nil), change.IndexNames...)
+				candidate.HintChanges = append(candidate.HintChanges, copyChange)
+			}
+			if len(candidate.HintChanges) == 0 {
+				message := fmt.Sprintf("candidate %s skipped: structured hint mutation is unavailable", suggestion.ID)
+				warnings = append(warnings, message)
+				baseReason.Code = "HINT_MUTATION_UNAVAILABLE"
+				baseReason.Disposition = CandidateDispositionUnsupported
+				setCandidateReasonMessage(ctx, &baseReason, OptCandidateHintMutationUnavailable, nil)
+				reasons = append(reasons, baseReason)
+				continue
+			}
+		}
+		keyParts := []string{relationKey.Encode(), strings.Join(candidate.Columns, ",")}
+		for _, change := range candidate.HintChanges {
+			keyParts = append(keyParts, change.HintID+":"+string(change.Operation))
+		}
+		sort.Strings(keyParts[2:])
+		key := strings.Join(keyParts, "|")
+		if existing := globalSeen[key]; existing != nil {
+			mergeCandidateSources(existing, candidate)
+			baseReason.Code = "DEDUPLICATED_EQUIVALENT_CANDIDATE"
+			baseReason.Disposition = CandidateDispositionFilteredByPolicy
+			setCandidateReasonMessage(ctx, &baseReason, OptCandidateDeduplicatedEquivalent, nil)
+			reasons = append(reasons, baseReason)
+			continue
+		}
+		globalSeen[key] = candidate
+		group.Candidates = append(group.Candidates, candidate)
 		if len(group.Candidates) > 0 {
 			groups = append(groups, group)
 		}
@@ -414,16 +430,18 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, issues []*Issue,
 	return groups, uniqueGlobalStrings(warnings), reasons
 }
 
-func candidateReasonForSuggestion(issue *Issue, suggestion *Suggestion) CandidateReason {
+func candidateReasonForSuggestion(origin *evaluationOrigin, suggestion *Suggestion) CandidateReason {
 	reason := CandidateReason{Stage: "GLOBAL_COLLECTION"}
-	if issue != nil {
-		reason.Rule = issue.Rule
-		reason.Database = issue.Database
-		reason.Table = issue.Table
-		reason.TableAlias = issue.TableAlias
-		reason.QueryBlockID = issue.QueryBlockID
-		reason.Clause = issue.Clause
-		reason.Columns = append([]string(nil), issue.Columns...)
+	if origin != nil {
+		reason.Rule = origin.Rule
+		reason.Database = origin.Target.Relation.Database
+		reason.Table = origin.Target.Relation.Table
+		reason.TableAlias = origin.Target.TableAlias
+		reason.QueryBlockID = origin.Target.QueryBlockID
+		reason.Clause = origin.Target.Clause
+		if origin.diagnosis != nil {
+			reason.Columns = append([]string(nil), origin.diagnosis.Columns...)
+		}
 	}
 	if suggestion != nil {
 		reason.SuggestionID = suggestion.ID
@@ -1773,31 +1791,32 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 	return evaluation
 }
 
-func finalizeCandidateOutcome(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+func finalizeCandidateOutcome(ctx *AnalyzeContext, inputs []evaluationInput, evaluation *WhatIfEvaluation,
 	state candidateOutcomeState) *WhatIfEvaluation {
 	if evaluation == nil {
 		return nil
 	}
 	attachWhatIfDiagnosticRefs(ctx, evaluation)
-	evaluation.CandidateOutcome = buildCandidateOutcome(ctx, issues, evaluation, state)
+	evaluation.CandidateOutcome = buildCandidateOutcome(ctx, inputs, evaluation, state)
+	evaluation.opportunityUses = recordOpportunityUses(ctx, inputs, state)
 	return evaluation
 }
 
-func buildCandidateOutcome(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+func buildCandidateOutcome(ctx *AnalyzeContext, inputs []evaluationInput, evaluation *WhatIfEvaluation,
 	state candidateOutcomeState) *CandidateOutcome {
 	reasons := append([]CandidateReason(nil), state.CollectedReasons...)
 	if ctx != nil {
 		reasons = append(reasons, ctx.CandidateReasons...)
 	}
-	for _, issue := range issues {
-		if issue == nil || !candidateIssueHasOpportunity(issue) {
+	seenDiagnoses := map[*Issue]bool{}
+	for _, input := range inputs {
+		issue := input.Origin.diagnosis
+		if issue == nil || seenDiagnoses[issue] || !candidateIssueHasOpportunity(issue) {
 			continue
 		}
+		seenDiagnoses[issue] = true
 		hasCandidate := false
 		for _, suggestion := range issue.Suggestions {
-			if suggestion == nil {
-				continue
-			}
 			hasIndex, hasHint, supported := globalSuggestionActionKinds(suggestion)
 			if supported && (hasIndex || hasHint) {
 				hasCandidate = true
@@ -1853,8 +1872,8 @@ func buildCandidateOutcome(ctx *AnalyzeContext, issues []*Issue, evaluation *Wha
 	}
 	reasons = canonicalCandidateReasons(reasons)
 	relations := buildCandidateRelationEvidence(ctx, reasons)
-	candidates := buildCandidateDecisionRecords(ctx, issues, evaluation, state, reasons)
-	counts := buildCandidateCounts(ctx, issues, candidates, relations)
+	candidates := buildCandidateDecisionRecords(ctx, inputs, evaluation, state, reasons)
+	counts := buildCandidateCounts(ctx, inputs, candidates, relations)
 	decision, primary, summaryCode := candidateOutcomeSummary(evaluation.Status, reasons, candidates)
 	searchSummary := CandidateSearchSummary{Strategy: CandidateSearchNotStarted}
 	searchSummary.CandidateLimit, searchSummary.DesignLimit = candidateSearchLimits(ctx)
@@ -1916,21 +1935,21 @@ func candidateSearchLimits(ctx *AnalyzeContext) (int, int) {
 	return candidateLimit, designLimit
 }
 
-func buildCandidateCounts(ctx *AnalyzeContext, issues []*Issue, candidates []CandidateDecisionRecord,
+func buildCandidateCounts(ctx *AnalyzeContext, inputs []evaluationInput, candidates []CandidateDecisionRecord,
 	relations []CandidateRelationEvidence) CandidateCounts {
 	counts := CandidateCounts{RelationsExamined: len(relations)}
 	if ctx != nil {
 		counts.OpportunitiesFound = ctx.CandidateFunnel.OpportunitiesFound
 		counts.CandidatesGenerated = ctx.CandidateFunnel.CandidatesGenerated
 	}
-	issueOpportunities := 0
-	for _, issue := range issues {
-		if candidateIssueHasOpportunity(issue) {
-			issueOpportunities++
+	origins := map[string]bool{}
+	for _, input := range inputs {
+		if input.Origin.isIndex() || (input.Origin.diagnosis != nil && candidateIssueHasOpportunity(input.Origin.diagnosis)) {
+			origins[string(input.Origin.Kind)+":"+input.Origin.ID] = true
 		}
 	}
-	if issueOpportunities > counts.OpportunitiesFound {
-		counts.OpportunitiesFound = issueOpportunities
+	if len(origins) > counts.OpportunitiesFound {
+		counts.OpportunitiesFound = len(origins)
 	}
 	generated := 0
 	for _, candidate := range candidates {
@@ -2003,44 +2022,46 @@ func candidateStageRank(stage CandidateStage) int {
 	}
 }
 
-func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluation *WhatIfEvaluation,
+func buildCandidateDecisionRecords(ctx *AnalyzeContext, inputs []evaluationInput, evaluation *WhatIfEvaluation,
 	state candidateOutcomeState, reasons []CandidateReason) []CandidateDecisionRecord {
 	records := make(map[string]*CandidateDecisionRecord)
 	aliases := mergedCandidateAliases(state.Groups)
-	issuesByID := make(map[string]*Issue)
-	for _, issue := range issues {
-		if issue == nil {
+	originsBySuggestion := make(map[string]*evaluationOrigin)
+	for _, input := range inputs {
+		origin, suggestion := &input.Origin, input.Suggestion
+		if suggestion != nil {
+			originsBySuggestion[suggestion.ID] = origin
+		}
+		if suggestion == nil || len(suggestion.Actions) == 0 {
 			continue
 		}
-		issuesByID[issue.ID] = issue
-		for _, suggestion := range issue.Suggestions {
-			if suggestion == nil || len(suggestion.Actions) == 0 {
-				continue
-			}
-			id := candidateIDForSuggestion(issue, suggestion)
-			if aliases[id] != "" {
-				continue
-			}
-			if _, exists := records[id]; exists {
-				continue
-			}
-			columns := append([]string(nil), suggestion.IndexColumns...)
-			if len(columns) == 0 && suggestion.Index != nil {
-				for _, part := range suggestion.Index.KeyParts {
-					if part.Column != "" {
-						columns = append(columns, part.Column)
-					}
+		id := candidateIDForSuggestion(origin, suggestion)
+		if aliases[id] != "" {
+			continue
+		}
+		if _, exists := records[id]; exists {
+			continue
+		}
+		columns := append([]string(nil), suggestion.IndexColumns...)
+		if len(columns) == 0 && suggestion.Index != nil {
+			for _, part := range suggestion.Index.KeyParts {
+				if part.Column != "" {
+					columns = append(columns, part.Column)
 				}
 			}
-			records[id] = &CandidateDecisionRecord{
-				CandidateID: id, SuggestionID: suggestion.ID, IssueID: issue.ID, Rule: issue.Rule,
-				Kind: candidateKindForSuggestion(suggestion), Database: firstNonEmptyGlobal(suggestion.Database, issue.Database),
-				Table: firstNonEmptyGlobal(suggestion.Table, issue.Table), TableAlias: issue.TableAlias,
-				QueryBlockID: issue.QueryBlockID, Clause: issue.Clause, Columns: normalizeColumns(columns),
-				StageReached: CandidateStageGeneration, Disposition: CandidateDispositionActionable,
-				DecisionCode: "CANDIDATE_GENERATED", Evidence: cloneWhatIfIndexEvidence(suggestion.Evidence),
-			}
 		}
+		records[id] = &CandidateDecisionRecord{
+			CandidateID: id, SuggestionID: suggestion.ID, IssueID: origin.issueID(), Rule: origin.Rule,
+			Kind: candidateKindForSuggestion(suggestion), Database: firstNonEmptyGlobal(suggestion.Database, origin.Target.Relation.Database),
+			Table: firstNonEmptyGlobal(suggestion.Table, origin.Target.Relation.Table), TableAlias: origin.Target.TableAlias,
+			QueryBlockID: origin.Target.QueryBlockID, Clause: origin.Target.Clause, Columns: normalizeColumns(columns),
+			StageReached: CandidateStageGeneration, Disposition: CandidateDispositionActionable,
+			DecisionCode: "CANDIDATE_GENERATED", Evidence: cloneWhatIfIndexEvidence(suggestion.Evidence),
+		}
+		if origin.Kind == evaluationOriginOpportunity {
+			records[id].Sources = []CandidateSource{candidateSource(origin, suggestion)}
+		}
+
 	}
 
 	for _, group := range state.Groups {
@@ -2048,7 +2069,7 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluat
 			if candidate == nil {
 				continue
 			}
-			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record := ensureCandidateRecord(records, candidate, originsBySuggestion[candidate.SuggestionID])
 			record.Submitted = true
 			record.StageReached = CandidateStageCollection
 			record.Disposition = CandidateDispositionActionable
@@ -2084,7 +2105,7 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluat
 			if candidate == nil {
 				continue
 			}
-			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record := ensureCandidateRecord(records, candidate, originsBySuggestion[candidate.SuggestionID])
 			record.Submitted = true
 			record.Evaluated = true
 			record.Valid = validCandidateSearchEvaluation(searchEvaluation)
@@ -2112,7 +2133,7 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluat
 			if candidate == nil {
 				continue
 			}
-			record := ensureCandidateRecord(records, candidate, issuesByID[candidate.IssueID])
+			record := ensureCandidateRecord(records, candidate, originsBySuggestion[candidate.SuggestionID])
 			record.Selected = true
 			chosen := globalCandidateSearchEvaluation{Candidate: candidate, Candidates: state.Search.BestDesign, Plan: state.Search.BestPlan, Valid: state.Search.Valid, Used: globalCandidateUsedByPlan(candidate, state.Search.BestPlan), DesignFingerprint: state.Search.SelectedFingerprint}
 			record.Valid = validCandidateSearchEvaluation(chosen)
@@ -2193,13 +2214,13 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, issues []*Issue, evaluat
 	return result
 }
 
-func candidateIDForSuggestion(issue *Issue, suggestion *Suggestion) string {
+func candidateIDForSuggestion(origin *evaluationOrigin, suggestion *Suggestion) string {
 	if suggestion != nil && strings.TrimSpace(suggestion.ID) != "" {
 		return suggestion.ID
 	}
 	parts := []string{"candidate"}
-	if issue != nil {
-		parts = append(parts, issue.ID, issue.Database, issue.Table, issue.Clause)
+	if origin != nil {
+		parts = append(parts, origin.issueID(), origin.Target.Relation.Database, origin.Target.Relation.Table, origin.Target.Clause)
 	}
 	if suggestion != nil {
 		parts = append(parts, suggestion.Database, suggestion.Table, strings.Join(normalizeColumns(suggestion.IndexColumns), ","))
@@ -2234,7 +2255,7 @@ func candidateKindForSuggestion(suggestion *Suggestion) CandidateKind {
 }
 
 func ensureCandidateRecord(records map[string]*CandidateDecisionRecord, candidate *globalIndexCandidate,
-	issue *Issue) *CandidateDecisionRecord {
+	origin *evaluationOrigin) *CandidateDecisionRecord {
 	id := candidateIDForGlobal(candidate)
 	if record := records[id]; record != nil {
 		return record
@@ -2245,11 +2266,11 @@ func ensureCandidateRecord(records map[string]*CandidateDecisionRecord, candidat
 		Columns: append([]string(nil), candidate.Columns...), StageReached: CandidateStageGeneration,
 		Disposition: CandidateDispositionActionable, DecisionCode: "CANDIDATE_GENERATED",
 	}
-	if issue != nil {
-		record.Rule = issue.Rule
-		record.TableAlias = issue.TableAlias
-		record.QueryBlockID = issue.QueryBlockID
-		record.Clause = issue.Clause
+	if origin != nil {
+		record.Rule = origin.Rule
+		record.TableAlias = origin.Target.TableAlias
+		record.QueryBlockID = origin.Target.QueryBlockID
+		record.Clause = origin.Target.Clause
 	}
 	populateCandidateRecordMutation(record, candidate)
 	records[id] = record
@@ -2260,7 +2281,7 @@ func populateCandidateRecordMutation(record *CandidateDecisionRecord, candidate 
 	if record == nil || candidate == nil {
 		return
 	}
-	if len(candidate.Sources) > 1 {
+	if len(candidate.Sources) > 1 || (len(candidate.Sources) == 1 && candidate.Sources[0].OpportunityID != "") {
 		record.Sources = cloneCandidateSources(candidate.Sources)
 	}
 	record.Database = firstNonEmptyGlobal(record.Database, candidate.Database)

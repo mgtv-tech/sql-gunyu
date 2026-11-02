@@ -13,21 +13,24 @@ import (
 // 通过 AST 分析 GROUP BY 和 ORDER BY 子句的写法问题
 type GroupByOrderByRule struct{}
 
-func (r *GroupByOrderByRule) Name() string { return "groupby_orderby" }
-func (r *GroupByOrderByRule) SubRules() []string {
-	return []string{
-		"groupby_too_many_item",
-		"groupby_op_on_item",
-		"groupby_diff_table",
-		"groupby_const_or_ordinal",
-		"groupby_no_order_by",
-		"groupby_nondeterministic",
-		"orderby_too_many_item",
-		"orderby_op_on_item",
-		"orderby_const_item",
-		"orderby_not_column",
-		"orderby_mixed_asc_desc",
-		"orderby_column_length",
+func (r *GroupByOrderByRule) Name() string       { return "groupby_orderby" }
+func (r *GroupByOrderByRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *GroupByOrderByRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "groupby_too_many_item", Requires: RequiresAST},
+		{Name: "groupby_op_on_item", Requires: RequiresAST},
+		{Name: "groupby_diff_table", Requires: RequiresAST, RequiresServerSemantics: true},
+		{Name: "groupby_const_or_ordinal", Requires: RequiresAST},
+		{Name: "groupby_no_order_by", Requires: RequiresAST},
+		{Name: "groupby_nondeterministic", Requires: RequiresAST},
+		{Name: "orderby_too_many_item", Requires: RequiresAST},
+		{Name: "orderby_op_on_item", Requires: RequiresAST},
+		{Name: "orderby_const_item", Requires: RequiresAST},
+		{Name: "orderby_not_column", Requires: RequiresAST},
+		{Name: "orderby_mixed_asc_desc", Requires: RequiresAST, RequiresServerSemantics: true},
+		{Name: "orderby_column_length", Requires: RequiresAST | RequiresMetadata | RequiresExplain},
 	}
 }
 func (r *GroupByOrderByRule) Requires() AnalyzerRequires { return RequiresAST }
@@ -431,7 +434,7 @@ func (r *GroupByOrderByRule) checkOrderByMixedAscDesc(ctx *AnalyzeContext, sel *
 	}
 
 	// MySQL 8.0+（以及 MariaDB 10.6+）支持降序索引，混合方向不再是天然限制。
-	if ctx.HasDB() && ctx.DBCtx != nil && ctx.DBCtx.Version.GEV8() {
+	if ctx.serverMajor >= 8 || (ctx.HasDB() && ctx.DBCtx != nil && ctx.DBCtx.Version.GEV8()) {
 		return nil
 	}
 

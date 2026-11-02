@@ -9,6 +9,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func ShowCreateSchema(ctx context.Context, db *gorm.DB, schema string) (string, error) {
@@ -142,9 +143,10 @@ func GetRelationCanonicalizer(ctx context.Context, db *gorm.DB) (relation.Canoni
 }
 
 func GetMySQLVersion(ctx context.Context, db *gorm.DB) *util.MySQLVersion {
-	rows, err := db.WithContext(ctx).Raw("SELECT VERSION()").Rows()
+	// Driver errors may contain connection identities; neither logger may echo them.
+	rows, err := db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Raw("SELECT VERSION()").Rows()
 	if err != nil {
-		slog.Error("get mysql version failed", "err", err)
+		slog.Error("get mysql version failed")
 		return &util.MySQLVersion{}
 	}
 	defer rows.Close()
@@ -153,7 +155,7 @@ func GetMySQLVersion(ctx context.Context, db *gorm.DB) *util.MySQLVersion {
 	if rows.Next() {
 		err = rows.Scan(&versionString)
 		if err != nil {
-			slog.Error("get mysql version failed, scan result", "err", err)
+			slog.Error("get mysql version failed, scan result")
 			return &util.MySQLVersion{}
 		}
 	}

@@ -31,7 +31,7 @@ func TestPublicIndependentAndSelectedDesigns(t *testing.T) {
 				issues = append(issues, &Issue{ID: c.IssueID, Rule: "table_index", Type: IssueFullTableScan, Database: "test", Table: "items", Columns: c.Columns, Suggestions: []*Suggestion{{ID: c.SuggestionID, Table: "items", Database: "test", IndexColumns: c.Columns, Index: &IndexSpec{Schema: "test", Table: "items", Name: c.Index.Name, Method: "BTREE", KeyParts: []IndexKeyPart{{Column: c.Columns[0]}}}, Actions: []*SugAction{{Type: SugCreateIndex}}}}})
 			}
 			w := buildWhatIfEvaluation(ctx, before, search.BestPlan, search.Evaluated, search.BestDesign, search.Selected, search.CandidateEvaluations, 10, false, nil, nil, nil)
-			finalizeCandidateOutcome(ctx, issues, w, candidateOutcomeState{Groups: groups, Search: &search, Recommended: search.Selected})
+			finalizeCandidateOutcome(ctx, collectEvaluationInputs(issues, nil), w, candidateOutcomeState{Groups: groups, Search: &search, Recommended: search.Selected})
 			facts := &OptimizeResult{SQL: "SELECT a,b FROM test.items", Database: "test", Language: lang, Issues: issues, TablesAnalyzed: []RelationRef{{Database: "test", Table: "items"}}, WhatIf: w}
 			stored, err := json.Marshal(facts)
 			if err != nil {

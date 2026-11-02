@@ -2,7 +2,7 @@ package analysis
 
 import "fmt"
 
-// ErrorCode identifies a fatal analysis failure independently of localized
+// ErrorCode identifies an analysis execution failure independently of localized
 // wording.
 type ErrorCode string
 
@@ -26,7 +26,7 @@ const (
 	ErrInsufficientPrivileges ErrorCode = "INSUFFICIENT_PRIVILEGES"
 )
 
-// AnalysisError is a structured fatal error. Cause is available through
+// AnalysisError is a structured execution error. A usable partial result may accompany it. Cause is available through
 // errors.Is/errors.As but is excluded from JSON to avoid leaking driver data.
 type AnalysisError struct {
 	Code       ErrorCode     `json:"code"`

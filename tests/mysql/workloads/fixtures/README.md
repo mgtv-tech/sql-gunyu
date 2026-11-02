@@ -86,6 +86,16 @@ so `GCX-DML-01` and `GCX-DML-02` explicitly mark native cost as unavailable and
 gate access shape, candidate use, internal cost, and output cardinality instead.
 Logical output cardinality remains unchanged for all 51 fixtures.
 
+The 2026-11-02 candidate-digest revision for `GC-Q2-01` and `GCX-ANTI-01`
+records the explicit outer `gc_users.PRIMARY` parameterized lookup child under
+`LOOSE_SCAN`. Previously the lookup was charged by the parent and listed in its
+used indexes, but absent from its children. Only `expected.after_plan_digest`
+changes: costs, output rows, candidate-index use, native inputs, and tolerances
+remain unchanged. `TestRecordedLooseScanRetainsOuterLookupWithoutDoubleCounting`
+checks both child accesses and the parent cost as scan plus one probe per
+distinct row. This is internal plan representation evidence, not a new native
+capture or runtime qualification.
+
 Run all committed fixtures without MySQL:
 
 ```bash

@@ -10,6 +10,82 @@ request envelopes, tenant boundaries, and error model.
 
 ## Compatibility
 
+### Recorded numeric differences
+
+Report validation preserves recorded values; it does not recalculate metrics or
+rewrite saved reports. A comparable metric's `absolute_change` is checked against
+`candidate - baseline` with a binary64 storage-roundoff budget of four inward
+ULPs at the larger operand magnitude. This handles JSON-store numeric rendering
+without introducing an absolute epsilon floor for small values. Non-finite
+values, zero/nonzero disagreements, reversed change direction, and differences
+outside this budget are rejected. Cost-space identity, paired plan/metric values,
+recommendation attribution, and copied benefit metrics retain their existing
+strict checks. This is not a cost-model accuracy or recommendation-policy
+threshold change.
+
+### MySQL staged analysis
+
+`mysql.NewAgent(ctx, dsn, options...)` initializes policies and localization
+without connecting. An empty DSN enables offline `AnalyzeStatic` use. Online
+resources are acquired lazily by `Analyze` or `Explain` when applicable. Use the
+engine-neutral `analysis.Agent` interface for these operations.
+
+The Agent owns rule policies, language, catalog, default database, connection
+pool, and online caches. Call `Close` when its owner no longer needs it.
+Connection setup honors the request context; no stage restarts the deadline.
+Static checks inside mixed WHERE, JOIN, DML, and ordering rules are not repeated;
+their metadata-dependent checks and evidence enrichment remain enabled. Rule
+coverage remains qualified by the existing report contract.
+
+`Analyze` returns one `analysis.AnalyzeResult` containing:
+
+- the `analysis/v2` report graph, validated before publication;
+- optional `Explain` evidence with recorded traditional rows and field diagnostics,
+  not synthesized from the report's native-plan summary;
+- `Execution` with report availability and ordered PARSE, STATIC_RULES, METADATA,
+  NATIVE_EXPLAIN, DYNAMIC_RULES, and COST outcomes, stable reason codes, and
+  localized messages.
+
+Issue IDs are opaque report-local references, not cross-mode or cross-task
+correlation keys. The result does not expose their generation algorithm version.
+
+**Always inspect the returned result even when an error is returned.** Connection
+failure preserves completed static facts. A JSON EXPLAIN failure does not discard
+traditional rows. Traditional and JSON formats are separate requests, each
+collected once per invocation. Cancellation prevents new lazy loads and retains
+completed evidence. Unsupported online statement classes report NOT_APPLICABLE.
+No API in this flow executes the input statement or recommended DDL/DML.
+
+The result is analysis evidence, not a storage envelope. It has no implicit byte
+budget, reflection-based size estimator, duplicate finding list, or artifact
+selection policy. The integrating service owns input/admission limits, persisted
+finding projections, serialization budgets, and explicit storage-omission reasons.
+It must not truncate a report's reference graph to meet a storage limit.
+This API does not bound parser/model working memory or driver response size.
+
+The optimizer's small `PrepareAnalysis`/`Continue` bridge keeps the connection
+lifetime in the Agent and the check state in the optimizer. It is not a reusable
+job or shared cache. Invocation state is passed explicitly, not captured through
+configuration callbacks, and the public report is projected once at completion.
+
+MySQL issue IDs use the existing report-local location fields: rule/type,
+canonical relation, alias, query-block ID, plan path/row, columns, clause, and
+source offsets. Distinct predicate and access locations remain distinct; equal
+locations can be merged before report projection. IDs are not a cross-mode,
+cross-task, or formatting-independent correlation contract. Execution deduplication
+uses completed-check state and evidence reuse, not issue-ID comparison.
+
+The optional query_block_path and occurrence_path fields remain readable for
+existing reports but are no longer populated by MySQL producers. Existing source
+locations, query_block_id, plan_path, and alias remain available. No extra AST
+walk or node references are retained to construct structural identity paths.
+
+Saved reports are not rewritten. Services adopting the library must version
+their analyzer producers and drain or retain legacy task handlers before
+cutover. This library does not implement DB-GunYu2's task-selection policy,
+result-v3 persistence, historical migration, or deployment. No dependency release
+or real-server qualification is implied by the offline tests.
+
 ### MySQL covering-index report attribution
 
 The current MySQL public-report projection represents covering columns as
@@ -656,3 +732,107 @@ leaf-page/residency evidence when available. Historical display-cost calibration
 remains separate; inclusive logical row bounds are shared. Recommendation
 thresholds and search budgets are unchanged. See the
 [qualification and verification report](changes/cost-driven-index-recommendation/VALIDATION.md#3-13-case-live-mysql-8036-qualification-matrix).
+
+### MySQL rule execution dependencies
+
+Mixed optimizer rules can implement `optimizer.RuleChecks` and return a complete
+`[]optimizer.RuleCheck` from `Checks()`. Each entry declares a relative check name
+and its `RequiresAST`, `RequiresMetadata`, and/or `RequiresExplain` dependency
+bits. The rule implementation must honor `AnalyzeContext.IsEnabled` for each
+check. Registration snapshots these declarations for offline/online scheduling;
+there is no scheduler-side list of rule names. Checks without online dependencies
+run offline and are not repeated during a prepared continuation.
+
+Existing `Rule` implementations remain supported: without `RuleChecks`, each
+subcheck inherits the rule-level `Requires()` value. Rules without subchecks are
+scheduled as one parent check. Mixed rules must supply explicit declarations to
+separate their offline and online checks.
+
+`DefaultRuleCatalog().Requires` uses these same check-level declarations. Legacy
+`Source` groups and built-in `static`/`dynamic` selection sets are unchanged;
+source grouping does not imply that every selected check can run offline.
+
+## MySQL: lazy Agent and unified execution
+
+`mysql.NewAgent(ctx, dsn, options...)` validates and freezes local configuration;
+it does not open a pool, ping, or probe server properties. An empty DSN explicitly
+enables offline use. Malformed nonempty DSNs fail immediately. The constructor
+context is checked but never retained for later requests. Construction success
+is not a connectivity check.
+
+- `AnalyzeStatic` never initializes online resources, even on a warm Agent.
+- `Analyze` prepares syntax facts first and initializes resources only for
+  applicable statements; continuation reuses the AST and completed checks.
+- `Explain` initializes resources as needed without running optimizer rules.
+- `ServerVersion` is empty before probing; runtime capabilities carry reason
+  `NOT_PROBED`. Property getters never connect.
+- `Close` rejects new work, waits for admitted requests, and releases resources.
+  It is idempotent and never initializes an unused Agent. Use bounded request
+  contexts: Close waits for admitted work rather than restarting its budget.
+
+Concurrent first requests share one initialization attempt; waiters may cancel
+independently. Failures are retryable with a 250 ms operational-error backoff.
+Cancellation does not poison healthy waiters. Each request leads at most one
+attempt. Connection setup and server probes use the current request context.
+
+The public Agent interface is unchanged. Use `analysis.WithDatabase(name)` for
+request-local schema selection, without depending on engine optimizer options.
+
+New MySQL `analysis/v2` results add optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `execution.status` | `COMPLETED`, `PARTIAL`, or `FAILED`, independent of diagnostic severity |
+| `execution.report_status` | `AVAILABLE`, `NOT_AVAILABLE`, or `INVALID`; availability is not execution permission |
+| `execution.stages` | Six ordered stages: `PARSE`, `STATIC_RULES`, `METADATA`, `NATIVE_EXPLAIN`, `DYNAMIC_RULES`, `COST` |
+| Stage status | `COMPLETED`, `PARTIAL`, `FAILED`, `SKIPPED`, or `NOT_APPLICABLE`, with safe reason codes |
+| `explain` | Independently usable traditional native rows, field annotations, and translation references from this invocation |
+
+Use the `analysis.ExecutionStatus*` and `analysis.ReportStatus*` constants for
+status assignments and comparisons. Fields remain strings with the values listed
+above. Issue IDs are report-local references, not cross-request identities.
+
+`Assessment.Coverage.Stages` is projected from the same execution records. Stage
+completion does not establish full rule/SQL-shape support. Inapplicable online
+work is not a connection failure; unavailable cost is not proof of no improvement.
+
+Preserve the result before handling the error from `Analyze`. Parse failures
+return execution information without a usable report. Connection/setup failures
+retain completed static facts with a non-nil error. `errors.Is`/`errors.As` preserve
+causes, but public error text and stage messages do not interpolate driver data.
+Do not log unwrapped driver errors.
+
+`ValidateResult` recognizes execution-only failures. `ValidateReferences` rejects
+them and still checks available reports' complete reference graphs, including
+execution/coverage consistency. `ExplainResult.ValidateEvidence` is independent:
+rejecting a report must not automatically discard valid native evidence.
+Execution-only failures must have an empty summary, including conclusion message
+references: later localization must not turn a failure into a healthy conclusion.
+
+Unified analysis collects traditional and JSON EXPLAIN at most once each. This
+adds one traditional-format query relative to the previous `Analyze`; callers
+should no longer append a separate Explain call. Rule selection does not disable
+native collection in comprehensive analysis. Each format's failure is recorded
+independently.
+If cancellation follows successful traditional collection but precedes JSON
+collection, native execution remains `PARTIAL/CANCELLED` and retains those rows.
+Static fallback facts are not proof that online physical binding completed.
+`Clone` isolates execution messages and Explain annotations. `RenderMessages`
+localizes recorded stage, field diagnostic and tooltip references
+without I/O. Historical annotations without references retain their old text.
+
+Explain is an optional sidecar. Applications may move it to their own envelope
+on an isolated clone and record scope `explain`, reason `EXTERNAL_ENVELOPE` in
+`Context.Recording.Omissions`. Report references never point into the sidecar.
+Storage budgets and omission policy remain application responsibilities.
+
+Before identifier semantics are known, static preparation preserves spelling and
+exposes unresolved physical targets. Cross-schema/cross-table comparisons and the
+version-dependent mixed-direction ordering check are deferred. Continuation uses
+observed `lower_case_table_names` 0/1/2 to rebuild binding from the original AST,
+without rerunning completed syntax checks.
+
+Consumers use `analysis.Agent`. PostgreSQL lifecycle and analysis are not
+migrated; older producers may omit Execution. Missing Execution means unknown
+execution, never inferred success. Real-server version/case-mode qualification
+remains a separate opt-in validation step.

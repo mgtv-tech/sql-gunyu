@@ -103,7 +103,7 @@ func TestSelectedDesignMissingMappingDoesNotInventCombinedBenefit(t *testing.T) 
 	}
 }
 
-func TestCandidateIssueShowsOrderedIndexLocationAndOutcome(t *testing.T) {
+func TestCandidateExplorationPreservesLocalizedOutcome(t *testing.T) {
 	catalog := sqli18n.NewCatalog()
 	if err := catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "mysql", "zh.toml")); err != nil {
 		t.Fatal(err)
@@ -112,42 +112,34 @@ func TestCandidateIssueShowsOrderedIndexLocationAndOutcome(t *testing.T) {
 		f := coveringBenefitFacts()
 		f.Language = "en"
 		i := f.Issues[0]
-		i.Type, i.QueryBlockID, i.TableAlias, i.Clause = IssuePoorSelectivity, 2, "i", "PLAN"
-		i.MessageRef = NewMessageRef(OptBetterIndexFoundMessage, map[string]any{"Table": "items"})
+		i.QueryBlockID, i.TableAlias, i.Clause = 2, "i", "PLAN"
 		f.WhatIf.SelectedSuggestions = nil
 		f.WhatIf.RejectedSuggestions = []WhatIfSuggestionRejection{{SuggestionID: i.Suggestions[0].ID, Code: WhatIfRejectionBelowRecommendationThreshold,
 			ReasonRef: NewMessageRef(OptWhatIfBelowRecommendationThresholdReason, map[string]any{"ImprovementPercent": "0.375596", "ThresholdPercent": "5.26"})}}
+		moveIssuesToOpportunities(f)
 		r := BuildPublicReport(f, analysis.AnalysisContext{Language: lang}, analysis.RequestOptions{}, catalog)
 		if err := r.ValidateReferences(); err != nil {
 			t.Fatal(err)
 		}
-		issue := r.Issues[0]
-		if !strings.Contains(issue.Title.Text, "category_id") || !strings.Contains(issue.Title.Text, "price") || strings.Index(issue.Title.Text, "category_id") > strings.Index(issue.Title.Text, "price") || strings.Contains(issue.Title.Text, "what_if") || strings.Contains(issue.Title.Text, "PLAN") {
-			t.Fatalf("candidate definition missing: %s", issue.Title.Text)
+		if len(r.Issues) != 0 || len(r.Assessment.Candidates) != 1 {
+			t.Fatal("exploration created a diagnosis or lost a candidate")
 		}
-		if strings.Contains(issue.Description.Text, "Query block") || strings.Contains(issue.Description.Text, "查询块") || strings.Contains(issue.Description.Text, "PLAN") {
-			t.Fatalf("plan jargon returned: %s", issue.Description.Text)
+		c := r.Assessment.Candidates[0]
+		keys := c.Actions[0].Index.Keys
+		if len(keys) != 2 || keys[0].Column != "category_id" || keys[1].Column != "price" {
+			t.Fatal("ordered physical design was lost")
 		}
-		outcome := "Not recommended"
-		if lang == "zh-CN" {
-			outcome = "暂不推荐"
-			if !strings.Contains(issue.Title.Text, "缺少索引") {
-				t.Fatalf("problem title missing: %s", issue.Title.Text)
-			}
+		if c.Disposition != "REJECTED" || c.FinalDecision.ReasonCode != string(WhatIfRejectionBelowRecommendationThreshold) {
+			t.Fatal("candidate decision changed")
 		}
-		if !strings.Contains(issue.Description.Text, outcome) {
-			t.Fatalf("outcome missing: %s", issue.Description.Text)
+		message := c.FinalDecision.Message
+		if strings.Contains(message.Text, "made actionable") || strings.Contains(message.Text, "可执行建议") {
+			t.Fatalf("unfriendly decision: %s", message.Text)
 		}
-		if strings.Contains(issue.Advice.Message.Text, "made actionable") || strings.Contains(issue.Advice.Message.Text, "可执行建议") {
-			t.Fatalf("unfriendly threshold message: %s", issue.Advice.Message.Text)
+		if !strings.Contains(message.Text, "0.4%") || !strings.Contains(message.Text, "5.26%") || message.Ref.Args["ImprovementPercent"] != "0.375596" {
+			t.Fatalf("display rounding changed evidence: %+v", message)
 		}
-		if !strings.Contains(issue.Advice.Message.Text, "0.4%") || !strings.Contains(issue.Advice.Message.Text, "5.26%") {
-			t.Fatalf("readable percentages missing: %s", issue.Advice.Message.Text)
-		}
-		if issue.Advice.Message.Ref.Args["ImprovementPercent"] != "0.375596" {
-			t.Fatal("display rounding changed recorded evidence")
-		}
-		wire, err := json.Marshal(issue.Description)
+		wire, err := json.Marshal(message)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,20 +148,16 @@ func TestCandidateIssueShowsOrderedIndexLocationAndOutcome(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := analysisreport.Render(catalog, "en", restored.Ref)
-		if !strings.Contains(text, "Not recommended") || strings.Contains(text, "alias i") || strings.Contains(text, "{{") {
-			t.Fatalf("persisted detail cannot be localized: %s", text)
-		}
-		if issue.Advice.Message == nil || issue.Advice.ReasonCode != r.Assessment.Candidates[0].FinalDecision.ReasonCode || issue.Advice.Message.Ref.ID != r.Assessment.Candidates[0].FinalDecision.Message.Ref.ID {
-			t.Fatalf("advice drifted from assessment: %+v", issue.Advice)
+		if !strings.Contains(text, "0.4%") || strings.Contains(text, "{{") {
+			t.Fatalf("persisted decision cannot be localized: %s", text)
 		}
 	}
 }
 
-func TestEquivalentCandidateNoticesMergeWithoutLosingLocations(t *testing.T) {
+func TestEquivalentOpportunitiesRetainAllSourceLocations(t *testing.T) {
 	f := coveringBenefitFacts()
 	first := f.Issues[0]
-	first.ID, first.Type, first.QueryBlockID, first.TableAlias = "first", IssuePoorSelectivity, 1, "a"
-	first.MessageRef = NewMessageRef(OptBetterIndexFoundMessage, map[string]any{"Table": "items"})
+	first.ID, first.QueryBlockID, first.TableAlias = "first", 1, "a"
 	duplicate := *first
 	duplicate.ID, duplicate.QueryBlockID, duplicate.TableAlias = "second", 2, "b"
 	s := *first.Suggestions[0]
@@ -179,32 +167,32 @@ func TestEquivalentCandidateNoticesMergeWithoutLosingLocations(t *testing.T) {
 	f.WhatIf.CandidateOutcome = &CandidateOutcome{Candidates: []CandidateDecisionRecord{{SuggestionID: first.Suggestions[0].ID,
 		Sources: []CandidateSource{{IssueID: first.ID, SuggestionID: first.Suggestions[0].ID}, {IssueID: duplicate.ID, SuggestionID: s.ID}},
 	}}}
+	moveIssuesToOpportunities(f)
 	r := BuildPublicReport(f, analysis.AnalysisContext{}, analysis.RequestOptions{}, nil)
 	if err := r.ValidateReferences(); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Issues) != 1 || len(r.Assessment.Candidates) != 1 || len(r.Recommendations) != 1 {
-		t.Fatal("equivalent candidate notices were not merged")
+	if len(r.Issues) != 0 || len(r.Assessment.Candidates) != 1 || len(r.Recommendations) != 1 {
+		t.Fatal("equivalent physical opportunities changed")
 	}
-	i := r.Issues[0]
+	c := r.Assessment.Candidates[0]
 	blocks := map[string]bool{}
-	for _, target := range i.Targets {
+	for _, target := range c.Targets {
 		blocks[target.QueryBlockID] = true
 	}
-	if len(i.Targets) != 2 || len(i.Evidence) != 2 || !blocks["1"] || !blocks["2"] || strings.Contains(i.Description.Text, "alias a") {
-		t.Fatalf("merged notice lost source locations: %+v", i)
+	if len(c.Targets) != 2 || !blocks["1"] || !blocks["2"] {
+		t.Fatalf("lost source locations: %+v", c.Targets)
 	}
-	if len(r.Assessment.Candidates[0].IssueIDs) != 1 || len(r.Recommendations[0].IssueIDs) != 1 {
-		t.Fatal("merged issue references were not remapped")
+	if len(c.IssueIDs) != 0 || len(r.Recommendations[0].IssueIDs) != 0 {
+		t.Fatal("optional designs reference nonexistent problems")
 	}
 }
 
-func TestCandidateNoticesPreserveDifferentKeyOrders(t *testing.T) {
+func TestCandidateOpportunitiesPreserveDifferentKeyOrders(t *testing.T) {
 	f := coveringBenefitFacts()
 	first := f.Issues[0]
-	first.Type, first.Columns = IssuePoorSelectivity, []string{"category_id", "price"}
-	first.MessageRef = NewMessageRef(OptBetterIndexFoundMessage, map[string]any{"Table": "items"})
 	other := *first
+	other.ID = "other-source"
 	s := *first.Suggestions[0]
 	s.ID = "reordered"
 	index := *s.Index
@@ -212,11 +200,15 @@ func TestCandidateNoticesPreserveDifferentKeyOrders(t *testing.T) {
 	s.Index = &index
 	other.Suggestions = []*Suggestion{&s}
 	f.Issues = append(f.Issues, &other)
+	moveIssuesToOpportunities(f)
 	r := BuildPublicReport(f, analysis.AnalysisContext{}, analysis.RequestOptions{}, nil)
 	if err := r.ValidateReferences(); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Issues) != 2 || r.Issues[0].ID == r.Issues[1].ID || r.Issues[0].Title.Text == r.Issues[1].Title.Text {
-		t.Fatal("different index key orders collapsed")
+	if len(r.Issues) != 0 || len(r.Assessment.Candidates) != 2 || r.Assessment.Candidates[0].ID == r.Assessment.Candidates[1].ID {
+		t.Fatal("different key orders collapsed")
+	}
+	if r.Assessment.Candidates[0].Actions[0].Index.Keys[0].Column == r.Assessment.Candidates[1].Actions[0].Index.Keys[0].Column {
+		t.Fatal("physical key order was lost")
 	}
 }

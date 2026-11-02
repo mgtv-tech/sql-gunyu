@@ -41,10 +41,17 @@ type AnalyzeContext struct {
 	CandidateFunnel CandidateCounts
 
 	// 配置
-	RulePolicy         *RulePolicy
-	OptimizationConfig *OptimizationConfig
-	DiagnosticPolicy   analysis.DiagnosticPolicy
-	EnabledRules       map[string]bool
+	RulePolicy           *RulePolicy
+	OptimizationConfig   *OptimizationConfig
+	DiagnosticPolicy     analysis.DiagnosticPolicy
+	EnabledRules         map[string]bool
+	completedChecks      map[string]bool
+	executedChecks       map[string]bool
+	checkRequirements    map[string]AnalyzerRequires
+	offlineChecks        bool
+	unprobedServer       bool
+	serverMajor          int
+	checkServerSemantics map[string]bool
 	// 懒加载控制
 	ExplainJSON *explain.ExplainResult
 	TableInfos  map[relation.Key]*db.TableInfo
@@ -72,6 +79,15 @@ func (ctx *AnalyzeContext) rulePolicy() *RulePolicy {
 // IsEnabled 检查指定检查项是否启用
 // 支持层级检查：如果 "sql_style" 被禁用，则 "sql_style.select_star" 也被禁用
 func (ctx *AnalyzeContext) IsEnabled(name string) bool {
+	if ctx.unprobedServer && ctx.checkServerSemantics[name] {
+		return false
+	}
+	if ctx.offlineChecks && ctx.checkRequirements[name] & ^RequiresAST != 0 {
+		return false
+	}
+	if ctx.completedChecks[name] {
+		return false
+	}
 	parent := name
 	if i := strings.IndexByte(name, '.'); i >= 0 {
 		parent = name[:i]
@@ -102,6 +118,10 @@ func (ctx *AnalyzeContext) EnsureTableInfos() map[relation.Key]*db.TableInfo {
 	if ctx.TableInfos != nil {
 		return ctx.TableInfos
 	}
+	if ctx.DBCtx != nil && ctx.DBCtx.Context != nil && ctx.DBCtx.Context.Err() != nil {
+		ctx.fetchTableErr = ctx.DBCtx.Context.Err()
+		return nil
+	}
 	if ctx.fetchTableFn != nil {
 		ctx.fetchTableOnce.Do(func() {
 			ctx.TableInfos, ctx.fetchTableErr = ctx.fetchTableFn()
@@ -114,6 +134,10 @@ func (ctx *AnalyzeContext) EnsureTableInfos() map[relation.Key]*db.TableInfo {
 func (ctx *AnalyzeContext) EnsureExplainJSON() *explain.ExplainResult {
 	if ctx.ExplainJSON != nil {
 		return ctx.ExplainJSON
+	}
+	if ctx.DBCtx != nil && ctx.DBCtx.Context != nil && ctx.DBCtx.Context.Err() != nil {
+		ctx.fetchExplainErr = ctx.DBCtx.Context.Err()
+		return nil
 	}
 	if ctx.fetchExplainFn != nil {
 		ctx.fetchExplainOnce.Do(func() {

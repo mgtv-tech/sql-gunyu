@@ -20,6 +20,10 @@ type Notice struct {
 // AnalyzeResult is the versioned user-facing report, also referenced by SQL
 // engine adapters as Report.
 type AnalyzeResult struct {
+	// Execution records this invocation; absent on legacy producers.
+	Execution *ExecutionReport `json:"execution,omitempty"`
+	// Explain is independently usable evidence collected in the same invocation.
+	Explain *ExplainResult `json:"explain,omitempty"`
 	// SchemaVersion is the value of ReportSchemaVersion for this report.
 	SchemaVersion   string            `json:"schema_version"`
 	Context         AnalysisContext   `json:"context"`
@@ -69,6 +73,11 @@ type DispositionCount struct {
 
 // SQLTarget locates only proven physical bindings or explicit unresolved syntax.
 type SQLTarget struct {
+	// Structural paths are retained for decoding; current MySQL producers omit them.
+	QueryBlockPath string `json:"query_block_path,omitempty"`
+	OccurrencePath string `json:"occurrence_path,omitempty"`
+	PlanPath       string `json:"plan_path,omitempty"`
+	Alias          string `json:"alias,omitempty"`
 	// Clause preserves the syntactic scope without claiming physical binding.
 	Clause        string    `json:"clause,omitempty"`
 	TableID       string    `json:"table_id,omitempty"`

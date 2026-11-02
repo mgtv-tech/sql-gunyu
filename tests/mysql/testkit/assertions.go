@@ -24,6 +24,7 @@ var wireFields = map[string]bool{
 	"/recommendations": true, "/assessment/candidates": true,
 	"/summary/recommendation_count": true, "/diagnostics": true,
 	"/assessment/evaluations/0/status":               true,
+	"/execution/stages/5/status":                     true,
 	"/assessment/evaluations/0/decision/reason_code": true,
 	"/tables/0/identity/schema":                      true, "/tables/1/identity/schema": true,
 	"/tables/1/identity/name": true, "/tables/2": true,
@@ -92,7 +93,7 @@ func Validate(s Scenario) error {
 		return fmt.Errorf("unknown fault %q", s.Input.Fault)
 	}
 	switch s.Input.Execution {
-	case "", "metadata", "preflight", "session_only", "no_explain", "base_only", "live":
+	case "", "metadata", "preflight", "session_only", "no_explain", "base_only", "base_native", "live":
 	default:
 		return fmt.Errorf("unknown execution %q", s.Input.Execution)
 	}

@@ -19,6 +19,20 @@ contract churn. Every snapshot includes `candidate_outcome`: the candidate
 funnel, bounded-search coverage, terminal decision records, and relation/statistics
 evidence remain reviewable for recommendations and non-recommendations alike.
 
+## Correlated LooseScan access completeness
+
+The correlated `EXISTS` LooseScan branch records both its driving index scan
+and its parameterized outer-table lookup. The lookup node represents one probe;
+the parent includes the probe cost and rows once per distinct key. Public access
+rows remain `PER_INVOCATION`, while the plan summary includes repeated work.
+Adding this access evidence does not change the branch's total-cost formula or
+logical output cardinality, but its structural fingerprint changes.
+
+`TestComputeWhatIfEvaluationCorrelatedExistsSuffixFilterUsesLooseScan` checks
+both access records, public projection, repeated-work accounting and unchanged
+logical output rows. This offline contract does not validate a native MySQL
+candidate plan or runtime performance.
+
 ## Run
 
 Run every Golden case without MySQL:

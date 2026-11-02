@@ -7,17 +7,18 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
-// CandidateSource identifies a diagnostic and its bound generation context,
+// CandidateSource identifies a diagnostic or opportunity and its bound generation context,
 // not predicates proven consumed by an access path. Unknown binding stays empty.
 type CandidateSource struct {
-	IssueID      string                     `json:"issue_id"`
-	SuggestionID string                     `json:"suggestion_id"`
-	Rule         string                     `json:"rule,omitempty"`
-	TableAlias   string                     `json:"table_alias,omitempty"`
-	QueryBlockID int                        `json:"query_block_id,omitempty"`
-	Clause       string                     `json:"clause,omitempty"`
-	Expression   string                     `json:"expression,omitempty"`
-	Predicates   []CandidateSourcePredicate `json:"predicates,omitempty"`
+	OpportunityID string                     `json:"opportunity_id,omitempty"`
+	IssueID       string                     `json:"issue_id"`
+	SuggestionID  string                     `json:"suggestion_id"`
+	Rule          string                     `json:"rule,omitempty"`
+	TableAlias    string                     `json:"table_alias,omitempty"`
+	QueryBlockID  int                        `json:"query_block_id,omitempty"`
+	Clause        string                     `json:"clause,omitempty"`
+	Expression    string                     `json:"expression,omitempty"`
+	Predicates    []CandidateSourcePredicate `json:"predicates,omitempty"`
 }
 
 // CandidateSourcePredicate locates the original bound predicate. Expression is
@@ -28,10 +29,13 @@ type CandidateSourcePredicate struct {
 	expr       parser.ExprNode
 }
 
-func candidateSource(issue *Issue, suggestion *Suggestion) CandidateSource {
-	source := CandidateSource{IssueID: issue.ID, SuggestionID: suggestion.ID, Rule: issue.Rule,
-		TableAlias: issue.TableAlias, QueryBlockID: issue.QueryBlockID, Clause: issue.Clause, Expression: issue.ExprSQL}
-	pt := issue.sourceTable
+func candidateSource(origin *evaluationOrigin, suggestion *Suggestion) CandidateSource {
+	source := CandidateSource{IssueID: origin.issueID(), SuggestionID: suggestion.ID, Rule: origin.Rule,
+		TableAlias: origin.Target.TableAlias, QueryBlockID: origin.Target.QueryBlockID, Clause: origin.Target.Clause, Expression: origin.Target.ExprSQL}
+	if origin.Kind == evaluationOriginOpportunity {
+		source.OpportunityID = origin.ID
+	}
+	pt := origin.binding.sourceTable
 	if pt == nil {
 		return source
 	}
@@ -61,7 +65,10 @@ func mergeCandidateSources(candidate, duplicate *globalIndexCandidate) {
 		if a.SuggestionID != b.SuggestionID {
 			return a.SuggestionID < b.SuggestionID
 		}
-		return a.IssueID < b.IssueID
+		if a.IssueID != b.IssueID {
+			return a.IssueID < b.IssueID
+		}
+		return a.OpportunityID < b.OpportunityID
 	})
 	// Use a stable representative regardless of diagnostic traversal order.
 	if candidateIDForGlobal(duplicate) < candidateIDForGlobal(candidate) {

@@ -57,12 +57,12 @@ func TestHandleOptimizationScenario_ReturnsWarningsWhenNoCandidates(t *testing.T
 	tableInfo := mockTableInfoWithColumnType("logs", "payload", "text")
 	conj := mockConjunctEqOnColumn("payload")
 
-	issues := handleOptimizationScenario(ctx, pt, tableInfo, []*explain.Conjunct{conj}, nil)
-	if len(issues) == 0 {
+	exploration := handleOptimizationScenario(ctx, pt, tableInfo, []*explain.Conjunct{conj}, nil)
+	if len(exploration.Issues) == 0 {
 		t.Fatalf("expected warnings when no candidates, got 0")
 	}
-	if !hasIssueType(issues, IssueNotSuitableForIndex) {
-		t.Fatalf("expected issue type %s, got %+v", IssueNotSuitableForIndex, issues)
+	if !hasIssueType(exploration.Issues, IssueNotSuitableForIndex) {
+		t.Fatalf("expected issue type %s, got %+v", IssueNotSuitableForIndex, exploration.Issues)
 	}
 }
 
@@ -79,17 +79,17 @@ func TestHandleOptimizationScenarioUsesDiagnosticPolicyScanThreshold(t *testing.
 	pt.RealName = parser.NewCIStr("logs")
 	pt.TableAccess = &explain.ExplainTableAccess{RowsExaminedPerScan: 10}
 
-	issues := handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
+	exploration := handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
 		[]*explain.Conjunct{mockConjunctEqOnColumn("payload")}, nil)
-	if !hasIssueType(issues, IssueNotSuitableForIndex) {
-		t.Fatalf("issues=%+v, want policy boundary to allow index diagnostics", issues)
+	if !hasIssueType(exploration.Issues, IssueNotSuitableForIndex) {
+		t.Fatalf("issues=%+v, want policy boundary to allow index diagnostics", exploration.Issues)
 	}
 
 	pt.TableAccess.RowsExaminedPerScan = 9
-	issues = handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
+	exploration = handleOptimizationScenario(ctx, pt, mockTableInfoWithColumnType("logs", "payload", "text"),
 		[]*explain.Conjunct{mockConjunctEqOnColumn("payload")}, nil)
-	if len(issues) != 0 || len(ctx.CandidateReasons) != 1 || ctx.CandidateReasons[0].Code != "SCAN_BELOW_ROWS_THRESHOLD" {
-		t.Fatalf("issues=%+v candidate reasons=%+v, want scan-threshold explanation", issues, ctx.CandidateReasons)
+	if len(exploration.Issues) != 0 || len(ctx.CandidateReasons) != 1 || ctx.CandidateReasons[0].Code != "SCAN_BELOW_ROWS_THRESHOLD" {
+		t.Fatalf("issues=%+v candidate reasons=%+v, want scan-threshold explanation", exploration.Issues, ctx.CandidateReasons)
 	}
 }
 

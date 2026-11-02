@@ -96,7 +96,7 @@ func joinPatternSuggestions(ctx *AnalyzeContext, pt *explain.VirtualTable, issue
 			}
 			seen[key] = true
 			candidate := &candidateIndex{columnNames: columns, candidateType: "PATTERN"}
-			if suggestion := buildIndexSuggestion(&AdvisorContext{AnalyzeContext: ctx}, issue.Table, candidate, issue, info); suggestion != nil {
+			if suggestion := buildIndexSuggestion(&AdvisorContext{AnalyzeContext: ctx}, issue.Table, candidate, issue.ID, info); suggestion != nil {
 				suggestions = append(suggestions, suggestion)
 			}
 		}

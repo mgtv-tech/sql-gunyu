@@ -14,9 +14,10 @@ func TestAgentAnalyzeStaticCoversASTAuditRulesOffline(t *testing.T) {
 		t.Fatalf("build locale catalog: %v", err)
 	}
 	agent := &Agent{
-		opts:      &agentOptions{language: "en"},
-		optimizer: optimizer.NewOptimizer(),
-		catalog:   catalog,
+		canonicalizerSet: true,
+		opts:             &agentOptions{language: "en"},
+		optimizer:        optimizer.NewOptimizer(),
+		catalog:          catalog,
 	}
 
 	tests := []struct {
@@ -62,9 +63,10 @@ func TestAgentAnalyzeStaticCoversASTAuditRulesOffline(t *testing.T) {
 
 func TestAgentAnalyzeStaticASTRuleBoundaries(t *testing.T) {
 	agent := &Agent{
-		opts:      &agentOptions{language: "en"},
-		optimizer: optimizer.NewOptimizer(),
-		catalog:   nil,
+		canonicalizerSet: true,
+		opts:             &agentOptions{language: "en"},
+		optimizer:        optimizer.NewOptimizer(),
+		catalog:          nil,
 	}
 	tests := []struct {
 		name   string

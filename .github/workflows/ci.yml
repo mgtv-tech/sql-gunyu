@@ -32,6 +32,8 @@ jobs:
           cache: true
 
       - name: Run offline CI
+        # MySQL acceptance is the unified Go tests and fixture replay in ci-fast.
+        # Grouped live assets are linted only; never invoke the legacy live writer.
         run: make ci-fast
 
   race-regression:

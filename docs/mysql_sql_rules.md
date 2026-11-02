@@ -482,3 +482,48 @@ from separate OR branches into a single ref path. The
 [qualification documentation](changes/cost-driven-index-recommendation/VALIDATION.md#4-public-agent-pipeline-validation)
 records this legality regression, complementary designs and public Agent
 validation. The original native JOIN disagreement remains a failing gate.
+
+## Index Diagnosis And Candidate Ownership
+
+Missing-index diagnostics are established before candidate generation, once per
+relation occurrence and its uncovered predicate groups. Their columns come from
+those predicates, not from a proposed index's ordered keys or covering columns.
+Multiple candidate designs reference the same diagnostic. OR-branch indexes
+remain independently combinable by whole-query search.
+
+The already-covered optimization path records optional index opportunities
+separately from diagnoses. It does not report POOR_SELECTIVITY or missing-index
+problems merely because a new design was explored. Real diagnostics from other
+rules remain, including those without a final recommendation. Reports project
+these discoveries without post-hoc issue merging. The analysis/v2 wire shape,
+rule names, cost thresholds, and executable-action checks are unchanged.
+
+## Evaluation-derived index design improvements
+
+The table_index rule now returns independent RuleResult.Opportunities for
+covered access paths. These do not create discovery diagnoses. After final
+benefit attribution, a qualified selected design produces one
+INDEX_DESIGN_IMPROVEMENT Issue (default INFO, explicit type/rule severity
+overrides supported).
+
+The finding requires a recorded recommendation-policy pass, finite positive
+whole-query model benefit, an exact complete action mapping, and index usage
+bound to the originating relation occurrence. An index name alone is not proof
+of physical design identity. Incomplete or unselected evidence remains under
+candidate assessment, with limitations rather than invented diagnoses. A
+combined index/hint or multi-index design has one whole-action-set claim, never
+an independent benefit for each index. Model rationale retains estimate strength.
+
+This rule does not assert that existing indexes are invalid, prove native plan
+adoption, predict measured runtime, authorize DDL, or justify removing an index.
+
+### Unprobed MySQL Agents
+
+A newly constructed lazy Agent has not established server identifier/version
+semantics. Static physical targets remain unresolved. Checks
+`join_static.cross_schema`, `where_audit.or_diff_table`,
+`groupby_orderby.groupby_diff_table`, and
+`groupby_orderby.orderby_mixed_asc_desc` are deferred until online continuation.
+Continuation binds identifier semantics observed from the server. Completed
+syntax checks are not repeated. Rule names, severity policy,
+recommendation thresholds, and cost-model semantics are unchanged.

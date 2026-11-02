@@ -688,6 +688,10 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 		treeHeight = innerIndex.Statistics.TreeHeight
 	}
 	startup := float64(treeHeight)*model.MemoryBlockReadCost + model.IOBlockReadCost + model.RowEvaluateCost
+	lookupMethod := AccessMethodIndexRef
+	if len(outerIndex.ColumnsL) == 1 {
+		lookupMethod = AccessMethodIndexEqRef
+	}
 	return &PlanNode{
 		Operator: PlanLooseScan,
 		Children: []*PlanNode{
@@ -697,6 +701,19 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 				UsedIndexes: []IndexRef{{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name}},
 				Details: map[string]any{"database": innerTable.Relation.Database, "table": innerTable.RealName, "alias": innerTable.Alias,
 					"index_used": innerIndex.Name, "access_method": "index", "loosescan": true}, Pipeline: true,
+			},
+			// Record one probe; the parent already charges it once per distinct key.
+			{
+				Operator: PlanParameterizedLookup, StartupCost: model.IOBlockReadCost,
+				RunCost: model.RowEvaluateCost, TotalCost: model.IOBlockReadCost + model.RowEvaluateCost,
+				OutputRows: 1, CostRows: 1, RowsExamined: 1,
+				Properties:  PhysicalProperties{ParameterizedBy: []string{correlation.Left.Table + "." + correlation.Left.Column}},
+				UsedIndexes: []IndexRef{{Relation: outerTable.Relation, Table: outerTable.RealName, Name: outerIndex.Name}},
+				Details: map[string]any{
+					"database": outerTable.Relation.Database, "table": outerTable.RealName, "alias": outerTable.Alias,
+					"index_used": outerIndex.Name, "access_method": string(lookupMethod), "rows_per_lookup": int64(1),
+				},
+				Pipeline: true,
 			},
 		},
 		StartupCost: startup, RunCost: math.Max(total-startup, 0), TotalCost: total,

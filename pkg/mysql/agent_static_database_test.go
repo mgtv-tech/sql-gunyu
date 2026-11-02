@@ -5,10 +5,12 @@ import (
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
 func newOfflineMySQLAgent(defaultDatabase string) *Agent {
 	return &Agent{
+		canonicalizer: relation.MustCanonicalizer(1), canonicalizerSet: true,
 		opts:      &agentOptions{schema: defaultDatabase, language: "en"},
 		optimizer: optimizer.NewOptimizer(),
 	}

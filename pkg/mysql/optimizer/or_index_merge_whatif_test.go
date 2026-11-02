@@ -10,27 +10,23 @@ import (
 )
 
 // Disjunctive equality predicates need both single-column indexes before index
-// merge union is legal. Those candidates are emitted as separate issues so the
-// whole-query search can apply them together. Dedup must not collapse them
-// just because they describe the same table scan.
+// merge union is legal. One diagnosis owns both candidates; global search must
+// still apply the two physical designs together.
 func TestORIndexSuggestionsStayCombinableAfterDedup(t *testing.T) {
 	const sqlText = "SELECT * FROM users WHERE no_index_col_a = 123 OR no_index_col_b = 23"
 	pt, ctx, info := buildORIndexMergeContext(t, sqlText)
 	issues := indexIssuesAfterDedup(t, ctx, pt, info)
 
-	if len(issues) != 2 {
-		t.Fatalf("issues after dedup = %d, want one issue per OR branch; %#v", len(issues), suggestionColumns(issues))
+	if len(issues) != 1 {
+		t.Fatalf("issues after dedup = %d, want one diagnosis for the predicate gap; %#v", len(issues), suggestionColumns(issues))
 	}
 	gotCols := suggestionColumns(issues)
 	if len(gotCols) != 2 || gotCols[0] == gotCols[1] {
 		t.Fatalf("suggestion columns = %v, want two different indexes", gotCols)
 	}
-	if issues[0].MergeKey() == issues[1].MergeKey() {
-		t.Fatalf("merge key still collapses the two OR indexes: %s", issues[0].MergeKey())
-	}
 
 	ctx.OptimizationConfig.EnableOptimizationTrace = true
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := evaluateIssueSuggestions(ctx, issues)
 	if evaluation == nil {
 		t.Fatal("expected a what-if evaluation")
 	}
@@ -71,7 +67,7 @@ func TestConjunctiveIndexSuggestionsStayOneAlternativeGroup(t *testing.T) {
 	}
 }
 
-func buildORIndexMergeContext(t *testing.T, sqlText string) (*explain.VirtualTable, *AnalyzeContext, *db.TableInfo) {
+func buildORIndexMergeContext(t testing.TB, sqlText string) (*explain.VirtualTable, *AnalyzeContext, *db.TableInfo) {
 	t.Helper()
 	tidbStmt, err := parser.ParseOneStmt(sqlText)
 	if err != nil {

@@ -1,5 +1,26 @@
 # 测试规范
 
+## MySQL offline acceptance
+
+Static, Dynamic, Analyze, fixture lint, cost contracts, and recorded replay have
+independent Make targets. CASE selects literal scenario ID prefixes; zero
+matches fail. The aggregate rejects CASE, attempts every stage even after a
+failure, and returns nonzero if any stage fails.
+
+Grouped scenarios, shared inputs, and current coverage manifests live under
+`tests/mysql/testdata/`. `make test-matrix-lint` checks current case/run/assertion
+ownership and registry drift; it does not depend on migration ledgers or process
+reports. Live-only contracts are linted as assets, not counted as offline passes.
+The retained live command is `tests/mysql/cmd/live_acceptance/`; offline targets
+run its unit tests, never its database-writing entry point.
+
+Sampled-statistics and positive-recommendation cases provide bounded synthetic
+evidence, not native-plan or release qualification. Recorded replay compares
+reviewed model expectations while preserving independent semantic and native
+mismatch checks. No failure may be waived to declare test organization complete.
+See [the MySQL test guide](../tests/mysql/README.md) for commands, coverage
+boundaries, replay expectations, and opt-in live safety requirements.
+
 本文定义 `sql-gunyu` 的测试目标、分层、最低要求和验收口径，是项目测试要求的唯一完整事实来源。
 
 `CONTRIBUTING.md` 面向 contributor 概括贡献要求，`AGENTS.md` 将本文转化为自动化代理的执行约束。二者不应复制或形成另一套测试标准。
@@ -265,6 +286,11 @@ Golden 适用于锁定稳定输出和计划结构，但不能代替正确性 ora
 - 使用稳定 identity，移除临时 OID、schema、hostname、role 和时间；
 - 不包含 DSN、密码、样本行和生产标识。
 
+从真实数据库录制的计划、成本和校准期望必须绑定方言、精确 server
+version、profile 和 model revision。fixture 目录版本与内容版本不一致时必须
+失败，不得回退到其他 patch/major 的期望。纯内部模型期望可以使用明确的半开
+版本范围，但同一输入必须恰好命中一条期望；无命中或范围重叠均应失败。
+
 真实数据库成本误差、方向、索引使用和语义 checksum 应由独立断言控制，不能仅以“与旧 Golden 相同”为通过条件。
 
 本地生成结果应写入明确的 results 或临时目录，不得提交到仓库。
@@ -423,6 +449,11 @@ go test -race ./pkg/mysql/... ./pkg/postgresql/... -count=1
 ```bash
 make ci-fast
 ```
+
+需要定位所属层或仅验证单个数据库时，使用 `make test-mysql-static`、
+`test-mysql-dynamic`、`test-mysql-cost`、`test-mysql-whatif` 及对应的
+`test-postgresql-*` 入口；`make test-mysql-offline` 和
+`make test-postgresql-offline` 分别聚合单方言离线模块。
 
 该命令运行 vet、全部离线测试、外部 fixture replay 和 diff check。
 

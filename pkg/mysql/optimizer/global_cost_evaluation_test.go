@@ -28,7 +28,7 @@ func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
 		}},
 	}}
 
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil {
 		t.Fatal("expected a global comparison")
 	}
@@ -96,7 +96,7 @@ func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *t
 		}},
 	}
 
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil {
 		t.Fatal("expected a global comparison")
 	}
@@ -162,7 +162,7 @@ func TestComputeWhatIfEvaluationPreservesBaselineBestCandidateEvidence(t *testin
 		IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}
 
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil || comparison.Status != StatusEvaluatedBaselineBest {
 		t.Fatalf("comparison = %#v, want baseline-best evaluation", comparison)
 	}
@@ -213,7 +213,7 @@ func TestComputeWhatIfEvaluationKeepsStatisticsDescriptiveWhenRuleThresholdIsDis
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE status = 1", map[string]*db.TableInfo{"orders": info})
 	ctx.OptimizationConfig.MinColumnSelectivity = 0
 
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil || len(comparison.RejectedSuggestions) != 1 {
 		t.Fatalf("comparison = %#v, want one candidate rejection", comparison)
 	}
@@ -239,7 +239,7 @@ func TestComputeWhatIfEvaluationLocalizesCandidateRejectionReason(t *testing.T) 
 	}
 	ctx.Catalog = catalog
 	ctx.Language = "zh-CN"
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil || len(comparison.RejectedSuggestions) != 1 {
 		t.Fatalf("comparison = %#v, want one localized candidate evaluation", comparison)
 	}
@@ -258,7 +258,7 @@ func TestComputeWhatIfEvaluationLocalizesRecommendedCandidateReason(t *testing.T
 	}
 	ctx.Catalog = catalog
 	ctx.Language = "zh-CN"
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{{ID: "IDX001", Suggestions: []*Suggestion{{
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{{ID: "IDX001", Suggestions: []*Suggestion{{
 		ID: "SUG001", IssueID: "IDX001", Table: "orders",
 		IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 	}}}})
@@ -439,7 +439,7 @@ func TestCandidateOutcomeReportsGreedySearchCoverage(t *testing.T) {
 		}}},
 	}
 
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := evaluateIssueSuggestions(ctx, issues)
 	if evaluation == nil || evaluation.CandidateOutcome == nil {
 		t.Fatalf("evaluation = %#v, want candidate outcome", evaluation)
 	}
@@ -523,7 +523,7 @@ func TestComputeWhatIfEvaluationRemovesForceIndexConstraint(t *testing.T) {
 		}},
 	}}
 
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison=%+v", comparison)
 	}
@@ -565,7 +565,7 @@ func TestComputeWhatIfEvaluationRemovesIgnoreIndexConstraint(t *testing.T) {
 		}},
 	}}
 
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedImproved {
 		t.Fatalf("comparison=%+v", comparison)
 	}
@@ -600,7 +600,7 @@ func TestComputeWhatIfEvaluationKeepsBeneficialForceIndexConstraint(t *testing.T
 		}},
 	}}
 
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Status != StatusEvaluatedBaselineBest {
 		t.Fatalf("comparison=%+v", comparison)
 	}
@@ -757,7 +757,7 @@ func TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace(t *testing.T) {
 			ID: "SUG_STATUS", Table: "orders", IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}},
 		}}},
 	}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || comparison.Trace == nil {
 		t.Fatalf("comparison=%#v, want optimization trace", comparison)
 	}
@@ -785,7 +785,7 @@ func TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace(t *testing.T) {
 	}
 
 	ctx.OptimizationConfig.EnableOptimizationTrace = false
-	withoutTrace := computeWhatIfEvaluation(ctx, issues)
+	withoutTrace := evaluateIssueSuggestions(ctx, issues)
 	if withoutTrace == nil || withoutTrace.Trace != nil {
 		t.Fatalf("trace should be omitted by default: %#v", withoutTrace)
 	}
@@ -853,7 +853,7 @@ func TestComputeWhatIfEvaluationLocalizesCandidateReasonsInChineseAndEnglish(t *
 	t.Run("English default", func(t *testing.T) {
 		ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
 		ctx.Language = "en"
-		eval := computeWhatIfEvaluation(ctx, []*Issue{incompleteIssue, unsupportedIssue, dedupIssue, hintIssue})
+		eval := evaluateIssueSuggestions(ctx, []*Issue{incompleteIssue, unsupportedIssue, dedupIssue, hintIssue})
 		if eval == nil || eval.CandidateOutcome == nil {
 			t.Fatal("expected candidate outcome")
 		}
@@ -882,7 +882,7 @@ func TestComputeWhatIfEvaluationLocalizesCandidateReasonsInChineseAndEnglish(t *
 		if err := ctx.Catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "common", "zh.toml")); err != nil {
 			t.Fatalf("load common zh catalog: %v", err)
 		}
-		eval := computeWhatIfEvaluation(ctx, []*Issue{incompleteIssue, unsupportedIssue, dedupIssue, hintIssue})
+		eval := evaluateIssueSuggestions(ctx, []*Issue{incompleteIssue, unsupportedIssue, dedupIssue, hintIssue})
 		if eval == nil || eval.CandidateOutcome == nil {
 			t.Fatal("expected candidate outcome")
 		}

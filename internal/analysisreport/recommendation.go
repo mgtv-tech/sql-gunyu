@@ -114,6 +114,12 @@ func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog
 	for i := range r.Assessment.Evaluations {
 		RecordComparison(&r.Assessment.Evaluations[i])
 	}
+	modelFindings := map[string]bool{}
+	for _, evidence := range r.Assessment.Evidence {
+		if evidence.Source == "INTERNAL_MODEL" && evidence.ClaimStrength == "ESTIMATE" {
+			modelFindings[evidence.ID] = true
+		}
+	}
 	for i := range r.Recommendations {
 		rec := &r.Recommendations[i]
 		for _, issue := range r.Issues {
@@ -126,7 +132,14 @@ func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog
 				} else if issue.Source == analysis.IssueSourceExplain {
 					basis = "NATIVE_PLANNER"
 				}
-				rec.Rationale.Observations = append(rec.Rationale.Observations, analysis.RationaleClaim{Code: issue.Code, Message: issue.Description, Basis: basis, ClaimStrength: "OBSERVED_FACT", EvidenceRefs: append([]analysis.EvidenceRef{}, issue.Evidence...)})
+				strength := "OBSERVED_FACT"
+				for _, ref := range issue.Evidence {
+					if modelFindings[ref.ObjectID] {
+						basis, strength = "INTERNAL_MODEL", "ESTIMATE"
+						break
+					}
+				}
+				rec.Rationale.Observations = append(rec.Rationale.Observations, analysis.RationaleClaim{Code: issue.Code, Message: issue.Description, Basis: basis, ClaimStrength: strength, EvidenceRefs: append([]analysis.EvidenceRef{}, issue.Evidence...)})
 			}
 		}
 	}

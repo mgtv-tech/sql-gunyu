@@ -34,6 +34,8 @@ type analyzeOptions struct {
 	defaultDatabase  string
 	canonicalizer    relation.Canonicalizer
 	canonicalizerSet bool
+	unprobedServer   bool
+	serverMajor      int
 	reportContext    analysis.AnalysisContext
 	reportOptions    analysis.RequestOptions
 }
@@ -47,6 +49,18 @@ func WithAnalyzeRuleFilter(f RuleFilter) AnalyzeOption {
 // unqualified physical relations during static or connected analysis.
 func WithAnalyzeDefaultDatabase(database string) AnalyzeOption {
 	return func(o *analyzeOptions) { o.defaultDatabase = strings.TrimSpace(database) }
+}
+
+// WithAnalyzeServerMajor supplies observed version semantics to syntax checks.
+// Zero means no server version was observed.
+func WithAnalyzeServerMajor(major int) AnalyzeOption {
+	return func(o *analyzeOptions) { o.serverMajor = major }
+}
+
+// WithAnalyzeUnprobedServer defers checks requiring server identifier or version
+// semantics until continuation. Syntax facts still retain original spelling.
+func WithAnalyzeUnprobedServer() AnalyzeOption {
+	return func(o *analyzeOptions) { o.unprobedServer = true }
 }
 
 // WithAnalyzeCanonicalizer supplies the request-frozen identifier semantics.
@@ -121,16 +135,16 @@ func (o *Optimizer) AnalyzeStatic(sql string, lang string, opts ...AnalyzeOption
 	if catalog == nil {
 		catalog = sqli18n.NewCatalog()
 	}
-	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog)
+	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog, nil)
 }
 
 // AnalyzeStaticFacts runs AST-only analysis with already-resolved options for
 // report assembly inside this package.
 func (o *Optimizer) AnalyzeStaticFacts(sql string, lang string, analyzeOpts *analyzeOptions, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
-	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog)
+	return o.analyzeStaticFacts(sql, lang, analyzeOpts, catalog, nil)
 }
 
-func (o *Optimizer) analyzeStaticFacts(sql string, lang string, analyzeOpts *analyzeOptions, catalog *sqli18n.Catalog) (*OptimizeResult, error) {
+func (o *Optimizer) analyzeStaticFacts(sql string, lang string, analyzeOpts *analyzeOptions, catalog *sqli18n.Catalog, prepared *PreparedAnalysis) (*OptimizeResult, error) {
 	if analyzeOpts == nil {
 		analyzeOpts = &analyzeOptions{}
 	}
@@ -149,10 +163,10 @@ func (o *Optimizer) analyzeStaticFacts(sql string, lang string, analyzeOpts *ana
 		analyzeOpts.reportContext.Mode = "STATIC"
 	}
 
-	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, analyzeOpts)
+	return o.analyzeASTStmtWithOptions(sql, stmt, lang, catalog, analyzeOpts, prepared)
 }
 
-func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog, opts *analyzeOptions) (*OptimizeResult, error) {
+func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog, opts *analyzeOptions, prepared *PreparedAnalysis) (*OptimizeResult, error) {
 	if catalog == nil {
 		catalog = sqli18n.NewCatalog()
 	}
@@ -186,7 +200,10 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 
 	// 构建上下文（无 EXPLAIN 相关字段）
 	ctx := &AnalyzeContext{
+		unprobedServer:     opts != nil && opts.unprobedServer,
 		SQL:                sql,
+		offlineChecks:      true,
+		executedChecks:     map[string]bool{},
 		Stmt:               stmt,
 		Language:           lang,
 		Schema:             defaultDatabase,
@@ -200,6 +217,9 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 		RulePolicy:         o.rulePolicy,
 		OptimizationConfig: o.optimizationConfig,
 		DiagnosticPolicy:   o.diagnosticPolicy.Clone(),
+	}
+	if opts != nil {
+		ctx.serverMajor = opts.serverMajor
 	}
 	if opts != nil && opts.ruleSet != nil {
 		ctx.EnabledRules = map[string]bool{}
@@ -217,19 +237,27 @@ func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, 
 		}
 	}
 
-	// 只运行 RequiresAST 的 Rule
+	// Run only checks whose registered dependencies are available offline.
 	var results []*RuleResult
-	for _, rule := range o.registry.Rules() {
-		if !ctx.IsEnabled(rule.Name()) {
+	for _, rule := range o.registry.executableRules() {
+		if prepared != nil && prepared.context.Err() != nil {
+			ctx.Status = AnalysisStatusPartial
+			break
+		}
+		_, pending := enableRuleChecks(ctx, rule)
+		if len(pending) == 0 {
 			continue
 		}
-		req := rule.Requires()
-		if req&RequiresAST != 0 && req&RequiresExplain == 0 {
-			results = append(results, rule.Analyze(ctx))
+		results = append(results, rule.Analyze(ctx))
+		for _, name := range pending {
+			ctx.executedChecks[name] = true
 		}
 	}
 
 	issues := flattenRuleResults(results)
+	if prepared != nil {
+		prepared.stmt, prepared.results, prepared.completedChecks = stmt, results, ctx.executedChecks
+	}
 	populateIssueLocations(sql, issues)
 	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
@@ -287,7 +315,7 @@ func (o *Optimizer) analyzeWithOptions(dbCtx *db.DBContext, sql string, a *analy
 		return nil, fmt.Errorf("parse SQL failed: %w", err)
 	}
 	stmt := parser.ConvertTiDBStmtToCustom(tidbStmt)
-	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a)
+	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a, nil)
 }
 
 // AnalyzePreparedWithOptions analyzes an already parsed statement. It is used
@@ -298,21 +326,21 @@ func (o *Optimizer) AnalyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	for _, option := range opts {
 		option(a)
 	}
-	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a)
+	return o.analyzePreparedWithOptions(dbCtx, sql, stmt, a, nil)
 }
 
-func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions) (*OptimizeResult, error) {
+func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions, prepared *PreparedAnalysis) (*OptimizeResult, error) {
 	if stmt == nil {
 		return nil, fmt.Errorf("analyze prepared SQL: statement is nil")
 	}
 	if !supportsExplainAnalysis(stmt) {
-		result, err := o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a)
+		result, err := o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a, nil)
 		if err != nil || result == nil {
 			return result, err
 		}
 		unsupported := []string{fmt.Sprintf("statement type %T does not support connected whole-query what-if analysis", stmt)}
 		evaluation := notEvaluableWhatIfEvaluation(nil, StatusNotEvaluableUnsupported, nil, unsupported)
-		result.WhatIf = finalizeCandidateOutcome(nil, result.Issues, evaluation, candidateOutcomeState{})
+		result.WhatIf = finalizeCandidateOutcome(nil, collectEvaluationInputs(result.Issues, nil), evaluation, candidateOutcomeState{})
 		return result, nil
 	}
 
@@ -324,6 +352,11 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt, requestDefault)
 	if err != nil {
 		return nil, err
+	}
+	if prepared != nil {
+		prepared.onlineContext = ctx
+		ctx.completedChecks = prepared.completedChecks
+		ctx.EnsureExplainJSON()
 	}
 	if a != nil && a.ruleSet != nil {
 		ctx.EnabledRules = map[string]bool{}
@@ -344,7 +377,11 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 
 	// 2. 运行所有规则（AST + EXPLAIN）
 	// 调度器负责兑现规则声明的依赖，避免 EXPLAIN 懒加载结果取决于规则顺序。
-	results := runConnectedRules(ctx, o.registry.Rules())
+	results := runConnectedRules(ctx, o.registry.executableRules())
+	if prepared != nil {
+		results = append(prepared.enrichStaticResults(ctx), results...)
+	}
+	opportunities := collectRuleOpportunities(results)
 
 	// 3. 展开结果
 	issues := flattenRuleResults(results)
@@ -376,14 +413,23 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	result.RulesUsed = enabledRuleNames(ctx)
 
 	// 7. 在同一内部模型口径下评估整查询的基线与候选方案。
-	result.WhatIf = computeWhatIfEvaluation(ctx, issues)
+	result.opportunities = opportunities
+	result.improvementSeverity = opportunitySeverity(o.diagnosticPolicy.Severity)
+	inputs := collectEvaluationInputs(result.Issues, result.opportunities)
+	result.WhatIf = computeWhatIfEvaluation(ctx, inputs)
 	retainWhatIfSelectedIndexSuggestions(result.Issues, result.WhatIf)
 	result.TableStructures = buildTableStructures(ctx)
 
 	if ctx.fetchExplainErr != nil {
+		if prepared != nil {
+			return result, ctx.fetchExplainErr
+		}
 		return nil, ctx.fetchExplainErr
 	}
 	if ctx.fetchTableErr != nil {
+		if prepared != nil {
+			return result, ctx.fetchTableErr
+		}
 		return nil, ctx.fetchTableErr
 	}
 
@@ -394,11 +440,18 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 func runConnectedRules(ctx *AnalyzeContext, rules []Rule) []*RuleResult {
 	var results []*RuleResult
 	for _, rule := range rules {
-		if !ctx.IsEnabled(rule.Name()) {
+		if ctx.DBCtx != nil && ctx.DBCtx.Context != nil && ctx.DBCtx.Context.Err() != nil {
+			break
+		}
+		requirements, pending := enableRuleChecks(ctx, rule)
+		if len(pending) == 0 {
 			continue
 		}
-		if rule.Requires()&RequiresExplain != 0 {
+		if requirements&RequiresExplain != 0 {
 			ctx.EnsureExplainJSON()
+		}
+		if requirements&RequiresMetadata != 0 {
+			ctx.EnsureTableInfos()
 		}
 		results = append(results, rule.Analyze(ctx))
 	}
@@ -461,6 +514,9 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		metadataSeen := make(map[relation.Key]bool, len(allPhyTables))
 		var metadataWarnings []Diagnostic
 		for _, pt := range allPhyTables {
+			if err := dbCtx.Context.Err(); err != nil {
+				return tableInfos, err
+			}
 			key := relationKeyOf(pt)
 			if key.Empty() || metadataSeen[key] {
 				continue

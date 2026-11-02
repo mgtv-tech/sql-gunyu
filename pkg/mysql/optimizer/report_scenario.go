@@ -1,7 +1,9 @@
 package optimizer
 
 import (
+	"encoding/json"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -16,6 +18,7 @@ type recordedDesign struct {
 	SuggestionID, Database, Table, Name string
 	Columns                             []string
 	Unique, Primary, HasHints           bool
+	Hints                               []ConstraintChangeTrace
 }
 
 func recordEvaluatedDesign(design []*globalIndexCandidate) []recordedDesign {
@@ -24,7 +27,7 @@ func recordEvaluatedDesign(design []*globalIndexCandidate) []recordedDesign {
 		if c == nil {
 			continue
 		}
-		d := recordedDesign{SuggestionID: c.SuggestionID, Database: c.Database, Table: c.Table, HasHints: len(c.HintChanges) > 0}
+		d := recordedDesign{SuggestionID: c.SuggestionID, Database: c.Database, Table: c.Table, HasHints: len(c.HintChanges) > 0, Hints: candidateConstraintChanges(c)}
 		if c.Index != nil {
 			d.Name = c.Index.Name
 			d.Columns = append([]string(nil), c.Index.ColumnsO...)
@@ -37,10 +40,10 @@ func recordEvaluatedDesign(design []*globalIndexCandidate) []recordedDesign {
 }
 
 func (d recordedDesign) matches(s *Suggestion) bool {
-	if s == nil || s.Index == nil || s.ID != d.SuggestionID || d.HasHints || d.Primary {
+	if s == nil || s.Index == nil || s.ID != d.SuggestionID || d.Primary {
 		return false
 	}
-	if len(s.Actions) != 1 || s.Actions[0] == nil || s.Actions[0].Type != SugCreateIndex || len(s.HintChanges) > 0 {
+	if !d.matchesHintActions(s) {
 		return false
 	}
 	spec := s.Index
@@ -59,7 +62,7 @@ func (d recordedDesign) matches(s *Suggestion) bool {
 		}
 		seenCovering[column] = true
 	}
-	if spec.Schema != d.Database || spec.Table != d.Table || spec.Name != d.Name || spec.Unique != d.Unique || !strings.EqualFold(spec.Method, "BTREE") || len(spec.KeyParts) != len(d.Columns) {
+	if spec.Schema != d.Database || spec.Table != d.Table || spec.Unique != d.Unique || !strings.EqualFold(spec.Method, "BTREE") || len(spec.KeyParts) != len(d.Columns) {
 		return false
 	}
 	for i, k := range spec.KeyParts {
@@ -107,15 +110,9 @@ func (p *publicReportProjector) projectScenarioInto(w *WhatIfEvaluation, e *anal
 		candidateID string
 	}
 	sources := map[string][]source{}
-	for _, issue := range p.facts.Issues {
-		if issue == nil {
-			continue
-		}
-		issueID := reportIssueID(issue)
-		for _, suggestion := range issue.Suggestions {
-			if suggestion != nil {
-				sources[suggestion.ID] = append(sources[suggestion.ID], source{suggestion, analysis.SemanticID("candidate", issueID, "INDEX", suggestion.ID)})
-			}
+	for _, input := range collectEvaluationInputs(p.facts.Issues, p.facts.opportunities) {
+		if suggestion := input.Suggestion; suggestion != nil {
+			sources[suggestion.ID] = append(sources[suggestion.ID], source{suggestion, analysis.SemanticID("candidate", input.Origin.reportID(), "INDEX", suggestion.ID)})
 		}
 	}
 	for _, d := range appliedScenarioDesign(w) {
@@ -131,18 +128,29 @@ func (p *publicReportProjector) projectScenarioInto(w *WhatIfEvaluation, e *anal
 				matched = c
 			}
 		}
-		if matched == nil || len(matched.Actions) != 1 || matched.Actions[0].Target.TableID != tableID(d.Database, d.Table) || seen[matched.Actions[0].ID] {
+		if matched == nil || len(matched.Actions) != 1+len(d.Hints) || matched.Actions[0].Target.TableID != tableID(d.Database, d.Table) || seen[matched.Actions[0].ID] {
 			return
 		}
-		seen[matched.Actions[0].ID] = true
 		candidates = append(candidates, matched.ID)
-		actions = append(actions, matched.Actions[0].ID)
+		for _, action := range matched.Actions {
+			if seen[action.ID] {
+				return
+			}
+			seen[action.ID] = true
+			actions = append(actions, action.ID)
+		}
 	}
 	e.Scenario.CandidateIDs = candidates
 	e.Scenario.ActionIDs = actions
 	e.Scenario.IndependentEvaluation = len(actions) == 1
-	for _, id := range actions {
-		e.Scenario.Changes = append(e.Scenario.Changes, analysis.ScenarioChange{Kind: "ADD_HYPOTHETICAL_INDEX", ActionID: id})
+	for _, id := range candidates {
+		for _, action := range byID[id].Actions {
+			kind := "ADD_HYPOTHETICAL_INDEX"
+			if action.Kind == "OPERATIONAL" {
+				kind = "REMOVE_INDEX_HINT"
+			}
+			e.Scenario.Changes = append(e.Scenario.Changes, analysis.ScenarioChange{Kind: kind, ActionID: action.ID})
+		}
 	}
 	if e.Comparison != nil && e.Comparison.Status == "COMPARABLE" {
 		e.Status = "COMPLETE"
@@ -396,7 +404,7 @@ func appliedScenarioDesign(w *WhatIfEvaluation) []recordedDesign {
 func recordedScenarioDesign(s *CandidateScenario) []recordedDesign {
 	design := make([]recordedDesign, 0, len(s.Actions))
 	for _, a := range s.Actions {
-		d := recordedDesign{SuggestionID: a.CandidateID, Database: a.Database, Table: a.Table, HasHints: len(a.HintChanges) > 0}
+		d := recordedDesign{SuggestionID: a.CandidateID, Database: a.Database, Table: a.Table, HasHints: len(a.HintChanges) > 0, Hints: a.HintChanges}
 		if a.Index != nil {
 			d.Name = a.Index.Name
 			d.Columns = append([]string(nil), a.Index.Columns...)
@@ -404,4 +412,47 @@ func recordedScenarioDesign(s *CandidateScenario) []recordedDesign {
 		design = append(design, d)
 	}
 	return design
+}
+
+// matchesHintActions checks the entire atomic mutation, including structured
+// constraint identities. Names alone do not authorize a hint removal.
+func (d recordedDesign) matchesHintActions(s *Suggestion) bool {
+	indexActions, hintActions := 0, 0
+	for _, action := range s.Actions {
+		if action == nil {
+			return false
+		}
+		switch action.Type {
+		case SugCreateIndex:
+			indexActions++
+		case SugRemoveForce, SugRemoveIgnore:
+			hintActions++
+		default:
+			return false
+		}
+	}
+	if indexActions != 1 || (len(s.HintChanges) > 0) != (hintActions > 0) || d.HasHints != (len(d.Hints) > 0) || len(d.Hints) != len(s.HintChanges) {
+		return false
+	}
+	hints := candidateConstraintChanges(&globalIndexCandidate{HintChanges: s.HintChanges})
+	key := func(h ConstraintChangeTrace) string {
+		h.IndexNames = append([]string(nil), h.IndexNames...)
+		sort.Strings(h.IndexNames)
+		b, _ := json.Marshal(h)
+		return string(b)
+	}
+	expected := map[string]bool{}
+	for _, h := range d.Hints {
+		if h.HintID == "" || h.Operation != string(HintChangeRemove) {
+			return false
+		}
+		expected[key(h)] = true
+	}
+	for _, h := range hints {
+		if !expected[key(h)] {
+			return false
+		}
+		delete(expected, key(h))
+	}
+	return len(expected) == 0
 }

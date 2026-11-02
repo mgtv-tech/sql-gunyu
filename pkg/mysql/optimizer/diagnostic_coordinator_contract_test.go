@@ -244,7 +244,7 @@ func TestDiagnosticCoordinatorWhatIfUsesCoordinatedSuggestions(t *testing.T) {
 	info := globalCostTableInfo("users", 100000, map[string]int64{"id": 100000, "create_time": 10000})
 	costCtx := buildGlobalCostContext(t, "SELECT id FROM users WHERE create_time = '2023-01-01'",
 		map[string]*db.TableInfo{"users": info})
-	evaluation := computeWhatIfEvaluation(costCtx, issues)
+	evaluation := evaluateIssueSuggestions(costCtx, issues)
 	if evaluation == nil {
 		t.Fatal("what-if evaluation is nil")
 	}

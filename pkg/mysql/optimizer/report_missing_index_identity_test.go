@@ -13,12 +13,9 @@ func missingIndexIdentityFacts() *OptimizeResult {
 	first := f.Issues[0]
 	first.Type = IssueFullTableScan
 	first.MessageRef = NewMessageRef(OptMissingIndexMessage, map[string]any{"Table": "items"})
-	first.Columns = nil
-	stampCombinableIndexIssue(first, []string{"category_id", "price"})
+	first.Columns = []string{"category_id", "price"}
 	second := *first
 	second.ID = "second-issue"
-	second.Columns, second.ExprSQL, second.LocationKey = nil, "", ""
-	stampCombinableIndexIssue(&second, []string{"price", "category_id"})
 	suggestion := *first.Suggestions[0]
 	suggestion.ID = "second-suggestion"
 	index := *suggestion.Index
@@ -26,7 +23,8 @@ func missingIndexIdentityFacts() *OptimizeResult {
 	index.KeyParts = []IndexKeyPart{{Column: "price"}, {Column: "category_id"}}
 	suggestion.Index = &index
 	second.Suggestions = []*Suggestion{&suggestion}
-	f.Issues = []*Issue{first, &second}
+	first.Suggestions = append(first.Suggestions, second.Suggestions...)
+	f.Issues = []*Issue{first}
 	return f
 }
 
@@ -35,22 +33,20 @@ func TestMissingIndexReportKeepsOrderedCandidatesDistinct(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		f := missingIndexIdentityFacts()
 		if reverse {
-			f.Issues[0], f.Issues[1] = f.Issues[1], f.Issues[0]
+			f.Issues[0].Suggestions[0], f.Issues[0].Suggestions[1] = f.Issues[0].Suggestions[1], f.Issues[0].Suggestions[0]
 		}
 		before, _ := json.Marshal(f)
 		r := BuildPublicReport(f, analysis.AnalysisContext{}, analysis.RequestOptions{}, nil)
 		if err := r.ValidateReferences(); err != nil {
 			t.Fatalf("ordered missing-index candidates produced an invalid report: %v", err)
 		}
-		if len(r.Issues) != 2 || len(r.Assessment.Candidates) != 2 || r.Issues[0].ID == r.Issues[1].ID {
-			t.Fatal("distinct index orders lost their diagnostic identities")
+		if len(r.Issues) != 1 || len(r.Assessment.Candidates) != 2 || r.Assessment.Candidates[0].ID == r.Assessment.Candidates[1].ID {
+			t.Fatal("distinct index orders lost their candidate identities")
 		}
-		owners := map[string]bool{}
 		for _, c := range r.Assessment.Candidates {
-			if len(c.IssueIDs) != 1 || owners[c.IssueIDs[0]] {
+			if len(c.IssueIDs) != 1 || c.IssueIDs[0] != r.Issues[0].ID {
 				t.Fatalf("candidate has ambiguous issue ownership: %+v", c.IssueIDs)
 			}
-			owners[c.IssueIDs[0]] = true
 		}
 		after, _ := json.Marshal(f)
 		if string(before) != string(after) {
@@ -81,11 +77,11 @@ func TestMissingIndexIssueIdentityIsStableWithoutPhysicalChange(t *testing.T) {
 	index.KeyParts = []IndexKeyPart{{Column: "price"}, {Column: "category_id"}}
 	reversed.Index = &index
 	copy.Suggestions = []*Suggestion{&reversed}
-	if got := reportIssueID(&copy); got == want {
-		t.Fatal("ordered physical keys did not change candidate identity")
+	if got := reportIssueID(&copy); got != want {
+		t.Fatal("ordered physical keys changed diagnosis identity")
 	}
 	copy.Suggestions = nil
-	if got := reportIssueID(&copy); got == want {
-		t.Fatal("missing physical design retained candidate identity")
+	if got := reportIssueID(&copy); got != want {
+		t.Fatal("removing a physical design changed diagnosis identity")
 	}
 }

@@ -77,16 +77,38 @@ func TestAgentDiagnosesPredicatesNotCandidateDesigns(t *testing.T) {
 						}
 					}
 				} else {
-					if len(r.Issues) != 0 || r.Summary.IssueCount != 0 {
-						t.Fatal("existing coverage exploration invented a missing-index problem")
+					if len(r.Issues) != 1 || r.Summary.IssueCount != 1 || r.Issues[0].Code != string(optimizer.IssueIndexDesignImprovement) || r.Issues[0].Severity != analysis.SeverityInfo {
+						t.Fatal("qualified existing coverage exploration must produce one model improvement issue")
 					}
 					for _, c := range r.Assessment.Candidates {
-						if len(c.IssueIDs) != 0 {
-							t.Fatal("opportunity references an invented problem")
+						if c.Disposition == "RECOMMENDED" && (len(c.IssueIDs) != 1 || c.IssueIDs[0] != r.Issues[0].ID) {
+							t.Fatal("selected opportunity must reference its derived improvement issue")
 						}
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestAgentStaticDoesNotPromoteIndexOpportunities(t *testing.T) {
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &Agent{opts: &agentOptions{language: "en"}, optimizer: optimizer.NewOptimizer(), catalog: catalog}
+	for _, lang := range []string{"en", "zh-CN", "unsupported"} {
+		r, err := agent.AnalyzeStatic(context.Background(), "SELECT * FROM users WHERE id = 42", WithRequestLanguage(lang))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, issue := range r.Issues {
+			if issue.Code == string(optimizer.IssueIndexDesignImprovement) {
+				t.Fatal("static analysis invented a connected improvement")
+			}
+		}
+		if len(r.Assessment.Evaluations) != 0 {
+			t.Fatal("static analysis produced model evaluations")
 		}
 	}
 }

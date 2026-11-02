@@ -11,8 +11,8 @@ import (
 func TestAgentExplainRejectsUnsupportedStatementBeforeDatabaseAccess(t *testing.T) {
 	agent := &Agent{}
 	result, err := agent.Explain(context.Background(), "SHOW TABLES")
-	if result != nil {
-		t.Fatalf("Explain() result = %+v, want nil", result)
+	if result == nil || result.Execution == nil || result.Execution.Status != "FAILED" || result.NativeExplain != nil {
+		t.Fatalf("Explain() must retain failure execution without plan: %+v", result)
 	}
 	if !errors.Is(err, sqlgunyu.ErrExplainUnsupported) {
 		t.Fatalf("Explain() error = %v, want sqlgunyu.ErrExplainUnsupported", err)

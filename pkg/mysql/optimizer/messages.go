@@ -806,11 +806,11 @@ var (
 
 	OptMissingIndexMessage = &i18n.Message{
 		ID:    "OptMissingIndexMessage",
-		Other: "WHERE conditions on table {{.Table}} lack index coverage, recommend creating index",
+		Other: "Conditions on table {{.Table}}{{if .Columns}} involving columns {{.Columns}}{{end}} lack a usable index search path in this analysis",
 	}
 	OptMissingIndexDetail = &i18n.Message{
 		ID:    "OptMissingIndexDetail",
-		Other: "{{.Count}} condition group(s) have no index coverage, creating composite index can significantly improve query performance",
+		Other: "{{.Count}} predicate group(s) lack a usable index search path. Candidate keys may also include JOIN or covering columns; review the candidate evaluations. Model benefits are not measured runtime improvements.",
 	}
 	OptMissingIndexBlockedMessage = &i18n.Message{
 		ID:    "OptMissingIndexBlockedMessage",
@@ -1215,3 +1215,15 @@ var (
 
 var OptCandidateSuperseded = &i18n.Message{ID: "OptCandidateSuperseded", Other: "This candidate has an independently evaluated model benefit, but a cheaper evaluated design was selected. It is superseded, not proven ineffective."}
 var OptCandidateSearchIncomplete = &i18n.Message{ID: "OptCandidateSearchIncomplete", Other: "This candidate was not evaluated within the available search budget or before cancellation. Its benefit is unknown, not zero."}
+
+// ReportIndexImprovementTitle names an evaluation-derived, model-only finding.
+var ReportIndexImprovementTitle = &i18n.Message{ID: "report.mysql.index_design_improvement.title", Other: "Better index design found"}
+
+// ReportIndexImprovementSingle qualifies the estimate and the recorded policy metric.
+var ReportIndexImprovementSingle = &i18n.Message{ID: "report.mysql.index_design_improvement.single", Other: "Compared with the current index design, the internal cost model estimates that the recommended index {{.IndexDefinition}} on {{.QualifiedTable}} reduces the whole-query modeled cost from {{.BaselineCost}} to {{.CandidateCost}} ({{.ImprovementPercent}}% lower), meeting the recorded model efficiency-gain threshold of {{.ThresholdPercent}}%. The alternative is used by the selected model plan. This indicates index optimization potential for this SQL; it does not establish that the existing indexes are invalid."}
+
+// ReportIndexImprovementCombined attributes benefit to the complete selected design.
+var ReportIndexImprovementCombined = &i18n.Message{ID: "report.mysql.index_design_improvement.combined", Other: "Compared with the current index design and plan constraints, the selected design involving {{.TargetSummary}} reduces the estimated whole-query model cost from {{.BaselineCost}} to {{.CandidateCost}} ({{.ImprovementPercent}}% lower), meeting the recorded model efficiency-gain threshold of {{.ThresholdPercent}}%. This estimate applies to the complete recommended action set, including any recorded hint changes; it is not the independent benefit of any single index."}
+
+// ReportIndexImprovementValidation keeps model comparisons distinct from live evidence.
+var ReportIndexImprovementValidation = &i18n.Message{ID: "report.mysql.index_design_improvement.validation", Other: "This is an internal-model estimate, not a measured runtime improvement or a guarantee that MySQL will choose the modeled plan. Validate the proposed design with representative workload and native plan evidence, and review write overhead, storage cost, and other queries before applying it. Do not remove an existing index solely on this comparison."}

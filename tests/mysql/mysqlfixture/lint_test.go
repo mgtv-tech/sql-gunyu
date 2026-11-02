@@ -8,12 +8,6 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
 )
 
-func TestLegacyCaseInventory(t *testing.T) {
-	if err := testkit.ValidateLegacyInventory(testkit.Root()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestFixtureLint(t *testing.T) {
 	if err := testkit.ValidateCoverage(testkit.Root(), ruleInventory()); err != nil {
 		t.Fatal(err)

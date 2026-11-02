@@ -1,7 +1,6 @@
 package optimizer
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -75,12 +74,12 @@ func buildPublicReport(facts *OptimizeResult, engine analysis.AnalysisContext, o
 	projector.projectCoverage()
 	projector.projectDiagnostics()
 	projector.projectCandidateReasons()
-	projector.projectCandidateIssueDetails()
 	selectedEvaluationID := ""
 	if len(report.Assessment.Evaluations) > 0 {
 		selectedEvaluationID = report.Assessment.Evaluations[0].ID
 	}
 	analysisreport.ProjectProposalBenefits(report, catalog, selectedEvaluationID)
+	projector.projectOpportunityImprovementIssues()
 	projector.projectQualifiedExecutions()
 	analysisreport.Finalize(report)
 	return report
@@ -185,6 +184,7 @@ func (p *publicReportProjector) target(issue *Issue) analysis.SQLTarget {
 	columns := append([]string(nil), issue.Columns...)
 	target := analysis.SQLTarget{
 		Clause: issue.Clause, Columns: columns, BindingStatus: "UNRESOLVED",
+		PlanPath: issue.PlanPath, Alias: issue.TableAlias,
 	}
 	if issue.StartOffset != 0 || issue.EndOffset != 0 || issue.StartLine != 0 || issue.StartColumn != 0 {
 		target.Location = &analysis.Location{
@@ -194,6 +194,9 @@ func (p *publicReportProjector) target(issue *Issue) analysis.SQLTarget {
 	}
 	if issue.QueryBlockID != 0 {
 		target.QueryBlockID = strconv.Itoa(issue.QueryBlockID)
+	}
+	if issue.Database == "" {
+		return target
 	}
 	id, ok := p.tables[RelationRef{Database: issue.Database, Table: issue.Table}]
 	if !ok || id == "" {
@@ -323,9 +326,12 @@ func (p *publicReportProjector) publicIssueSuggestions(old *Issue) []*analysis.S
 			Reason: suggestion.Reason, Target: &analysis.RelationRef{Schema: old.Database, Relation: old.Table},
 		})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
+// reportIssueID creates an opaque report-local reference.
+// IDs are not a cross-mode or cross-task correlation contract.
 func reportIssueID(issue *Issue) string {
 	columns := append([]string(nil), issue.Columns...)
 	sort.Strings(columns)
@@ -336,24 +342,15 @@ func reportIssueID(issue *Issue) string {
 	// Rule, table, and columns do not identify an occurrence. The same finding
 	// can be raised in different query blocks or EXPLAIN rows, and the public
 	// contract rejects duplicate issue identities.
-	parts := []string{issue.Rule, string(issue.Type), issue.Database,
-		issue.Table, strings.ToLower(strings.TrimSpace(issue.TableAlias)),
+	database, table := issue.Database, issue.Table
+	if !issue.relationKey.Empty() {
+		database, table = issue.relationKey.Database, issue.relationKey.Table
+	}
+	parts := []string{issue.Rule, string(issue.Type), database,
+		table, strings.ToLower(strings.TrimSpace(issue.TableAlias)),
 		strconv.Itoa(issue.QueryBlockID), strconv.Itoa(issue.ExplainLine), strings.TrimSpace(issue.PlanPath),
 		strings.Join(columns, ","), issue.Clause, start, end}
-	// Missing-index and better-index findings can represent different physical
-	// candidates with the same diagnostic column set. Preserve ordered designs
-	// just as internal candidate deduplication does.
-	if issue.MessageRef != nil && (issue.MessageRef.ID == OptBetterIndexFoundMessage.ID || issue.MessageRef.ID == OptMissingIndexMessage.ID) {
-		definitions := []string{}
-		for _, s := range issue.Suggestions {
-			if s != nil && s.Index != nil {
-				encoded, _ := json.Marshal(s.Index)
-				definitions = append(definitions, string(encoded))
-			}
-		}
-		sort.Strings(definitions)
-		parts = append(parts, definitions...)
-	}
+
 	return analysis.SemanticID("issue", parts...)
 }
 
@@ -631,18 +628,16 @@ func (p *publicReportProjector) projectCandidates() {
 			}
 		}
 	}
-	issuesByID := map[string]*Issue{}
-	for _, issue := range p.facts.Issues {
-		if issue != nil {
-			issuesByID[issue.ID] = issue
-		}
+	inputs := collectEvaluationInputs(p.facts.Issues, p.facts.opportunities)
+	origins := map[string]*evaluationOrigin{}
+	for i := range inputs {
+		origin := &inputs[i].Origin
+		origins[string(origin.Kind)+":"+origin.ID] = origin
 	}
-	for _, issue := range p.facts.Issues {
-		if issue == nil {
-			continue
-		}
-		issueID := reportIssueID(issue)
-		for _, suggestion := range issue.Suggestions {
+	for _, input := range inputs {
+		origin, suggestion := &input.Origin, input.Suggestion
+		issueID := origin.reportID()
+		{
 			if suggestion == nil || suggestion.Index == nil {
 				continue
 			}
@@ -652,7 +647,7 @@ func (p *publicReportProjector) projectCandidates() {
 			if !suggestion.HasIndexAction() {
 				continue
 			}
-			target := p.target(issue)
+			target := p.originTarget(origin)
 			if target.TableID == "" {
 				continue
 			}
@@ -672,20 +667,51 @@ func (p *publicReportProjector) projectCandidates() {
 			decision := analysisreport.Decision(candidateID, "CANDIDATE", "RULE", disposition, disposition, message)
 			candidate := analysis.CandidateReport{
 				ID: candidateID, Kind: "INDEX", IssueIDs: []string{issueID}, FindingIDs: []string{},
-				Rule: issue.Rule, Targets: []analysis.SQLTarget{target}, Actions: []analysis.ActionDefinition{action},
+				Rule: origin.Rule, Targets: []analysis.SQLTarget{target}, Actions: []analysis.ActionDefinition{action},
 				Evidence: []analysis.EvidenceRef{}, Disposition: disposition, FinalDecision: decision,
 				EvaluationIDs: []string{}, GenerationReasons: []analysis.RationaleClaim{},
 			}
-			for _, source := range merged[suggestion.ID] {
-				if source.SuggestionID == suggestion.ID {
-					continue
-				}
-				if other := issuesByID[source.IssueID]; other != nil {
-					candidate.IssueIDs = append(candidate.IssueIDs, reportIssueID(other))
-					candidate.Targets = append(candidate.Targets, p.target(other))
+			if len(suggestion.HintChanges) > 0 && p.recordedIndex(suggestion) {
+				candidate.Kind = "COMPOSITE"
+				for _, hint := range suggestion.HintChanges {
+					message := analysisreport.Message(p.catalog, p.report.Context.Language, "report.mysql.remove_index_hint", "Remove the recorded {{.HintType}} index hint on {{.Table}} ({{.Indexes}}) as part of the complete evaluated design.", map[string]any{"HintType": hint.HintType, "Table": hint.Table, "Indexes": strings.Join(hint.IndexNames, ", ")})
+					candidate.Actions = append(candidate.Actions, analysis.ActionDefinition{ID: analysis.SemanticID("action", candidateID, "REMOVE_INDEX_HINT", hint.HintID), Kind: "OPERATIONAL", Target: target, Operational: &message})
 				}
 			}
-			p.publishIndexCandidate(candidate, issueID, suggestion)
+			candidate.IssueIDs = []string{}
+			hasOpportunity := origin.Kind == evaluationOriginOpportunity
+			if origin.Kind == evaluationOriginIssue {
+				candidate.IssueIDs = append(candidate.IssueIDs, issueID)
+			}
+			for _, source := range merged[suggestion.ID] {
+				key := string(evaluationOriginIssue) + ":" + source.IssueID
+				if source.OpportunityID != "" {
+					key = string(evaluationOriginOpportunity) + ":" + source.OpportunityID
+				}
+				if other := origins[key]; other != nil {
+					if other.ID != origin.ID || other.Kind != origin.Kind {
+						candidate.Targets = append(candidate.Targets, p.originTarget(other))
+					}
+					if other.Kind == evaluationOriginIssue {
+						candidate.IssueIDs = append(candidate.IssueIDs, other.reportID())
+					} else {
+						hasOpportunity = true
+					}
+				}
+			}
+			if hasOpportunity {
+				message := analysisreport.Message(p.catalog, p.report.Context.Language, "report.mysql.index_design_exploration",
+					"An alternative index design was explored. Candidate generation alone does not establish a missing-index problem; review the evaluation and final decision.", nil)
+				evidenceID := analysis.SemanticID("evidence", candidate.ID, "index-exploration")
+				ref := analysis.EvidenceRef{Kind: "NOTICE", ObjectID: evidenceID}
+				p.report.Assessment.Evidence = append(p.report.Assessment.Evidence, analysis.EvidenceRecord{
+					ID: evidenceID, Kind: "NOTICE", Source: "RULE", Quality: "RULE_REPORTED", ClaimStrength: "FACT", Dependencies: []analysis.EvidenceRef{},
+					Notice: &analysis.Notice{ID: analysis.SemanticID("notice", evidenceID), Code: "INDEX_DESIGN_EXPLORATION", Message: message, Targets: candidate.Targets},
+				})
+				candidate.Evidence = append(candidate.Evidence, ref)
+				candidate.GenerationReasons = append(candidate.GenerationReasons, analysis.RationaleClaim{Code: "INDEX_DESIGN_EXPLORATION", Basis: "RULE_EVIDENCE", ClaimStrength: "OBSERVED_FACT", Message: message, EvidenceRefs: []analysis.EvidenceRef{ref}})
+			}
+			p.publishIndexCandidate(candidate, suggestion)
 		}
 	}
 }

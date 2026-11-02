@@ -74,7 +74,7 @@ func TestAcceptanceTableSnapshot(t *testing.T) {
 func TestAcceptanceOrderingStrategyIsNotProof(t *testing.T) {
 	info := &db.TableInfo{Meta: &db.TableMeta{Schema: testRelationDatabase(), Name: "items", Columns: []*db.TableColumnMeta{{Name: "sku_id", NameL: "sku_id"}}}}
 	ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{Language: "en", Schema: testRelationDatabase(), OptimizationConfig: DefaultOptimizationConfig(), TableInfos: keyedTableInfos(map[string]*db.TableInfo{"items": info})}}
-	s := buildIndexSuggestion(ctx, "items", &candidateIndex{candidateType: "ESR", columnNames: []string{"sku_id"}}, nil, info)
+	s := buildIndexSuggestion(ctx, "items", &candidateIndex{candidateType: "ESR", columnNames: []string{"sku_id"}}, "", info)
 	if s == nil {
 		t.Fatal("candidate disappeared")
 	}
@@ -224,7 +224,7 @@ func TestAcceptanceSearchRecordsDesignBeforeRecommendationPolicy(t *testing.T) {
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
 	ctx.OptimizationConfig.MinImprovementPercent = 500
 	issue := &Issue{ID: "IDX001", Suggestions: []*Suggestion{{ID: "SUG001", IssueID: "IDX001", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}
-	comparison := computeWhatIfEvaluation(ctx, []*Issue{issue})
+	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil || comparison.Status != StatusEvaluatedLowImprovement || len(comparison.SelectedSuggestions) != 0 {
 		t.Fatal("fixture did not exercise policy rejection after successful search")
 	}
@@ -303,7 +303,7 @@ func TestAcceptanceAggregateSortRetainedByWholeQueryModel(t *testing.T) {
 		{ID: "SUG_JOIN", Table: "users", IndexColumns: []string{"status"}, Actions: []*SugAction{{Type: SugCreateIndex}}},
 	}
 	issues := []*Issue{{ID: "FILTER", Suggestions: []*Suggestion{suggestions[0]}}, {ID: "JOIN", Suggestions: []*Suggestion{suggestions[1]}}}
-	comparison := computeWhatIfEvaluation(ctx, issues)
+	comparison := evaluateIssueSuggestions(ctx, issues)
 	if comparison == nil || strings.HasPrefix(string(comparison.Status), "NOT_EVALUABLE") {
 		t.Fatalf("whole-query fixture did not evaluate: %#v", comparison)
 	}

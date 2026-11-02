@@ -29,7 +29,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 4
+                  "eq": 1
                 }
               },
               {
@@ -47,7 +47,10 @@
                 "kind": "report",
                 "fields": {
                   "/assessment/evaluations/0/status": {
-                    "eq": "NOT_EVALUABLE"
+                    "present": false
+                  },
+                  "/execution/stages/5/status": {
+                    "eq": "NOT_APPLICABLE"
                   }
                 }
               }

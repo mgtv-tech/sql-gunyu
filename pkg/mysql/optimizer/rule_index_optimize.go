@@ -501,17 +501,12 @@ func generateERSCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 	return cols
 }
 
-// handleOptimizationScenario 处理索引优化场景（新算法，DB2/DTA 风格）
-// 所有 CNF 都有索引覆盖，但可能存在更优方案
-// 1. 按每个 conjunct 生成候选索引（快速代价估算）
-// 2. 去重、前缀剪枝、贪心集合覆盖
-// 3. quickValidateCandidate 快速筛选有价值的候选
-// 4. 对通过校验的候选生成建议；完整收益由 WhatIf 统一评估
+// handleOptimizationScenario returns diagnoses and independent, screened designs.
 func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
-	tableInfo *db.TableInfo, allCNFs []*explain.Conjunct, existingIndexes []*db.VirtualIndex) []*Issue {
+	tableInfo *db.TableInfo, allCNFs []*explain.Conjunct, existingIndexes []*db.VirtualIndex) indexExplorationResult {
 
 	if len(allCNFs) == 0 || tableInfo == nil {
-		return nil
+		return indexExplorationResult{}
 	}
 
 	// 前置检查：扫描行数太少，跳过。扫描规模使用 Agent 级诊断策略。
@@ -530,13 +525,13 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 			"Rows": pt.TableAccess.RowsExaminedPerScan, "Threshold": threshold,
 		})
 		recordCandidateReason(ctx.AnalyzeContext, pt, reason)
-		return nil
+		return indexExplorationResult{}
 	}
 
 	// 生成候选索引（快速代价估算 + 去重 + 剪枝 + 贪心集合覆盖）
 	candidates, warnings := candidateIndexesForConjuncts(ctx, pt, tableInfo, allCNFs, existingIndexes)
 	if len(candidates) == 0 {
-		return warnings
+		return indexExplorationResult{Issues: warnings}
 	}
 
 	// Phase 1: 快速筛选 — 用 FastEstimate 淘汰明显无价值的候选
@@ -547,41 +542,23 @@ func handleOptimizationScenario(ctx *AdvisorContext, pt *explain.VirtualTable,
 		}
 	}
 	if len(passed) == 0 {
-		return warnings
+		return indexExplorationResult{Issues: warnings}
 	}
 
-	// Phase 2: 为每个候选生成建议。局部访问路径成本不再用于 CREATE INDEX
-	// 的展示或优先级；WhatIf 会对完整 SQL 和候选组合重新优化。
-	tableNameO := pt.GetRealNameO()
-	var issues []*Issue
-
-	for _, c := range passed {
-		messageArgs := map[string]any{"Table": tableNameO}
-		message, messageRef := localized(ctx.AnalyzeContext, OptBetterIndexFoundMessage, messageArgs)
-		issue := &Issue{
-			ID:         nextIssueID("OPT"),
-			Source:     SourceExplain,
-			Category:   IssueCategoryIndex,
-			Type:       IssuePoorSelectivity,
-			Severity:   analysis.SeverityWarning,
-			Clause:     "PLAN",
-			Table:      tableNameO,
-			Message:    message,
-			MessageRef: messageRef,
+	// Existing access coverage is not a missing-index diagnosis. Keep optional
+	// designs outside RuleResult.Issues while retaining their evaluation inputs.
+	opportunity := newIndexOpportunity(pt)
+	for _, candidate := range passed {
+		suggestion := buildIndexSuggestion(ctx, pt.GetRealNameO(), candidate, "", tableInfo)
+		if suggestion != nil {
+			suggestion.ID = analysis.SemanticID("suggestion", opportunity.ID, opportunitySuggestionKey(suggestion))
+			opportunity.Suggestions = append(opportunity.Suggestions, suggestion)
 		}
-
-		sug := buildIndexSuggestion(ctx, tableNameO, c, issue, tableInfo)
-		if sug != nil {
-			issue.Suggestions = append(issue.Suggestions, sug)
-			stampCombinableIndexIssue(issue, sug.IndexColumns)
-		}
-		issues = append(issues, issue)
 	}
-
-	if len(issues) == 0 {
-		return warnings
+	if len(opportunity.Suggestions) > 0 {
+		return indexExplorationResult{Issues: warnings, Opportunities: []*OptimizationOpportunity{opportunity}}
 	}
-	return issues
+	return indexExplorationResult{Issues: warnings}
 }
 
 // buildCandidateIndexFromVirtualIndex 将现有 VirtualIndex 转换为 CandidateIndex，
@@ -861,7 +838,7 @@ func makeForceIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 				Clause:   "INDEX_HINT",
 				Table:    tableNameO,
 			}
-			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
+			sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue.ID, tableInfo)
 			if sug != nil {
 				messageArgs := map[string]interface{}{"Indexes": indexNames}
 				removeAction := &SugAction{
@@ -968,7 +945,7 @@ func makeIgnoreIndexDecision(ctx *AdvisorContext, pt *explain.VirtualTable,
 			Clause:   "INDEX_HINT",
 			Table:    tableNameO,
 		}
-		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue, tableInfo)
+		sug := buildIndexSuggestion(ctx, tableNameO, newCandidate, issue.ID, tableInfo)
 		if sug != nil {
 			messageArgs := map[string]interface{}{"Indexes": indexNames}
 			sug.Message = ctx.Localize(OptHintKeepIgnoreNewIndexMessage, messageArgs)
@@ -1083,9 +1060,9 @@ func improvementPercent(oldCost, newCost float64) float64 {
 
 // ==================== 辅助函数 ====================
 
-// buildIndexSuggestion 构建索引建议
+// buildIndexSuggestion constructs a physical design independently of a diagnosis.
 func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
-	candidate *candidateIndex, relatedIssue *Issue,
+	candidate *candidateIndex, issueID string,
 	tableInfo *db.TableInfo) *Suggestion {
 
 	if candidate == nil || len(candidate.columnNames) == 0 {
@@ -1150,14 +1127,6 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		}
 		risk = ctx.Localize(OptSugTooManyIndexesRisk, riskArgs)
 		riskRef = NewMessageRef(OptSugTooManyIndexesRisk, riskArgs)
-	}
-
-	issueID := ""
-	if relatedIssue != nil {
-		issueID = relatedIssue.ID
-		if relatedIssue.Database == "" {
-			relatedIssue.Database = identity.DisplayDatabase
-		}
 	}
 
 	basis := ""

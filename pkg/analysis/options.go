@@ -60,3 +60,12 @@ func ResolveRequestOptions(options ...RequestOption) RequestOptions {
 	}
 	return resolved
 }
+
+// WithDatabase overrides the request default database. Empty preserves the Agent default.
+func WithDatabase(database string) RequestOption {
+	return func(options *RequestOptions) {
+		if database != "" {
+			options.Database = database
+		}
+	}
+}

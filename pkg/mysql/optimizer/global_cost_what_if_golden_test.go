@@ -138,7 +138,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 		expectedFiles[test.Name+".golden.json"] = struct{}{}
 		t.Run(test.Name, func(t *testing.T) {
 			ctx, issues := test.Build(t)
-			evaluation := computeWhatIfEvaluation(ctx, issues)
+			evaluation := evaluateIssueSuggestions(ctx, issues)
 			assertGlobalCostWhatIfGoldenSemantics(t, test, evaluation)
 
 			result := &OptimizeResult{
@@ -151,7 +151,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			got := marshalGlobalCostGoldenPublicResult(t, result)
 
 			secondCtx, secondIssues := test.Build(t)
-			secondEvaluation := computeWhatIfEvaluation(secondCtx, secondIssues)
+			secondEvaluation := evaluateIssueSuggestions(secondCtx, secondIssues)
 			assertGlobalCostWhatIfGoldenSemantics(t, test, secondEvaluation)
 			secondGot := marshalGlobalCostGoldenPublicResult(t, &OptimizeResult{
 				SQL:            secondCtx.SQL,

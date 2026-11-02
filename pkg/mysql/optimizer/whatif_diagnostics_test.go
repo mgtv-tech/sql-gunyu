@@ -84,7 +84,7 @@ func TestRenderResultLocalizesWhatIfWarnings(t *testing.T) {
 func TestWhatIfEvaluationPublishesCardinalityWarningRef(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10000})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	evaluation := computeWhatIfEvaluation(ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")})
+	evaluation := evaluateIssueSuggestions(ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")})
 	if evaluation == nil || len(evaluation.Warnings) == 0 || len(evaluation.WarningRefs) != len(evaluation.Warnings) {
 		t.Fatalf("warnings=%v refs=%v", evaluation.Warnings, evaluation.WarningRefs)
 	}
@@ -107,7 +107,7 @@ func TestNotEvaluableWhatIfReasonKeepsDiagnosticRef(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "tenant_id": 1000})
 	addGlobalCostRangePartitions(info)
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders PARTITION(missing) WHERE tenant_id = 42", map[string]*db.TableInfo{"orders": info})
-	evaluation := computeWhatIfEvaluation(ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_TENANT", "SUG_TENANT", "orders", "tenant_id")})
+	evaluation := evaluateIssueSuggestions(ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_TENANT", "SUG_TENANT", "orders", "tenant_id")})
 	if evaluation == nil || evaluation.CandidateOutcome == nil || len(evaluation.CandidateOutcome.Reasons) == 0 {
 		t.Fatalf("evaluation=%+v", evaluation)
 	}

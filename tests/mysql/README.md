@@ -11,9 +11,9 @@ unchanged recorded fixture replay gate.
 The 13 `cost.design.*` subtests check design definitions, not real-server
 adoption or runtime improvements. Real native-plan checks, checksums, ABBA
 measurements, and cleanup remain in the explicitly authorized, tagged harness.
-Private historical replay is not a default offline fixture source. See the
-[Step 5 report](../../docs/changes/offline-acceptance-consolidation/STEP-5-REPORT.md)
-for migration identities, preserved failures, and validation scope.
+Private historical replay is not a default offline fixture source. The maintained
+test inventory is `mysqlplanbench/testdata/stage-test-inventory.json`; its guard
+checks source declarations and offline/live execution boundaries.
 
 This directory contains all test resources that depend on MySQL or MySQL-collected results. Regular Go unit tests still live alongside their implementation packages so `go test ./...` can run offline by default.
 
@@ -70,12 +70,16 @@ The 483 scenarios are stored in 19 category files, not one file per case:
   52 live index contracts. These are assets, not offline acceptance runs.
 
 Each file is `{"schema_version":1,"cases":[...]}`. Add a full case object to the
-owning category, retain a stable semantic ID, and update
-`testdata/coverage/spike.json` deliberately. A new case normally needs no Go
+owning category and retain a stable semantic ID. A new case normally needs no Go
 file. Catalog/statistics/variant files remain separately reusable named inputs.
 The loader validates every group and member before applying a literal `CASE` ID
 prefix. Empty groups, duplicate IDs, invalid unselected cases, missing assets,
 and zero matches fail. All named runs of a selected case execute.
+
+`make test-matrix-lint` validates current case/run/assertion ownership and rule
+registry coverage, including rejection of newly untracked rules. It does not
+read historical migration ledgers. `make test-mysql-fixture-lint` additionally
+runs the loader and assertion rejection tests.
 
 There are 341 offline scenarios: 271 Static, 61 Dynamic, and 42 Analyze runs
 (some scenarios feed multiple suites). All original 1,065 offline assertions are retained, with 34 added assertions (1,099 total).
@@ -104,16 +108,14 @@ MySQL 8.0.45/8.4.0 protocol inputs. Run them with
 These cases read raw rows through the real collector; they do not inject NDVs,
 histograms, optimizer decisions, or reports. Public statistics remain PARTIAL
 under the current report contract. Complete evidence matrices, recorded version
-coverage, and product replay fixes remain follow-up work. See
-[the follow-up report](../../docs/changes/offline-acceptance-consolidation/FOLLOW-UP-REPORT.md).
+coverage, and broader recommendation combinations remain follow-up work.
 
 The legacy live program now lives in `cmd/live_acceptance/`, alongside the other
 MySQL test infrastructure. Its repository-root command is
 `go run ./tests/mysql/cmd/live_acceptance`; run it only after separate live-database
 authorization and safety review. The offline aggregate runs this package's unit
 tests, not its `main` function. Historical reports and migration source identities
-retain their original paths; existing `tests/release/results/` artifacts are not
-moved or deleted. External scripts using the old command path must be updated.
+retain their original paths. External scripts using the old command path must be updated.
 
 The legacy live program no longer reads personal configuration or retargets a
 DSN. It requires the explicit DSN to select its dedicated fixture database,
@@ -124,6 +126,35 @@ Retaining datasets leaves cleanup unverified and the case gate nonzero; explicit
 `SQL_GUNYU_FINAL_CLEANUP=true` checks drops and the remaining-object audit.
 These guards do not authorize a run or establish full mutation/checksum safety;
 review the legacy harness before any real-server use.
+
+### Coverage boundaries
+
+Remaining coverage includes per-rule language, boundary, disabled, version, and
+structured-target dimensions; broader distributions and conditional/joint/
+expression statistics; and multi-table recommendation combinations. The bounded
+sampled cases and synthetic protocol versions do not prove full server support.
+Before authorized live execution, review early-failure cleanup, recommended-DDL
+validation, native EXPLAIN errors, NULL/order-safe checksums, and ABBA measurements.
+
+### Recorded replay expectations
+
+Agent acceptance reuses the server version observed at initialization. The
+34 connected Analyze run I/O equalities each exclude the former per-request
+`SELECT VERSION()`; traditional EXPLAIN remains counted. Dynamic-only paths
+still query their own version. These are exact query-count contracts, not
+relaxed bounds; preflight and failed-session counts are unchanged.
+
+Run `make test-mysql-fixtures` to replay the 51 MySQL 8.0.45 cases with updates
+disabled. Passing means the internal model matches reviewed expectations, not
+that every native cost direction agrees or runtime improves.
+
+The reviewed model expectations retain full-row predicate dependencies for
+noncovering baseline scans, backward driver ordering without a redundant sort,
+separate DML read/write costs, and histogram-gap output-row estimates. HAVING
+aliases resolve to SELECT expression dependencies rather than physical columns.
+The partition case's low-NDV fallback is model behavior, not measured conditional
+cardinality. Independent replay regressions check these semantics; recorded
+native inputs, mismatch outcomes, and tolerances remain separate constraints.
 
 ## Environment Variables
 
@@ -206,4 +237,4 @@ go run ./tests/mysql/mysqlplanbench \
   -output tests/mysql/workloads/results/<run-id>
 ```
 
-For more details on scope and fixture constraints, see [`fixtures/README.md`](./workloads/fixtures/README.md) and [`docs/global_cost_offline_regression.md`](../../docs/global_cost_offline_regression.md).
+For more details on scope and fixture constraints, see [`fixtures/README.md`](./workloads/fixtures/README.md).

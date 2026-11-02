@@ -150,7 +150,9 @@ type AnalyzerRequires int
 const (
 	RequiresAST     AnalyzerRequires = 1 << iota // 仅需 AST
 	RequiresExplain                              // 仅需 EXPLAIN
-	RequiresBoth    = RequiresAST | RequiresExplain
+	RequiresBoth                     = RequiresAST | RequiresExplain
+	// RequiresMetadata identifies checks that need schema or index evidence.
+	RequiresMetadata AnalyzerRequires = 1 << 2
 )
 
 // AnalysisStatus describes whether all requested evidence was evaluated.
@@ -213,7 +215,7 @@ type Issue struct {
 	Filtered     float64 `json:"filtered,omitempty"`      // 过滤比例
 	Extra        string  `json:"extra,omitempty"`         // EXPLAIN Extra 字段
 
-	// 关联建议（一个问题可有多条建议，OR关系）
+	// Suggestions are candidate remedies; physical compatibility is evaluated separately.
 	Suggestions []*Suggestion `json:"suggestions,omitempty"`
 
 	relationKey relation.Key
@@ -604,10 +606,11 @@ func isIndexActionType(t SuggestionType) bool {
 	return t == SugCreateIndex || t == SugModifyIndex || t == SugCoveringIndex
 }
 
-// RuleResult 单个 Rule 的分析结果
+// RuleResult separates diagnoses from independent design opportunities.
 type RuleResult struct {
-	Rule   string   // 来源 Rule 名称
-	Issues []*Issue // 诊断出的问题
+	Rule          string                     // Name of the producing rule.
+	Issues        []*Issue                   // Diagnoses produced by this rule.
+	Opportunities []*OptimizationOpportunity `json:"-"`
 
 	// Internal coordination evidence is not serialized and does not change the
 	// public issue contract.
@@ -620,11 +623,15 @@ type RuleResult struct {
 	subqueryFacts        []subqueryFact
 }
 
-// OptimizeResult is the complete SQL analysis report. NativeExplain describes
+// OptimizeResult contains discovery facts; BuildPublicReport materializes final
+// evaluation-derived findings without mutating these facts. NativeExplain describes
 // the database's current plan, while WhatIf compares hypothetical designs in a
 // separate internal cost space; their absolute costs are intentionally not
 // interchangeable.
 type OptimizeResult struct {
+	opportunities       []*OptimizationOpportunity
+	improvementSeverity analysis.Severity
+
 	RuleSetName string   `json:"rule_set_name,omitempty"`
 	RulesUsed   []string `json:"rules_used,omitempty"`
 	// Database is the request default database, not a claim that every relation uses it.
@@ -728,13 +735,15 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 	}
 
 	result := &OptimizeResult{
-		SQL:             a.SQL,
-		Language:        firstNonEmpty(a.Language, b.Language),
-		Database:        firstNonEmpty(a.Database, b.Database),
-		Status:          AnalysisStatusComplete,
-		Warnings:        append(append([]Diagnostic(nil), a.Warnings...), b.Warnings...),
-		Unsupported:     append(append([]Diagnostic(nil), a.Unsupported...), b.Unsupported...),
-		TableStructures: mergeTableStructures(a.TableStructures, b.TableStructures),
+		opportunities:       mergeOpportunities(a.opportunities, b.opportunities),
+		improvementSeverity: a.improvementSeverity,
+		SQL:                 a.SQL,
+		Language:            firstNonEmpty(a.Language, b.Language),
+		Database:            firstNonEmpty(a.Database, b.Database),
+		Status:              AnalysisStatusComplete,
+		Warnings:            append(append([]Diagnostic(nil), a.Warnings...), b.Warnings...),
+		Unsupported:         append(append([]Diagnostic(nil), a.Unsupported...), b.Unsupported...),
+		TableStructures:     mergeTableStructures(a.TableStructures, b.TableStructures),
 	}
 	if a.Status == AnalysisStatusPartial || b.Status == AnalysisStatusPartial {
 		result.Status = AnalysisStatusPartial
@@ -778,6 +787,7 @@ func Merge(a, b *OptimizeResult) *OptimizeResult {
 		result.WhatIf = a.WhatIf
 	} else {
 		result.WhatIf = b.WhatIf
+		result.improvementSeverity = b.improvementSeverity
 	}
 
 	// 合并 TablesAnalyzed

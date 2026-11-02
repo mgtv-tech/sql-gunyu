@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 )
 
 // SemanticID hashes length-delimited, versioned semantic inputs. Callers must
@@ -162,6 +163,23 @@ func canonicalNotices(values []Notice) []Notice {
 func (r *Report) ValidateReferences() error {
 	if r == nil {
 		return fmt.Errorf("nil analysis report")
+	}
+	if err := r.Execution.Validate(); err != nil {
+		return err
+	}
+	if r.Execution != nil && r.Execution.ReportStatus != ReportStatusAvailable {
+		return fmt.Errorf("analysis report is not available")
+	}
+	if r.Execution != nil {
+		if len(r.Assessment.Coverage.Stages) != len(r.Execution.Stages) {
+			return fmt.Errorf("execution coverage mismatch")
+		}
+		for i, stage := range r.Execution.Stages {
+			check := r.Assessment.Coverage.Stages[i]
+			if check.Stage != stage.ID || check.Status != stage.Status || check.ReasonCode != stage.ReasonCode {
+				return fmt.Errorf("execution coverage mismatch")
+			}
+		}
 	}
 	objects := map[string]string{}
 	referenceOwners := map[string]string{}
@@ -442,6 +460,26 @@ func (r *Report) RenderMessages(language string, render func(MessageRef, string)
 			}
 			return
 		}
+		if v.Type() == reflect.TypeOf(ExplainFieldAnalysis{}) {
+			field := v.Addr().Interface().(*ExplainFieldAnalysis)
+			if len(field.ToolTipRefs) > 0 {
+				tips := make([]string, len(field.ToolTipRefs))
+				for i, ref := range field.ToolTipRefs {
+					tips[i] = render(ref, language)
+				}
+				separator := "; "
+				if field.ToolTipSeparator != nil {
+					separator = render(*field.ToolTipSeparator, language)
+				}
+				field.ToolTip = strings.Join(tips, separator)
+			}
+		}
+		if v.Type() == reflect.TypeOf(ExplainFieldResult{}) {
+			field := v.Addr().Interface().(*ExplainFieldResult)
+			if field.MessageRef != nil {
+				field.Message = render(*field.MessageRef, language)
+			}
+		}
 		if v.Type() == reflect.TypeOf(Message{}) {
 			m := v.Addr().Interface().(*Message)
 			if m.Ref.ID != "" || m.Ref.Default != "" {
@@ -456,6 +494,13 @@ func (r *Report) RenderMessages(language string, render func(MessageRef, string)
 		case reflect.Struct:
 			for i := 0; i < v.NumField(); i++ {
 				walk(v.Field(i))
+			}
+		case reflect.Map:
+			for _, key := range v.MapKeys() {
+				value := reflect.New(v.Type().Elem()).Elem()
+				value.Set(v.MapIndex(key))
+				walk(value)
+				v.SetMapIndex(key, value)
 			}
 		case reflect.Slice:
 			for i := 0; i < v.Len(); i++ {

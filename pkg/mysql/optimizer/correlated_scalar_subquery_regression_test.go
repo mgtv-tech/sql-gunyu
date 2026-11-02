@@ -212,7 +212,7 @@ func TestCorrelatedScalarSubqueryProducesIndexCandidateAndWhatIf(t *testing.T) {
 		t.Fatalf("index issues = %#v, want employees(department, ...) candidate", issues)
 	}
 
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := evaluateIssueSuggestions(ctx, issues)
 	if evaluation == nil || evaluation.Status == StatusNotEvaluableNoCandidate {
 		t.Fatalf("what-if evaluation = %#v, want a costed candidate", evaluation)
 	}

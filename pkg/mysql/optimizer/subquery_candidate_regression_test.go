@@ -104,7 +104,7 @@ func TestNestedJoinGeneratesPriceLookupCandidate(t *testing.T) {
 		t.Fatal("nested price filter and lookup key did not generate a composite candidate")
 	}
 	ctx.DBCtx = nil
-	evaluation := computeWhatIfEvaluation(ctx, issues)
+	evaluation := evaluateIssueSuggestions(ctx, issues)
 	if evaluation == nil || evaluation.Status != StatusEvaluatedImproved {
 		t.Fatalf("nested query did not reach an improved whole-query evaluation: %+v", evaluation)
 	}

@@ -34,7 +34,7 @@ func TestActualORIndexesShareDiagnostic(t *testing.T) {
 	if len(issues) != 1 || len(issues[0].Suggestions) != 2 {
 		t.Fatalf("expected one diagnosis owning two branch candidates: %+v", issues)
 	}
-	result := computeWhatIfEvaluation(ctx, issues)
+	result := evaluateIssueSuggestions(ctx, issues)
 	if result.Status != StatusEvaluatedImproved || len(result.UsedSuggestedIndexes) != 2 || len(result.SelectedSuggestions) != 2 {
 		t.Fatalf("real model excluded same-diagnostic OR combination: %+v", result)
 	}
@@ -59,7 +59,7 @@ func TestMergedSourcesAndPublicRoundTrip(t *testing.T) {
 	if len(issues) != 2 {
 		t.Fatalf("expected two branch occurrences, got %d", len(issues))
 	}
-	groups, _, _ := collectGlobalIndexCandidates(ctx, issues, nil)
+	groups, _, _ := collectIssueCandidates(ctx, issues, nil)
 	if len(groups) != 1 || len(groups[0].Candidates) != 1 {
 		t.Fatalf("equivalent physical candidates not merged: %+v", groups)
 	}
@@ -84,13 +84,13 @@ func TestMergedSourcesAndPublicRoundTrip(t *testing.T) {
 	if candidate.Sources[0].Predicates[0].Location == "changed" {
 		t.Fatal("source copies share mutable predicate metadata")
 	}
-	reversed, _, _ := collectGlobalIndexCandidates(ctx, []*Issue{issues[1], issues[0]}, nil)
+	reversed, _, _ := collectIssueCandidates(ctx, []*Issue{issues[1], issues[0]}, nil)
 	x, _ := json.Marshal(candidate.Sources)
 	y, _ := json.Marshal(reversed[0].Candidates[0].Sources)
 	if string(x) != string(y) || candidate.SuggestionID != reversed[0].Candidates[0].SuggestionID {
 		t.Fatal("merge depends on input order")
 	}
-	w := computeWhatIfEvaluation(ctx, issues)
+	w := evaluateIssueSuggestions(ctx, issues)
 	if w.Status != StatusEvaluatedImproved || len(w.CandidateOutcome.Candidates) != 1 || len(w.CandidateOutcome.Candidates[0].Sources) != 2 {
 		t.Fatalf("merged evidence or complete accounting lost: %+v", w.CandidateOutcome)
 	}
@@ -191,7 +191,7 @@ func TestNarrowCandidateSurvivesExistingPrefix(t *testing.T) {
 	info := globalCostTableInfo("items", 100000, map[string]int64{"a": 1000, "b": 1000})
 	addGlobalCostExistingIndex(info, "idx_ab", []string{"a", "b"}, 10000)
 	ctx := buildGlobalCostContext(t, "SELECT a FROM items WHERE a = 1", map[string]*db.TableInfo{"items": info})
-	groups, _, _ := collectGlobalIndexCandidates(ctx, []*Issue{{ID: "I", Suggestions: []*Suggestion{{ID: "S", Table: "items", IndexColumns: []string{"a"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}}, nil)
+	groups, _, _ := collectIssueCandidates(ctx, []*Issue{{ID: "I", Suggestions: []*Suggestion{{ID: "S", Table: "items", IndexColumns: []string{"a"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}}, nil)
 	if len(groups) != 1 {
 		t.Fatal("wider existing prefix vetoed the narrow physical design")
 	}
@@ -213,7 +213,7 @@ func TestMotivatingCandidateMatrix(t *testing.T) {
 	issues = append(issues, (&TableIndexRule{}).Analyze(ctx).Issues...)
 	populateIssueRelations(ctx, issues)
 	issues = deduplicateIssues(issues)
-	groups, _, _ := collectGlobalIndexCandidates(ctx, issues, nil)
+	groups, _, _ := collectIssueCandidates(ctx, issues, nil)
 	found := map[string]bool{}
 	for _, g := range groups {
 		for _, c := range g.Candidates {
@@ -238,7 +238,7 @@ func TestMergedBeneficialCandidate(t *testing.T) {
 		issue.Suggestions = simpleIndexSuggestion(ctx, "orders", issue)
 		issues = append(issues, issue)
 	}
-	w := computeWhatIfEvaluation(ctx, issues)
+	w := evaluateIssueSuggestions(ctx, issues)
 	if w.Status != StatusEvaluatedImproved || len(w.SelectedSuggestions) != 1 || len(w.CandidateOutcome.Candidates) != 1 {
 		t.Fatalf("merged benefit not retained: %+v", w.CandidateOutcome)
 	}

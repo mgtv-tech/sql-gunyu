@@ -64,7 +64,7 @@ func TestUnionPhysicalDesignsPreserveBaselineAndRows(t *testing.T) {
 		}
 	}
 	issues := (&JoinRule{}).Analyze(ctx).Issues
-	groups, _, _ := collectGlobalIndexCandidates(ctx, issues, nil)
+	groups, _, _ := collectIssueCandidates(ctx, issues, nil)
 	found := false
 	for _, group := range groups {
 		for _, candidate := range group.Candidates {

@@ -525,7 +525,22 @@
         "relations": [
           "fixture.users"
         ],
-        "execution": "base_only"
+        "execution": "base_native",
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
       },
       "expectations": {
         "analyze": [
@@ -545,7 +560,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 11
+                  "eq": 12
                 }
               },
               {
@@ -559,11 +574,11 @@
                 }
               },
               {
-                "id": "no-native-plan",
+                "id": "collected-native-plan",
                 "kind": "report",
                 "fields": {
                   "/assessment/native_plan": {
-                    "present": false
+                    "present": true
                   }
                 }
               },
@@ -603,7 +618,22 @@
         "relations": [
           "fixture.users"
         ],
-        "execution": "no_explain"
+        "execution": "base_native",
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
       },
       "expectations": {
         "analyze": [
@@ -625,7 +655,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 29
+                  "eq": 12
                 }
               },
               {
@@ -639,11 +669,11 @@
                 }
               },
               {
-                "id": "no-native-plan",
+                "id": "collected-native-plan",
                 "kind": "report",
                 "fields": {
                   "/assessment/native_plan": {
-                    "present": false
+                    "present": true
                   }
                 }
               },
@@ -683,7 +713,22 @@
         "relations": [
           "fixture.users"
         ],
-        "execution": "base_only"
+        "execution": "base_native",
+        "explain": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "201.00"
+            },
+            "table": {
+              "table_name": "users",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 1000,
+              "rows_produced_per_join": 10,
+              "filtered": "1.00"
+            }
+          }
+        }
       },
       "expectations": {
         "analyze": [
@@ -705,7 +750,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 11
+                  "eq": 12
                 }
               },
               {
@@ -719,11 +764,11 @@
                 }
               },
               {
-                "id": "no-native-plan",
+                "id": "collected-native-plan",
                 "kind": "report",
                 "fields": {
                   "/assessment/native_plan": {
-                    "present": false
+                    "present": true
                   }
                 }
               },

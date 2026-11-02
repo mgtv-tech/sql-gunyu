@@ -3,6 +3,7 @@ package optimizer
 import (
 	"database/sql"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,9 +84,11 @@ type ExplainInt64 struct {
 
 // ExplainString explain string wrapper
 type ExplainString struct {
-	RawValue string               `json:"rawValue"`
-	ToolTip  string               `json:"toolTip"`
-	Results  []*ExplainRuleResult `json:"results"`
+	ToolTipRefs      []MessageRef         `json:"tool_tip_refs,omitempty"`
+	ToolTipSeparator *MessageRef          `json:"tool_tip_separator,omitempty"`
+	RawValue         string               `json:"rawValue"`
+	ToolTip          string               `json:"toolTip"`
+	Results          []*ExplainRuleResult `json:"results"`
 }
 
 // ExplainRuleLevel explain rule level
@@ -414,6 +417,9 @@ func parseExplainRows(ctx *db.DBContext, resRows *sql.Rows, config *RulePolicy) 
 		parsedRows = append(parsedRows, expRow)
 	}
 
+	if err := resRows.Err(); err != nil {
+		return nil, err
+	}
 	return analyzeExplainRows(ctx, parsedRows, config), nil
 }
 
@@ -429,9 +435,11 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Rul
 
 		if ex, ok := explainSelectType[row.SelectType.RawValue]; ok {
 			row.SelectType.ToolTip = ctx.Localize(ex, nil)
+			row.SelectType.ToolTipRefs = []MessageRef{*NewMessageRef(ex, nil)}
 		}
 		if ex, ok := explainAccessType[row.AccessType.RawValue]; ok {
 			row.AccessType.ToolTip = ctx.Localize(ex, nil)
+			row.AccessType.ToolTipRefs = []MessageRef{*NewMessageRef(ex, nil)}
 		}
 		if ex, ok := explainAccessTypeRule[row.AccessType.RawValue]; ok {
 			row.AccessType.Results = append(row.AccessType.Results, &ExplainRuleResult{
@@ -442,14 +450,22 @@ func analyzeExplainRows(ctx *db.DBContext, explainRows []ExplainRow, config *Rul
 		}
 
 		tips := make([]string, 0)
-		for k, v := range explainExtra {
+		keys := make([]string, 0, len(explainExtra))
+		for key := range explainExtra {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			v := explainExtra[k]
 			if strings.Contains(row.Extra.RawValue, k) {
 				tips = append(tips, ctx.Localize(v, nil))
+				row.Extra.ToolTipRefs = append(row.Extra.ToolTipRefs, *NewMessageRef(v, nil))
 			}
 		}
 		if len(tips) > 0 {
 			joinChar := ctx.Localize(explainMessageJoin, nil)
 			row.Extra.ToolTip = strings.Join(tips, joinChar)
+			row.Extra.ToolTipSeparator = NewMessageRef(explainMessageJoin, nil)
 		}
 
 		for _, v := range extraCheck {
