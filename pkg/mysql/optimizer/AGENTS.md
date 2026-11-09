@@ -17,7 +17,7 @@ Before editing this directory, read:
 
 Also read these files when relevant:
 
-- rule status: `docs/sql_rules.md`
+- rule status: `docs/mysql/mysql_sql_rules.md` and `docs/rules/mysql_rules.md`
 - Chinese messages: `locales/mysql/zh.toml`
 - global cost / what-if: `pkg/mysql/cost/` and `pkg/mysql/optimizer/testdata/README.md`
 
@@ -95,7 +95,7 @@ When adding or changing diagnostic messages:
 
 - put default English messages in Go `i18n.Message` values
 - update Chinese translations in `locales/mysql/zh.toml` or `locales/common/zh.toml`
-- update `docs/sql_rules.md` when rule status, severity, or behavior changes
+- update `docs/mysql/mysql_sql_rules.md` and `docs/rules/mysql_rules.md` when rule status, severity, or behavior changes
 
 ## Tests
 

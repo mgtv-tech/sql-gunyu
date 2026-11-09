@@ -3,7 +3,7 @@
 > 当前状态更新：以下状态以提交 `257c63f` 的独立 `pkg/postgresql`
 > 实现为基线。旧原型位于归档提交 `1a9389d` 的 `pkg/postgres`，原型中标记为
 > “已有”不等于当前实现已经交付。当前规则事实来源仍是
-> `docs/postgresql_sql_rules.md`；本文件用于记录旧 MySQL 默认规则评估与当前实现的对应关系。
+> `docs/postgresql/postgresql_sql_rules.md`；本文件用于记录旧 MySQL 默认规则评估与当前实现的对应关系。
 
 ## 当前实现状态
 

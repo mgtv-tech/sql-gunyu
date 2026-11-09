@@ -5,7 +5,8 @@
 .windsurf
 .cursor
 tests/release/results/
-
+go.work
+go.work.sum
 
 
 

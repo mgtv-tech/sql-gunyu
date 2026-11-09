@@ -1,12 +1,17 @@
-# PostgreSQL SQL 规则表
+# PostgreSQL SQL 规则表 (研发与证据边界基准)
+
+> **用户指南导航**：
+> 面向开发者的完整 PostgreSQL 规则使用手册、Bad/Good SQL 示例与专项索引优化建议，请查阅 [📖 PostgreSQL 规则参考手册 (PostgreSQL Rules Manual)](../rules/postgresql_rules.md)。
+> 规则配置与阈值调优请查阅 [⚙️ 规则策略与配置指南 (Configuration Guide)](../rules/configuration_guide.md)。
+> 本文件作为 PostgreSQL 规则 ID、默认级别、证据层、实现状态和限制的**研发事实来源**。
 
 PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry、索引模型和渲染器；
 规则不会复用 MySQL AST 或触发逻辑。静态规则只报告 SQL 文本和 PostgreSQL AST 能够证明的事实，
 依赖 catalog、统计信息或执行计划的结论只在对应证据可用时产生。
 
 本文件是 PostgreSQL 规则 ID、默认级别、证据层、实现状态和限制的**唯一来源**。
-发布与基础设施缺口见 [`postgresql_remaining_work.md`](postgresql_remaining_work.md)；
-旧 MySQL 默认规则评估对应关系见 [`mysql_rules_postgresql_assessment.md`](mysql_rules_postgresql_assessment.md)。
+发布与基础设施缺口见 [`postgresql_remaining_work.md`](../zh-CN/postgresql/postgresql_remaining_work.md)；
+旧 MySQL 默认规则评估对应关系见 [`mysql_rules_postgresql_assessment.md`](../zh-CN/postgresql/mysql_rules_postgresql_assessment.md)。
 本文不代表全部已实现规则均已通过真实 PG16/17、性能或发布验收。
 
 当前共实现 **193** 项规则或推荐能力：默认 Registry 141 条（100 AST、24 EXPLAIN、17 BOTH），
@@ -316,7 +321,7 @@ Issue Type 或 Rule 名配置，同时命中时 Type 优先。
 catalog 层；扫描、JOIN、排序、聚合和物化行为进入 EXPLAIN/ANALYZE 或 combined 层；迁移顺序与
 事务规则进入 batch 层。规则必须先添加正例、反例、边界和版本测试，再改变本表状态。MySQL 专属语法
 和行为不会直接移植到 PostgreSQL。未实现规划项和发布阻塞项的执行顺序以
-[`postgresql_remaining_work.md`](postgresql_remaining_work.md) 为准。
+[`postgresql_remaining_work.md`](../zh-CN/postgresql/postgresql_remaining_work.md) 为准。
 
 ## 未实现：37 项
 

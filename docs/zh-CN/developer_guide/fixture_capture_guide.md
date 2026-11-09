@@ -1,6 +1,8 @@
 # 数据库 Fixture 采集、审查与晋升指南
 
-本文给出从 disposable database 获取脱敏 fixture 的可复现步骤。它补充 `docs/testing.md` 和 `docs/offline_testing_architecture_plan_zh.md`，不降低其中的数据库安全要求。
+[English](../../developer_guide/fixture_capture_guide.md) | **简体中文**
+
+本文给出从 disposable database 获取脱敏 fixture 的可复现步骤。它补充 `docs/testing.md`，不降低其中的数据库安全要求。
 
 ## 1. 三个阶段必须分开
 
@@ -152,7 +154,7 @@ Dynamic 断言规则和 query block；Advisor 断言索引形状、DDL 和安全
 ### 6.1 MySQL capture 执行提示词
 
 ```text
-你在 /Users/ken/git/sql-gunyu 工作。先阅读根 AGENTS.md、docs/testing.md、tests/mysql/README.md 和 docs/fixture_capture_guide_zh.md。保留 dirty worktree，不重置、不清理、不提交凭据。
+你在 /Users/ken/git/sql-gunyu 工作。先阅读根 AGENTS.md、docs/testing.md、tests/mysql/README.md 和 docs/zh-CN/developer_guide/fixture_capture_guide.md。保留 dirty worktree，不重置、不清理、不提交凭据。
 
 目标：在我已经明确授权的 disposable MySQL schema 上采集新的版本化 replay fixture。先检查 SQL_GUNYU_MYSQL_TEST_DSN 指向的数据库名、server 精确版本和是否为本地地址；不得打印 DSN。未确认 disposable 或远程 DDL 授权时立即停止。
 
@@ -162,7 +164,7 @@ Dynamic 断言规则和 query block；Advisor 断言索引形状、DDL 和安全
 ### 6.2 Fixture 审查和晋升提示词
 
 ```text
-你在 /Users/ken/git/sql-gunyu 工作。只审查我指定的 staging fixture，不连接数据库、不读取 DSN。阅读 AGENTS.md、docs/testing.md 和 docs/fixture_capture_guide_zh.md。
+你在 /Users/ken/git/sql-gunyu 工作。只审查我指定的 staging fixture，不连接数据库、不读取 DSN。阅读 AGENTS.md、docs/testing.md 和 docs/zh-CN/developer_guide/fixture_capture_guide.md。
 
 逐 case 核对 canonical manifest identity、精确数据库版本、profile、model revision、metadata/statistics、before/after plan、output rows、candidate index、索引使用和成本方向。扫描 DSN、密码、hostname、role、临时 OID、样本行和生产标识。任何缺失、重复、版本错配、无法解释的计划反转或敏感信息都必须 FAIL，不能通过改 Golden 掩盖。
 
@@ -172,7 +174,7 @@ Dynamic 断言规则和 query block；Advisor 断言索引形状、DDL 和安全
 ### 6.3 PostgreSQL 16 profile 实现提示词
 
 ```text
-你在 /Users/ken/git/sql-gunyu 工作。先阅读 AGENTS.md、docs/testing.md、tests/postgresql/README.md、docs/fixture_capture_guide_zh.md。不要把 PostgreSQL 17 fixture 复制、改名或放宽版本检查来伪造 PostgreSQL 16 支持。
+你在 /Users/ken/git/sql-gunyu 工作。先阅读 AGENTS.md、docs/testing.md、tests/postgresql/README.md、docs/zh-CN/developer_guide/fixture_capture_guide.md。不要把 PostgreSQL 17 fixture 复制、改名或放宽版本检查来伪造 PostgreSQL 16 支持。
 
 目标：为 PostgreSQL 16 新增独立的 physical replay profile 和 fixture capture/replay 入口。先只做代码和离线测试：把当前 PG17 常量和路径抽象为显式 profile 注册，保持 PG17.10 行为不变；新增 PG16 无 fixture 时的明确失败测试；确保一个输入恰好匹配一个精确版本/profile。不要连接数据库，除非我在后续消息中明确授权 disposable PG16。
 
@@ -182,7 +184,7 @@ Dynamic 断言规则和 query block；Advisor 断言索引形状、DDL 和安全
 ### 6.4 分层动态 fixture 实现提示词
 
 ```text
-你在 /Users/ken/git/sql-gunyu 工作。阅读 AGENTS.md、docs/testing.md、docs/offline_testing_architecture_plan_zh.md 和 docs/fixture_capture_guide_zh.md。保留所有现有修改。
+你在 /Users/ken/git/sql-gunyu 工作。阅读 AGENTS.md、docs/testing.md 和 docs/zh-CN/developer_guide/fixture_capture_guide.md。保留所有现有修改。
 
 目标：实现“共享版本化输入，Dynamic/Advisor/Cost/What-if 独立期望”的离线 fixture loader 和测试入口。先为 manifest、mock metadata、native plan identity 和四种 expected 模块定义最小版本化 schema及校验；缺目录、重复 case、范围重叠、版本/profile/model 不匹配必须失败。使用小型手写 fixture 做单元测试，不连接数据库、不生成真实 fixture、不改变现有 Golden。
 

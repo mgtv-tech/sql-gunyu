@@ -31,7 +31,7 @@ func TestReadOnlyArchivedCandidateCalibration(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set " + candidateReplayDSNEnv + " to run the read-only archived candidate calibration")
 	}
-	reportRaw, err := os.ReadFile("../../../docs/postgresql_pg17_bulk_load_report.json")
+	reportRaw, err := os.ReadFile("../../../docs/postgresql/postgresql_pg17_bulk_load_report.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,495 @@
+# SQL GunYu 公共 API 规范与生命周期详解
+
+[English](../api.md) | **简体中文**
+
+本文档详细说明 `sql-gunyu` 提供的 Go 语言公共 API 接口、配置体系、生命周期与可序列化的 JSON 数据契约。
+
+本项目作为 Go 语言库提供服务，不直接提供 HTTP 服务或网络路由。如需在上层微服务中对外暴露 API，可基于 [OpenAPI 3.0 数据模型规范](../openapi.yaml) 引用数据模型，并在接入层自行实现鉴权、路由、租户隔离与错误响应。
+
+---
+
+## 目录
+
+- [架构与设计原则](#架构与设计原则)
+- [核心接口与生命周期 (pkg/analysis)](#核心接口与生命周期-pkganalysis)
+- [MySQL 适配器 (pkg/mysql)](#mysql-适配器-pkgmysql)
+  - [创建 Agent 与懒加载生命周期](#创建-agent-与懒加载生命周期)
+  - [分析入口：AnalyzeStatic / Analyze / Explain](#分析入口analyzestatic--analyze--explain)
+  - [配置选项 (Agent Options)](#配置选项-agent-options)
+  - [数据库切换与缓存管理](#数据库切换与缓存管理)
+- [PostgreSQL 适配器 (pkg/postgresql)](#postgresql-适配器-pkgpostgresql)
+  - [创建 PostgreSQL Agent](#创建-postgresql-agent)
+  - [PostgreSQL 专属扩展接口 (DDL / Batch / RuntimePlan)](#postgresql-专属扩展接口-ddl--batch--runtimeplan)
+  - [HypoPG 虚拟索引与代价空间](#hypopg-虚拟索引与代价空间)
+  - [安全边界与权限要求](#安全边界与权限要求)
+- [请求级选项 (Request Options)](#请求级选项-request-options)
+- [三层策略配置体系 (AgentConfig)](#三层策略配置体系-agentconfig)
+  - [1. 诊断策略 (DiagnosticPolicy)](#1-诊断策略-diagnosticpolicy)
+  - [2. 方言规则策略 (RulePolicy)](#2-方言规则策略-rulepolicy)
+  - [3. 优化与代价配置 (OptimizationConfig)](#3-优化与代价配置-optimizationconfig)
+- [分析报告数据模型 (analysis/v2)](#分析报告数据模型-analysisv2)
+  - [执行报告 (ExecutionReport) 与分阶段状态](#执行报告-executionreport-与分阶段状态)
+  - [问题列表 (Issues) 与严重级别 (Severity)](#问题列表-issues-与严重级别-severity)
+  - [优化建议 (Recommendations) 与可执行 SQL](#优化建议-recommendations-与可执行-sql)
+  - [代价评估 (Assessment) 与方案对比](#代价评估-assessment-与方案对比)
+  - [原生计划证据 (ExplainResult)](#原生计划证据-explainresult)
+- [多语言支持与离线重新渲染](#多语言支持与离线重新渲染)
+- [工程实践、并发与安全性](#工程实践并发与安全性)
+  - [“先检查结果，后处理错误”原则](#先检查结果后处理错误原则)
+  - [并发安全性与生命周期复用](#并发安全性与生命周期复用)
+  - [数据库安全性规范](#数据库安全性规范)
+  - [数值存储舍入规范 (ULP 容差)](#数值存储舍入规范-ulp-容差)
+
+---
+
+## 架构与设计原则
+
+`sql-gunyu` 采用分层解耦的架构设计：
+
+```text
+分析入口 (Agent)
+   │
+   ├── 语法解析 (Parser/Binder)  ──> AST 结构、位置、查询块推导
+   ├── 静态审计 (Static Rules)   ──> 离线 AST 反模式检测
+   ├── 原生计划 (EXPLAIN)        ──> 采集只读执行计划 (不带 ANALYZE)
+   ├── 元数据与统计 (Metadata)   ──> 读取只读 Catalog、索引定义与基数
+   ├── 动态审计 (Dynamic Rules)  ──> 结合 EXPLAIN 与元数据深度诊断
+   └── 代价模型 (Cost / What-If) ──> 候选组合搜索、虚拟索引评估、整查询收益对比
+```
+
+### 核心设计原则
+
+1. **生产绝对安全**：普通分析路径仅解析 SQL、读取元数据与执行只读 `EXPLAIN`（绝不执行 `EXPLAIN ANALYZE`）。库内部绝不自动执行业务 DDL/DML，绝不自动应用任何推荐的优化 SQL。
+2. **离线优先 (Offline-First)**：传入空 DSN 即可构建纯离线 Agent，零网络握手、零数据库依赖，毫秒级执行 AST 静态分析，天然适配 CI/CD 质量门禁。
+3. **接口标准化**：通过 `pkg/analysis.Agent` 提供统一的跨引擎抽象，报告输出统一收敛至版本化的 `analysis/v2` 结构。
+4. **分阶段可观测性**：分析管线分为严格有序的 6 个阶段（`PARSE`、`STATIC_RULES`、`METADATA`、`NATIVE_EXPLAIN`、`DYNAMIC_RULES`、`COST`）。当在线连接或权限受阻时，会自动降级并保留已完成的离线检查结果。
+5. **多语言与无状态重新渲染**：所有报告文案均携带结构化模板引用（`MessageRef`），可以在不重复执行 SQL 解析或数据库查询的情况下，以纯内存计算秒级将报告重新渲染为其他语言。
+
+---
+
+## 核心接口与生命周期 (pkg/analysis)
+
+跨引擎公共抽象位于 `pkg/analysis` 包中。所有数据库适配器（MySQL 与 PostgreSQL）均实现了 `analysis.Agent` 接口：
+
+```go
+package analysis
+
+import "context"
+
+// Agent 是跨数据库引擎统一的分析器接口
+type Agent interface {
+	// Engine 返回当前引擎标识 (EngineMySQL 或 EnginePostgreSQL)
+	Engine() Engine
+
+	// ServerVersion 返回连接初始化时探测到的数据库版本，离线 Agent 返回未知零值
+	ServerVersion() ServerVersion
+
+	// VersionProfile 返回引擎版本代际与代价模型 Profile
+	VersionProfile() VersionProfile
+
+	// Capabilities 返回当前实例支持的分析能力状态列表
+	Capabilities() []CapabilityStatus
+
+	// Explain 采集并返回标准化的传统 EXPLAIN 表格行与字段诊断
+	Explain(ctx context.Context, sql string, opts ...RequestOption) (*ExplainResult, error)
+
+	// Analyze 执行完整综合分析 (包含静态审计、原生计划、动态规则与代价评估)
+	Analyze(ctx context.Context, sql string, opts ...RequestOption) (*AnalyzeResult, error)
+
+	// AnalyzeStatic 仅基于 AST 语法树执行离线纯静态审计，绝不连接数据库
+	AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*AnalyzeResult, error)
+
+	// InvalidateTableInfoCache 清除指定表在内存中的采样统计信息缓存
+	InvalidateTableInfoCache(schemaName, tableName string)
+
+	// InvalidateTableCacheAll 清除指定表的所有层级元数据缓存
+	InvalidateTableCacheAll(schemaName, tableName string)
+
+	// Close 释放连接池与关联缓存资源
+	Close()
+}
+```
+
+---
+
+## MySQL 适配器 (pkg/mysql)
+
+### 创建 Agent 与懒加载生命周期
+
+```go
+func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
+```
+
+- **参数说明**：
+  - `dsn`：MySQL 数据库连接串（例如：`user:pwd@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`）。
+  - `opts`：可选的功能与策略配置函数。
+- **生命周期机制**：
+  - **离线模式**：传入空字符串 `dsn = ""` 时，构造一个纯静态 Agent，仅用于 `AnalyzeStatic`。
+  - **懒加载连接 (Lazy Initialization)**：`NewAgent` 仅在本地完成配置校验、策略深拷贝与国际化 Catalog 初始化，**不会**在构造器中阻塞发起网络连接或握手。真实的数据库连接与版本探测仅在第一次调用 `Analyze` 或 `Explain` 时懒加载触发。
+  - **并发安全**：首批并发调用会共享同一次初始化尝试，且超时与取消遵循各自请求的 `context.Context`。
+  - **释放资源**：使用完毕后必须调用 `agent.Close()`。`Close()` 具有幂等性，会优雅等待已受理的请求完成，并清理连接池与分层缓存。
+
+### 分析入口：AnalyzeStatic / Analyze / Explain
+
+#### 1. AnalyzeStatic（离线静态审计）
+
+```go
+func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error)
+```
+- **执行逻辑**：解析 SQL 为 AST 语法树，执行所有标记为 `RequiresAST` 的静态规则（例如：检查 `SELECT *`、无 `WHERE` 条件的 `UPDATE`/`DELETE`、与 `NULL` 错误比较、负向条件、深度分页等）。
+- **资源消耗**：全程纯内存运算，零网络 IO，耗时通常在 1 毫秒以内。
+- **返回值**：返回标准 `AnalyzeResult`，其中 `Execution.Stages` 仅包含已完成的 `PARSE` 与 `STATIC_RULES` 阶段，`Explain` 与 `Assessment` 默认省略。
+
+#### 2. Analyze（完整综合分析）
+
+```go
+func (a *Agent) Analyze(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error)
+```
+- **执行逻辑**：
+  1. 执行 SQL 词法/语法解析并运行静态规则。
+  2. 若 SQL 涉及物理表，按需获取数据库连接并执行 `USE <db>`（在 Pinned Connection 上保证隔离）。
+  3. 采集 `EXPLAIN FORMAT=TRADITIONAL` 与 `EXPLAIN FORMAT=JSON`（两者在一次请求中各仅采集一次）。
+  4. 读取元数据、列基数、现有索引与只读统计信息。
+  5. 运行动态规则（全表扫描、Filesort、临时表、连接类型等）。
+  6. 运行整体代价优化器：枚举候选索引组合，执行虚拟索引评估，计算基准计划与候选计划的相对收益。
+- **注意**：即使连接异常或超时，也会保留已完成阶段的静态事实，详见[错误处理原则](#先检查结果后处理错误原则)。
+
+#### 3. Explain（执行计划表格化）
+
+```go
+func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*analysis.ExplainResult, error)
+```
+- **执行逻辑**：仅执行传统的 `EXPLAIN` 语句，并将结果行规格化为包含本地化表头、字段诊断、访问类型提示与扩展信息的 `ExplainResult`。不运行优化器规则与代价计算。
+
+### 配置选项 (Agent Options)
+
+构建 Agent 时，可通过可变参数传入配置：
+
+| Option 函数 | 说明 |
+|---|---|
+| `WithDefaultLanguage(lang string)` | 设置 Agent 默认语言（如 `"zh"`、`"en"`），请求未指定语言时回退至此配置。 |
+| `WithDefaultDatabase(name string)` | 设置未限定物理表名的默认 Database（别名：`WithSchema`）。 |
+| `WithCharset(charset string)` | 覆盖默认字符集。 |
+| `WithCollation(collation string)` | 覆盖默认排序规则。 |
+| `WithAgentConfig(config AgentConfig)` | 统一传入不可变的诊断策略、规则策略与优化算法参数。 |
+| `WithResolvedAgentConfig(config AgentConfig)` | 传入已通过 `config.Resolve()` 校验的配置快照。 |
+| `WithTableInfoCacheConfig(cfg)` | 配置表元数据与统计信息的两级缓存（Base 层与 Sample 层）。 |
+| `WithOptimizationCacheConfig(cfg)` | 配置代价模型与虚拟索引计划的内存缓存及持久化路径。 |
+| `WithRuleSet(rs *optimizer.RuleSet)` | 显式指定允许执行的规则白名单。 |
+| `WithBuiltinRuleSet(name string)` | 指定内置规则集配置文件（如 `"all"`、`"static"`、`"dynamic"`）。 |
+| `WithLocaleCatalog(cat *sqli18n.Catalog)` | 注入外部构建的多语言文案目录，完全接管多语言翻译源。 |
+| `WithTranslationFiles(files ...string)` | 追加加载自定义的 TOML 翻译文件，覆盖内置的默认文案。 |
+
+### 数据库切换与缓存管理
+
+```go
+// 原子切换后续请求的默认 Database (会在 Pinned Connection 上执行 USE 验证)
+func (a *Agent) UseDatabase(ctx context.Context, database string) error
+
+// 清除指定表在 Sample 缓存层的统计采样数据
+func (a *Agent) InvalidateTableInfoCache(schemaName, tableName string)
+
+// 清除指定表在 Base 与 Sample 两级缓存的所有元数据
+func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string)
+```
+
+- 当业务执行了 DDL 或大批量数据导入后，应主动调用 `InvalidateTableCacheAll` 避免优化器读取到陈旧的统计信息。
+
+---
+
+## PostgreSQL 适配器 (pkg/postgresql)
+
+### 创建 PostgreSQL Agent
+
+`pkg/postgresql` 提供了面向 **PostgreSQL 16 和 17** 的独立适配器：
+
+```go
+func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*AnalysisAgent, error)
+```
+
+- **版本探测**：连接建立后会读取 `server_version_num`，仅支持 PostgreSQL 16.x 与 17.x。其他大版本会返回 `UnsupportedServerVersion` 错误。
+- **环境要求**：AST 语法树解析基于 `github.com/pganalyze/pg_query_go/v6`，因此编译与运行时必须启用 **CGO** 并具备可用的 C 编译工具链。
+- **参数化查询限制**：当前分析管线要求传入单条完整的非参数化 SQL。若 SQL 中包含 `$1, $2` 等位置参数占位符，将在解析阶段前直接返回 `UnsupportedParameterizedSQL` 错误。
+
+### PostgreSQL 专属扩展接口 (DDL / Batch / RuntimePlan)
+
+除了通用的 `Agent` 接口，PostgreSQL 适配器还提供了针对数据治理的专项入口：
+
+#### 1. DDL 单语句审查 (AnalyzeDDL)
+```go
+func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error)
+```
+- 针对单条 DDL 或数据运维语句（如 `CREATE TABLE`、`ALTER TABLE`、`DROP INDEX`、`TRUNCATE`、`VACUUM FULL`、`CREATE INDEX`、`CLUSTER`、`GRANT`、`SET lock_timeout` 等）进行风险审查。
+- 连接模式下会结合只读 Catalog 校验对象依赖、外键约束、并发锁开销与分区键规范；绝不实际执行该 DDL。
+
+#### 2. DDL 批处理与迁移脚本审查 (AnalyzeDDLBatch)
+```go
+func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error)
+```
+- 审查包含多条语句的上线变更脚本：检查事务块包装（`BEGIN ... COMMIT`）、`CREATE INDEX CONCURRENTLY` 的执行上下文、Enum 枚举值扩充顺序、`NOT VALID` 约束与后续 `VALIDATE` 的拆分合理性、锁超时设置等。
+
+#### 3. 离线运行时执行计划审计 (AnalyzeRuntimePlan)
+```go
+func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, serverVersion string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error)
+```
+- 离线消费业务方已经通过 `EXPLAIN (ANALYZE, FORMAT JSON)` 采集到的原始 JSON 计划。无需数据库连接，纯离线诊断运行时的 Hash Batch 溢出、行数估算严重偏差、Seq Scan 过滤损耗与真实执行时间热点。
+
+### HypoPG 虚拟索引与代价空间
+
+PostgreSQL 支持通过官方 HypoPG 扩展进行原生代价对比。HypoPG 是通过同一个 PostgreSQL 连接会话探测的扩展，**不是独立数据库或独立 DSN**。
+
+在 `AgentConfig.OptimizationConfig.HypoPGMode` 中可配置：
+- `HypoPGDisabled`（默认值）：禁用扩展探测，使用纯内置代价模型。
+- `HypoPGPreferred`：优先探测 HypoPG 扩展；若未安装或权限不足，自动回退到内部模型。
+- `HypoPGRequired`：强制依赖 HypoPG，未安装时直接返回错误。
+
+> ⚠️ **代价空间隔离原则**：
+> PostgreSQL 具有两个独立的代价空间，两者绝对数值不可相加或直接比较：
+> 1. `SQL_GUNYU_POSTGRESQL_INTERNAL`（内部模型，单位 `INTERNAL_COST_UNIT`）。
+> 2. `POSTGRESQL_NATIVE_HYPOPG`（原生 HypoPG 评估代价）。
+
+### 安全边界与权限要求
+
+- PostgreSQL 普通分析仅执行 `EXPLAIN (FORMAT JSON, VERBOSE TRUE, SETTINGS TRUE, COSTS TRUE)`，**绝不带 `ANALYZE`**。
+- 建议配置专用只读账号，授予待分析 Schema 的 `USAGE` 权限与被分析表的 `SELECT` 权限，以便读取 `pg_catalog` 与 `pg_stats`。
+- 测试环境连接串通过环境变量 `SQL_GUNYU_POSTGRES_TEST_DSN` 指定，且必须指向完全可丢弃的本地或测试专用数据库。
+
+---
+
+## 请求级选项 (Request Options)
+
+在调用 `Analyze`、`AnalyzeStatic` 或 `Explain` 时，可传入单次请求生效的配置项（后传入的选项覆盖先传入的选项）：
+
+```go
+// 覆盖单次调用的响应语言 ("zh" 或 "en")
+analysis.WithLanguage(lang string)
+
+// 覆盖单次调用未限定物理表时的默认 Database
+analysis.WithDatabase(database string)
+
+// 开启或关闭优化器候选搜索过程的跟踪日志 (Trace)
+analysis.WithOptimizationTrace(enabled bool)
+
+// 开启或关闭诊断详情展示
+analysis.WithDiagnosticDetails(enabled bool)
+
+// 显式允许输出改写 SQL (默认 false，仅安全改写生效)
+analysis.WithExecutableRewrites(enabled bool)
+```
+
+对于 MySQL 适配器，`pkg/mysql` 命名空间下也提供了等价的兼容别名：
+- `mysql.WithRequestLanguage(lang string)`
+- `mysql.WithRequestDatabase(database string)`
+- `mysql.WithRequestBuiltinRuleSet(name string)`
+- `mysql.WithRequestRuleSet(rs *optimizer.RuleSet)`
+
+---
+
+## 三层策略配置体系 (AgentConfig)
+
+为了避免配置项混乱与全局变量污染，`sql-gunyu` 采用三层权责分明的配置体系，在 `NewAgent` 或 `NewAnalysisAgent` 阶段进行统一校验并冻结：
+
+```go
+config := mysql.DefaultAgentConfig()
+// 或 postgresql.DefaultAgentConfig()
+```
+
+```text
+               ┌────────────────────────────────────────────────────────┐
+               │                      AgentConfig                       │
+               └────────────────────────────────────────────────────────┘
+                                           │
+         ┌─────────────────────────────────┼────────────────────────────────┐
+         ▼                                 ▼                                ▼
+┌──────────────────────┐        ┌──────────────────────┐        ┌──────────────────────┐
+│   DiagnosticPolicy   │        │      RulePolicy      │        │  OptimizationConfig  │
+│ (跨数据库诊断与门槛) │        │   (方言专属审计规则) │        │ (代价模型与候选搜索) │
+└──────────────────────┘        └──────────────────────┘        └──────────────────────┘
+```
+
+### 1. 诊断策略 (DiagnosticPolicy)
+
+`analysis.DiagnosticPolicy` 仅负责行数证据阈值与最终的严重级别覆盖。纯 AST 静态规则不得推断表行数，此阈值仅结合元数据与计划生效：
+
+```go
+// 1. 证据行数门槛 (包含式下界；传 0 时自动从默认值补充)
+config.DiagnosticPolicy.Thresholds.LargeTableRows = 100_000 // 大表行数门槛 (默认 10,000)
+config.DiagnosticPolicy.Thresholds.LargeScanRows = 10_000   // 大扫描行数门槛 (默认 1,000)
+config.DiagnosticPolicy.Thresholds.LargeSortRows = 20_000   // 大排序行数门槛 (默认 10,000)
+
+// 2. 最终严重级别覆盖 (Key 可以是稳定 Issue Type 或 Rule 名称，Type 优先)
+config.DiagnosticPolicy.Severity.Overrides["FULL_TABLE_SCAN"] = analysis.SeverityCritical
+```
+
+### 2. 方言规则策略 (RulePolicy)
+
+控制哪些规则参与执行、禁用特定函数、调整规则参数：
+
+```go
+// 禁用指定规则 (按规则标识)
+config.RulePolicy.DisabledRules = map[string]bool{
+    "sql_style.select_star": true,
+}
+
+// 拦截危险函数调用
+config.RulePolicy.ForbiddenFunctions = []string{"sleep", "benchmark"}
+
+// 规则阈值
+config.RulePolicy.MaxSQLLength = 4096      // SQL 最大允许长度
+config.RulePolicy.MaxWhereInItems = 50     // IN 谓词元素最大数量
+```
+
+### 3. 优化与代价配置 (OptimizationConfig)
+
+控制整查询 what-if 代价模型的搜索范围与建议阈值：
+
+```go
+config.OptimizationConfig.MaxGlobalCandidates = 6     // 全局候选索引上限
+config.OptimizationConfig.MaxCandidatesPerTable = 3   // 单表候选索引上限
+config.OptimizationConfig.SearchBudget = 100          // 搜索尝试预算
+config.OptimizationConfig.MinImprovementPercent = 10  // 推荐方案最低改善百分比 (如 10%)
+config.OptimizationConfig.EnableOptimizationTrace = false
+```
+
+---
+
+## 分析报告数据模型 (analysis/v2)
+
+`Analyze` 返回的 `*analysis.AnalyzeResult` 是一个完全自包含的树状报表结构：
+
+```json
+{
+  "schema_version": "analysis/v2",
+  "execution": {
+    "status": "COMPLETED",
+    "report_status": "AVAILABLE",
+    "stages": [
+      { "id": "PARSE", "status": "COMPLETED" },
+      { "id": "STATIC_RULES", "status": "COMPLETED" },
+      { "id": "METADATA", "status": "COMPLETED" },
+      { "id": "NATIVE_EXPLAIN", "status": "COMPLETED" },
+      { "id": "DYNAMIC_RULES", "status": "COMPLETED" },
+      { "id": "COST", "status": "COMPLETED" }
+    ]
+  },
+  "summary": {
+    "status": "COMPLETED",
+    "issue_count": 1,
+    "recommendation_count": 1,
+    "conclusion": { "text": "建议为 orders 表新增复合索引以消除全表扫描与文件排序。" }
+  },
+  "issues": [ ... ],
+  "recommendations": [ ... ],
+  "assessment": { ... },
+  "explain": { ... }
+}
+```
+
+### 执行报告 (ExecutionReport) 与分阶段状态
+
+`result.Execution` 记录了当前分析的完整执行履历：
+- `execution.status`：整个执行的生命周期状态：
+  - `COMPLETED`：全部阶段正常跑完。
+  - `PARTIAL`：部分阶段完成（例如静态检查完成，但连接数据库失败）。
+  - `FAILED`：语法错误导致完全无法继续。
+- `execution.report_status`：
+  - `AVAILABLE`：报告可用（可以展示诊断结论）。
+  - `NOT_AVAILABLE`：未生成有效报告。
+  - `INVALID`：报告未通过内部一致性校验。
+- `execution.stages`：严格按顺序排列的 6 个阶段（`PARSE`、`STATIC_RULES`、`METADATA`、`NATIVE_EXPLAIN`、`DYNAMIC_RULES`、`COST`）。每个阶段具备状态（`COMPLETED`、`PARTIAL`、`FAILED`、`SKIPPED`、`NOT_APPLICABLE`）和稳定的错误原因码。
+
+### 问题列表 (Issues) 与严重级别 (Severity)
+
+`result.Issues` 包含审计发现的缺陷与风险：
+- `issue.Code`：稳定的机器可读标识（如 `FULL_TABLE_SCAN`、`WHERE_COMPARE_NULL`、`IMPLICIT_TYPE_CONVERSION`）。
+- `issue.Severity`：数值型严重级别枚举：
+  - `0` / `SeverityInfo`（提示）
+  - `1` / `SeverityNotice`（注意）
+  - `2` / `SeverityWarning`（警告）
+  - `3` / `SeverityError`（错误）
+  - `4` / `SeverityCritical`（致命缺陷）
+- `issue.Title.Text` & `issue.Description.Text`：已本地化的标题与详细描述。
+- `issue.Targets`：命中的物理表、别名与查询块位置。
+
+### 优化建议 (Recommendations) 与可执行 SQL
+
+`result.Recommendations` 包含优化器遴选出的改善方案：
+- `rec.Title.Text`：方案标题。
+- `rec.Actions`：方案动作列表。当方案包含多个索引时，必须作为整体评估：
+  - `action.Kind`：`INDEX`（新增索引）、`REWRITE`（改写语句）、`OPERATIONAL`（运维调整）。
+  - `action.Execution.Availability`：`AVAILABLE`（已生成可执行 SQL）、`ADVISORY_ONLY`（仅建议，无自动 SQL）。
+  - `action.Execution.SQL`：可执行的 DDL 语句，例如：`CREATE INDEX idx_a_b ON t (a, b)`。
+
+### 代价评估 (Assessment) 与方案对比
+
+`result.Assessment.Evaluations` 记录了方案在统一内部模型（如 `whole-query-work-v2`）下的对比：
+- `baseline`：基准计划指标（当前数据库状态）。
+- `candidate`：应用了建议变更后的虚拟候选计划指标。
+- `comparison.cost.model_cost_reduction_percent`：预估整查询代价改善百分比（如 `85.5%`）。
+- `comparison.cost.estimated_rows_reduction_percent`：预估累计扫描行数削减百分比。
+- `comparison.plan_changes`：访问路径与物理算子的演变（如 `ALL -> ref`，`filesort: true -> false`）。
+
+### 原生计划证据 (ExplainResult)
+
+`result.Explain` 携带同次请求采集到的原生传统执行计划：
+- `result.Explain.Headers`：本地化表头（如 `["id", "select_type", "table", "type", "possible_keys", "key", ...]`）。
+- `result.Explain.Rows`：各行数据，包含 `SelectType`、`AccessType`、`Rows`、`Filtered`、`Extra` 等结构化字段。前端无需再单独调用一次 `Explain()`。
+
+---
+
+## 多语言支持与离线重新渲染
+
+### Catalog 初始化与语言选择
+
+`sql-gunyu` 内置了中英双语的词库（位于 `locales/common/`、`locales/mysql/`、`locales/postgresql/`）：
+1. **Agent 默认语言**：通过 `WithDefaultLanguage("zh")` 指定。
+2. **请求级覆盖**：通过 `analysis.WithLanguage("en")` 覆盖单次调用的返回语言。
+3. **回退链**：请求语言未命中时回退到 Agent 默认语言，最后回退至内置英文。
+
+### 离线无损重新渲染 (RenderResult)
+
+所有生成的问题描述、建议摘要与说明均带有 `MessageRef`（包含模板 ID 与参数）。已持久化的报告可以在未来任意时刻**无损切换语言**，无需重新连接数据库或重新解析 SQL：
+
+```go
+// 将一份英文报告以纯内存方式快速转译为中文，不产生任何网络或数据库开销
+zhResult := agent.RenderResult(enResult, "zh")
+```
+
+`RenderResult` 不会修改入参对象，而是生成一份安全独立的深拷贝。
+
+---
+
+## 工程实践、并发与安全性
+
+### “先检查结果，后处理错误”原则
+
+在调用 `agent.Analyze` 时，务必**先检查 `result`，再处理 `err`**：
+
+```go
+result, err := agent.Analyze(ctx, sql)
+if result != nil && result.Execution != nil {
+    // 即使 err != nil (例如数据库连接超时或凭证失效)，
+    // result 仍然完好保留了已完成的词法分析与 AST 纯静态审计问题！
+    if result.Execution.ReportStatus == analysis.ReportStatusAvailable {
+        processIssues(result.Issues)
+    }
+}
+if err != nil {
+    log.Printf("在线分析未完全完成: %v", err)
+}
+```
+
+### 并发安全性与生命周期复用
+
+- **长生命周期单例**：`Agent` 内部维护了高效的并发安全缓存（表元数据缓存与代价评估缓存），建议在整个应用程序生命周期中复用 `Agent` 实例。
+- **高并发支持**：每个并发请求必须传入携带超时控制的独立 `context.Context`，严禁所有请求共享无超时的 Context。
+- **严禁在分析中调用 Close**：调用 `agent.Close()` 会阻塞并等待当前活跃请求完成，切勿在并发请求执行期间销毁 Agent。
+
+### 数据库安全性规范
+
+1. **零写入、零执行**：本库分析链路绝不执行业务 DDL/DML，绝不执行带 `ANALYZE` 的分析语句，绝不自动应用推荐的索引。
+2. **测试库隔离**：单元测试与 CI 门禁默认采用纯离线测试。集成测试必须配置专用的可丢弃库（如 `SQL_GUNYU_POSTGRES_TEST_DSN`），严禁直连生产数据库进行破坏性回归。
+
+### 数值存储舍入规范 (ULP 容差)
+
+在报告校验与 JSON 序列化反序列化过程中，针对浮点数指标（如 `absolute_change = candidate - baseline`），系统内置了**4 个向内 ULP（Unit in the Last Place）**的 IEEE 754 二进制浮点存储舍入容差预算。这保障了报告在各语言微服务与 JSON 存储系统传输时，不会因浮点微小舍入被误判为数据损坏。

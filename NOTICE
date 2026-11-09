@@ -1,0 +1,26 @@
+SQL GunYu
+Copyright 2024-present The SQL GunYu Authors
+
+This product includes software developed by The SQL GunYu Authors.
+
+This product contains third-party software components:
+
+1. TiDB Parser (pkg/parser)
+   Copyright 2016-present PingCAP, Inc.
+   Licensed under the Apache License, Version 2.0
+
+2. pg_query_go
+   Copyright (c) 2015, Lukas Fittl <lukas@fittl.com>
+   Licensed under the BSD 3-Clause License
+   Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group
+   Portions Copyright (c) 1994, The Regents of the University of California
+   Licensed under the PostgreSQL License
+
+3. Go-SQL-Driver for MySQL
+   Copyright 2013-present The Go-SQL-Driver/MySQL Authors
+   Licensed under the Mozilla Public License Version 2.0
+
+4. Additional dependencies licensed under MIT, BSD-3-Clause, ISC, and Apache-2.0.
+
+For complete details of third-party licenses, copyright notices, and terms,
+please refer to the THIRD_PARTY_LICENSES.md file in the root directory.

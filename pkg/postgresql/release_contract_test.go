@@ -23,7 +23,7 @@ func TestPostgreSQLReleaseDocumentationAndAutomationContract(t *testing.T) {
 		"docs/api.md": {
 			"pkg/analysis", "pkg/postgresql", "NewAnalysisAgent", "POSTGRESQL_NATIVE_HYPOPG", "INTERNAL_COST_UNIT", "UnsupportedParameterizedSQL",
 		},
-		"docs/postgresql_release.md": {
+		"docs/postgresql/postgresql_release.md": {
 			"SUPPORTED", "DEGRADED", "UNAVAILABLE", "PostgreSQL 16.14", "PostgreSQL 17.10", "30%", "CGO", "SELECT on pg_catalog", "EXPLAIN",
 		},
 		"tests/postgresql/README.md": {

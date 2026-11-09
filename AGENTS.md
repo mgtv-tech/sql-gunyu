@@ -48,7 +48,8 @@ Internal costs and candidate plans exist to compare relative benefit inside a co
 - `tests/mysql/`: MySQL real-database tests, canonical workload, fixtures, and planbench
 - `tests/postgresql/`: PostgreSQL real-database tests, canonical workload, fixtures, and bulk loader
 - `internal/postgresqltestenv/`, `internal/postgresqltestworkload/`: PostgreSQL test-environment safety checks and shared workload contracts
-- `docs/mysql_sql_rules.md`, `docs/postgresql_sql_rules.md`: dialect rule status
+- `docs/mysql/mysql_sql_rules.md`, `docs/postgresql/postgresql_sql_rules.md`: dialect rule status
+- `docs/rules/mysql_rules.md`, `docs/rules/postgresql_rules.md`: dialect rule reference manuals
 - `docs/testing.md`: complete testing specification
 
 Primary analysis flow:

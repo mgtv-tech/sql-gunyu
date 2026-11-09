@@ -52,7 +52,7 @@ func TestPG17ReferenceMappingIsPinnedAndDocumented(t *testing.T) {
 	if _, err := os.Stat(filepath.Clean(filepath.Join("testdata", fixture.PG16Evidence))); err != nil {
 		t.Fatalf("PG16 evidence is missing: %v", err)
 	}
-	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "docs", "postgresql_cost_model.md"))
+	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "docs", "postgresql", "postgresql_cost_model.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

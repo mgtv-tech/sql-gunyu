@@ -2,7 +2,7 @@
 
 The MySQL-aligned canonical workload, index recommendation, cost golden,
 offline replay, real-index calibration, and HypoPG test design is documented in
-[`docs/postgresql_test_plan.md`](../../docs/postgresql_test_plan.md).
+[`docs/postgresql/postgresql_test_plan.md`](../../docs/postgresql/postgresql_test_plan.md).
 
 PostgreSQL integration is opt-in and must target a disposable database. Set `SQL_GUNYU_POSTGRES_TEST_DSN` in the invoking shell; never commit or print its value. Every mutating test/tool creates a named disposable schema and removes it with `t.Cleanup` or an equivalent deferred cleanup.
 Set `SQL_GUNYU_POSTGRES_EXPECT_MAJOR` to `16` or `17` when running a fixed-major
@@ -125,9 +125,7 @@ absolute path to emit the Chinese per-case comparison table and plan mismatch
 details. SQL submitted by the workload, including DML, is only
 passed to EXPLAIN without ANALYZE. The matrix does not initialize or call
 HypoPG. The current reviewed summary is in
-[`docs/postgresql_pg17_internal_real_index_report.md`](../../docs/postgresql_pg17_internal_real_index_report.md),
-with a complete Chinese report in
-[`docs/postgresql_pg17_canonical_test_report_zh.md`](../../docs/postgresql_pg17_canonical_test_report_zh.md),
+[`docs/postgresql/postgresql_pg17_internal_real_index_report.md`](../../docs/postgresql/postgresql_pg17_internal_real_index_report.md),
 with exact per-case evidence in the adjacent JSON file. A green lifecycle test
 proves complete capture and cleanup; direction/error fields in the report state
 whether the cost model agrees with PostgreSQL and must not be treated as green
@@ -207,8 +205,6 @@ selected schema, creates only declared `idx_pg_*` candidates, and requires the
 complete pre-existing index-name set to be restored. The reviewed
 `sql_gunyu_pg_load.sql_gunyu_bulk` run covers all 112 canonical SQL statements
 and all 53 candidates over 19,820,000 rows; schema-contract mismatches are 0.
-See
-[`docs/postgresql_pg17_bulk_load_report_zh.md`](../../docs/postgresql_pg17_bulk_load_report_zh.md).
 
 HypoPG is a separate opt-in target. The database must already have the extension installed and the test role must be allowed to execute its functions:
 

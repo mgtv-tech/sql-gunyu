@@ -1,4 +1,9 @@
-# SQL 规则表
+# SQL 规则表 (MySQL 优化器设计与算法备忘)
+
+> **用户指南导航**：
+> 面向开发者的完整 MySQL 规则字典、Bad/Good SQL 对照与排查建议，请查阅 [📖 MySQL 规则参考字典 (MySQL Rules Manual)](../rules/mysql_rules.md)。
+> 规则配置与阈值调优请查阅 [⚙️ 规则策略与配置指南 (Configuration Guide)](../rules/configuration_guide.md)。
+> 本文档主要记录优化器演进过程中关于连接诊断证据与嵌套查询候选评估的设计说明与算法备忘。
 
 ## Join Diagnostic Evidence
 
@@ -33,7 +38,7 @@ Index rejection diagnostics distinguish invalid evidence, valid unused indexes,
 and unselected designs. NDV and distinct ratio are descriptive statistics, not
 proof that the baseline was retained because of low cardinality. Combination
 costs and threshold decisions do not establish independent index benefit.
-The diagnostic corrections and candidate decision model are recorded in the [Cost-Driven Index Recommendation documentation](changes/cost-driven-index-recommendation/README.md).
+The diagnostic corrections and candidate decision model are recorded in the [Cost-Driven Index Recommendation documentation](../changes/cost-driven-index-recommendation/README.md).
 Phase 2 changes admission as described above, but does not qualify the cost model.
 
 The `table_index` rule receives local predicates and join lookup keys from
@@ -431,7 +436,7 @@ column dependencies for covering checks, and branch-local access cache keys.
 A bounded buffered-scan alternative is retained for INNER JOIN evaluation.
 These repairs do not expand candidate families or certify the whole-query
 model. The derived-producer accounting guard remains active; see the
-[semantic access analysis documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#2-semantic-access-path-analysis).
+[semantic access analysis documentation](../changes/cost-driven-index-recommendation/IMPLEMENTATION.md#2-semantic-access-path-analysis).
 
 ## Candidate Enumeration and Combination
 
@@ -452,7 +457,7 @@ A shared issue ID is not a physical conflict. Search preserves the independent
 pass and hard attempt budget, adds deterministic pair seeds to the greedy strategy,
 and retains every source when equivalent actions merge. No whole-query accounting
 formula, recommendation threshold, or native-plan claim changes in this packet.
-See [the candidate generation and combination search documentation](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
+See [the candidate generation and combination search documentation](../changes/cost-driven-index-recommendation/IMPLEMENTATION.md#1-candidate-generation-and-bounded-search).
 
 ## Whole-Query Work Objective
 
@@ -465,8 +470,8 @@ JOIN, HAVING and complex aggregate scopes remain explicitly unavailable.
 
 No recommendation thresholds, candidate budgets, or engine execution policy
 changed. New work-accounting formulas are not live-calibrated. See the
-[whole-query work cost model](changes/cost-driven-index-recommendation/IMPLEMENTATION.md#3-whole-query-work-cost-model) and
-[live qualification results](changes/cost-driven-index-recommendation/VALIDATION.md).
+[whole-query work cost model](../changes/cost-driven-index-recommendation/IMPLEMENTATION.md#3-whole-query-work-cost-model) and
+[live qualification results](../changes/cost-driven-index-recommendation/VALIDATION.md).
 The authorized MySQL 8.0.36 run completed but failed qualification, including
 access-choice and branch-attribution mismatches.
 
@@ -475,11 +480,11 @@ The v2 follow-up removes pre-cost selectivity cutoffs only from recommendation
 access enumeration, preserves broad covering alternatives, and isolates work-mode
 access caches. It does not alter rule admission thresholds or execute suggested
 DDL. Nine controlled comparisons pass; one native branch mismatch remains.
-See [qualification and repair evidence](changes/cost-driven-index-recommendation/VALIDATION.md#3-13-case-live-mysql-8036-qualification-matrix).
+See [qualification and repair evidence](../changes/cost-driven-index-recommendation/VALIDATION.md#3-13-case-live-mysql-8036-qualification-matrix).
 
 Parameterized JOIN lookups do not combine constant prefixes or range suffixes
 from separate OR branches into a single ref path. The
-[qualification documentation](changes/cost-driven-index-recommendation/VALIDATION.md#4-public-agent-pipeline-validation)
+[qualification documentation](../changes/cost-driven-index-recommendation/VALIDATION.md#4-public-agent-pipeline-validation)
 records this legality regression, complementary designs and public Agent
 validation. The original native JOIN disagreement remains a failing gate.
 
