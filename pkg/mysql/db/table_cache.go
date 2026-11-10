@@ -1,7 +1,6 @@
 package db
 
 import (
-	"container/list"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
@@ -48,158 +48,6 @@ func DefaultTableInfoCacheConfig() *TableInfoCacheConfig {
 	}
 }
 
-type cacheLayerEntry[T any] struct {
-	key       string
-	value     T
-	weight    int64
-	expiresAt time.Time
-}
-
-type cacheLayer[T any] struct {
-	mu         sync.Mutex
-	byKey      map[string]*list.Element
-	lru        *list.List
-	maxEntries int
-	maxBytes   int64
-	usedBytes  int64
-	ttl        time.Duration
-	weightFn   func(v T) int64
-}
-
-func newCacheLayer[T any](maxEntries int, maxBytes int64, ttl time.Duration, weightFn func(v T) int64) *cacheLayer[T] {
-	if maxEntries < 0 {
-		maxEntries = 0
-	}
-	if maxBytes < 0 {
-		maxBytes = 0
-	}
-	if weightFn == nil {
-		weightFn = func(v T) int64 { return 0 }
-	}
-	return &cacheLayer[T]{
-		byKey:      make(map[string]*list.Element),
-		lru:        list.New(),
-		maxEntries: maxEntries,
-		maxBytes:   maxBytes,
-		ttl:        ttl,
-		weightFn:   weightFn,
-	}
-}
-
-func (c *cacheLayer[T]) get(key string, now time.Time) (T, bool) {
-	var zero T
-	if c == nil || c.maxEntries == 0 {
-		return zero, false
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	ele, ok := c.byKey[key]
-	if !ok {
-		return zero, false
-	}
-	ent := ele.Value.(*cacheLayerEntry[T])
-	if now.After(ent.expiresAt) {
-		c.deleteElement(ele)
-		return zero, false
-	}
-	c.lru.MoveToFront(ele)
-	return ent.value, true
-}
-
-func (c *cacheLayer[T]) set(key string, value T, now time.Time) {
-	if c == nil || c.maxEntries == 0 || key == "" {
-		return
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if ele, ok := c.byKey[key]; ok {
-		ent := ele.Value.(*cacheLayerEntry[T])
-		c.usedBytes -= ent.weight
-		ent.value = value
-		ent.weight = c.weightFn(value)
-		ent.expiresAt = now.Add(c.ttl)
-		c.usedBytes += ent.weight
-		c.lru.MoveToFront(ele)
-		c.evictIfNeededLocked(now)
-		return
-	}
-
-	ent := &cacheLayerEntry[T]{
-		key:       key,
-		value:     value,
-		weight:    c.weightFn(value),
-		expiresAt: now.Add(c.ttl),
-	}
-	ele := c.lru.PushFront(ent)
-	c.byKey[key] = ele
-	c.usedBytes += ent.weight
-	c.evictIfNeededLocked(now)
-}
-
-func (c *cacheLayer[T]) evictIfNeededLocked(now time.Time) {
-	if c == nil {
-		return
-	}
-	for c.lru.Len() > c.maxEntries || (c.maxBytes > 0 && c.usedBytes > c.maxBytes) {
-		c.deleteElement(c.lru.Back())
-	}
-
-	c.pruneExpiredLocked(now)
-}
-
-func (c *cacheLayer[T]) deleteElement(ele *list.Element) {
-	if c == nil || ele == nil {
-		return
-	}
-	ent := ele.Value.(*cacheLayerEntry[T])
-	delete(c.byKey, ent.key)
-	c.usedBytes -= ent.weight
-	if c.usedBytes < 0 {
-		c.usedBytes = 0
-	}
-	c.lru.Remove(ele)
-}
-
-func (c *cacheLayer[T]) pruneExpired(now time.Time) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.pruneExpiredLocked(now)
-}
-
-func (c *cacheLayer[T]) pruneExpiredLocked(now time.Time) {
-	if c == nil {
-		return
-	}
-	for ele := c.lru.Back(); ele != nil; {
-		prev := ele.Prev()
-		ent := ele.Value.(*cacheLayerEntry[T])
-		if now.After(ent.expiresAt) {
-			c.deleteElement(ele)
-		}
-		ele = prev
-	}
-}
-
-func (c *cacheLayer[T]) delete(key string) {
-	if c == nil || key == "" {
-		return
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if ele, ok := c.byKey[key]; ok {
-		c.deleteElement(ele)
-	}
-}
-
 type tableInfoLoadCall struct {
 	done chan struct{}
 	info *TableInfo
@@ -210,8 +58,8 @@ type tableInfoLoadCall struct {
 type TableInfoLayeredCache struct {
 	cfg           TableInfoCacheConfig
 	canonicalizer relation.Canonicalizer
-	base          *cacheLayer[*TableInfo]
-	samples       *cacheLayer[[]*PageSample]
+	base          *cachecore.Cache[*TableInfo]
+	samples       *cachecore.Cache[[]*PageSample]
 	writeMu       sync.Mutex
 	loadMu        sync.Mutex
 	loadCalls     map[string]*tableInfoLoadCall
@@ -236,21 +84,24 @@ func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canoni
 	cache := &TableInfoLayeredCache{
 		cfg:           *cfg,
 		canonicalizer: canonicalizer,
-		base:          newCacheLayer[*TableInfo](cfg.MaxBaseEntries, 0, cfg.BaseTTL, nil),
-		loadCalls:     make(map[string]*tableInfoLoadCall),
-		stopCh:        make(chan struct{}),
+		base: cachecore.New(cachecore.Config[*TableInfo]{
+			MaxEntries: cfg.MaxBaseEntries, TTL: cfg.BaseTTL, PruneOnSet: true,
+		}),
+		loadCalls: make(map[string]*tableInfoLoadCall),
+		stopCh:    make(chan struct{}),
 	}
 	if cfg.EnableSampleLayer {
 		var sampleWeightFn func([]*PageSample) int64
 		if cfg.MaxSampleBytes > 0 {
 			sampleWeightFn = func(v []*PageSample) int64 { return estimatePageSamplesBytes(v) }
 		}
-		cache.samples = newCacheLayer[[]*PageSample](
-			cfg.MaxSampleEntries,
-			cfg.MaxSampleBytes,
-			cfg.SampleTTL,
-			sampleWeightFn,
-		)
+		cache.samples = cachecore.New(cachecore.Config[[]*PageSample]{
+			MaxEntries: cfg.MaxSampleEntries,
+			MaxBytes:   cfg.MaxSampleBytes,
+			TTL:        cfg.SampleTTL,
+			Weight:     sampleWeightFn,
+			PruneOnSet: true,
+		})
 	}
 	if cfg.SweepInterval > 0 {
 		cache.wg.Add(1)
@@ -841,7 +692,7 @@ func (c *TableInfoLayeredCache) GetTableInfoByKey(key relation.Key) (*TableInfo,
 }
 
 func (c *TableInfoLayeredCache) getTableInfo(key string, now time.Time) (*TableInfo, bool) {
-	base, ok := c.base.get(key, now)
+	base, ok := c.base.Get(key, now)
 	if !ok || base == nil {
 		return nil, false
 	}
@@ -854,7 +705,7 @@ func (c *TableInfoLayeredCache) getTableInfo(key string, now time.Time) (*TableI
 	if c.samples == nil {
 		return out, true
 	}
-	if samplePages, ok := c.samples.get(key, now); ok {
+	if samplePages, ok := c.samples.Get(key, now); ok {
 		out.Stats.PageSamples = clonePageSamples(samplePages)
 	}
 	return out, true
@@ -906,13 +757,13 @@ func (c *TableInfoLayeredCache) setTableInfoMonotonic(key relation.Key, ti *Tabl
 
 func (c *TableInfoLayeredCache) setTableInfo(key string, ti *TableInfo, now time.Time) {
 	if c.samples != nil {
-		c.samples.delete(key)
+		c.samples.Delete(key)
 	}
 	base := cloneTableInfo(ti)
 	if base != nil && base.Stats != nil {
 		base.Stats.PageSamples = nil
 	}
-	c.base.set(key, base, now)
+	c.base.Set(key, base, now)
 
 	if c.samples == nil || ti.Stats == nil || len(ti.Stats.PageSamples) == 0 {
 		return
@@ -920,7 +771,7 @@ func (c *TableInfoLayeredCache) setTableInfo(key string, ti *TableInfo, now time
 	if c.cfg.MaxSampledRowsPerEntry > 0 && sampledRows(ti.Stats.PageSamples) > c.cfg.MaxSampledRowsPerEntry {
 		return
 	}
-	c.samples.set(key, clonePageSamples(ti.Stats.PageSamples), now)
+	c.samples.Set(key, clonePageSamples(ti.Stats.PageSamples), now)
 }
 
 func (c *TableInfoLayeredCache) loadTableInfo(
@@ -990,9 +841,9 @@ func (c *TableInfoLayeredCache) InvalidateRelation(key relation.Key) {
 	}
 
 	encoded := key.Encode()
-	c.base.delete(encoded)
+	c.base.Delete(encoded)
 	if c.samples != nil {
-		c.samples.delete(encoded)
+		c.samples.Delete(encoded)
 	}
 }
 
@@ -1010,9 +861,9 @@ func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {
 		select {
 		case <-ticker.C:
 			now := time.Now()
-			c.base.pruneExpired(now)
+			c.base.PruneExpired(now)
 			if c.samples != nil {
-				c.samples.pruneExpired(now)
+				c.samples.PruneExpired(now)
 			}
 		case <-c.stopCh:
 			return
@@ -1020,7 +871,8 @@ func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {
 	}
 }
 
-// Close stops cache background worker.
+// Close stops the background sweeper and drops cached table metadata and samples.
+// It is safe to call repeatedly.
 func (c *TableInfoLayeredCache) Close() {
 	if c == nil {
 		return
@@ -1032,4 +884,10 @@ func (c *TableInfoLayeredCache) Close() {
 		close(c.stopCh)
 	}
 	c.wg.Wait()
+	if c.base != nil {
+		c.base.Clear()
+	}
+	if c.samples != nil {
+		c.samples.Clear()
+	}
 }

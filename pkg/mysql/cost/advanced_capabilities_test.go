@@ -2,6 +2,7 @@ package cost
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -99,16 +100,42 @@ func TestSharedOptimizationCacheCapacityAndPersistence(t *testing.T) {
 	if _, ok := cache.get("a"); ok {
 		t.Fatal("LRU capacity did not evict the oldest plan")
 	}
-	if err := cache.Close(); err != nil {
+	if err := cache.Flush(); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := cache.get("c"); !ok {
+		t.Fatal("Flush dropped the in-memory plan")
 	}
 	reloaded, err := NewSharedOptimizationCache(&OptimizationCacheConfig{MaxEntries: 2, TTL: time.Hour, PersistencePath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reloaded.Close()
 	if plan, ok := reloaded.get("c"); !ok || plan == nil || !plan.Valid {
 		t.Fatalf("persistent plan was not restored: %#v %v", plan, ok)
+	}
+	if err := reloaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.get("c"); ok {
+		t.Fatal("Close left an in-memory plan")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("persistence file after Close = %v, want removed", err)
+	}
+	if err := reloaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	memory, err := NewSharedOptimizationCache(&OptimizationCacheConfig{MaxEntries: 2, TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory.put("memory", &QueryPlanEstimate{Valid: true, TotalCost: 1, Root: &PlanNode{Operator: PlanValues, TotalCost: 1, OutputRows: 1}})
+	if err := memory.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := memory.get("memory"); ok {
+		t.Fatal("Close left a memory-only plan")
 	}
 }
 

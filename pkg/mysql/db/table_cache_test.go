@@ -371,10 +371,7 @@ func TestTableInfoLayeredCache_InvalidateTable(t *testing.T) {
 	assert.Nil(t, got)
 
 	require.NotNil(t, cache.samples)
-	cache.samples.mu.Lock()
-	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
-	cache.samples.mu.Unlock()
-	assert.False(t, sampleStillCached)
+	assert.Zero(t, cache.samples.Stats().Entries, "sample entry must be physically removed")
 }
 
 func TestTableInfoLayeredCache_InvalidateTableAll(t *testing.T) {
@@ -399,10 +396,7 @@ func TestTableInfoLayeredCache_InvalidateTableAll(t *testing.T) {
 	assert.Nil(t, got)
 
 	require.NotNil(t, cache.samples)
-	cache.samples.mu.Lock()
-	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
-	cache.samples.mu.Unlock()
-	assert.False(t, sampleStillCached)
+	assert.Zero(t, cache.samples.Stats().Entries, "sample entry must be physically removed")
 }
 
 func TestTableInfoLayeredCache_SetTableInfoClearsStaleSamples(t *testing.T) {
@@ -431,10 +425,7 @@ func TestTableInfoLayeredCache_SetTableInfoClearsStaleSamples(t *testing.T) {
 	assert.Len(t, got.Stats.PageSamples, 0)
 
 	require.NotNil(t, cache.samples)
-	cache.samples.mu.Lock()
-	_, sampleStillCached := cache.samples.byKey[tableCacheKey("test", "users")]
-	cache.samples.mu.Unlock()
-	assert.False(t, sampleStillCached)
+	assert.Zero(t, cache.samples.Stats().Entries, "sample entry must be physically removed")
 }
 
 func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
@@ -549,16 +540,45 @@ func TestTableInfoLayeredCache_BackgroundSweep(t *testing.T) {
 
 	time.Sleep(60 * time.Millisecond)
 
-	cache.base.mu.Lock()
-	baseLen := cache.base.lru.Len()
-	cache.base.mu.Unlock()
+	baseLen := cache.base.Stats().Entries
 	assert.Equal(t, 0, baseLen, "base layer should be cleaned by background sweep")
 
 	require.NotNil(t, cache.samples)
-	cache.samples.mu.Lock()
-	sampleLen := cache.samples.lru.Len()
-	cache.samples.mu.Unlock()
+	sampleLen := cache.samples.Stats().Entries
 	assert.Equal(t, 0, sampleLen, "sample layer should be cleaned by background sweep")
+}
+
+func TestTableInfoLayeredCacheCloseDropsBaseAndSamples(t *testing.T) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+		SweepInterval:          time.Hour,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
+	got, ok := cache.GetTableInfo("test", "users")
+	require.True(t, ok)
+	require.NotNil(t, got.Stats)
+	assert.Len(t, got.Stats.PageSamples, 1)
+
+	cache.Close()
+	if _, ok := cache.GetTableInfo("test", "users"); ok {
+		t.Fatal("table metadata survived Close")
+	}
+	baseLen := cache.base.Stats().Entries
+	sampleLen := cache.samples.Stats().Entries
+	assert.Zero(t, baseLen)
+	assert.Zero(t, sampleLen)
+
+	cache.Close()
+	if _, ok := cache.GetTableInfo("test", "users"); ok {
+		t.Fatal("second Close restored table metadata")
+	}
 }
 
 func BenchmarkTableInfoLayeredCacheGetWithSamples(b *testing.B) {

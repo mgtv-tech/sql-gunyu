@@ -127,7 +127,7 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
   - **离线模式**：传入空字符串 `dsn = ""` 时，构造一个纯静态 Agent，仅用于 `AnalyzeStatic`。
   - **懒加载连接 (Lazy Initialization)**：`NewAgent` 仅在本地完成配置校验、策略深拷贝与国际化 Catalog 初始化，**不会**在构造器中阻塞发起网络连接或握手。真实的数据库连接与版本探测仅在第一次调用 `Analyze` 或 `Explain` 时懒加载触发。
   - **并发安全**：首批并发调用会共享同一次初始化尝试，且超时与取消遵循各自请求的 `context.Context`。
-  - **释放资源**：使用完毕后必须调用 `agent.Close()`。`Close()` 具有幂等性，会优雅等待已受理的请求完成，并清理连接池与分层缓存。
+  - **释放资源**：使用完毕后必须调用 `agent.Close()`。`Close()` 具有幂等性，会等待已受理的请求完成，关闭连接池，并清空内存中的表元数据缓存和计划缓存。配置了 `PersistencePath` 时，`Close` 删除该文件，而不是把它写回磁盘。初始化没有成功发布缓存时，已有文件会保留。
 
 ### 分析入口：AnalyzeStatic / Analyze / Explain
 
@@ -174,7 +174,7 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 | `WithAgentConfig(config AgentConfig)` | 统一传入不可变的诊断策略、规则策略与优化算法参数。 |
 | `WithResolvedAgentConfig(config AgentConfig)` | 传入已通过 `config.Resolve()` 校验的配置快照。 |
 | `WithTableInfoCacheConfig(cfg)` | 配置表元数据与统计信息的两级缓存（Base 层与 Sample 层）。 |
-| `WithOptimizationCacheConfig(cfg)` | 配置代价模型与虚拟索引计划的内存缓存及持久化路径。 |
+| `WithOptimizationCacheConfig(cfg)` | 配置代价模型与虚拟索引计划的内存缓存。`PersistencePath` 在文件存在时会被加载；`Close` 会删除该文件。 |
 | `WithRuleSet(rs *optimizer.RuleSet)` | 显式指定允许执行的规则白名单。 |
 | `WithBuiltinRuleSet(name string)` | 指定内置规则集配置文件（如 `"all"`、`"static"`、`"dynamic"`）。 |
 | `WithLocaleCatalog(cat *sqli18n.Catalog)` | 注入外部构建的多语言文案目录，完全接管多语言翻译源。 |

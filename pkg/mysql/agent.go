@@ -298,7 +298,9 @@ func (a *Agent) UseDatabase(ctx context.Context, database string) error {
 	return nil
 }
 
-// Close closes the agent and releases resources
+// Close rejects new requests, waits for admitted requests, and releases resources.
+// It closes the connection pool, drops in-memory metadata and plan caches, and
+// deletes the optimization-cache file when PersistencePath is set.
 func (a *Agent) Close() {
 	if a == nil {
 		return

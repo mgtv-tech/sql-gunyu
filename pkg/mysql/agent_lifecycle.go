@@ -116,9 +116,6 @@ func (a *Agent) initializeOnline(ctx context.Context, pending chan struct{}, ope
 	defer func() {
 		if !published {
 			resources.close()
-			if cache != nil {
-				_ = cache.Close()
-			}
 			if tableCache != nil {
 				tableCache.Close()
 			}

@@ -1,7 +1,6 @@
 package cost
 
 import (
-	"container/list"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
@@ -20,6 +20,9 @@ import (
 
 const OptimizationCacheContextKey = "sql_gunyu.global_cost_optimization_cache"
 
+// OptimizationCacheConfig controls the shared whole-query what-if plan cache.
+// PersistencePath is optional. A new cache loads that file when it exists.
+// Close discards in-memory entries and deletes the file; Flush writes it.
 type OptimizationCacheConfig struct {
 	MaxEntries      int
 	TTL             time.Duration
@@ -30,20 +33,14 @@ func DefaultOptimizationCacheConfig() *OptimizationCacheConfig {
 	return &OptimizationCacheConfig{MaxEntries: 256, TTL: 30 * time.Minute}
 }
 
-type sharedOptimizationCacheEntry struct {
-	Key       string
-	Plan      *QueryPlanEstimate
-	ExpiresAt time.Time
-}
-
+// SharedOptimizationCache reuses isolated whole-query plan estimates across
+// backends. Persistence and lifecycle remain separate from the storage policy.
 type SharedOptimizationCache struct {
-	mu      sync.Mutex
-	config  OptimizationCacheConfig
-	entries map[string]*list.Element
-	lru     *list.List
-	hits    int64
-	misses  int64
-	dirty   bool
+	// mu serializes file operations; cache readers/writers never acquire it.
+	mu              sync.Mutex
+	config          OptimizationCacheConfig
+	plans           *cachecore.Cache[*QueryPlanEstimate]
+	flushedRevision uint64
 }
 
 type persistedOptimizationCache struct {
@@ -68,7 +65,12 @@ func NewSharedOptimizationCache(config *OptimizationCacheConfig) (*SharedOptimiz
 	if resolved.TTL <= 0 {
 		resolved.TTL = DefaultOptimizationCacheConfig().TTL
 	}
-	cache := &SharedOptimizationCache{config: resolved, entries: make(map[string]*list.Element), lru: list.New()}
+	cache := &SharedOptimizationCache{
+		config: resolved,
+		plans: cachecore.New(cachecore.Config[*QueryPlanEstimate]{
+			MaxEntries: resolved.MaxEntries, TTL: resolved.TTL,
+		}),
+	}
 	if err := cache.load(); err != nil {
 		return nil, err
 	}
@@ -79,63 +81,27 @@ func (c *SharedOptimizationCache) get(key string) (*QueryPlanEstimate, bool) {
 	if c == nil || key == "" {
 		return nil, false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	element := c.entries[key]
-	if element == nil {
-		c.misses++
+	plan, ok := c.plans.Get(key, time.Now())
+	if !ok {
 		return nil, false
 	}
-	entry := element.Value.(*sharedOptimizationCacheEntry)
-	if time.Now().After(entry.ExpiresAt) {
-		c.removeElement(element)
-		c.misses++
-		c.dirty = true
-		return nil, false
-	}
-	c.lru.MoveToFront(element)
-	c.hits++
-	return cloneQueryPlanEstimate(entry.Plan), true
+	return cloneQueryPlanEstimate(plan), true
 }
 
 func (c *SharedOptimizationCache) put(key string, plan *QueryPlanEstimate) {
 	if c == nil || key == "" || plan == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	expiresAt := time.Now().Add(c.config.TTL)
-	if element := c.entries[key]; element != nil {
-		entry := element.Value.(*sharedOptimizationCacheEntry)
-		entry.Plan = cloneQueryPlanEstimate(plan)
-		entry.ExpiresAt = expiresAt
-		c.lru.MoveToFront(element)
-	} else {
-		entry := &sharedOptimizationCacheEntry{Key: key, Plan: cloneQueryPlanEstimate(plan), ExpiresAt: expiresAt}
-		c.entries[key] = c.lru.PushFront(entry)
-	}
-	for c.lru.Len() > c.config.MaxEntries {
-		c.removeElement(c.lru.Back())
-	}
-	c.dirty = true
-}
-
-func (c *SharedOptimizationCache) removeElement(element *list.Element) {
-	if c == nil || element == nil {
-		return
-	}
-	entry := element.Value.(*sharedOptimizationCacheEntry)
-	delete(c.entries, entry.Key)
-	c.lru.Remove(element)
+	// Stored plans are immutable, so copying does not hold the storage lock.
+	c.plans.Set(key, cloneQueryPlanEstimate(plan), time.Now())
 }
 
 func (c *SharedOptimizationCache) stats() OptimizationCacheStats {
 	if c == nil {
 		return OptimizationCacheStats{}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return OptimizationCacheStats{Hits: c.hits, Misses: c.misses, Entries: len(c.entries)}
+	stats := c.plans.Stats()
+	return OptimizationCacheStats{Hits: stats.Hits, Misses: stats.Misses, Entries: stats.Entries}
 }
 
 func (c *SharedOptimizationCache) load() error {
@@ -157,37 +123,37 @@ func (c *SharedOptimizationCache) load() error {
 		return nil
 	}
 	now := time.Now()
+	entries := make([]cachecore.Entry[*QueryPlanEstimate], 0)
 	for _, item := range persisted.Entries {
 		if item.Key == "" || item.Plan == nil || now.After(item.ExpiresAt) {
 			continue
 		}
-		entry := &sharedOptimizationCacheEntry{Key: item.Key, Plan: item.Plan, ExpiresAt: item.ExpiresAt}
-		c.entries[item.Key] = c.lru.PushBack(entry)
-		if c.lru.Len() >= c.config.MaxEntries {
+		entries = append(entries, cachecore.Entry[*QueryPlanEstimate]{Key: item.Key, Value: item.Plan, ExpiresAt: item.ExpiresAt})
+		if len(entries) >= c.config.MaxEntries {
 			break
 		}
 	}
+	c.plans.Restore(entries, now)
+	c.flushedRevision = c.plans.Stats().Revision
 	return nil
 }
 
+// Flush persists a snapshot without holding the plan storage lock during file
+// I/O. Updates made after the snapshot remain pending for the next Flush.
 func (c *SharedOptimizationCache) Flush() error {
 	if c == nil || c.config.PersistencePath == "" {
 		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.dirty {
+	if c.plans.Stats().Revision == c.flushedRevision {
 		return nil
 	}
-	now := time.Now()
+	snapshot := c.plans.Snapshot(time.Now())
 	persisted := persistedOptimizationCache{Version: 2}
-	for element := c.lru.Front(); element != nil; element = element.Next() {
-		entry := element.Value.(*sharedOptimizationCacheEntry)
-		if now.After(entry.ExpiresAt) {
-			continue
-		}
+	for _, entry := range snapshot.Entries {
 		persisted.Entries = append(persisted.Entries, persistedOptimizationCacheEntry{
-			Key: entry.Key, ExpiresAt: entry.ExpiresAt, Plan: entry.Plan,
+			Key: entry.Key, ExpiresAt: entry.ExpiresAt, Plan: entry.Value,
 		})
 	}
 	data, err := json.Marshal(persisted)
@@ -218,11 +184,31 @@ func (c *SharedOptimizationCache) Flush() error {
 	if err := os.Rename(temporaryName, c.config.PersistencePath); err != nil {
 		return fmt.Errorf("replace optimization cache: %w", err)
 	}
-	c.dirty = false
+	// Writes made after the snapshot retain a newer revision and are flushed
+	// next time. File I/O never blocks plan lookups or inserts.
+	c.flushedRevision = snapshot.Revision
 	return nil
 }
 
-func (c *SharedOptimizationCache) Close() error { return c.Flush() }
+// Close drops every in-memory plan and deletes PersistencePath when it is set.
+// It deletes the file even after an explicit Flush, so another cache must load
+// it before Close. A missing file is not an error, and Close is idempotent.
+func (c *SharedOptimizationCache) Close() error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.flushedRevision = c.plans.Clear()
+	path := c.config.PersistencePath
+	if path == "" {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove optimization cache: %w", err)
+	}
+	return nil
+}
 
 type OptimizationCacheStats struct {
 	Hits               int64

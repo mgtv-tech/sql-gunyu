@@ -277,8 +277,9 @@ func WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig) Option {
 	}
 }
 
-// WithOptimizationCacheConfig enables a process-shared whole-query what-if plan cache.
-// PersistencePath is optional; when set, entries are restored by a new Agent.
+// WithOptimizationCacheConfig enables a shared whole-query what-if plan cache.
+// PersistencePath is optional. When set, a new Agent loads that file if it
+// exists. Close drops the in-memory entries and deletes the file.
 func WithOptimizationCacheConfig(cfg *cost.OptimizationCacheConfig) Option {
 	return func(o *agentOptions) {
 		o.optimizationCache = cfg

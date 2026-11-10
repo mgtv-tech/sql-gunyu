@@ -122,7 +122,7 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
 - **DSN Rules**: Pass a standard MySQL DSN (e.g. `user:password@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`). Passing an empty string `dsn = ""` creates an offline Agent.
 - **Lazy Connection**: `NewAgent` only validates configuration locally, deep-copies policies, and prepares the localization catalog. It **does not** establish database connections or send network probes during construction. Online resources are acquired lazily on the first call to `Analyze` or `Explain`.
 - **Concurrency**: Concurrent first calls share a single initialization attempt with mutual exclusion, respecting individual request contexts.
-- **Resource Release**: Call `agent.Close()` when the agent is no longer needed. `Close` is idempotent, rejects new requests, waits for in-flight requests, and flushes connection pools and caches.
+- **Resource Release**: Call `agent.Close()` when the agent is no longer needed. `Close` is idempotent, rejects new requests, waits for in-flight requests, closes the connection pool, and drops in-memory metadata and plan caches. When `PersistencePath` is set, `Close` deletes that file instead of writing it. An initialization that never publishes the cache leaves an existing file in place.
 
 ### Analysis Entry Points (AnalyzeStatic, Analyze, Explain)
 
@@ -161,7 +161,7 @@ Executes standard `EXPLAIN` and formats the output into normalized tabular rows 
 | `WithAgentConfig(config)` | Sets the immutable diagnostic, rule, and optimization policies. |
 | `WithResolvedAgentConfig(config)`| Applies a pre-validated configuration snapshot. |
 | `WithTableInfoCacheConfig(cfg)` | Configures two-tier (Base/Sample) table metadata caching. |
-| `WithOptimizationCacheConfig(cfg)`| Configures what-if plan caching and optional local persistence. |
+| `WithOptimizationCacheConfig(cfg)`| Configures what-if plan caching. `PersistencePath` is loaded when the file exists; `Close` deletes it. |
 | `WithRuleSet(rs)` | Sets an explicit whitelist of rules. |
 | `WithBuiltinRuleSet(name)` | Selects a named preset rule profile (`"all"`, `"static"`, `"dynamic"`). |
 | `WithLocaleCatalog(cat)` | Injects an external prebuilt localization catalog. |

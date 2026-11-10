@@ -46,6 +46,9 @@ type AnalysisAgent struct {
 	hypoPGProvider    hypoPGWhatIfProvider
 	collectDDLCatalog func(context.Context, []pgdb.DDLRelationRequest, []string) (*pgdb.DDLCatalog, error)
 	closeOnce         sync.Once
+	// metadataMu serializes cacheRelations with Close and protects metadataClosed.
+	metadataMu     sync.Mutex
+	metadataClosed bool
 }
 
 var _ analysis.Agent = (*AnalysisAgent)(nil)
@@ -401,9 +404,8 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	}
 	for _, relation := range relations {
 		result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
-		key := pgdb.MetadataCacheKey{Identity: requestIdentity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
-		agent.metadataCache.Put(key, relation)
 	}
+	agent.cacheRelations(requestIdentity, relations)
 	if summary != nil && len(summary.Limitations) > 0 {
 		result.Unsupported = append(result.Unsupported, summary.Limitations...)
 	}
@@ -818,6 +820,18 @@ func connectedStageError(stage analysis.AnalysisStage, message string, cause err
 	}
 }
 
+func (agent *AnalysisAgent) cacheRelations(identity pgdb.PlanningIdentity, relations []*pgdb.Relation) {
+	agent.metadataMu.Lock()
+	defer agent.metadataMu.Unlock()
+	if agent.metadataClosed {
+		return
+	}
+	for _, relation := range relations {
+		key := pgdb.MetadataCacheKey{Identity: identity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
+		agent.metadataCache.Put(key, relation)
+	}
+}
+
 // InvalidateTableInfoCache removes every cached level for a named relation.
 func (agent *AnalysisAgent) InvalidateTableInfoCache(schemaName, tableName string) {
 	if agent == nil || agent.metadataCache == nil {
@@ -831,12 +845,19 @@ func (agent *AnalysisAgent) InvalidateTableCacheAll(schemaName, tableName string
 	agent.InvalidateTableInfoCache(schemaName, tableName)
 }
 
-// Close releases PostgreSQL-owned resources and is safe to call repeatedly.
+// Close releases PostgreSQL-owned resources and drops cached metadata. In-flight
+// analyses cannot repopulate the cache after Close. It is safe to call repeatedly.
 func (agent *AnalysisAgent) Close() {
 	if agent == nil {
 		return
 	}
 	agent.closeOnce.Do(func() {
+		agent.metadataMu.Lock()
+		agent.metadataClosed = true
+		if agent.metadataCache != nil {
+			agent.metadataCache.Clear()
+		}
+		agent.metadataMu.Unlock()
 		if agent.store != nil {
 			_ = agent.store.Close()
 		}

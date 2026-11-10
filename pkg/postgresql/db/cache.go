@@ -66,6 +66,16 @@ func (cache *MetadataCache) Invalidate(relationOID uint32) {
 	}
 }
 
+// Clear drops every cached relation snapshot.
+func (cache *MetadataCache) Clear() {
+	if cache == nil {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.values = make(map[MetadataCacheKey]*Relation)
+}
+
 // InvalidateName removes entries for a name and ancestor snapshots whose
 // partition inventory contains that name.
 func (cache *MetadataCache) InvalidateName(schema, table string) {

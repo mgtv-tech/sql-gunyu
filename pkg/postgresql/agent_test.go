@@ -319,6 +319,107 @@ func TestAgentInvalidatesEveryCachedLevelForNamedRelation(t *testing.T) {
 	}
 }
 
+func TestAgentCloseClearsMetadataCache(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := pgdb.PlanningIdentity{Profile: "postgresql/17/v1", DatabaseOID: 1, EffectiveRoleOID: 10}
+	key := pgdb.MetadataCacheKey{Identity: identity, Level: pgdb.MetadataStats, RelationOID: 42}
+	agent.cacheRelations(identity, []*pgdb.Relation{{OID: 42, Schema: "sales", Name: "orders", Tuples: 100}})
+	if got, ok := agent.metadataCache.Get(key); !ok || got.Tuples != 100 {
+		t.Fatalf("open agent did not cache relation statistics: %#v, %v", got, ok)
+	}
+
+	agent.Close()
+	if _, ok := agent.metadataCache.Get(key); ok {
+		t.Fatal("metadata cache survived Close")
+	}
+	agent.Close()
+	if _, ok := agent.metadataCache.Get(key); ok {
+		t.Fatal("second Close restored metadata")
+	}
+}
+
+func TestAgentCloseRejectsDelayedMetadataPublication(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	identity := pgdb.PlanningIdentity{Profile: "postgresql/17/v1", DatabaseOID: 1, EffectiveRoleOID: 10}
+	relations := []*pgdb.Relation{
+		{OID: 42, Schema: "sales", Name: "orders", Tuples: 100},
+		{OID: 43, Schema: "sales", Name: "accounts", Tuples: 20},
+	}
+	ready, publish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		// An in-flight Analyze can finish its database work before Close and
+		// only publish the collected metadata after its what-if work completes.
+		close(ready)
+		<-publish
+		agent.cacheRelations(identity, relations)
+		close(done)
+	}()
+	<-ready
+	agent.Close()
+	close(publish)
+	<-done
+
+	for _, relation := range relations {
+		key := pgdb.MetadataCacheKey{Identity: identity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
+		if _, ok := agent.metadataCache.Get(key); ok {
+			t.Errorf("in-flight analysis repopulated relation %d after Close", relation.OID)
+		}
+	}
+	agent.Close()
+	for _, relation := range relations {
+		key := pgdb.MetadataCacheKey{Identity: identity, Level: pgdb.MetadataStats, RelationOID: relation.OID}
+		if _, ok := agent.metadataCache.Get(key); ok {
+			t.Errorf("relation %d remains cached after repeated Close", relation.OID)
+		}
+	}
+}
+
+func TestAgentConcurrentMetadataPublicationAndClose(t *testing.T) {
+	agent, err := NewAnalysisAgent(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.Close)
+	identity := pgdb.PlanningIdentity{Profile: "postgresql/17/v1", DatabaseOID: 1, EffectiveRoleOID: 10}
+	start := make(chan struct{})
+	var workers sync.WaitGroup
+	const publishers = 8
+	for worker := 0; worker < publishers; worker++ {
+		workers.Add(1)
+		go func(oid uint32) {
+			defer workers.Done()
+			<-start
+			relations := []*pgdb.Relation{{OID: oid, Schema: "sales", Name: "orders", Tuples: 100}}
+			for i := 0; i < 32; i++ {
+				agent.cacheRelations(identity, relations)
+			}
+		}(uint32(worker + 1))
+	}
+	for i := 0; i < 2; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			agent.Close()
+		}()
+	}
+	close(start)
+	workers.Wait()
+	for oid := uint32(1); oid <= publishers; oid++ {
+		key := pgdb.MetadataCacheKey{Identity: identity, Level: pgdb.MetadataStats, RelationOID: oid}
+		if _, ok := agent.metadataCache.Get(key); ok {
+			t.Errorf("concurrent publication retained relation %d after Close", oid)
+		}
+	}
+}
+
 func TestOfflineAgentConcurrentStaticRequestsAreStable(t *testing.T) {
 	agent, err := NewAnalysisAgent(context.Background(), "")
 	if err != nil {
