@@ -11,6 +11,22 @@ Integrated as a Go library, it combines AST parsing, native execution plans (`EX
 - 📊 **Standardized Structured Report**: Provides multilingual support (English/Chinese), staged execution tracking, and structured diagnostics for seamless integration with web consoles and alerting systems.
 - 🛡️ **Production-Safe Operation**: Executes only read-only metadata queries and read-only `EXPLAIN` without `ANALYZE`. Never runs caller DML/DDL and never applies recommended SQL automatically.
 
+## Try the MySQL Demo
+
+The [Docker demo](examples/docker_mysql/README.md) bundles MySQL, sample data, and a web page in one image. Build the demo image from this checkout once:
+
+```bash
+docker build -f examples/docker_mysql/Dockerfile -t sql-gunyu-demo:local .
+```
+
+Then start it with one command:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
+```
+
+Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findings, the native execution plan, and index advice for the prefilled SQL.
+
 ## Supported Environment
 
 - **Database**:
@@ -387,8 +403,12 @@ While this guide highlights MySQL, `sql-gunyu` also provides an independent adap
 - Implements the unified `pkg/analysis.Agent` contract, including staged failure reports that retain completed evidence.
 - Construction is local; online methods connect on demand, or call `Connect(ctx)` explicitly. Static/dynamic rule profiles and opt-in metadata caching are described in the [API reference](docs/api.md).
 - Requires CGO for the PostgreSQL AST parser (`pg_query_go`).
+- PostgreSQL retains completed diagnostics and catalog facts across permission errors, missing statistics, cancellation and deadlines, with explicit stage reasons and no execution of caller DML.
 - HypoPG is the sole PostgreSQL what-if provider and uses a dedicated session on the configured database. HypoPG is disabled by default, so analysis keeps native EXPLAIN and diagnostics and skips what-if.
-- HypoPG reports link submitted index designs to their evaluations and identify the actions adopted by the native plan.
+- HypoPG reports link submitted index designs to their evaluations and show each hypothetical or physical index use at its candidate EXPLAIN path.
+- PostgreSQL expression diagnostics distinguish self-join operands and expose proven Boolean-branch sources. Ambiguous native ownership keeps independent diagnostics.
+- Each HypoPG scenario records adoption, native cost direction, or why it could not be evaluated. Recoverable errors can leave completed comparisons available after session cleanup.
+- A pair that uses both hypothetical indexes and beats the baseline and comparable individual designs can produce one advisory recommendation with quantified whole-query planner cost.
 - HypoPG can compare narrow and covering designs and alternative equality or range key orders. For joins, self-joins, and subqueries, the report preserves the source aliases and query blocks and identifies designs left unevaluated by the search budget.
 - Dedicated integration tests run against `SQL_GUNYU_POSTGRES_TEST_DSN`.
 - For details and governance extensions (`AnalyzeDDL`, `AnalyzeDDLBatch`, `AnalyzeRuntimePlan`), see the [API Reference](docs/api.md).
@@ -414,6 +434,7 @@ For optimizer internals, custom rule development, or platform integration, refer
 - 🧠 **Cost Model & Optimizer Design**:
   - [Cost-Driven Index Recommendation Design](docs/changes/cost-driven-index-recommendation/DESIGN.md)
   - [Candidate Search & Whole-Query Cost Implementation](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md)
+  - [PostgreSQL vs MySQL Index Recommendation & Global Search Comparison](docs/postgresql/index_recommendation_comparison.md)
 - 🧪 **Testing & Database Safety**:
   - [Production Security & Permission Boundaries](docs/security_and_permissions.md)
   - [Testing Architecture & Safety Specification](docs/testing.md)

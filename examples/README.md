@@ -8,6 +8,7 @@ This directory contains executable examples demonstrating how to integrate and u
 
 | Directory | Mode | Description |
 |---|---|---|
+| [`docker_mysql/`](docker_mysql/README.md) | Single Docker container | Starts MySQL, seeds a disposable database, and serves an interactive query analysis page. |
 | [`static_audit/`](static_audit/main.go) | Offline (Zero DB) | Demonstrates AST-based offline static rule auditing for **MySQL** and **PostgreSQL** with multilingual output (Chinese/English). |
 | [`connected_mysql/`](connected_mysql/main.go) | Connected (Online) | Demonstrates connected **MySQL** analysis, including native `EXPLAIN` retrieval and cost-driven composite/covering index recommendation. |
 | [`postgresql_analysis/`](postgresql_analysis/main.go) | Offline & Connected | Demonstrates **PostgreSQL 16/17** analysis, native parsing via `pg_query_go`, and structured report inspection. |

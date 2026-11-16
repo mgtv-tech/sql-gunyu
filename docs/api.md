@@ -235,19 +235,42 @@ The PostgreSQL Agent uses HypoPG as its sole what-if provider. It compares nativ
 
 The evaluation scenario references the candidates and actions submitted together. Each candidate links back to its evaluations. The candidate plan's alternative records the adopted action IDs in `used_action_ids` alongside their display names in `used_indexes`. This identifies the adopted design when index names coincide across schemas. An index design's identifier is opaque and includes its target schema, table, and index definition. Existing consumers should use the report references for joins and the index definition's name for display.
 
-A completed scenario with one submitted index action sets `independent_evaluation` to true, including when the native plan keeps the baseline access path. A combined scenario keeps its own whole-query comparison and exact submitted and adopted action sets. PostgreSQL index recommendations remain advisory.
+In a completed HypoPG comparison, `assessment.evaluations[].candidate.native_accesses` records the candidate's native relation and index access nodes. Each entry gives its `plan_path` (zero-based child positions from root `0`), `native_method`, and available `physical_relation` schema and name. A bitmap index node keeps its own path and can obtain relation evidence from its bitmap heap scan. `index_used` holds the native index name. A `HYPOTHETICAL` entry links to a submitted `action_id` in that evaluation. Its native name is session-local. A `PHYSICAL` entry is qualified by the observed relation and index name. An `UNRESOLVED` index entry retains the native name when its identity cannot be established. Repeated uses of an action have separate entries and contribute one ID to `used_action_ids`.
+
+Each node's `target` includes the SQL reference and query block when source binding succeeds. `set_branch_query_block_id` identifies the enclosing SQL set branch when known, independently of the plan's child order. Otherwise `binding_reason` records `SOURCE_NOT_BOUND`, `AMBIGUOUS_SOURCE`, or `PLANNER_ALIAS_UNCERTAIN`. The latter covers aliases with a numeric suffix that could have been assigned by the planner. The observed label remains available in `relation_label`. Candidate `targets` describe the SQL evidence that generated the design. Native accesses describe where the planner used it. The new field is optional when reading reports produced before node evidence was available.
+
+PostgreSQL expression diagnostics and generated index targets may include `predicate_sources`. Each entry records the original `query_block_id`, `clause` (`WHERE` or `JOIN_ON`), zero-based `clause_ordinal` in the statement's AST clause list, zero-based `branch_ordinal` in that clause's bounded disjunction of conjunctions, and the column operand's byte `location`. A conjunct shared by several branches has one entry for each branch. Negation or incomplete expansion supplies no branch claim. Candidate sources include only proven search-key operands, independently of native adoption; these ordinals are local to the original SQL and may change when it is reordered.
+
+Both wrapped operands in a comparison retain their own diagnostics. An expression can absorb only its own native sequential-scan diagnostic, after catalog key and every operand's SQL/native occurrence are proven. A partial OR explanation keeps the scan. Preserved JOIN sides, already served same-key predicates, shadowed/ambiguous aliases and uncertain planner alias suffixes keep independent diagnostics. Native transformations that cannot be matched exactly remain uncoordinated.
+
+A scenario for one index action sets `independent_evaluation` to true. The design's `final_decision.evaluation_id` points to that scenario, while `evaluation_ids` includes its independent and combined evaluations. Each scenario keeps its own evidence and `decision.reason_code`:
+
+| Evaluation status | Reason code | Meaning |
+| --- | --- | --- |
+| `COMPLETE` | `HYPOPG_COST_REDUCED` | PostgreSQL adopted at least one submitted index and estimated a lower whole-query planner cost. |
+| `COMPLETE` | `HYPOPG_INDEX_NOT_ADOPTED` | No submitted index could be attributed to the candidate plan. The measured costs remain available. |
+| `COMPLETE` | `HYPOPG_COST_UNCHANGED`, `HYPOPG_COST_INCREASED` | At least one submitted index was adopted and the estimated cost was unchanged or higher. |
+| `FAILED` | `HYPOPG_RENDER_FAILED`, `HYPOPG_CREATE_INDEX_FAILED`, `HYPOPG_CANDIDATE_EXPLAIN_FAILED`, `HYPOPG_CANDIDATE_TIMEOUT_OR_CANCELLED` | The scenario was attempted. It can retain the baseline, has no candidate plan or comparison, and records only successful hypothetical creations in `scenario.changes`. `scenario.action_ids` still identifies all intended actions. |
+
+In a combined scenario, `used_action_ids` identifies which members were adopted. Its cost and decision apply to the whole query with those changes. PostgreSQL index recommendations remain advisory.
+
+The report publishes at most one quantified pair with decision `HYPOPG_COMBINATION_BENEFIT`. Each member needs a completed independent comparison on the same baseline. The pair must have native plan access evidence for both submitted indexes, and its estimated whole-query cost must be strictly lower than the baseline and every completed, comparable single-design cost on that baseline. Among eligible pairs, lower cost wins and equal costs are resolved by evaluation ID. This policy uses the evaluated scenarios within the search budget.
+
+The advice replaces the separate proposals for the two selected actions. Other designs retain their existing independent decisions and eligible advisory proposals. In the combined advice, `benefit.assessments` contains one `WHOLE_QUERY` assessment with basis `NATIVE_PLANNER`, attribution `EXACT_ACTION_SET`, and a `NATIVE_PLANNER_COST` metric in `POSTGRESQL_NATIVE_COST`. The recommendation and assessment reference the same evaluation. Its submitted and adopted action IDs match the advice's action set. The independent comparisons retain their own estimates and metrics. The two actions have execution availability `ADVISORY_ONLY`, and physical-index and runtime validation remain pending.
 
 With HypoPG enabled, the Agent generates ordinary B-tree designs per bound table reference, including aliases in joins, self-joins, and subqueries. Each reference can produce a preferred design, a key-only variant without INCLUDE, one alternative equality-key order, and one alternative leading range key. The preferred range order uses catalog statistics and a stable column-name fallback, with precedence for a leading explicit ORDER BY range key. The planner evaluates both range orders against the original SQL, with each key's direction and NULL ordering preserved.
 
 Identical physical designs share one candidate and one individual evaluation. The candidate's `targets` retain the source aliases and query blocks. Each index action targets the physical table. Ordinary B-tree layouts with the same set of key columns on that table are evaluated separately. CTEs, derived tables, and set operations use the existing candidate strategy.
 
-The default search budget is eight individual designs and two eligible pairs. When an individual design is outside the budget, its structured candidate remains in `assessment.candidates` with disposition `NOT_EVALUATED` and reason `SEARCH_INCOMPLETE`. It has no evaluation reference. Either budget can mark the COST stage `PARTIAL` with reason `SEARCH_INCOMPLETE`. Completed comparisons remain available.
+The default search budget is eight individual designs and two eligible pairs. An individual design outside the budget remains in `assessment.candidates` with disposition `NOT_EVALUATED` and reason `SEARCH_INCOMPLETE`. A design the search could not reach after an interruption uses `HYPOPG_EVALUATION_INTERRUPTED`. Neither has an evaluation reference. An exhausted budget or a scenario failure can mark COST `PARTIAL` with `SEARCH_INCOMPLETE` or `HYPOPG_SCENARIO_FAILED`, respectively.
+
+After a recoverable scenario error, the provider can continue from a savepoint in the same repeatable-read transaction. A timeout or cancellation stops further scenarios. Completed comparisons are retained only from a trusted snapshot after successful cleanup. Caller cancellation still returns a context error. If cleanup fails, both enabled modes discard the dedicated session, omit the HypoPG comparisons, and return a typed `PROVIDER_UNAVAILABLE` error with COST reason `HYPOPG_CLEANUP_FAILED`.
 
 Set `AgentConfig.OptimizationConfig.HypoPGMode`:
 
 - `HypoPGDisabled` (default) skips what-if evaluation and keeps diagnostics, the original native plan, and advisory candidates.
-- `HypoPGPreferred` evaluates through HypoPG when available. If evaluation cannot run, the report records `NOT_EVALUABLE` with `HYPOPG_UNAVAILABLE` and retains the existing evidence.
-- `HypoPGRequired` returns a typed `PROVIDER_UNAVAILABLE` error and retains the partial report when HypoPG fails at the evaluation stage.
+- `HypoPGPreferred` returns a partial report for scenario failures that leave trustworthy evidence. If HypoPG cannot run, for example when the extension is missing, the report records `NOT_EVALUABLE` with `HYPOPG_UNAVAILABLE` and retains the existing evidence.
+- `HypoPGRequired` returns a typed `PROVIDER_UNAVAILABLE` error for provider or scenario failures, alongside the partial report and any native comparisons that passed cleanup.
 
 Agent evaluations use `POSTGRESQL_NATIVE_HYPOPG` with unit `POSTGRESQL_NATIVE_COST`.
 
@@ -383,6 +406,29 @@ The returned `*analysis.AnalyzeResult` conforms to the `analysis/v2` schema:
 - `result.Execution.Status`: `COMPLETED`, `PARTIAL`, or `FAILED`.
 - `result.Execution.ReportStatus`: `AVAILABLE`, `NOT_AVAILABLE`, or `INVALID`.
 - `result.Execution.Stages`: 6 ordered stages (`PARSE`, `STATIC_RULES`, `METADATA`, `NATIVE_EXPLAIN`, `DYNAMIC_RULES`, `COST`). Each stage records its status (`COMPLETED`, `PARTIAL`, `FAILED`, `SKIPPED`, `NOT_APPLICABLE`) and stable reason codes.
+
+For PostgreSQL, caller cancellation reports `CANCELLED`, a caller context deadline
+reports `DEADLINE_EXCEEDED`, and server SQLSTATE `57014` reports `QUERY_CANCELLED`.
+The latter covers statement timeout and other server cancellation; the code alone
+does not identify the source. SQLSTATE `42501` and unreadable planner statistics
+report `INSUFFICIENT_PRIVILEGES` with a typed error and its wrapped cause.
+
+Completed static checks and catalog structure survive a later failure. If catalog
+collection fails after columns and indexes were read, only those completed facts
+and the catalog row estimate are retained (`statistics.scope = ["ROW_ESTIMATE"]`);
+unknown estimates remain unavailable. `db.CollectionError.BaseRelations()` returns
+isolated copies of that incomplete snapshot; it is never cached as a successful
+collection. Missing-statistics notices retain each relation and a controlled,
+localized message even when native EXPLAIN subsequently fails. Native estimates
+remain planner estimates, without custom fallback costs or user-row sampling.
+
+The caller's context bounds the request; a configured server `statement_timeout`
+bounds each statement. Neither setting introduces a new per-stage API budget.
+HypoPG's existing single/pair count budgets remain independent. Interruption stops
+later stages and candidate submissions. Completed comparisons survive only after
+successful session cleanup; unattempted designs carry
+`HYPOPG_EVALUATION_INTERRUPTED`. Always inspect the non-nil report returned alongside
+an error. Analysis still uses EXPLAIN without ANALYZE and never executes caller DML.
 
 ### Issues & Severity Grading
 

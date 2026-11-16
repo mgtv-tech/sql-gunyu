@@ -1,0 +1,13 @@
+**
+!go.mod
+!go.sum
+!/*.go
+!internal/
+!internal/**
+!locales/
+!locales/**
+!pkg/
+!pkg/**
+!examples/
+!examples/docker_mysql/
+!examples/docker_mysql/**

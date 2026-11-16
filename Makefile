@@ -240,7 +240,7 @@ test-postgresql-hypopg:
 	@case "$$SQL_GUNYU_POSTGRES_TEST_DSN" in *[![:space:]]*) ;; *) echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database with HypoPG"; exit 1 ;; esac
 	@case "$$SQL_GUNYU_POSTGRES_EXPECT_MAJOR" in 16|17) ;; *) echo "set SQL_GUNYU_POSTGRES_EXPECT_MAJOR to 16 or 17"; exit 1 ;; esac
 	$(call run_required_postgresql_tests,./pkg/postgresql/cost/native_hypopg,^TestHypoPGSameSessionVisibilityIsolationAndCleanup$$,1)
-	$(call run_required_postgresql_tests,./pkg/postgresql,^(TestAgentHypoPGRequiredOnRealServer|TestAgentHypoPGIndexCandidateAttribution|TestAgentHypoPGIndexAlternativesAndBudget)$$,3)
+	$(call run_required_postgresql_tests,./pkg/postgresql,^(TestAgentHypoPGRequiredOnRealServer|TestAgentHypoPGIndexCandidateAttribution|TestAgentHypoPGIndexAlternativesAndBudget|TestAgentHypoPGComplexIndexCandidates|TestAgentHypoPGPredicateAttribution|TestAgentHypoPGRequestBoundaries)$$,6)
 
 test-postgresql-hypopg-missing:
 	@case "$$SQL_GUNYU_POSTGRES_TEST_DSN" in *[![:space:]]*) ;; *) echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database without HypoPG"; exit 1 ;; esac

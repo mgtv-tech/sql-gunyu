@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQL GunYu · MySQL Analysis</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container masthead">
+      <div class="brand"><strong>SQL GunYu</strong><span data-i18n>SQL Analysis</span></div>
+      <div class="masthead-tools">
+        <span class="environment" data-i18n>MySQL demo</span>
+        <select id="language" aria-label="Language" data-i18n-label>
+          <option value="en">English</option>
+          <option value="zh">中文</option>
+        </select>
+      </div>
+    </div>
+  </header>
+  <main class="container workspace">
+    <aside class="query-workspace" aria-label="Query workspace" data-i18n-label>
+      <form id="query-form" class="panel">
+        <div class="panel-heading">
+          <h2><label for="sql" data-i18n>SQL query</label></h2>
+          <span class="tag">SELECT</span>
+        </div>
+        <textarea id="sql" name="sql" rows="8" spellcheck="false" required>{{.DefaultSQL}}</textarea>
+        <div class="query-toolbar">
+          <button class="primary" type="submit" id="analyze" data-i18n>Analyze SQL</button>
+          <span class="quiet" data-i18n>Read-only analysis</span>
+        </div>
+        <div class="examples">
+          <p data-i18n>Example queries</p>
+          <button type="button" class="secondary example" data-sql="{{.DefaultSQL}}" data-i18n>Recent paid orders</button>
+          <button type="button" class="secondary example" data-sql="{{.LookupSQL}}" data-i18n>Customer primary key lookup</button>
+        </div>
+      </form>
+
+      <section class="panel dataset" aria-labelledby="schema-heading">
+        <div class="panel-heading">
+          <h2 id="schema-heading" data-i18n>Demo schema</h2>
+          <code class="tag">sql_gunyu_demo</code>
+        </div>
+        <p class="dataset-note" data-i18n>The orders table starts with no indexes. Tenant 1001 has half of the orders, and about one in ten orders is paid.</p>
+        {{range .Tables}}
+        <details class="disclosure">
+          <summary><code>{{.Name}}</code><span data-row-count="{{.Count}}">{{.Count}} rows</span></summary>
+          <div class="disclosure-body">
+            <pre>{{.DDL}}</pre>
+            <div class="table-scroll" role="region" aria-label="{{.Name}} sample rows" data-sample-table="{{.Name}}" tabindex="0">
+              <table>
+                <caption data-i18n>Sample rows</caption>
+                <thead><tr>{{range .Columns}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+                <tbody>{{range .Samples}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+        {{end}}
+      </section>
+    </aside>
+
+    <section class="report-workspace" aria-labelledby="result-heading">
+      <div class="report-heading">
+        <div>
+          <h1 id="result-heading" data-i18n>SQL analysis report</h1>
+          <p id="status" role="status"></p>
+        </div>
+        <button type="button" class="secondary" id="download" data-i18n hidden>Download JSON</button>
+      </div>
+      <nav id="report-nav" class="report-nav" aria-label="Report sections" data-i18n-label hidden></nav>
+      <div id="report" aria-busy="false"></div>
+      <template id="empty-report">
+        <div class="panel empty-state">
+          <h2 data-i18n>Run an analysis</h2>
+          <p data-i18n>Analyze the prefilled query to inspect its MySQL execution plan, findings, and index recommendations.</p>
+        </div>
+      </template>
+    </section>
+  </main>
+</body>
+</html>

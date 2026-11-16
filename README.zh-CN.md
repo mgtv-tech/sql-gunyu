@@ -11,6 +11,22 @@
 - 📊 **标准化结构报告**：提供中英双语、分阶段执行状态与结构化诊断，方便无缝对接 Web 平台与监控告警。
 - 🛡️ **生产级安全保障**：仅采集只读元数据与不带 `ANALYZE` 的只读 `EXPLAIN`，绝不执行业务 DML/DDL，也绝不自动应用任何优化建议。
 
+## 体验 MySQL 分析
+
+[Docker Demo](examples/docker_mysql/README.md) 把 MySQL、样例数据和分析网页打包到一个镜像。从仓库根目录构建一次镜像：
+
+```bash
+docker build -f examples/docker_mysql/Dockerfile -t sql-gunyu-demo:local .
+```
+
+之后一条命令即可启动：
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
+```
+
+打开 [localhost:8080](http://localhost:8080)，点击 **Analyze** 查看预填 SQL 的诊断、原生执行计划和索引建议。
+
 ## 环境支持
 
 - **数据库**：
@@ -386,8 +402,12 @@ func main() {
 - 实现统一的 `pkg/analysis.Agent` 接口；阶段失败时保留已完成的诊断和原生计划证据。
 - 构造时只做本地校验，在线方法首次调用时连接，也可显式调用 `Connect(ctx)`；支持静态/动态规则 profiles，以及显式启用的元数据缓存，见 [API 说明](docs/api.md)。
 - 语法解析基于 `pg_query_go`，编译时需要 CGO 支持。
+- PostgreSQL 在权限不足、缺统计、取消和超时边界保留已完成诊断与目录事实，明确报告阶段原因，不执行调用方 DML。
 - PostgreSQL 的 what-if 仅使用 HypoPG，通过当前数据库的专用会话评估。HypoPG 默认关闭，此时保留原生 EXPLAIN 和诊断并跳过 what-if。
-- HypoPG 报告关联提交的索引设计与评估，并标明原生计划实际采用的索引动作。
+- HypoPG 报告关联提交的索引设计与评估，并标明候选 EXPLAIN 中采用假想索引或物理索引的节点路径。
+- PostgreSQL 表达式诊断区分自连接操作数，并记录可证明的布尔分支来源；原生归属不明时保留独立诊断。
+- 每个 HypoPG 场景保留采用情况、规划成本方向或无法评估的原因。出现可恢复错误时，会话清理成功后仍可查看已完成的比较。
+- 组合采用两个假想索引且整句规划成本低于基线及可比较的单项时，可生成一条量化咨询建议。
 - HypoPG 可以分别比较窄索引、覆盖索引和替代等值或范围键序。JOIN、自连接和子查询的候选保留来源别名和查询块，报告标明因搜索预算而未评估的设计。
 - 集成测试使用专用的可丢弃库连接串 `SQL_GUNYU_POSTGRES_TEST_DSN`。
 - 详细调用方式与专项扩展（`AnalyzeDDL`、`AnalyzeDDLBatch`、`AnalyzeRuntimePlan`）请查阅 [公共 API 规范文档](docs/zh-CN/api.md)。
@@ -413,6 +433,7 @@ func main() {
 - 🧠 **优化器算法与代价模型**：
   - [成本驱动的索引推荐设计方案](docs/changes/cost-driven-index-recommendation/DESIGN.md)
   - [候选组合搜索与整查询代价模型实现](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md)
+  - [PostgreSQL 与 MySQL 索引推荐与全局组合搜索对比](docs/zh-CN/postgresql/index_recommendation_comparison.md)
 - 🧪 **测试规范与环境安全**：
   - [生产环境权限与安全边界说明](docs/zh-CN/security_and_permissions.md)
   - [完整测试架构与测试安全规范](docs/testing.md)

@@ -250,19 +250,42 @@ PostgreSQL Agent 仅通过 HypoPG 评估候选索引。在同一专用会话内�
 
 评估场景引用一起提交的候选和索引动作，各候选也反向引用对应的评估。候选评估的 `used_action_ids` 标明原生计划实际采用的动作，`used_indexes` 保留显示名称。索引设计标识包含 schema、表和索引定义，可区分跨 schema 的同名索引。调用方应把 ID 作为不透明标识，用索引定义中的名称展示。
 
-单个索引动作完成评估时，`independent_evaluation` 为 true，也包括规划器保留基线路径的情况。组合场景保留自己的整句成本比较、提交动作和实际采用动作。索引建议仍为咨询性质。
+已完成的 HypoPG 比较通过 `assessment.evaluations[].candidate.native_accesses` 保留候选计划的原生关系和索引访问节点。每条证据包含 `plan_path`（根为 `0`，后接从零计数的子节点位置）、`native_method` 和可用的 `physical_relation` schema 与表名。Bitmap Index Scan 保留自己的路径，可从所属的 Bitmap Heap Scan 获得物理表信息。`index_used` 保留原生索引名。`HYPOTHETICAL` 记录的 `action_id` 指向同一评估提交的动作，原生名称仅在当次会话内有效。`PHYSICAL` 由观察到的物理表和索引名限定。`UNRESOLVED` 保留身份不明确的原生索引名。同一动作被多个节点采用时，每个节点都有独立记录，`used_action_ids` 只列一次。
+
+SQL 归属成立时，节点的 `target` 记录 SQL 引用和查询块。`set_branch_query_block_id` 来自已绑定的 SQL 分支，与计划子节点顺序无关。归属不明确时，`binding_reason` 记录 `SOURCE_NOT_BOUND`、`AMBIGUOUS_SOURCE` 或 `PLANNER_ALIAS_UNCERTAIN`，最后一项包含可能由规划器添加数字后缀的别名。`relation_label` 保留 EXPLAIN 的标签。候选的 `targets` 记录生成设计的来源，节点证据记录规划器采用的位置。旧报告可以省略 `native_accesses`。
+
+PostgreSQL 表达式诊断和生成的索引候选可通过目标中的 `predicate_sources` 记录原始谓词来源。每项包含 `query_block_id`、`clause`（`WHERE` 或 `JOIN_ON`）、从零计数的 `clause_ordinal`（整个语句 AST 的子句列表位置）、`branch_ordinal`（该子句有界析取范式中的分支位置），以及列操作数的字节 `location`。共同合取项在各分支分别记录；否定或展开不完整时不声明分支。候选只记录可证明的查找键操作数，采用情况仍由原生计划决定。序号仅对当前 SQL 有效，SQL 换序后可以变化。
+
+比较两侧的包装列分别保留诊断。只有索引目录、每个操作数的 SQL 引用及原生节点均能证明时，表达式才吸收自身顺序扫描诊断。仅解释部分 OR 分支时保留扫描；JOIN 保留侧、已被服务的同键谓词、遮蔽或歧义别名，以及可能由规划器添加后缀的别名保持独立诊断。无法精确匹配的原生变换不做合并。
+
+只有一个索引动作的场景将 `independent_evaluation` 设为 true。设计的 `final_decision.evaluation_id` 指向该单项场景，`evaluation_ids` 同时保留单项和组合评估。每个场景保留各自的证据和 `decision.reason_code`：
+
+| 评估状态 | 原因码 | 含义 |
+| --- | --- | --- |
+| `COMPLETE` | `HYPOPG_COST_REDUCED` | 规划器采用了至少一个假想索引，估算的整句规划成本下降。 |
+| `COMPLETE` | `HYPOPG_INDEX_NOT_ADOPTED` | 候选计划中未能归属到任何提交的假想索引，仍保留两侧的原生成本。 |
+| `COMPLETE` | `HYPOPG_COST_UNCHANGED`、`HYPOPG_COST_INCREASED` | 规划器采用了至少一个假想索引，估算成本持平或上升。 |
+| `FAILED` | `HYPOPG_RENDER_FAILED`、`HYPOPG_CREATE_INDEX_FAILED`、`HYPOPG_CANDIDATE_EXPLAIN_FAILED`、`HYPOPG_CANDIDATE_TIMEOUT_OR_CANCELLED` | 场景已尝试，可保留基线，但没有候选计划或比较结果。`scenario.action_ids` 保留拟提交的动作，`scenario.changes` 只记录实际创建成功的假想索引。 |
+
+组合场景按 `used_action_ids` 区分实际采用的成员，成本和决策属于整个场景。索引建议仍为咨询性质。
+
+报告最多发布一条量化组合建议，决策码为 `HYPOPG_COMBINATION_BENEFIT`。两个成员都须有同一基线下已完成的单项比较，组合的原生访问节点须确认两个提交索引都被采用。组合的整句规划成本须严格低于基线和同一基线下所有已完成且可比较的单项成本。多个组合符合条件时选成本最低的，成本相同按评估 ID 决定。选择范围以搜索预算内已评估的场景为限。
+
+组合建议替换两个成员原有的单独建议。其他设计保留各自的独立决策和符合条件的咨询建议。`benefit.assessments` 记录一项 `WHOLE_QUERY` 收益，依据为 `NATIVE_PLANNER`，归属为 `EXACT_ACTION_SET`，指标是单位为 `POSTGRESQL_NATIVE_COST` 的 `NATIVE_PLANNER_COST`。建议与收益引用同一个组合评估，提交动作和实际采用动作都与建议动作集合一致。单项比较继续保留各自的估算和指标。动作交付为 `ADVISORY_ONLY`，物理索引和运行表现待另行验证。
 
 启用 HypoPG 后，Agent 按已绑定的引用生成普通 B-tree 设计，覆盖 JOIN、自连接和子查询内外层。每个引用最多产生首选设计、去掉 INCLUDE 的窄设计、一种替代等值键序和一种替代范围首键。范围键序优先考虑显式 ORDER BY 的首个非等值键，其余按目录统计和稳定列名确定。两种范围键序各自保留方向和 NULL 排序，由规划器对原 SQL 分别评估。
 
 相同物理定义共用一个候选和一次单项评估。候选的 `targets` 保留来源别名和查询块，索引动作指向物理表。同表具有相同键列集合的普通 B-tree 设计各自评估。CTE、派生表和集合运算沿用现有候选策略。
 
-默认搜索预算为八个单项和两个符合条件的组合。超出单项预算的结构化设计仍保存在 `assessment.candidates`，处置为 `NOT_EVALUATED`，原因为 `SEARCH_INCOMPLETE`，且无评估引用。任一预算截断搜索时，COST 阶段标记为 `PARTIAL` 并记录 `SEARCH_INCOMPLETE`。已完成的比较仍可使用。
+默认搜索预算为八个单项和两个符合条件的组合。超出单项预算的设计仍保存在 `assessment.candidates`，状态为 `NOT_EVALUATED`，原因为 `SEARCH_INCOMPLETE`。搜索中断后未轮到的设计用 `HYPOPG_EVALUATION_INTERRUPTED`；两者都没有评估引用。预算截断或场景失败可使 COST 阶段返回 `PARTIAL`，对应原因分别为 `SEARCH_INCOMPLETE`、`HYPOPG_SCENARIO_FAILED`。
+
+可恢复的场景错误通过保存点在同一可重复读事务内恢复，超时或取消则停止后续评估。只有快照可信且清理成功才保留已完成的比较；调用方取消时仍返回上下文错误。如果清理失败，两种启用模式都会丢弃专用会话和本次 HypoPG 比较，返回带类型的 `PROVIDER_UNAVAILABLE` 错误，COST 原因为 `HYPOPG_CLEANUP_FAILED`。
 
 通过 `AgentConfig.OptimizationConfig.HypoPGMode` 配置：
 
 - `HypoPGDisabled`（默认）跳过 what-if，保留诊断、原生计划和 advisory 候选。
-- `HypoPGPreferred` 在扩展可用时进行评估。评估不可用时返回 `NOT_EVALUABLE` 和 `HYPOPG_UNAVAILABLE`，保留已有证据。
-- `HypoPGRequired` 在评估失败时返回带类型的 `PROVIDER_UNAVAILABLE` 错误，并返回保留已有证据的部分报告。
+- `HypoPGPreferred` 在场景失败但证据仍可信时返回部分报告；扩展未安装等导致无法运行时，报告记录 `NOT_EVALUABLE` 和 `HYPOPG_UNAVAILABLE`，保留已有证据。
+- `HypoPGRequired` 在 provider 或场景失败时返回带类型的 `PROVIDER_UNAVAILABLE` 错误，并返回部分报告，保留通过清理检查的原生比较。
 
 Agent 使用 `POSTGRESQL_NATIVE_HYPOPG` provider，单位为 `POSTGRESQL_NATIVE_COST`。
 
@@ -415,6 +438,23 @@ config.OptimizationConfig.EnableOptimizationTrace = false
   - `NOT_AVAILABLE`：未生成有效报告。
   - `INVALID`：报告未通过内部一致性校验。
 - `execution.stages`：严格按顺序排列的 6 个阶段（`PARSE`、`STATIC_RULES`、`METADATA`、`NATIVE_EXPLAIN`、`DYNAMIC_RULES`、`COST`）。每个阶段具备状态（`COMPLETED`、`PARTIAL`、`FAILED`、`SKIPPED`、`NOT_APPLICABLE`）和稳定的错误原因码。
+
+PostgreSQL 将调用方取消、调用方 context 截止时间和服务端 SQLSTATE `57014`
+分别报告为 `CANCELLED`、`DEADLINE_EXCEEDED` 和 `QUERY_CANCELLED`。最后一项可由
+`statement_timeout` 或其他服务端取消产生，仅凭错误码不区分来源。SQLSTATE `42501`
+及不可读的规划器统计报告为 `INSUFFICIENT_PRIVILEGES`，类型化错误保留原始 cause。
+
+后续阶段失败仍保留已完成的静态检查与目录结构。如果读取列和索引后目录收集失败，
+只保留已完成结构及目录行数估计，`statistics.scope` 为 `["ROW_ESTIMATE"]`，未知值
+保持不可用。`db.CollectionError.BaseRelations()` 返回该不完整快照的独立副本，
+不会将其作为成功结果缓存。缺统计告警按表保留受控的中英文说明，即使随后原生
+EXPLAIN 失败也不会丢失。原生估算仍是规划器估算，不补充自定义兜底成本或用户行采样。
+
+调用方 context 约束整个请求；服务端已有的 `statement_timeout` 约束单条语句。
+没有新增逐阶段超时配置，HypoPG 单项／组合数量预算保持独立。中断后停止后续阶段和
+候选提交；会话清理成功才保留已完成比较，未尝试设计标记为
+`HYPOPG_EVALUATION_INTERRUPTED`。收到错误时仍应检查同时返回的非空报告。
+分析继续使用不带 ANALYZE 的 EXPLAIN，不执行调用方 DML。
 
 ### 问题列表 (Issues) 与严重级别 (Severity)
 

@@ -30,3 +30,4 @@ Welcome to the `sql-gunyu` documentation directory. This index provides structur
   - [PostgreSQL 16/17 Release Notes](postgresql/postgresql_release.md)
   - [PostgreSQL HypoPG what-if](api.md#hypopg--cost-space-isolation)
   - [PostgreSQL Testing Plan](postgresql/postgresql_test_plan.md)
+  - [PostgreSQL vs MySQL Index Recommendation Comparison](postgresql/index_recommendation_comparison.md)

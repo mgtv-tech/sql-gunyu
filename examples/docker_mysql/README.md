@@ -1,0 +1,52 @@
+# SQL GunYu MySQL Demo
+
+Build the image from the repository root:
+
+```bash
+docker build -f examples/docker_mysql/Dockerfile -t sql-gunyu-demo:local .
+```
+
+With the image available locally, run:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
+```
+
+Wait for the ready message and open [localhost:8080](http://localhost:8080).
+Click **Analyze SQL** to inspect the prefilled query for recent paid orders.
+It selects all columns from `orders`. The table
+starts without a primary key or secondary indexes. The suggested composite
+index serves the tenant and status predicates and leaves other outputs to the
+table read. In **Findings**, look for the static rule that flags wrapping
+`created_at` in `DATE()` in the WHERE clause.
+The page opens in English on the first visit. The language selector switches
+the page and report between English and Simplified Chinese and saves the
+selection across refreshes.
+The report shows the execution stages, MySQL EXPLAIN, findings with links to
+their recommendations, and a before-and-after cost comparison. Expand a
+recommendation to inspect modeled access paths and validation details. You can
+copy the proposed SQL and download the analysis record as JSON.
+**Customer primary key lookup** shows a query that already has an appropriate index.
+Expand either table under **Demo schema** to see its definition, indexes, and sample rows.
+
+The single image starts MySQL 8.4.10 with 5,000 customers and 120,000 orders.
+Tenant 1001 owns 60,000 orders. The data and statistics are initialized in a fresh,
+disposable directory on each start. Web requests use a read-only account over a
+private Unix socket. The Demo accepts one SELECT at a time and shows suggestions
+for review. The plan comes from MySQL EXPLAIN. Candidate benefits are sql-gunyu
+model estimates.
+
+Press Ctrl+C to stop the demo. For a browser on the same machine, keep the
+host port bound to 127.0.0.1.
+
+To verify a built image, run the disposable smoke test with Docker, curl, and jq:
+
+```bash
+./examples/docker_mysql/smoke.sh sql-gunyu-demo:local
+```
+
+It checks the seeded page, the native full scan of orders, the static findings and
+composite index recommendation in English and Chinese, and the customer
+primary key lookup. It uses an available loopback
+port and a 512 MiB memory limit, prints the measured startup and memory usage,
+and removes the temporary container.

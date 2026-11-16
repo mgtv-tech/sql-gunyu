@@ -31,5 +31,6 @@
 - **PostgreSQL 专项治理与验证**：
   - PostgreSQL 自建成本模型及其历史校准报告保存在 `dev/pg_cost_model` 实验分支。
   - [PostgreSQL 与 MySQL 基线评估对应表](postgresql/mysql_rules_postgresql_assessment.md)
+  - [PostgreSQL 与 MySQL 索引推荐与全局组合搜索对比](postgresql/index_recommendation_comparison.md)
 
 历史迁移与发布验收记录保存在 `codex/postgresql-migration-archive`。
