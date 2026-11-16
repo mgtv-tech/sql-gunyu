@@ -13,16 +13,16 @@ import (
 )
 
 type hypoPGContractGolden struct {
-	Status          analysis.WhatIfStatus     `json:"status,omitempty"`
-	Scope           analysis.CostScope        `json:"scope,omitempty"`
-	Provider        analysis.CostProvider     `json:"provider,omitempty"`
-	Unit            string                    `json:"unit,omitempty"`
-	BaselinePresent bool                      `json:"baseline_present,omitempty"`
-	CandidateCount  int                       `json:"candidate_count,omitempty"`
-	WarningCodes    []analysis.DiagnosticCode `json:"warning_codes,omitempty"`
-	ErrorCode       analysis.ErrorCode        `json:"error_code,omitempty"`
-	ErrorStage      analysis.AnalysisStage    `json:"error_stage,omitempty"`
-	ErrorCapability analysis.CapabilityID     `json:"error_capability,omitempty"`
+	Status           analysis.WhatIfStatus     `json:"status,omitempty"`
+	Scope            analysis.CostScope        `json:"scope,omitempty"`
+	Provider         analysis.CostProvider     `json:"provider,omitempty"`
+	Unit             string                    `json:"unit,omitempty"`
+	BaselinePresent  bool                      `json:"baseline_present,omitempty"`
+	CandidateCount   int                       `json:"candidate_count,omitempty"`
+	UnsupportedCodes []analysis.DiagnosticCode `json:"unsupported_codes,omitempty"`
+	ErrorCode        analysis.ErrorCode        `json:"error_code,omitempty"`
+	ErrorStage       analysis.AnalysisStage    `json:"error_stage,omitempty"`
+	ErrorCapability  analysis.CapabilityID     `json:"error_capability,omitempty"`
 }
 
 func TestHypoPGPublicContractGolden(t *testing.T) {
@@ -30,14 +30,14 @@ func TestHypoPGPublicContractGolden(t *testing.T) {
 		name string
 		run  func(*testing.T) hypoPGContractGolden
 	}{
-		{name: "hypopg_preferred_fallback", run: runPreferredFallbackGolden},
+		{name: "hypopg_preferred_unavailable", run: runPreferredUnavailableGolden},
 		{name: "hypopg_required_failure", run: runRequiredFailureGolden},
 		{name: "hypopg_native_success", run: runNativeSuccessGolden},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got := test.run(t)
-			path := filepath.Join("cost", "testdata", "what_if_golden", test.name+".golden.json")
+			path := filepath.Join("testdata", "what_if_golden", test.name+".golden.json")
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				encoded, _ := json.MarshalIndent(got, "", "  ")
@@ -55,11 +55,11 @@ func TestHypoPGPublicContractGolden(t *testing.T) {
 	}
 }
 
-func runPreferredFallbackGolden(t *testing.T) hypoPGContractGolden {
+func runPreferredUnavailableGolden(t *testing.T) hypoPGContractGolden {
 	t.Helper()
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
 	agent.hypoPGProvider = &fakeHypoPGProvider{err: errors.New("extension missing")}
-	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +68,9 @@ func runPreferredFallbackGolden(t *testing.T) hypoPGContractGolden {
 
 func runRequiredFailureGolden(t *testing.T) hypoPGContractGolden {
 	t.Helper()
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGRequired)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGRequired)
 	agent.hypoPGProvider = &fakeHypoPGProvider{err: errors.New("permission denied")}
-	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
 	if result != nil {
 		t.Fatalf("required failure returned result %#v", result)
 	}
@@ -79,7 +79,7 @@ func runRequiredFailureGolden(t *testing.T) hypoPGContractGolden {
 
 func runNativeSuccessGolden(t *testing.T) hypoPGContractGolden {
 	t.Helper()
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
 	native := &analysis.WhatIfEvaluation{
 		Status: analysis.WhatIfComplete, Scope: analysis.CostScopeWholeQuery,
 		Provider:      analysis.CostProviderPostgreSQLNativeHypoPG,
@@ -88,7 +88,7 @@ func runNativeSuccessGolden(t *testing.T) hypoPGContractGolden {
 		Candidates:    []analysis.CandidateCost{{ID: "idx_items_id", Status: analysis.WhatIfComplete, Estimate: &analysis.CostEstimate{Cost: 10, Confidence: analysis.ConfidenceHigh}}},
 	}
 	agent.hypoPGProvider = &fakeHypoPGProvider{result: native}
-	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+	result, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +107,8 @@ func normalizeHypoPGContract(result *analysis.WhatIfEvaluation, err error) hypoP
 		Status: result.Status, Scope: result.Scope, Provider: result.Provider, Unit: result.ModelIdentity.Unit,
 		BaselinePresent: result.Baseline != nil, CandidateCount: len(result.Candidates),
 	}
-	for _, warning := range result.Warnings {
-		normalized.WarningCodes = append(normalized.WarningCodes, warning.Code)
+	for _, warning := range result.Unsupported {
+		normalized.UnsupportedCodes = append(normalized.UnsupportedCodes, warning.Code)
 	}
 	return normalized
 }

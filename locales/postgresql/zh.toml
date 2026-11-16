@@ -1288,3 +1288,6 @@ other = "{{.Reason}}"
 
 [PGIndexRecommendationDescription]
 other = "存在与查询形态及当前顺序访问相匹配的结构化 PostgreSQL 索引候选。"
+
+["report.notice.HYPOPG_UNAVAILABLE"]
+other = "HypoPG 不可用或评估失败，候选索引未完成成本评估。"

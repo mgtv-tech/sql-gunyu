@@ -43,7 +43,7 @@ Internal costs and candidate plans exist to compare relative benefit inside a co
 
 - `pkg/analysis/`: cross-database public analysis contract
 - `pkg/mysql/`: MySQL Agent, Parser, EXPLAIN, metadata, rules, and cost model
-- `pkg/postgresql/`: PostgreSQL Agent, Parser, Binder, EXPLAIN, metadata, rules, cost model, and HypoPG provider
+- `pkg/postgresql/`: PostgreSQL Agent, Parser, Binder, EXPLAIN, metadata, rules, and HypoPG provider
 - `pkg/i18n/`, `locales/`: shared and dialect localization resources
 - `tests/mysql/`: MySQL real-database tests, canonical workload, fixtures, and planbench
 - `tests/postgresql/`: PostgreSQL real-database tests, canonical workload, fixtures, and bulk loader

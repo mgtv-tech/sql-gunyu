@@ -41,15 +41,15 @@ func TestForServerVersionNumBoundaries(t *testing.T) {
 			if got.ID != tt.wantID || got.Major != tt.wantMajor {
 				t.Fatalf("got %#v", got)
 			}
-			if got.CostModelRevision != CostModelRevision {
-				t.Fatalf("unexpected cost revision %q", got.CostModelRevision)
-			}
 			if got.Reference != (tt.wantMajor == 17) {
 				t.Fatalf("reference=%v for major %d", got.Reference, got.Major)
 			}
 			public := got.Public()
 			if public.ID != got.ID || public.Major != got.Major {
 				t.Fatalf("public profile mismatch: %#v", public)
+			}
+			if public.CostModelRevision != "" {
+				t.Fatalf("unexpected PostgreSQL cost model revision %q", public.CostModelRevision)
 			}
 		})
 	}

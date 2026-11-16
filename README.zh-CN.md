@@ -380,7 +380,7 @@ func main() {
 
 - 实现了统一的 `pkg/analysis.Agent` 接口规范。
 - 语法解析基于 `pg_query_go`，编译时需要 CGO 支持。
-- 支持 HypoPG 虚拟索引评估（HypoPG 默认关闭；启用时复用当前连接，不是独立数据库或独立 DSN）。
+- PostgreSQL 的 what-if 仅使用 HypoPG，通过当前数据库的专用会话评估。HypoPG 默认关闭，此时保留原生 EXPLAIN 和诊断并跳过 what-if。
 - 集成测试使用专用的可丢弃库连接串 `SQL_GUNYU_POSTGRES_TEST_DSN`。
 - 详细调用方式与专项扩展（`AnalyzeDDL`、`AnalyzeDDLBatch`、`AnalyzeRuntimePlan`）请查阅 [公共 API 规范文档](docs/zh-CN/api.md)。
 

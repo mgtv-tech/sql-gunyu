@@ -130,7 +130,7 @@ func TestNotInNullabilityOnRealPostgreSQL(t *testing.T) {
 					if len(issue.Suggestions) != 1 || issue.Suggestions[0].Action != nil {
 						t.Fatal("unexpected executable NOT IN action")
 					}
-					if (language == "zh" && !strings.Contains(issue.Description, "子查询")) || (language == "en" && !strings.Contains(issue.Description, "NULL-sensitive")) {
+					if (language == "zh" && !strings.Contains(issue.Description.Text, "子查询")) || (language == "en" && !strings.Contains(issue.Description.Text, "NULL-sensitive")) {
 						t.Fatal("request language not applied")
 					}
 				}

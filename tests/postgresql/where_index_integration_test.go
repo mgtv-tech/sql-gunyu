@@ -134,10 +134,10 @@ func TestWhereIndexRulesOnRealPostgreSQL(t *testing.T) {
 						t.Fatal("connected rule semantic fields mismatch")
 					}
 					if language == "en" {
-						if !strings.Contains(issue.Description, "column") && !strings.Contains(issue.Description, "Column") {
+						if !strings.Contains(issue.Description.Text, "column") && !strings.Contains(issue.Description.Text, "Column") {
 							t.Fatal("English override missing")
 						}
-					} else if !strings.Contains(issue.Description, "列") {
+					} else if !strings.Contains(issue.Description.Text, "列") {
 						t.Fatal("Chinese request/agent language missing")
 					}
 					for _, suggestion := range issue.Suggestions {

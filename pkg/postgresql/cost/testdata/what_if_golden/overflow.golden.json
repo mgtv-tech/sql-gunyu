@@ -1,4 +1,0 @@
-{
-  "status": "NOT_EVALUABLE", "scope": "WHOLE_QUERY", "provider": "SQL_GUNYU_POSTGRESQL_INTERNAL", "unit": "INTERNAL_COST_UNIT",
-  "confidence": "LOW", "warning_codes": ["COST_ESTIMATE_ONLY"], "unsupported_codes": ["NOT_EVALUABLE_OVERFLOW"]
-}

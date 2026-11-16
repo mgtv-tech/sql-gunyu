@@ -58,11 +58,11 @@ func TestPostgreSQLConnectedExplainSmoke(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
-	const schema = "sql_gunyu_internal_provider"
+func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
+	const schema = "sql_gunyu_hypopg_disabled"
 	dsn, _ := pgtestenv.IntegrationDSN()
 	if dsn == "" {
-		t.Skipf("set %s to run the PostgreSQL internal-provider integration test", pgtestenv.IntegrationDSNEnv)
+		t.Skipf("set %s to run the PostgreSQL HypoPG-disabled integration test", pgtestenv.IntegrationDSNEnv)
 	}
 	if err := pgtestenv.ValidateMutationTarget(dsn, schema, pgtestenv.AllowRemoteDDL()); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
-			t.Errorf("close PostgreSQL internal-provider database: %v", err)
+			t.Errorf("close PostgreSQL HypoPG-disabled database: %v", err)
 		}
 	})
 	var versionNum int
@@ -87,8 +87,12 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	quotedSchema := `"` + schema + `"`
-	if _, err := database.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`); err != nil {
+	var exists bool
+	if err := database.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1)`, schema).Scan(&exists); err != nil {
 		t.Fatal(err)
+	}
+	if exists {
+		t.Fatalf("refuse to replace existing integration schema %q", schema)
 	}
 	if _, err := database.ExecContext(ctx, `CREATE SCHEMA `+quotedSchema); err != nil {
 		t.Fatal(err)
@@ -97,7 +101,7 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cleanupCancel()
 		if _, err := database.ExecContext(cleanupCtx, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`); err != nil {
-			t.Errorf("drop PostgreSQL internal-provider schema: %v", err)
+			t.Errorf("drop PostgreSQL HypoPG-disabled schema: %v", err)
 		}
 	})
 	if _, err := database.ExecContext(ctx, `CREATE TABLE `+quotedSchema+`."items" ("id" bigint NOT NULL, "payload" text NOT NULL)`); err != nil {
@@ -132,21 +136,10 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 
 			result, err := agent.Analyze(ctx, query)
 			if err != nil {
-				t.Fatalf("analyze with internal provider: %v (cause: %v)", err, errors.Unwrap(err))
+				t.Fatalf("analyze with HypoPG disabled: %v (cause: %v)", err, errors.Unwrap(err))
 			}
-			if len(result.Assessment.Evaluations) == 0 {
-				t.Fatalf("internal provider did not produce a what-if result: %#v", result)
-			}
-			for _, evaluation := range result.Assessment.Evaluations {
-				if evaluation.Baseline == nil || evaluation.Candidate == nil {
-					t.Fatalf("internal provider did not evaluate baseline and candidate: %#v", evaluation)
-				}
-				identity := evaluation.Baseline.Context
-				if identity.Provider != analysis.CostProviderPostgreSQLInternal ||
-					identity.ModelIdentity.Provider != analysis.CostProviderPostgreSQLInternal ||
-					identity.ModelIdentity.Unit != "INTERNAL_COST_UNIT" {
-					t.Fatalf("unexpected internal-provider identity: %#v", identity)
-				}
+			if len(result.Assessment.Evaluations) != 0 || result.Assessment.NativePlan == nil || len(result.Issues) == 0 {
+				t.Fatalf("disabled HypoPG lost diagnostics or ran what-if: %+v", result.Assessment)
 			}
 			for _, warning := range result.Assessment.Limitations {
 				if warning.Code == string(analysis.DiagnosticProviderFallback) {
@@ -161,9 +154,9 @@ func TestPostgreSQLInternalProviderWithHypoPGDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	if createdIndexes != 0 {
-		t.Fatalf("internal-provider analysis created physical indexes: %d", createdIndexes)
+		t.Fatalf("HypoPG-disabled analysis created physical indexes: %d", createdIndexes)
 	}
-	t.Logf("PostgreSQL version=%s provider=%s modes=default,explicitly-disabled candidates=present physical_indexes=%d", version, analysis.CostProviderPostgreSQLInternal, createdIndexes)
+	t.Logf("PostgreSQL version=%s HypoPG disabled, physical_indexes=%d", version, createdIndexes)
 }
 
 func assertCapabilityUnavailable(t *testing.T, capabilities []analysis.CapabilityStatus, id analysis.CapabilityID) {

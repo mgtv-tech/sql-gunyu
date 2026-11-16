@@ -8,47 +8,86 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	pglocale "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
 	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 type fakeHypoPGProvider struct {
-	result *analysis.WhatIfEvaluation
-	err    error
-	calls  int
+	result  *analysis.WhatIfEvaluation
+	err     error
+	calls   int
+	request pgnative.Request
 }
 
-func (provider *fakeHypoPGProvider) Evaluate(context.Context, pgnative.Request) (*analysis.WhatIfEvaluation, error) {
+func (provider *fakeHypoPGProvider) Evaluate(_ context.Context, request pgnative.Request) (*analysis.WhatIfEvaluation, error) {
 	provider.calls++
+	provider.request = request
 	return provider.result, provider.err
 }
 
-func TestHypoPGPreferredFallsBackByRecomputingInternalBaseline(t *testing.T) {
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGPreferred)
-	fake := &fakeHypoPGProvider{err: errors.New("extension missing")}
-	agent.hypoPGProvider = fake
-	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+func TestHypoPGPreferredRetainsAdvisoryWhenUnavailable(t *testing.T) {
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	for _, tc := range []struct {
+		name     string
+		provider *fakeHypoPGProvider
+	}{
+		{"probe error", &fakeHypoPGProvider{err: errors.New("extension missing")}},
+		{"invalid provider", &fakeHypoPGProvider{result: &analysis.WhatIfEvaluation{Provider: analysis.CostProviderMySQLInternal}}},
+		{"no provider", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent.hypoPGProvider = nil
+			if tc.provider != nil {
+				agent.hypoPGProvider = tc.provider
+			}
+			got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
+			if err != nil || got == nil || got.Status != analysis.WhatIfNotEvaluable || got.Provider != analysis.CostProviderPostgreSQLNativeHypoPG || got.Baseline != nil || len(got.Candidates) != 0 || len(got.SelectedSuggestions) != 0 {
+				t.Fatalf("unavailable = %+v, err = %v", got, err)
+			}
+			if tc.provider != nil && tc.provider.calls != 1 {
+				t.Fatalf("provider called %d times", tc.provider.calls)
+			}
+			if len(got.Unsupported) != 1 || got.Unsupported[0].Code != analysis.DiagnosticHypoPGUnavailable {
+				t.Fatalf("unavailable diagnostic = %+v", got.Unsupported)
+			}
+		})
+	}
+}
+
+func TestHypoPGUnavailableReportDiagnostic(t *testing.T) {
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	catalog, err := pglocale.NewCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fake.calls != 1 || got.Provider != analysis.CostProviderPostgreSQLInternal || got.Status != analysis.WhatIfPartial {
-		t.Fatalf("fallback=%#v calls=%d", got, fake.calls)
+	agent.catalog = catalog
+	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
+	if err != nil || got == nil || len(got.Unsupported) != 1 {
+		t.Fatalf("unavailable = %+v, err = %v", got, err)
 	}
-	found := false
-	for _, warning := range got.Warnings {
-		if warning.Code == analysis.DiagnosticProviderFallback {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("fallback warning missing: %#v", got.Warnings)
+	for lang, want := range map[string]string{
+		"en": "HypoPG was unavailable or failed. Index candidates could not be evaluated.",
+		"zh": "HypoPG 不可用或评估失败，候选索引未完成成本评估。",
+	} {
+		t.Run(lang, func(t *testing.T) {
+			report := agent.buildReport(&analysis.Result{
+				Engine: analysis.EnginePostgreSQL, Language: lang, WhatIf: got,
+				Status: analysis.AnalysisStatusPartial, Unsupported: got.Unsupported,
+			}, "CONNECTED", analysis.RequestOptions{})
+			for _, notice := range report.Assessment.Limitations {
+				if notice.Code == string(analysis.DiagnosticHypoPGUnavailable) && notice.Message.Text == want {
+					return
+				}
+			}
+			t.Fatalf("missing localized HypoPG diagnostic: %+v", report.Assessment.Limitations)
+		})
 	}
 }
 
 func TestHypoPGRequiredReturnsProviderErrorWithoutInternalFallback(t *testing.T) {
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGRequired)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGRequired)
 	agent.hypoPGProvider = &fakeHypoPGProvider{err: errors.New("permission denied")}
-	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
 	if got != nil {
 		t.Fatalf("required provider returned partial result: %#v", got)
 	}
@@ -59,7 +98,7 @@ func TestHypoPGRequiredReturnsProviderErrorWithoutInternalFallback(t *testing.T)
 }
 
 func TestHypoPGSuccessIsNotMixedWithInternalCosts(t *testing.T) {
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
 	native := &analysis.WhatIfEvaluation{
 		Status: analysis.WhatIfComplete, Scope: analysis.CostScopeWholeQuery, Provider: analysis.CostProviderPostgreSQLNativeHypoPG,
 		ModelIdentity: analysis.CostModelIdentity{Provider: analysis.CostProviderPostgreSQLNativeHypoPG, Unit: "POSTGRESQL_NATIVE_COST"},
@@ -67,7 +106,7 @@ func TestHypoPGSuccessIsNotMixedWithInternalCosts(t *testing.T) {
 	}
 	fake := &fakeHypoPGProvider{result: native}
 	agent.hypoPGProvider = fake
-	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
+	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,16 +116,21 @@ func TestHypoPGSuccessIsNotMixedWithInternalCosts(t *testing.T) {
 }
 
 func TestHypoPGDisabledNeverCallsProvider(t *testing.T) {
-	agent, planning, identity, plan, relations, candidates := agentWhatIfFixture(t, HypoPGDisabled)
+	agent, identity, candidates := agentWhatIfFixture(t, HypoPGDisabled)
 	fake := &fakeHypoPGProvider{err: errors.New("must not be called")}
 	agent.hypoPGProvider = fake
-	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", planning, identity, plan, relations, candidates)
-	if err != nil || got.Provider != analysis.CostProviderPostgreSQLInternal || fake.calls != 0 {
+	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
+	if err != nil || got != nil || fake.calls != 0 {
 		t.Fatalf("disabled result=%#v err=%v calls=%d", got, err, fake.calls)
+	}
+	for _, capability := range agent.Capabilities() {
+		if capability.ID == analysis.CapabilityInternalCost {
+			t.Fatalf("Agent advertised the internal cost provider: %+v", capability)
+		}
 	}
 }
 
-func agentWhatIfFixture(t *testing.T, mode HypoPGMode) (*AnalysisAgent, pgdb.PlanningContext, pgdb.PlanningIdentity, *pgexplain.NativePlan, []*pgdb.Relation, []pgoptimizer.RelationCandidates) {
+func agentWhatIfFixture(t *testing.T, mode HypoPGMode) (*AnalysisAgent, pgdb.PlanningIdentity, []pgoptimizer.RelationCandidates) {
 	t.Helper()
 	options := defaultAgentOptions()
 	options.agentConfig.OptimizationConfig.HypoPGMode = mode
@@ -100,6 +144,5 @@ func agentWhatIfFixture(t *testing.T, mode HypoPGMode) (*AnalysisAgent, pgdb.Pla
 	ddl, _ := pgoptimizer.RenderCreateIndex(design)
 	candidates := []pgoptimizer.RelationCandidates{{Relation: relation, Candidates: []pgoptimizer.IndexCandidate{{Design: design, Safe: true, Suggestion: &analysis.Suggestion{ID: "PG.INDEX.idx_items_id", Action: &analysis.Action{Type: analysis.ActionSQL, SQL: ddl}}}}}}
 	identity := planning.Identity(agent.profile.ID, pgdb.SnapshotDigest([]*pgdb.Relation{relation}))
-	plan := &pgexplain.NativePlan{Version: "17.10", Root: &pgexplain.PlanNode{NodeType: "Seq Scan", Known: true, RelationOID: 42, Schema: "public", Relation: "items", PlanRows: 1, Conditions: []pgexplain.Condition{{Kind: "Filter", Expression: "id=1"}}}}
-	return agent, planning, identity, plan, []*pgdb.Relation{relation}, candidates
+	return agent, identity, candidates
 }

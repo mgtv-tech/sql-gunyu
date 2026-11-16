@@ -16,9 +16,9 @@ import (
 type HypoPGMode string
 
 const (
-	// HypoPGDisabled disables extension probing and use. This is the default.
+	// HypoPGDisabled skips what-if evaluation. This is the default.
 	HypoPGDisabled HypoPGMode = "DISABLED"
-	// HypoPGPreferred falls back to the internal provider if HypoPG is absent.
+	// HypoPGPreferred keeps advisory findings if HypoPG evaluation is unavailable.
 	HypoPGPreferred HypoPGMode = "PREFERRED"
 	// HypoPGRequired treats an unavailable HypoPG provider as fatal.
 	HypoPGRequired HypoPGMode = "REQUIRED"

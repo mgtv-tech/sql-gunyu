@@ -222,17 +222,16 @@ Pure offline diagnosis of raw JSON execution plans already collected via `EXPLAI
 
 ### HypoPG & Cost Space Isolation
 
-PostgreSQL supports hypothetical index evaluation via HypoPG. HypoPG is probed through the existing PostgreSQL connection and is **not a separate database or DSN**.
+The PostgreSQL Agent uses HypoPG for what-if evaluation. It compares native
+`EXPLAIN` costs for the same SQL in a dedicated PostgreSQL session.
 
-Configure via `AgentConfig.OptimizationConfig.HypoPGMode`:
-- `HypoPGDisabled` (default): HypoPG probing disabled; uses the built-in cost model.
-- `HypoPGPreferred`: Probes for HypoPG; falls back to internal model if unavailable.
-- `HypoPGRequired`: Requires HypoPG; fails if the extension is not installed.
+Set `AgentConfig.OptimizationConfig.HypoPGMode`:
 
-> ⚠️ **Cost Space Separation**:
-> PostgreSQL utilizes two distinct cost spaces that must never be mixed or compared by absolute value:
-> 1. `SQL_GUNYU_POSTGRESQL_INTERNAL` (unit: `INTERNAL_COST_UNIT`).
-> 2. `POSTGRESQL_NATIVE_HYPOPG` (unit: `POSTGRESQL_NATIVE_COST`).
+- `HypoPGDisabled` (default) skips what-if and preserves diagnostics, the native plan and advisory candidates.
+- `HypoPGPreferred` returns `NOT_EVALUABLE` with `HYPOPG_UNAVAILABLE` when HypoPG fails. The report keeps the analysis evidence already collected.
+- `HypoPGRequired` returns `PROVIDER_UNAVAILABLE` when HypoPG fails.
+
+Evaluations use `POSTGRESQL_NATIVE_HYPOPG` with unit `POSTGRESQL_NATIVE_COST`.
 
 ### Security, Privileges, and Safety Boundaries
 

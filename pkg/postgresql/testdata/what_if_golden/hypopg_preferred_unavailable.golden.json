@@ -1,0 +1,10 @@
+{
+  "status": "NOT_EVALUABLE",
+  "scope": "WHOLE_QUERY",
+  "provider": "POSTGRESQL_NATIVE_HYPOPG",
+  "baseline_present": false,
+  "candidate_count": 0,
+  "unsupported_codes": [
+    "HYPOPG_UNAVAILABLE"
+  ]
+}

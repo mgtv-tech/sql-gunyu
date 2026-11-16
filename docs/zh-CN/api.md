@@ -236,17 +236,15 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 
 ### HypoPG 虚拟索引与代价空间
 
-PostgreSQL 支持通过官方 HypoPG 扩展进行原生代价对比。HypoPG 是通过同一个 PostgreSQL 连接会话探测的扩展，**不是独立数据库或独立 DSN**。
+PostgreSQL Agent 使用 HypoPG 评估候选索引。在同一个专用会话里对同一条 SQL 执行原生 `EXPLAIN`，比较基线和候选计划的代价。
 
-在 `AgentConfig.OptimizationConfig.HypoPGMode` 中可配置：
-- `HypoPGDisabled`（默认值）：禁用扩展探测，使用纯内置代价模型。
-- `HypoPGPreferred`：优先探测 HypoPG 扩展；若未安装或权限不足，自动回退到内部模型。
-- `HypoPGRequired`：强制依赖 HypoPG，未安装时直接返回错误。
+通过 `AgentConfig.OptimizationConfig.HypoPGMode` 配置。
 
-> ⚠️ **代价空间隔离原则**：
-> PostgreSQL 具有两个独立的代价空间，两者绝对数值不可相加或直接比较：
-> 1. `SQL_GUNYU_POSTGRESQL_INTERNAL`（内部模型，单位 `INTERNAL_COST_UNIT`）。
-> 2. `POSTGRESQL_NATIVE_HYPOPG`（原生 HypoPG 评估代价）。
+- `HypoPGDisabled`（默认）跳过 what-if，保留诊断、原生计划和咨询性索引候选。
+- `HypoPGPreferred` 在评估失败时记录 `NOT_EVALUABLE` 和 `HYPOPG_UNAVAILABLE`，保留已收集的证据。
+- `HypoPGRequired` 在评估失败时返回 `PROVIDER_UNAVAILABLE` 错误。
+
+评估的 provider 为 `POSTGRESQL_NATIVE_HYPOPG`，单位为 `POSTGRESQL_NATIVE_COST`。
 
 ### 安全边界与权限要求
 

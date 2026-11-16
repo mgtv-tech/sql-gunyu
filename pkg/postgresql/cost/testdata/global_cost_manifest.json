@@ -1,5 +1,0 @@
-[
-  {"id": "PG-S1-01", "golden_file": "PG-S1-01.golden.json", "cost_relation": "less", "candidate_index": "idx_items_tenant_id"},
-  {"id": "PG-S1-02", "golden_file": "PG-S1-02.golden.json", "cost_relation": "equal", "candidate_index": "idx_items_tenant_id"},
-  {"id": "PG-X-01", "golden_file": "PG-X-01.golden.json", "cost_relation": "not_comparable", "candidate_index": "idx_items_tenant_id"}
-]

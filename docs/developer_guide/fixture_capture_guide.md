@@ -86,52 +86,11 @@ When updating an existing version, do not declare success after directly overwri
 
 ## 4. PostgreSQL Fixtures
 
-### 4.1 Current Capability Boundaries
-
-Physical replay capture currently only supports the PostgreSQL 17 profile and is pinned to exact version 17.10. PostgreSQL 16 requires adding a separate profile, fixture path, and test entry point; PG17 files must not be copied or renamed to PG16.
-
-### 4.2 PG17.10 Capture
-
-Execute in a separate branch or worktree, because the current capture tests will update version-controlled inputs and goldens:
-
-```bash
-export SQL_GUNYU_POSTGRES_TEST_DSN='postgres://user:***@127.0.0.1:5432/sql_gunyu_test_capture?sslmode=disable'
-export SQL_GUNYU_POSTGRES_EXPECT_MAJOR=17
-export SQL_GUNYU_POSTGRES_EXPECT_VERSION=17.10
-
-SQL_GUNYU_CAPTURE_POSTGRES_FIXTURES=1 \
-make capture-postgresql-fixtures
-```
-
-For remote disposable PostgreSQL, the following must also be explicitly set:
-
-```bash
-export SQL_GUNYU_POSTGRES_ALLOW_REMOTE_DDL=1
-```
-
-This switch does not bypass checks for disposable database/schema or controlled object name prefixes.
-Before performing any DDL, capture reads `server_version` and only proceeds if the normalized exact version matches `17.10`. Other minor versions of PG17 must also use separate fixture directories and expectations, and must not be written into `postgresql-17.10`.
-
-### 4.3 Connected Re-verification, Offline Re-verification, and Diff Review
-
-```bash
-go test ./pkg/postgresql/cost \
-  -run '^TestCanonicalPG17InternalProviderAgainstRealIndexes$' \
-  -count=1 -v -timeout=10m
-
-env -u SQL_GUNYU_POSTGRES_TEST_DSN \
-make test-postgresql-fixtures POSTGRES_FIXTURE_VERSION=17.10
-
-git diff -- \
-  tests/postgresql/workloads/fixtures/postgresql-17.10/ \
-  pkg/postgresql/cost/testdata/
-```
-
-Review 112 baselines, 53 candidates, planner settings, profile, model revision, cost/error/status, and plan diffs. Missing cases, leftover objects, version mismatches, or unexplained reverse samples must not be promoted.
+The PG17.10 fixture preserves historical native EXPLAIN evidence. Use `make test-postgresql-fixtures` to validate the exact version, plan structure and canonical case inventory offline. Use the opt-in PostgreSQL matrix to observe the current server.
 
 ## 5. Tiered Dynamic/Advisor/Cost/What-if Assets
 
-Currently, MySQL planbench and PostgreSQL physical replay primarily cover plan and cost calibration. When adding tiered fixtures in the future, versioned inputs should be shared while keeping expectations separated:
+MySQL planbench covers internal cost calibration. PostgreSQL fixtures retain native EXPLAIN plans. When adding tiered fixtures in the future, versioned inputs should be shared while keeping expectations separated:
 
 ```text
 <dialect>-<exact-version>/dynamic/
@@ -169,17 +128,7 @@ Inspect canonical manifest identity, exact database version, profile, model revi
 Only copy fixtures to the new <dialect>-<exact-version> directory after review passes, run the corresponding make test-*-fixtures, and run it once more in an environment without DSNs. List each case that experienced semantic changes along with reasons; do not commit.
 ```
 
-### 6.3 PostgreSQL 16 Profile Implementation Prompt
-
-```text
-You are working in /Users/ken/git/sql-gunyu. First read AGENTS.md, docs/testing.md, tests/postgresql/README.md, and docs/developer_guide/fixture_capture_guide.md. Do not copy, rename, or relax version checks on PostgreSQL 17 fixtures to fake PostgreSQL 16 support.
-
-Goal: Add a standalone physical replay profile and fixture capture/replay entry points for PostgreSQL 16. Start with code and offline tests only: abstract the current PG17 constants and paths into explicit profile registration while keeping PG17.10 behavior unchanged; add an explicit failure test when PG16 fixtures are missing; ensure each input matches exactly one exact version/profile. Do not connect to databases unless I explicitly authorize disposable PG16 in a follow-up message.
-
-Upon completion, run focused tests, go test ./pkg/postgresql/cost -count=1, git diff --check, and report the steps and risks that still require real-database capture; do not update Golden files, and do not commit.
-```
-
-### 6.4 Tiered Dynamic Fixture Implementation Prompt
+### 6.3 Tiered Dynamic Fixture Implementation Prompt
 
 ```text
 You are working in /Users/ken/git/sql-gunyu. Read AGENTS.md, docs/testing.md, and docs/developer_guide/fixture_capture_guide.md. Preserve all existing changes.

@@ -55,7 +55,7 @@ const (
 	CapabilityDynamicRules CapabilityID = "DYNAMIC_RULES"
 	// CapabilityIndexSuggestion identifies executable index recommendations.
 	CapabilityIndexSuggestion CapabilityID = "INDEX_SUGGESTION"
-	// CapabilityInternalCost identifies the PostgreSQL internal cost provider.
+	// CapabilityInternalCost identifies an engine's internal cost provider.
 	CapabilityInternalCost CapabilityID = "INTERNAL_COST"
 	// CapabilityHypoPG identifies the optional HypoPG provider.
 	CapabilityHypoPG CapabilityID = "HYPOPG"
@@ -137,6 +137,8 @@ const (
 	DiagnosticPlanningContextMismatch DiagnosticCode = "PLANNING_CONTEXT_MISMATCH"
 	// DiagnosticProviderFallback records an all-or-nothing provider fallback.
 	DiagnosticProviderFallback DiagnosticCode = "PROVIDER_FALLBACK"
+	// DiagnosticHypoPGUnavailable means an optional HypoPG evaluation could not run.
+	DiagnosticHypoPGUnavailable DiagnosticCode = "HYPOPG_UNAVAILABLE"
 	// DiagnosticUnsafeRecommendation indicates that SQL action was withheld.
 	DiagnosticUnsafeRecommendation DiagnosticCode = "UNSAFE_RECOMMENDATION"
 	// DiagnosticMetadataUnavailable indicates that catalog metadata was unavailable
@@ -396,7 +398,7 @@ type CostProvider string
 const (
 	// CostProviderMySQLInternal is sql-gunyu's MySQL model.
 	CostProviderMySQLInternal CostProvider = "SQL_GUNYU_MYSQL_INTERNAL"
-	// CostProviderPostgreSQLInternal is sql-gunyu's PostgreSQL model.
+	// CostProviderPostgreSQLInternal identifies historical PostgreSQL internal model results.
 	CostProviderPostgreSQLInternal CostProvider = "SQL_GUNYU_POSTGRESQL_INTERNAL"
 	// CostProviderPostgreSQLNativeHypoPG is PostgreSQL native/HypoPG cost.
 	CostProviderPostgreSQLNativeHypoPG CostProvider = "POSTGRESQL_NATIVE_HYPOPG"

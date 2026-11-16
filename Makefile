@@ -2,8 +2,6 @@ GO ?= go
 export CASE
 MYSQL_FIXTURE_VERSION ?= 8.0.45
 FIXTURE_DIR ?= tests/mysql/workloads/fixtures/mysql-$(MYSQL_FIXTURE_VERSION)
-POSTGRES_FIXTURE_VERSION ?= 17.10
-POSTGRES_FIXTURE_DIR ?= tests/postgresql/workloads/fixtures/postgresql-$(POSTGRES_FIXTURE_VERSION)
 MYSQL_CAPTURE_DIR ?=
 MYSQL_CAPTURE_FLAGS ?=
 MYSQL_PACKAGES ?= ./tests/mysql ./pkg/mysql/cost
@@ -15,7 +13,7 @@ define assert_named_tests
 		test "$$count" -gt 0 || (echo "no tests matched $(2) in $(1)"; exit 1)
 endef
 
-.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures capture-postgresql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-cost test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-canonical-real-index test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
+.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
 
 ci-fast: vet test-offline diff-check
 
@@ -42,8 +40,8 @@ test-golden-mysql:
 	$(GO) test ./pkg/mysql/optimizer -run '^TestGlobalCost(GoldenPlans|WhatIfGolden)$$' -count=1
 
 test-golden-postgresql:
-	$(call assert_named_tests,./pkg/postgresql/cost,^(TestCanonicalGlobalCostMatrixGolden|TestCanonicalPG17PhysicalReplayGolden)$$)
-	$(GO) test ./pkg/postgresql/cost -run '^(TestCanonicalGlobalCostMatrixGolden|TestCanonicalPG17PhysicalReplayGolden)$$' -count=1
+	$(call assert_named_tests,./pkg/postgresql,^TestHypoPGPublicContractGolden$$)
+	$(GO) test ./pkg/postgresql -run '^TestHypoPGPublicContractGolden$$' -count=1
 
 test-fixtures: test-mysql-fixtures test-postgresql-fixtures
 
@@ -133,29 +131,17 @@ test-postgresql-advisor:
 	$(call assert_named_tests,./pkg/postgresql/optimizer,^(TestIndexRecommendationGolden|TestIndexRecommendationPlanMatrix|TestCandidateResultsAreStableAcrossInputOrder)$$)
 	$(GO) test ./pkg/postgresql/optimizer -run '^(TestIndexRecommendationGolden|TestIndexRecommendationPlanMatrix|TestCandidateResultsAreStableAcrossInputOrder)$$' -count=1
 
-test-postgresql-cost:
-	$(GO) test ./pkg/postgresql/cost/internal -count=1
-	$(call assert_named_tests,./pkg/postgresql/cost,^TestCanonicalGlobalCostMatrixGolden$$)
-	$(GO) test ./pkg/postgresql/cost -run '^TestCanonicalGlobalCostMatrixGolden$$' -count=1
-
 test-postgresql-whatif:
-	$(call assert_named_tests,./pkg/postgresql/cost,^(TestPublicWhatIfContractGolden|TestWholeQueryInternalWhatIfGolden)$$)
-	$(GO) test ./pkg/postgresql/cost -run '^(TestPublicWhatIfContractGolden|TestWholeQueryInternalWhatIfGolden)$$' -count=1
+	$(call assert_named_tests,./pkg/postgresql,^TestHypoPGPublicContractGolden$$)
+	$(call assert_named_tests,./pkg/postgresql/cost/native_hypopg,^TestNativeProviderUsesOneSessionForBaselineSinglesAndCombination$$)
+	$(GO) test ./pkg/postgresql -run '^(TestHypoPG|TestAgentUsesHypoPG)' -count=1
+	$(GO) test ./pkg/postgresql/cost/native_hypopg -count=1
 
 test-postgresql-fixtures:
-	@test -d "$(POSTGRES_FIXTURE_DIR)" || (echo "missing PostgreSQL $(POSTGRES_FIXTURE_VERSION) fixture directory: $(POSTGRES_FIXTURE_DIR)"; exit 1)
-	@test "$(POSTGRES_FIXTURE_VERSION)" = "17.10" || (echo "no PostgreSQL physical replay test is registered for $(POSTGRES_FIXTURE_VERSION)"; exit 1)
-	$(call assert_named_tests,./pkg/postgresql/cost,^(TestCanonicalPG17PhysicalReplayGolden|TestCanonicalPhysicalReplayRejectsDifferentPostgreSQLVersion)$$)
-	$(GO) test ./pkg/postgresql/cost -run '^(TestCanonicalPG17PhysicalReplayGolden|TestCanonicalPhysicalReplayRejectsDifferentPostgreSQLVersion)$$' -count=1
+	$(call assert_named_tests,./tests/postgresql,^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$)
+	$(GO) test ./tests/postgresql -run '^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$' -count=1
 
-test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-cost test-postgresql-whatif test-postgresql-fixtures
-
-capture-postgresql-fixtures:
-	@test "$$SQL_GUNYU_CAPTURE_POSTGRES_FIXTURES" = "1" || (echo "set SQL_GUNYU_CAPTURE_POSTGRES_FIXTURES=1 after authorizing a disposable PostgreSQL 17 target"; exit 1)
-	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database"; exit 1)
-	@test "$$SQL_GUNYU_POSTGRES_EXPECT_MAJOR" = "17" || (echo "current physical replay capture supports PostgreSQL major 17 only"; exit 1)
-	@test "$$SQL_GUNYU_POSTGRES_EXPECT_VERSION" = "17.10" || (echo "set SQL_GUNYU_POSTGRES_EXPECT_VERSION=17.10; capture is bound to the exact registered fixture version"; exit 1)
-	SQL_GUNYU_UPDATE_POSTGRES_GOLDEN=1 $(GO) test ./pkg/postgresql/cost -run '^TestCanonicalPG17InternalProviderAgainstRealIndexes$$' -count=1 -v -timeout=10m
+test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures
 
 test-race:
 	$(GO) test -race ./pkg/mysql/... ./pkg/postgresql/... ./tests/mysql/testkit ./tests/mysql/mysqlfixture ./tests/mysql/static ./tests/mysql/dynamic -count=1
@@ -192,22 +178,13 @@ test-postgresql-smoke:
 
 test-postgresql-matrix:
 	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL 16/17 database"; exit 1)
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^(TestPostgreSQLConnectedCatalogReadOnly|TestPostgreSQLConnectedExplainSmoke|TestPostgreSQLInternalProviderWithHypoPGDisabled)$$' -count=1 -v
+	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^(TestPostgreSQLConnectedCatalogReadOnly|TestPostgreSQLConnectedExplainSmoke|TestPostgreSQLDiagnosticsWithHypoPGDisabled)$$' -count=1 -v
 	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./tests/postgresql -run '^TestCanonicalPostgreSQLSyntaxPlansOnRealServer$$' -count=1 -v
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost/internal -run '^TestRealIndexCalibrationWithinThirtyPercent$$' -count=1 -v
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost -run '^TestRealIndexWholeQueryWhatIfDirectionAndCalibration$$' -count=1 -v
 	SQL_GUNYU_POSTGRES_VERIFY_RESIDUE=1 $(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^TestPostgreSQLManagedObjectsAreFullyCleaned$$' -count=1 -v
 
 test-postgresql-no-hypopg:
 	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database"; exit 1)
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^(TestPostgreSQLConnectedCatalogReadOnly|TestPostgreSQLInternalProviderWithHypoPGDisabled)$$' -count=1 -v
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost/internal -run '^TestRealIndexCalibrationWithinThirtyPercent$$' -count=1 -v
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost -run '^TestRealIndexWholeQueryWhatIfDirectionAndCalibration$$' -count=1 -v
-	SQL_GUNYU_POSTGRES_VERIFY_RESIDUE=1 $(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^TestPostgreSQLManagedObjectsAreFullyCleaned$$' -count=1 -v
-
-test-postgresql-canonical-real-index:
-	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL 17 database"; exit 1)
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost -run '^TestCanonicalPG17InternalProviderAgainstRealIndexes$$' -count=1 -v -timeout=10m
+	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^(TestPostgreSQLConnectedCatalogReadOnly|TestPostgreSQLDiagnosticsWithHypoPGDisabled)$$' -count=1 -v
 	SQL_GUNYU_POSTGRES_VERIFY_RESIDUE=1 $(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^TestPostgreSQLManagedObjectsAreFullyCleaned$$' -count=1 -v
 
 test-postgresql-hypopg:
@@ -220,4 +197,4 @@ benchmark-mysql:
 	$(GO) test ./pkg/mysql/parser ./pkg/mysql/db -run '^$$' -bench 'Benchmark(ConvertComplexSelect|TableInfoLayeredCacheGetWithSamples)$$' -benchmem -count=5
 
 benchmark-postgresql:
-	$(GO) test ./pkg/postgresql/parser ./pkg/postgresql/cost -run '^$$' -bench 'Benchmark(ParsePostgreSQLComplexSelect|EvaluateInternalWholeQuery)$$' -benchmem -count=5
+	$(GO) test ./pkg/postgresql/parser -run '^$$' -bench '^BenchmarkParsePostgreSQLComplexSelect$$' -benchmem -count=5

@@ -13,7 +13,6 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	pgcost "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost"
 	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
@@ -390,9 +389,9 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	issues = attachIndexRecommendations(issues, &warnings, plan, candidateGroups, agent.catalog, language)
 	var whatIf *analysis.WhatIfEvaluation
 	if len(candidateGroups) > 0 {
-		whatIf, err = agent.evaluateWhatIf(ctx, sqlText, planningBefore, requestIdentity, plan, relations, candidateGroups)
+		whatIf, err = agent.evaluateWhatIf(ctx, sqlText, requestIdentity, candidateGroups)
 		if err != nil {
-			return nil, connectedStageError(analysis.StageCost, "configure PostgreSQL internal cost model", err)
+			return nil, err
 		}
 	}
 	summary := pgexplain.Summarize(plan)
@@ -418,23 +417,12 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 	return agent.buildReport(result, "CONNECTED", analysis.ResolveRequestOptions(options...)), nil
 }
 
-func (agent *AnalysisAgent) evaluateInternalWhatIf(planning pgdb.PlanningContext, identity pgdb.PlanningIdentity, plan *pgexplain.NativePlan, relations []*pgdb.Relation, candidates []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
-	settings, err := pgcost.SettingsFromPlanningContext(planning)
-	if err != nil {
-		return nil, err
-	}
-	return pgcost.EvaluateInternal(pgcost.InternalRequest{
-		Profile: agent.profile.ID, ServerVersion: agent.server.Raw, Identity: identity,
-		Settings: settings, Plan: plan, Relations: relations, Candidates: candidates,
-	}), nil
-}
+const hypoPGUnavailableText = "HypoPG was unavailable or failed. Index candidates could not be evaluated."
 
-func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, planning pgdb.PlanningContext, identity pgdb.PlanningIdentity, plan *pgexplain.NativePlan, relations []*pgdb.Relation, candidateGroups []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
-	evaluateInternal := func() (*analysis.WhatIfEvaluation, error) {
-		return agent.evaluateInternalWhatIf(planning, identity, plan, relations, candidateGroups)
-	}
-	if agent.options.agentConfig.OptimizationConfig.HypoPGMode == HypoPGDisabled {
-		return evaluateInternal()
+func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, identity pgdb.PlanningIdentity, candidateGroups []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
+	mode := agent.options.agentConfig.OptimizationConfig.HypoPGMode
+	if len(candidateGroups) == 0 || mode == HypoPGDisabled {
+		return nil, ctx.Err()
 	}
 	candidates := make([]pgoptimizer.IndexCandidate, 0)
 	for _, group := range candidateGroups {
@@ -446,41 +434,40 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 		nativeErr = fmt.Errorf("HypoPG provider is not initialized")
 	} else {
 		nativeResult, nativeErr = agent.hypoPGProvider.Evaluate(ctx, pgnative.Request{
-			SQL: sqlText, Profile: agent.profile.ID, ServerVersion: agent.server.Raw,
+			SQL: sqlText, Profile: agent.profile.ID, ServerVersion: agent.ServerVersion().Raw,
 			Identity: identity, Candidates: candidates,
 		})
 	}
-	if nativeErr == nil && nativeResult != nil &&
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if nativeErr == nil && nativeResult != nil && nativeResult.Scope == analysis.CostScopeWholeQuery &&
 		nativeResult.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
 		nativeResult.ModelIdentity.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
 		nativeResult.ModelIdentity.Unit == "POSTGRESQL_NATIVE_COST" {
 		return nativeResult, nil
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if errors.Is(nativeErr, context.Canceled) || errors.Is(nativeErr, context.DeadlineExceeded) {
+		return nil, nativeErr
 	}
 	if nativeErr == nil {
 		nativeErr = fmt.Errorf("HypoPG returned an invalid provider identity")
 	}
-	if agent.options.agentConfig.OptimizationConfig.HypoPGMode == HypoPGRequired {
+	if mode == HypoPGRequired {
 		return nil, &analysis.AnalysisError{
 			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
 			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
 			Message: "required HypoPG provider is unavailable or failed", Cause: nativeErr,
 		}
 	}
-	internalResult, err := evaluateInternal()
-	if err != nil {
-		return nil, err
-	}
-	internalResult.Warnings = append(internalResult.Warnings, analysis.Diagnostic{
-		Code: analysis.DiagnosticProviderFallback, Stage: analysis.StageProvider, Feature: "hypopg",
-		Message: "HypoPG was unavailable or failed; all native intermediate results were discarded and the internal baseline and candidates were recomputed.",
-	})
-	if internalResult.Status == analysis.WhatIfComplete {
-		internalResult.Status = analysis.WhatIfPartial
-	}
-	return internalResult, nil
+	return &analysis.WhatIfEvaluation{
+		Status: analysis.WhatIfNotEvaluable, Scope: analysis.CostScopeWholeQuery,
+		Provider: analysis.CostProviderPostgreSQLNativeHypoPG,
+		Unsupported: []analysis.Diagnostic{{
+			Code: analysis.DiagnosticHypoPGUnavailable, Stage: analysis.StageProvider, Feature: "hypopg",
+			Message: hypoPGUnavailableText,
+		}},
+	}, nil
 }
 
 // AnalyzeStatic parses one statement and runs PostgreSQL AST-only rules. It

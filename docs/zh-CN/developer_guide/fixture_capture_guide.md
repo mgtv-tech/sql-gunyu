@@ -88,52 +88,11 @@ make test-mysql-fixtures MYSQL_FIXTURE_VERSION="$VERSION"
 
 ## 4. PostgreSQL Fixture
 
-### 4.1 当前能力边界
-
-当前物理 replay capture 只支持 PostgreSQL 17 profile，并绑定精确版本 17.10。PostgreSQL 16 需要新增独立 profile、fixture 路径和测试入口；不能把 PG17 文件复制或改名成 PG16。
-
-### 4.2 PG17.10 采集
-
-在单独分支或 worktree 中执行，因为现有 capture 测试会更新受版本控制的 input 和 golden：
-
-```bash
-export SQL_GUNYU_POSTGRES_TEST_DSN='postgres://user:***@127.0.0.1:5432/sql_gunyu_test_capture?sslmode=disable'
-export SQL_GUNYU_POSTGRES_EXPECT_MAJOR=17
-export SQL_GUNYU_POSTGRES_EXPECT_VERSION=17.10
-
-SQL_GUNYU_CAPTURE_POSTGRES_FIXTURES=1 \
-make capture-postgresql-fixtures
-```
-
-远程 disposable PostgreSQL 还需显式设置：
-
-```bash
-export SQL_GUNYU_POSTGRES_ALLOW_REMOTE_DDL=1
-```
-
-该开关不能绕过 disposable database/schema 和受控对象名前缀检查。
-capture 会在任何 DDL 之前读取 `server_version`，只有规范化后的精确版本为 `17.10` 才继续；PG17 的其他 minor 版本也必须使用独立 fixture 目录和期望，不能写进 `postgresql-17.10`。
-
-### 4.3 连接复核、离线复核和差异审查
-
-```bash
-go test ./pkg/postgresql/cost \
-  -run '^TestCanonicalPG17InternalProviderAgainstRealIndexes$' \
-  -count=1 -v -timeout=10m
-
-env -u SQL_GUNYU_POSTGRES_TEST_DSN \
-make test-postgresql-fixtures POSTGRES_FIXTURE_VERSION=17.10
-
-git diff -- \
-  tests/postgresql/workloads/fixtures/postgresql-17.10/ \
-  pkg/postgresql/cost/testdata/
-```
-
-必须审查 112 个 baseline、53 个候选、planner settings、profile、model revision、cost/error/status 和计划差异。缺失 case、残留对象、版本不匹配或未解释的反向样本均不能晋升。
+PG17.10 fixture 保留历史原生 EXPLAIN 证据。`make test-postgresql-fixtures` 离线核对精确版本、计划结构和 canonical 清单。需要观察当前服务器时，按 PostgreSQL 测试说明运行已授权的实库矩阵。
 
 ## 5. 分层 Dynamic/Advisor/Cost/What-if 资产
 
-当前 MySQL planbench 和 PostgreSQL physical replay 主要覆盖计划与成本校准。后续新增分层 fixture 时，应共享版本化输入，但把期望分开：
+MySQL planbench 覆盖内部成本校准。PostgreSQL fixture 保存原生 EXPLAIN。后续新增分层 fixture 时，应共享版本化输入并保留各层自己的期望。
 
 ```text
 <dialect>-<exact-version>/dynamic/
@@ -171,17 +130,7 @@ Dynamic 断言规则和 query block；Advisor 断言索引形状、DDL 和安全
 只有审查通过后才把 fixture 复制到 <dialect>-<exact-version> 新目录，运行对应 make test-*-fixtures，并在无 DSN 环境再运行一次。列出每个发生语义变化的 case 和理由，不 commit。
 ```
 
-### 6.3 PostgreSQL 16 profile 实现提示词
-
-```text
-你在 /Users/ken/git/sql-gunyu 工作。先阅读 AGENTS.md、docs/testing.md、tests/postgresql/README.md、docs/zh-CN/developer_guide/fixture_capture_guide.md。不要把 PostgreSQL 17 fixture 复制、改名或放宽版本检查来伪造 PostgreSQL 16 支持。
-
-目标：为 PostgreSQL 16 新增独立的 physical replay profile 和 fixture capture/replay 入口。先只做代码和离线测试：把当前 PG17 常量和路径抽象为显式 profile 注册，保持 PG17.10 行为不变；新增 PG16 无 fixture 时的明确失败测试；确保一个输入恰好匹配一个精确版本/profile。不要连接数据库，除非我在后续消息中明确授权 disposable PG16。
-
-完成后运行聚焦测试、go test ./pkg/postgresql/cost -count=1、git diff --check，报告仍需要真库 capture 的步骤和风险，不更新 Golden，不 commit。
-```
-
-### 6.4 分层动态 fixture 实现提示词
+### 6.3 分层动态 fixture 实现提示词
 
 ```text
 你在 /Users/ken/git/sql-gunyu 工作。阅读 AGENTS.md、docs/testing.md 和 docs/zh-CN/developer_guide/fixture_capture_guide.md。保留所有现有修改。

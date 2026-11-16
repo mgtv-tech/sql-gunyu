@@ -28,7 +28,5 @@ Welcome to the `sql-gunyu` documentation directory. This index provides structur
   - [PostgreSQL Dialect Rule Status Tracking](postgresql/postgresql_sql_rules.md)
   - [PostgreSQL Goal 0: MySQL Baseline](postgresql/postgresql_mysql_baseline.md)
   - [PostgreSQL 16/17 Release Notes](postgresql/postgresql_release.md)
-  - [PostgreSQL Cost Model Reference](postgresql/postgresql_cost_model.md)
+  - [PostgreSQL HypoPG what-if](api.md#hypopg--cost-space-isolation)
   - [PostgreSQL Testing Plan](postgresql/postgresql_test_plan.md)
-  - [PostgreSQL 17 Internal Provider Report](postgresql/postgresql_no_hypopg_test_report.md)
-  - [PostgreSQL 17 Physical-Index Replay Summary](postgresql/postgresql_pg17_internal_real_index_report.md)

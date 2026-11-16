@@ -8,26 +8,20 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 )
 
-// CostModelRevision identifies the cost formula and candidate-plan search
-// space. Costs from different revisions must not be compared.
-const CostModelRevision = "pg-cost-v4"
-
 // Profile describes one supported PostgreSQL major version.
 type Profile struct {
-	ID                string
-	Major             int
-	Reference         bool
-	CostModelRevision string
-	capabilities      CapabilitySet
+	ID           string
+	Major        int
+	Reference    bool
+	capabilities CapabilitySet
 }
 
 // Public returns the engine-neutral profile summary.
 func (profile Profile) Public() analysis.VersionProfile {
 	return analysis.VersionProfile{
-		ID:                profile.ID,
-		Major:             profile.Major,
-		Reference:         profile.Reference,
-		CostModelRevision: profile.CostModelRevision,
+		ID:        profile.ID,
+		Major:     profile.Major,
+		Reference: profile.Reference,
 	}
 }
 
@@ -61,11 +55,10 @@ func ForServerVersionNum(versionNum int) (Profile, error) {
 
 func newProfile(id string, major int, reference bool) Profile {
 	return Profile{
-		ID:                id,
-		Major:             major,
-		Reference:         reference,
-		CostModelRevision: CostModelRevision,
-		capabilities:      baseCapabilities(),
+		ID:           id,
+		Major:        major,
+		Reference:    reference,
+		capabilities: baseCapabilities(),
 	}
 }
 
@@ -79,7 +72,6 @@ func baseCapabilities() CapabilitySet {
 		analysis.CapabilityStaticRules,
 		analysis.CapabilityDynamicRules,
 		analysis.CapabilityIndexSuggestion,
-		analysis.CapabilityInternalCost,
 		analysis.CapabilityHypoPG,
 		analysis.CapabilitySamples,
 	}

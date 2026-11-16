@@ -14,22 +14,22 @@ func TestPostgreSQLReleaseDocumentationAndAutomationContract(t *testing.T) {
 	files := map[string][]string{
 		"README.md": {
 			"PostgreSQL 16 and 17", "postgresql.NewAnalysisAgent", "SQL_GUNYU_POSTGRES_TEST_DSN",
-			"not a separate database or DSN", "HypoPG is disabled by default", "CGO",
+			"sole PostgreSQL what-if provider", "HypoPG is disabled by default", "CGO",
 		},
 		"README.zh-CN.md": {
 			"PostgreSQL 16 和 17", "postgresql.NewAnalysisAgent", "SQL_GUNYU_POSTGRES_TEST_DSN",
-			"不是独立数据库或独立 DSN", "HypoPG 默认关闭", "CGO",
+			"what-if 仅使用 HypoPG", "HypoPG 默认关闭", "CGO",
 		},
 		"docs/api.md": {
-			"pkg/analysis", "pkg/postgresql", "NewAnalysisAgent", "POSTGRESQL_NATIVE_HYPOPG", "INTERNAL_COST_UNIT", "UnsupportedParameterizedSQL",
+			"pkg/analysis", "pkg/postgresql", "NewAnalysisAgent", "POSTGRESQL_NATIVE_HYPOPG", "POSTGRESQL_NATIVE_COST", "UnsupportedParameterizedSQL",
 		},
 		"docs/postgresql/postgresql_release.md": {
-			"SUPPORTED", "DEGRADED", "UNAVAILABLE", "PostgreSQL 16.14", "PostgreSQL 17.10", "30%", "CGO", "SELECT on pg_catalog", "EXPLAIN",
+			"SUPPORTED", "DEGRADED", "UNAVAILABLE", "PostgreSQL 16.14", "PostgreSQL 17.10", "CGO", "SELECT on pg_catalog", "EXPLAIN",
 		},
 		"tests/postgresql/README.md": {
 			"sha256:92620daddcd947f8d5ab5ba66e848702fe443d87fed30c4cea8e389fd78dfc55",
 			"sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
-			"SQL_GUNYU_POSTGRES_TEST_DSN", "there is no separate HypoPG DSN", "disposable schema", "internal/postgresqltestenv",
+			"SQL_GUNYU_POSTGRES_TEST_DSN", "There is no dedicated HypoPG database or DSN", "disposable schema", "internal/postgresqltestenv",
 		},
 		"Makefile": {
 			"test-postgresql:", "test-postgresql-hypopg:", "benchmark-postgresql:", "test-race:",

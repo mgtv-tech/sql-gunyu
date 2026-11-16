@@ -54,6 +54,9 @@ func (agent *AnalysisAgent) buildReport(facts *analysis.Result, mode string, opt
 	diagnostics := append(append([]analysis.Diagnostic(nil), facts.Warnings...), facts.Unsupported...)
 	for i := range report.Assessment.Limitations {
 		notice := &report.Assessment.Limitations[i]
+		if notice.Code == string(analysis.DiagnosticHypoPGUnavailable) {
+			notice.Message = analysisreport.Message(catalog, facts.Language, notice.Message.Ref.ID, hypoPGUnavailableText, nil)
+		}
 		for _, diagnostic := range diagnostics {
 			if notice.Code == string(diagnostic.Code) {
 				notice.Message.Ref.Args = map[string]any{"stage": string(diagnostic.Stage), "feature": diagnostic.Feature}

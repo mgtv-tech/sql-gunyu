@@ -225,6 +225,8 @@ Metadata/Statistics 测试应覆盖：
 
 ## Cost 和 What-if
 
+PostgreSQL 的 what-if 测试使用同一专用会话的原生 EXPLAIN 对比基线和 HypoPG 候选。自建模型、模型回放和相关校准在 `dev/pg_cost_model` 实验分支维护。
+
 成本测试至少验证：
 
 - baseline 与 candidate 使用相同 provider、model identity、scope 和 unit；
