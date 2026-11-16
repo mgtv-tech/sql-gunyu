@@ -31,9 +31,7 @@
 - **PostgreSQL 专项治理与验证**：
   - [PostgreSQL 设计与选型决策](postgresql/postgresql_design.md)
   - [PostgreSQL 16/17 支持实施计划](postgresql/postgresql_support_plan.md)
-  - [PostgreSQL PG17 典型工作负载测试报告](postgresql/postgresql_pg17_canonical_test_report.md)
-  - [PostgreSQL 批量写入基准评测报告](postgresql/postgresql_pg17_bulk_load_report.md)
-  - [PostgreSQL 候选索引推演结果](postgresql/postgresql_pg17_candidate_index_results.md)
+  - PostgreSQL 自建成本模型及其历史校准报告保存在 `dev/pg_cost_model` 实验分支。
   - [PostgreSQL 与 MySQL 基线评估对应表](postgresql/mysql_rules_postgresql_assessment.md)
   - [PostgreSQL 待决工作项追踪](postgresql/postgresql_remaining_work.md)
 
