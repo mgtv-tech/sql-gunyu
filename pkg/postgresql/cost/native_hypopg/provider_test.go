@@ -3,6 +3,7 @@ package native_hypopg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -26,14 +27,16 @@ func (factory *fakeFactory) Acquire(context.Context) (Session, error) {
 }
 
 type fakeSession struct {
-	calls       []string
-	extension   Extension
-	probeErr    error
-	resetErrAt  int
-	resetCount  int
-	explainCost []float64
-	discarded   bool
-	released    bool
+	calls          []string
+	extension      Extension
+	probeErr       error
+	resetErrAt     int
+	resetCount     int
+	explainCost    []float64
+	explainIndexes [][]string
+	createCount    uint32
+	discarded      bool
+	released       bool
 }
 
 func (session *fakeSession) Probe(context.Context) (Extension, error) {
@@ -46,6 +49,7 @@ func (session *fakeSession) Begin(context.Context) error {
 }
 func (session *fakeSession) Reset(context.Context, Extension) error {
 	session.resetCount++
+	session.createCount = 0
 	session.calls = append(session.calls, "reset")
 	if session.resetCount == session.resetErrAt {
 		return errors.New("reset failed")
@@ -59,11 +63,20 @@ func (session *fakeSession) Explain(_ context.Context, sql, version string) (*pg
 	}
 	cost := session.explainCost[0]
 	session.explainCost = session.explainCost[1:]
-	return &pgexplain.NativePlan{Version: version, Root: &pgexplain.PlanNode{NodeType: "Seq Scan", Known: true, TotalCost: cost, PlanRows: 1}}, nil
+	root := &pgexplain.PlanNode{NodeType: "Seq Scan", Known: true, TotalCost: cost, PlanRows: 1}
+	if len(session.explainIndexes) > 0 {
+		for _, index := range session.explainIndexes[0] {
+			root.Children = append(root.Children, &pgexplain.PlanNode{NodeType: "Bitmap Index Scan", Known: true, IndexName: index})
+		}
+		session.explainIndexes = session.explainIndexes[1:]
+	}
+	return &pgexplain.NativePlan{Version: version, Root: root}, nil
 }
 func (session *fakeSession) CreateIndex(_ context.Context, _ Extension, ddl string) (uint32, string, error) {
 	session.calls = append(session.calls, "create:"+ddl)
-	return 9000, "hypothetical", nil
+	session.createCount++
+	oid := 9000 + session.createCount
+	return oid, fmt.Sprintf("<%d>btree_items", oid), nil
 }
 func (session *fakeSession) Rollback(context.Context) error {
 	session.calls = append(session.calls, "rollback")
@@ -82,8 +95,9 @@ func (session *fakeSession) Discard() error {
 
 func TestNativeProviderUsesOneSessionForBaselineSinglesAndCombination(t *testing.T) {
 	session := &fakeSession{
-		extension:   Extension{Schema: "extensions", Version: "1.4.2"},
-		explainCost: []float64{100, 40, 60, 20},
+		extension:      Extension{Schema: "extensions", Version: "1.4.2"},
+		explainCost:    []float64{100, 40, 60, 20},
+		explainIndexes: [][]string{nil, {"<9001>btree_items"}, {"idx_real"}, {"<9001>btree_items", "<9002>btree_items", "<9002>btree_items", "idx_real"}},
 	}
 	provider := NewProvider(&fakeFactory{session: session})
 	result, err := provider.Evaluate(context.Background(), Request{
@@ -100,6 +114,10 @@ func TestNativeProviderUsesOneSessionForBaselineSinglesAndCombination(t *testing
 	if result.Baseline.Cost != 100 || len(result.Candidates) != 3 || result.Candidates[0].Estimate.Cost != 20 || !reflect.DeepEqual(result.SelectedSuggestions, []string{"PG.INDEX.idx_items_a", "PG.INDEX.idx_items_b"}) {
 		t.Fatalf("evaluation=%#v", result)
 	}
+	best := result.Candidates[0]
+	if !reflect.DeepEqual(best.UsedHypotheticalIndexes, []string{"idx_items_a", "idx_items_b"}) || len(result.Candidates[2].UsedHypotheticalIndexes) != 0 || best.ModelCostRatio == nil || *best.ModelCostRatio != .2 || best.Interpretation != analysis.CostInterpretationRelativeNativePlannerCostOnly {
+		t.Fatalf("native plan adoption or cost unit lost: %+v", result.Candidates)
+	}
 	if !session.released || session.discarded {
 		t.Fatalf("session lifecycle calls=%v", session.calls)
 	}
@@ -108,6 +126,59 @@ func TestNativeProviderUsesOneSessionForBaselineSinglesAndCombination(t *testing
 	}
 	if session.calls[0] != "probe" || session.calls[1] != "begin" || !strings.HasPrefix(session.calls[3], "explain:") {
 		t.Fatalf("unexpected session ordering: %v", session.calls)
+	}
+}
+
+func TestHypoPGDistinguishesSameNamedIndexesAcrossSchemas(t *testing.T) {
+	var designs []pgoptimizer.IndexCandidate
+	for _, schema := range []string{"sales", "archive"} {
+		designs = append(designs, pgoptimizer.GenerateIndexCandidates(pgoptimizer.RecommendationInput{
+			Table:           pgoptimizer.TableModel{Schema: schema, Name: "items", Columns: []pgoptimizer.ColumnModel{{Name: "id"}}},
+			EqualityColumns: []string{"id"},
+		})...)
+	}
+	if len(designs) != 2 || designs[0].Design.Name != designs[1].Design.Name || designs[0].Suggestion.ID == designs[1].Suggestion.ID {
+		t.Fatalf("expected distinct suggestions with the same DDL name: %+v", designs)
+	}
+	evaluate := func(candidates []pgoptimizer.IndexCandidate) *analysis.WhatIfEvaluation {
+		t.Helper()
+		session := &fakeSession{
+			extension:      Extension{Schema: "extensions", Version: "1.4.2"},
+			explainCost:    []float64{100, 70, 60, 20},
+			explainIndexes: [][]string{nil, {"<9001>btree_items"}, {"<9001>btree_items"}, {"<9002>btree_items"}},
+		}
+		result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+			SQL: "SELECT * FROM sales.items s JOIN archive.items a USING (id)", Profile: "postgresql/17/v1",
+			Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"}, Candidates: candidates, MaxCombinations: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := evaluate(designs)
+	reversed := evaluate([]pgoptimizer.IndexCandidate{designs[1], designs[0]})
+	if !reflect.DeepEqual(first, reversed) {
+		t.Fatalf("input order changed the result: first=%+v reversed=%+v", first.Candidates, reversed.Candidates)
+	}
+	if len(first.Candidates) != 3 || first.Candidates[1].ID == first.Candidates[2].ID {
+		t.Fatalf("expected unique single and combined scenarios: %+v", first.Candidates)
+	}
+	combined := first.Candidates[0]
+	if len(combined.SuggestionIDs) != 2 || len(combined.UsedHypotheticalSuggestionIDs) != 1 ||
+		!reflect.DeepEqual(first.SelectedSuggestions, combined.UsedHypotheticalSuggestionIDs) {
+		t.Fatalf("submitted and adopted index identities were conflated: %+v", combined)
+	}
+}
+
+func TestHypoPGDoesNotSelectAnUnobservedCandidate(t *testing.T) {
+	session := &fakeSession{extension: Extension{Schema: "public", Version: "1.4.2"}, explainCost: []float64{100, 30}}
+	got, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+		SQL: "SELECT payload FROM public.items WHERE id=1", Profile: "postgresql/17/v1",
+		Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"}, Candidates: []pgoptimizer.IndexCandidate{safeCandidate("idx_items_id", "id")},
+	})
+	if err != nil || got == nil || len(got.Candidates) != 1 || len(got.SelectedSuggestions) != 0 || len(got.Candidates[0].UsedHypotheticalIndexes) != 0 {
+		t.Fatalf("unobserved index was selected: result=%+v error=%v", got, err)
 	}
 }
 

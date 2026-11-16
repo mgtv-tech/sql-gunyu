@@ -381,6 +381,7 @@ While this guide highlights MySQL, `sql-gunyu` also provides an independent adap
 - Implements the unified `pkg/analysis.Agent` contract.
 - Requires CGO for the PostgreSQL AST parser (`pg_query_go`).
 - HypoPG is the sole PostgreSQL what-if provider and uses a dedicated session on the configured database. HypoPG is disabled by default, so analysis keeps native EXPLAIN and diagnostics and skips what-if.
+- HypoPG reports link submitted index designs to their evaluations and identify the actions adopted by the native plan.
 - Dedicated integration tests run against `SQL_GUNYU_POSTGRES_TEST_DSN`.
 - For details and governance extensions (`AnalyzeDDL`, `AnalyzeDDLBatch`, `AnalyzeRuntimePlan`), see the [API Reference](docs/api.md).
 

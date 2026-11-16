@@ -66,7 +66,9 @@ type EvaluationAlternative struct {
 	Context     EvaluationContext `json:"context"`
 	Plan        *EstimatedPlan    `json:"plan,omitempty"`
 	UsedIndexes []string          `json:"used_indexes"`
-	Limitations []Notice          `json:"limitations"`
+	// UsedActionIDs identifies the scenario actions adopted by this plan.
+	UsedActionIDs []string `json:"used_action_ids,omitempty"`
+	Limitations   []Notice `json:"limitations"`
 }
 
 // EvaluationContext records each side's cost space and evidence identities.

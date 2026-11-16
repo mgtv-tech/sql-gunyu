@@ -225,6 +225,8 @@ Pure offline diagnosis of raw JSON execution plans already collected via `EXPLAI
 The PostgreSQL Agent uses HypoPG for what-if evaluation. It compares native
 `EXPLAIN` costs for the same SQL in a dedicated PostgreSQL session.
 
+The evaluation scenario references the candidates and actions submitted together. Each candidate links back to its evaluations. The candidate plan's alternative records the adopted action IDs in `used_action_ids` alongside their display names in `used_indexes`. This identifies the adopted design when index names coincide across schemas. An index design's identifier is opaque and includes its target schema, table, and index definition. Existing consumers should use the report references for joins and the index definition's name for display.
+
 Set `AgentConfig.OptimizationConfig.HypoPGMode`:
 
 - `HypoPGDisabled` (default) skips what-if and preserves diagnostics, the native plan and advisory candidates.

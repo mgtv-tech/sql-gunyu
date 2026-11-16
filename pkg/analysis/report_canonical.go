@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -119,6 +120,11 @@ func (r *Report) Canonicalize() {
 		e := &r.Assessment.Evaluations[i]
 		e.Scenario.CandidateIDs = nonNil(canonicalStrings(e.Scenario.CandidateIDs))
 		e.Scenario.ActionIDs = nonNil(canonicalStrings(e.Scenario.ActionIDs))
+		for _, alternative := range []*EvaluationAlternative{e.Baseline, e.Candidate} {
+			if alternative != nil {
+				alternative.UsedActionIDs = canonicalStrings(alternative.UsedActionIDs)
+			}
+		}
 		sort.Slice(e.Scenario.Changes, func(i, j int) bool {
 			if e.Scenario.Changes[i].ActionID != e.Scenario.Changes[j].ActionID {
 				return e.Scenario.Changes[i].ActionID < e.Scenario.Changes[j].ActionID
@@ -423,6 +429,16 @@ func (r *Report) ValidateReferences() error {
 		for _, id := range e.Scenario.ActionIDs {
 			if err := check("ACTION", id); err != nil {
 				return err
+			}
+		}
+		for _, alternative := range []*EvaluationAlternative{e.Baseline, e.Candidate} {
+			if alternative == nil {
+				continue
+			}
+			for _, id := range alternative.UsedActionIDs {
+				if !slices.Contains(e.Scenario.ActionIDs, id) {
+					return fmt.Errorf("evaluation %s references adopted action %s outside its scenario", e.ID, id)
+				}
 			}
 		}
 	}

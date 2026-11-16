@@ -14,7 +14,7 @@
     },
     "safe": false,
     "reason": "partial or expression index rendering requires a proven structured predicate/expression",
-    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "suggestion_id": "PG.INDEX/v1/7824c37cf2bf963bb0e82a6915c95f3b",
     "diagnostic_code": "UNSAFE_RECOMMENDATION"
   }
 ]

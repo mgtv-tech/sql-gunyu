@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -207,7 +208,7 @@ func GenerateIndexCandidates(input RecommendationInput) []IndexCandidate {
 	}
 	reason := btreeIndexReasonMessage.Other
 	suggestion := &analysis.Suggestion{
-		ID: "PG.INDEX." + design.Name, Type: analysis.SuggestionIndex,
+		ID: design.Identity(), Type: analysis.SuggestionIndex,
 		Summary: btreeIndexSummaryMessage.Other, Reason: reason,
 		Action: &analysis.Action{Type: analysis.ActionSQL, SQL: rendered, Explanation: btreeIndexActionMessage.Other},
 	}
@@ -248,7 +249,7 @@ func unsafeCandidate(input RecommendationInput, method AccessMethod, keys []Inde
 	return IndexCandidate{
 		Design: design, Safe: false, Reason: reason,
 		Suggestion: &analysis.Suggestion{
-			ID: "PG.INDEX." + design.Name, Type: analysis.SuggestionIndex,
+			ID: design.Identity(), Type: analysis.SuggestionIndex,
 			Summary: unsafeIndexSummaryMessage.Other, Reason: reason,
 		},
 		Diagnostic: analysis.Diagnostic{
@@ -485,6 +486,17 @@ func SortIndexCandidates(candidates []IndexCandidate) {
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidateFingerprint(candidates[i]) < candidateFingerprint(candidates[j])
 	})
+}
+
+// Identity identifies a physical design independently of the displayed DDL name.
+func (design CandidateDesign) Identity() string {
+	parts := []string{design.Schema, design.Table, string(design.AccessMethod), design.Predicate, design.Expression, strconv.Itoa(len(design.Keys))}
+	for _, key := range design.Keys {
+		key = normalizeIndexColumn(key)
+		parts = append(parts, key.Name, string(key.Direction), string(key.Nulls))
+	}
+	parts = append(parts, design.Include...)
+	return analysis.SemanticID("PG.INDEX", parts...)
 }
 
 func candidateFingerprint(candidate IndexCandidate) string {

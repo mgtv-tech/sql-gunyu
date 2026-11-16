@@ -220,10 +220,13 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		return left.ID < right.ID
 	})
 	for _, candidate := range result.Candidates {
-		if candidate.Estimate != nil && candidate.Estimate.Cost < result.Baseline.Cost {
+		if candidate.Estimate != nil && candidate.Estimate.Cost < result.Baseline.Cost && len(candidate.UsedHypotheticalSuggestionIDs) > 0 {
 			result.CostRatio = candidate.CostRatio
 			result.CostReductionPercent = candidate.CostReductionPercent
-			result.SelectedSuggestions = append([]string(nil), candidate.SuggestionIDs...)
+			result.ModelCostRatio = candidate.ModelCostRatio
+			result.ModelCostReductionPercent = candidate.ModelCostReductionPercent
+			result.Interpretation = candidate.Interpretation
+			result.SelectedSuggestions = append([]string(nil), candidate.UsedHypotheticalSuggestionIDs...)
 			break
 		}
 	}
@@ -237,15 +240,21 @@ func (provider *Provider) evaluateSet(ctx context.Context, session Session, exte
 	ids := make([]string, 0, len(candidates))
 	designs := make([]string, 0, len(candidates))
 	suggestionIDs := make([]string, 0, len(candidates))
+	created := make(map[string]pgoptimizer.IndexCandidate, len(candidates))
 	for _, candidate := range candidates {
 		rendered, err := pgoptimizer.RenderCreateIndex(candidate.Design)
 		if err != nil {
 			return analysis.CandidateCost{}, fmt.Errorf("render HypoPG candidate %s: %w", candidate.Design.Name, err)
 		}
-		if _, _, err := session.CreateIndex(ctx, extension, rendered); err != nil {
+		_, name, err := session.CreateIndex(ctx, extension, rendered)
+		if err != nil {
 			return analysis.CandidateCost{}, fmt.Errorf("create HypoPG candidate %s: %w", candidate.Design.Name, err)
 		}
-		ids = append(ids, candidate.Design.Name)
+		if _, exists := created[name]; name == "" || exists {
+			return analysis.CandidateCost{}, fmt.Errorf("hypothetical index for %s has an empty or duplicate native name", candidate.Design.Name)
+		}
+		created[name] = candidate
+		ids = append(ids, candidate.Design.Identity())
 		designs = append(designs, rendered)
 		if candidate.Suggestion != nil {
 			suggestionIDs = append(suggestionIDs, candidate.Suggestion.ID)
@@ -265,16 +274,48 @@ func (provider *Provider) evaluateSet(ctx context.Context, session Session, exte
 	sort.Strings(ids)
 	sort.Strings(designs)
 	sort.Strings(suggestionIDs)
+	usedIndexes, usedSuggestions := observedHypotheticalIndexes(plan.Root, created)
 	return analysis.CandidateCost{
-		ID: strings.Join(ids, "+"), Design: strings.Join(designs, " + "),
+		ID: analysis.SemanticID("hypopg_design_set", ids...), Design: strings.Join(designs, " + "),
 		Estimate:  &analysis.CostEstimate{Cost: plan.Root.TotalCost, OutputRows: float64(plan.Root.PlanRows), Confidence: analysis.ConfidenceHigh},
 		CostRatio: ratio, CostReductionPercent: reduction, Status: analysis.WhatIfComplete, SuggestionIDs: suggestionIDs,
+		ModelCostRatio: &ratio, ModelCostReductionPercent: &reduction, Interpretation: analysis.CostInterpretationRelativeNativePlannerCostOnly,
+		UsedHypotheticalIndexes: usedIndexes, UsedHypotheticalSuggestionIDs: usedSuggestions,
 	}, nil
+}
+
+func observedHypotheticalIndexes(root *pgexplain.PlanNode, created map[string]pgoptimizer.IndexCandidate) (indexes, suggestions []string) {
+	var walk func(*pgexplain.PlanNode)
+	walk = func(node *pgexplain.PlanNode) {
+		if node == nil {
+			return
+		}
+		if candidate, ok := created[node.IndexName]; ok {
+			indexes = append(indexes, candidate.Design.Name)
+			if candidate.Suggestion != nil && candidate.Suggestion.ID != "" {
+				suggestions = append(suggestions, candidate.Suggestion.ID)
+			}
+			delete(created, node.IndexName)
+		}
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	walk(root)
+	sort.Strings(indexes)
+	sort.Strings(suggestions)
+	return indexes, suggestions
 }
 
 func canonicalCandidates(values []pgoptimizer.IndexCandidate) []pgoptimizer.IndexCandidate {
 	result := append([]pgoptimizer.IndexCandidate(nil), values...)
-	sort.SliceStable(result, func(i, j int) bool { return result[i].Design.Name < result[j].Design.Name })
+	sort.SliceStable(result, func(i, j int) bool {
+		left, right := result[i].Design, result[j].Design
+		if left.Name != right.Name {
+			return left.Name < right.Name
+		}
+		return left.Identity() < right.Identity()
+	})
 	return result
 }
 
@@ -283,7 +324,7 @@ func skippedCandidate(candidate pgoptimizer.IndexCandidate) analysis.CandidateCo
 	if reason == "" {
 		reason = "candidate is not safe and executable for HypoPG"
 	}
-	result := analysis.CandidateCost{ID: candidate.Design.Name, Status: analysis.WhatIfNotEvaluable, Reason: reason}
+	result := analysis.CandidateCost{ID: analysis.SemanticID("hypopg_design_set", candidate.Design.Identity()), Status: analysis.WhatIfNotEvaluable, Reason: reason}
 	if candidate.Suggestion != nil {
 		result.SuggestionIDs = []string{candidate.Suggestion.ID}
 	}

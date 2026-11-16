@@ -13,7 +13,7 @@
     },
     "safe": false,
     "reason": "non-B-tree access methods are recognized but unavailable for automatic recommendation",
-    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "suggestion_id": "PG.INDEX/v1/95e085fb24a1c9548e5ca8e7c2db1618",
     "diagnostic_code": "UNSAFE_RECOMMENDATION"
   }
 ]

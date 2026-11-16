@@ -239,6 +239,11 @@ func alternative(e analysis.CostEstimate, ctx analysis.EvaluationContext, id, si
 	return &analysis.EvaluationAlternative{Status: "AVAILABLE", Context: ctx, UsedIndexes: []string{}, Limitations: []analysis.Notice{}, Plan: &analysis.EstimatedPlan{ID: analysis.SemanticID("plan", id, side), Origin: "SQL_GUNYU_MODEL", Summary: analysis.PlanSummary{TotalCost: e.Cost, OutputRows: &rows, Confidence: &e.Confidence}, Accesses: []analysis.EstimatedAccess{}, StructureStatus: "SUMMARY_ONLY", Limitations: []analysis.Notice{}}}
 }
 
+// WhatIfEvaluationID identifies a recorded alternative in the public report.
+func WhatIfEvaluationID(reportIdentity, alternativeID, analysisIdentity string) string {
+	return analysis.SemanticID("evaluation", reportIdentity, alternativeID, analysisIdentity)
+}
+
 func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, catalog *sqli18n.Catalog) {
 	if w == nil {
 		return
@@ -251,14 +256,25 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 	}
 	ctx := analysis.EvaluationContext{Provider: w.Provider, ModelIdentity: w.ModelIdentity, Scope: w.Scope, AnalysisIdentity: w.AnalysisIdentity, LogicalQueryFingerprint: w.LogicalQueryFingerprint, CatalogIdentity: w.CatalogIdentity, StatisticsIdentity: w.StatisticsIdentity}
 	for _, c := range w.Candidates {
-		id := analysis.SemanticID("evaluation", r.Context.Identity, c.ID, w.AnalysisIdentity)
+		id := WhatIfEvaluationID(r.Context.Identity, c.ID, w.AnalysisIdentity)
 		msg := Message(catalog, r.Context.Language, "report.model_comparison", "Comparison within one declared model; not a runtime prediction.", nil)
 		e := analysis.EvaluationReport{ID: id, Kind: "PHYSICAL_DESIGN", Status: string(c.Status), Title: msg, Scenario: analysis.EvaluationScenario{Scope: w.Scope, CandidateIDs: []string{}, ActionIDs: []string{}, Changes: []analysis.ScenarioChange{}, SearchMode: "ENGINE_RECORDED"}, Limitations: []analysis.Notice{Notice(catalog, r.Context.Language, "MODEL_PLAN_TREE_NOT_RECORDED", "The engine has not recorded a complete physical plan tree.")}}
+		if w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG && !validHypoPGComparison(w, c) {
+			e.Status = string(analysis.WhatIfNotEvaluable)
+			unavailable := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
+			e.Decision = Decision(id, "EVALUATION", "COST", e.Status, "INVALID_NATIVE_COMPARISON", unavailable)
+			r.Summary.Status = analysis.AnalysisStatusPartial
+			r.Assessment.Evaluations = append(r.Assessment.Evaluations, e)
+			continue
+		}
 		if w.Baseline != nil {
 			e.Baseline = alternative(*w.Baseline, ctx, id, "baseline")
 		}
 		if c.Estimate != nil {
 			e.Candidate = alternative(*c.Estimate, ctx, id, "candidate")
+			if w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG {
+				e.Candidate.UsedIndexes = append(e.Candidate.UsedIndexes, c.UsedHypotheticalIndexes...)
+			}
 		}
 		e.Decision = Decision(id, "EVALUATION", "COST", e.Status, "ENGINE_COMPARISON_RECORDED", msg)
 		if e.Baseline != nil && e.Candidate != nil && c.Status != analysis.WhatIfNotEvaluable {
@@ -279,6 +295,30 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 		msg := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
 		r.Assessment.Evaluations = append(r.Assessment.Evaluations, analysis.EvaluationReport{ID: id, Kind: "PHYSICAL_DESIGN", Status: "NOT_EVALUABLE", Title: title, Scenario: analysis.EvaluationScenario{Scope: w.Scope, CandidateIDs: []string{}, ActionIDs: []string{}, Changes: []analysis.ScenarioChange{}}, Decision: Decision(id, "EVALUATION", "COST", "NOT_EVALUABLE", "MODEL_UNSUPPORTED", msg), Limitations: []analysis.Notice{}})
 	}
+}
+
+// HypoPG compares native estimates of the same SQL, so estimated row counts
+// can differ between the two plans.
+func validHypoPGComparison(w *analysis.WhatIfEvaluation, c analysis.CandidateCost) bool {
+	if w.Scope != analysis.CostScopeWholeQuery || w.ModelIdentity.Provider != w.Provider || w.ModelIdentity.Unit != "POSTGRESQL_NATIVE_COST" {
+		return false
+	}
+	if w.Status == analysis.WhatIfNotEvaluable || c.Status == analysis.WhatIfNotEvaluable {
+		return false
+	}
+	for _, estimate := range []*analysis.CostEstimate{w.Baseline, c.Estimate} {
+		if estimate == nil || estimate.Cost < 0 || estimate.OutputRows < 0 ||
+			math.IsNaN(estimate.Cost) || math.IsInf(estimate.Cost, 0) ||
+			math.IsNaN(estimate.OutputRows) || math.IsInf(estimate.OutputRows, 0) {
+			return false
+		}
+	}
+	for _, ratio := range []*float64{c.ModelCostRatio, c.ModelCostReductionPercent} {
+		if ratio != nil && (math.IsNaN(*ratio) || math.IsInf(*ratio, 0)) {
+			return false
+		}
+	}
+	return true
 }
 
 // ProjectRewrites projects actionable rewrite attempts as candidates and keeps

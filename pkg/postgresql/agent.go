@@ -400,6 +400,7 @@ func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options
 		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(), Status: analysis.AnalysisStatusComplete,
 		Language: language,
 		Issues:   issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
+		Recording: &analysis.Recording{IndexCandidates: recordPostgreSQLIndexCandidates(candidateGroups)},
 	}
 	for _, relation := range relations {
 		result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})

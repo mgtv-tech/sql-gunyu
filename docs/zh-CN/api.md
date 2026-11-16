@@ -238,6 +238,8 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 
 PostgreSQL Agent 使用 HypoPG 评估候选索引。在同一个专用会话里对同一条 SQL 执行原生 `EXPLAIN`，比较基线和候选计划的代价。
 
+评估场景引用一起提交的候选和索引动作，各候选也反向引用对应的评估。候选评估的 `used_action_ids` 标明原生计划实际采用的动作，`used_indexes` 保留显示名称。索引设计标识包含 schema、表和索引定义，可区分跨 schema 的同名索引。调用方应把 ID 作为不透明标识，用索引定义中的名称展示。
+
 通过 `AgentConfig.OptimizationConfig.HypoPGMode` 配置。
 
 - `HypoPGDisabled`（默认）跳过 what-if，保留诊断、原生计划和咨询性索引候选。

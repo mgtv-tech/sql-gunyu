@@ -1196,6 +1196,11 @@ components:
           type: array
           items:
             type: string
+        used_action_ids:
+          type: array
+          description: IDs of the scenario actions adopted by the plan.
+          items:
+            type: string
         plan_digest:
           type: string
         total_cost:

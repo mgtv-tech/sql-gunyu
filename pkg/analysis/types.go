@@ -609,6 +609,10 @@ type CandidateCost struct {
 	Status                    WhatIfStatus         `json:"status"`
 	Reason                    string               `json:"reason,omitempty"`
 	SuggestionIDs             []string             `json:"suggestion_ids,omitempty"`
+	// UsedHypotheticalIndexes lists the submitted design names observed in native EXPLAIN.
+	UsedHypotheticalIndexes []string `json:"used_hypothetical_indexes,omitempty"`
+	// UsedHypotheticalSuggestionIDs identifies only the designs used by the native plan.
+	UsedHypotheticalSuggestionIDs []string `json:"used_hypothetical_suggestion_ids,omitempty"`
 }
 
 // WhatIfEvaluation is a whole-query comparison within one provider identity.

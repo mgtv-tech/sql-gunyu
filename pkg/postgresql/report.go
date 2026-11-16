@@ -51,6 +51,7 @@ func (agent *AnalysisAgent) buildReport(facts *analysis.Result, mode string, opt
 		catalog = agent.catalog
 	}
 	report := analysisreport.Build(input, mode, options, catalog)
+	applyPostgreSQLIndexRecording(report, input, facts.Recording)
 	diagnostics := append(append([]analysis.Diagnostic(nil), facts.Warnings...), facts.Unsupported...)
 	for i := range report.Assessment.Limitations {
 		notice := &report.Assessment.Limitations[i]

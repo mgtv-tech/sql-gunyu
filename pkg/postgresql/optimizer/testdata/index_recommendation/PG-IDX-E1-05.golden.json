@@ -13,7 +13,7 @@
     },
     "safe": true,
     "reason": "Equality keys precede range/order keys; projected non-key columns use INCLUDE. Validate read benefit against index storage and write-maintenance cost.",
-    "suggestion_id": "PG.INDEX.idx_pg_orders_tenant_id_created_at",
+    "suggestion_id": "PG.INDEX/v1/dc9ee232a5b6a3872d816175c3158ba1",
     "action": "CREATE INDEX \"idx_pg_orders_tenant_id_created_at\" ON \"sales\".\"pg_orders\" USING btree (\"tenant_id\" ASC NULLS LAST, \"created_at\" ASC NULLS LAST) INCLUDE (\"id\", \"amount\")"
   }
 ]
