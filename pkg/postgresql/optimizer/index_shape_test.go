@@ -303,7 +303,9 @@ func TestRendererColumnLimitAndUTF8SafeNameBoundary(t *testing.T) {
 		t.Fatalf("excessive index width was executable: %#v", tooWide)
 	}
 
-	longTable := strings.Repeat("订单", 30)
+	// The catalog identifier itself must be legal; prefix plus key still makes
+	// the generated index name exceed 63 bytes before deterministic shortening.
+	longTable := strings.Repeat("订单", 10)
 	design := GenerateIndexCandidates(RecommendationInput{
 		Table:           TableModel{Schema: "混合.Schema", Name: longTable, Columns: []ColumnModel{{Name: `select"列`}}},
 		EqualityColumns: []string{`select"列`},

@@ -75,15 +75,15 @@ func TestFinalizeIssuesAppliesTypeOverridesAfterDeduplication(t *testing.T) {
 		"PG.TEST": analysis.SeverityInfo,
 		"TEST":    analysis.SeverityCritical,
 	}})
-	if len(issues) != 1 || len(issues[0].Suggestions) != 1 || issues[0].Suggestions[0].Priority != 9 || issues[0].Severity != analysis.SeverityCritical {
+	if len(issues) != 1 || len(issues[0].Suggestions) != 2 || issues[0].Suggestions[0].Priority != 9 || issues[0].Suggestions[1].Priority != 9 || issues[0].Severity != analysis.SeverityCritical {
 		t.Fatalf("post-dedup overrides = %#v", issues)
 	}
 }
 
 func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 	registry := NewDefaultRegistry()
-	if registry == nil || len(registry.rules) != 141 {
-		t.Fatalf("default registry has %d rules, want 141", len(registry.rules))
+	if registry == nil || len(registry.rules) != 144 {
+		t.Fatalf("default registry has %d rules, want 144", len(registry.rules))
 	}
 	counts := map[Requirement]int{}
 	seen := make(map[string]struct{}, len(registry.rules))
@@ -97,7 +97,7 @@ func TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped(t *testing.T) {
 		seen[rule.Name()] = struct{}{}
 		counts[rule.Requirements()]++
 	}
-	if counts[RequiresAST] != 100 || counts[RequiresExplain] != 24 || counts[RequiresBoth] != 17 {
+	if counts[RequiresAST] != 75 || counts[RequiresMetadata] != 28 || counts[RequiresExplain] != 24 || counts[RequiresBoth] != 17 {
 		t.Fatalf("requirement counts=%#v", counts)
 	}
 }

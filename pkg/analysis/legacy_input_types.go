@@ -8,6 +8,7 @@ type Result struct {
 	EngineVersion   string                `json:"engine_version,omitempty"`
 	Language        string                `json:"language,omitempty"`
 	Database        string                `json:"database,omitempty"`
+	DefaultSchema   string                `json:"default_schema,omitempty"`
 	Profile         VersionProfile        `json:"profile"`
 	Capabilities    []CapabilityStatus    `json:"capabilities,omitempty"`
 	Status          AnalysisStatus        `json:"status"`
@@ -22,6 +23,7 @@ type Result struct {
 
 // Recording retains evidence at its owning pipeline boundary.
 type Recording struct {
+	NativeAccesses  []NativeAccess
 	PolicyIdentity  string
 	Stages          []CheckRecord
 	Checks          []CheckRecord
@@ -34,6 +36,7 @@ type Recording struct {
 type RecordedIndexCandidate struct {
 	SuggestionID string
 	Target       SQLTarget
+	Sources      []SQLTarget
 	Design       IndexDefinition
 	Safe         bool
 }

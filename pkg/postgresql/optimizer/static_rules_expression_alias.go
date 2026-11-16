@@ -38,6 +38,27 @@ func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return issues
 }
 
+func (predicateExpressionRule) EnrichStatic(ctx *AnalyzeContext, issues []*analysis.Issue) []*analysis.Issue {
+	if !catalogScopedContextAvailable(ctx) {
+		return issues
+	}
+	result := append([]*analysis.Issue(nil), issues...)
+	for i, issue := range issues {
+		if issue == nil || issue.Location == nil {
+			continue
+		}
+		for _, fact := range ctx.Statement.Conditions {
+			if fact.Kind == parser.ConditionPredicateExpression && fact.Location.StartOffset == issue.Location.StartOffset && fact.Location.EndOffset == issue.Location.EndOffset {
+				copy := *issue
+				enrichPredicateIndexIssue(ctx, fact, &copy)
+				result[i] = &copy
+				break
+			}
+		}
+	}
+	return result
+}
+
 type orDifferentRelationsRule struct{}
 
 func (orDifferentRelationsRule) Name() string { return "PG.OR_DIFFERENT_RELATIONS" }

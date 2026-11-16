@@ -100,7 +100,7 @@ func (r specialIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			continue
 		}
 		column, ok := resolveCatalogColumn(ctx, fact.Column)
-		if !ok || column.relation.Kind != "r" || len(column.relation.Partitions) > 0 {
+		if !ok || !relationSupportsIndexAdvice(column.relation) || column.relation.Kind != "r" || len(column.relation.Partitions) > 0 {
 			continue
 		}
 		scanned := false

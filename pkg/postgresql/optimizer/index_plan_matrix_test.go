@@ -19,7 +19,7 @@ func TestIndexRecommendationPlanMatrix(t *testing.T) {
 		run func(*testing.T)
 	}{
 		{"PG-IDX-S1-01", func(t *testing.T) { assertMatrixSimpleShape(t, []string{"tenant_id"}, nil, nil) }},
-		{"PG-IDX-S1-02", assertMatrixLiteralIndependent},
+		{"PG-IDX-S1-02", assertMatrixCandidateRepeatability},
 		{"PG-IDX-S2-01", func(t *testing.T) { assertMatrixSimpleShape(t, nil, []string{"created_at"}, nil) }},
 		{"PG-IDX-S3-01", func(t *testing.T) { assertMatrixSimpleShape(t, []string{"tenant_id"}, []string{"created_at"}, nil) }},
 		{"PG-IDX-S3-02", assertMatrixStableNDVOrder},
@@ -60,7 +60,7 @@ func TestIndexRecommendationPlanMatrix(t *testing.T) {
 			assertMatrixSQLIdentity(t, "SELECT a.id FROM accounts a JOIN LATERAL (SELECT id FROM orders o WHERE o.account_id=a.id) o ON true", map[uint32][]string{10: {"id"}, 11: {"account_id"}})
 		}},
 		{"PG-IDX-Q1-01", func(t *testing.T) {
-			assertMatrixSQLIdentity(t, "SELECT id FROM accounts WHERE id IN (SELECT account_id FROM orders WHERE status='open')", map[uint32][]string{11: {"status"}})
+			assertMatrixSQLIdentity(t, "SELECT id FROM accounts WHERE id IN (SELECT account_id FROM orders WHERE status='open')", map[uint32][]string{10: {"id"}, 11: {"status"}})
 		}},
 		{"PG-IDX-Q2-01", func(t *testing.T) {
 			assertMatrixSQLIdentity(t, "SELECT a.id FROM accounts a WHERE EXISTS (SELECT 1 FROM orders o WHERE o.account_id=a.id AND o.status='open')", map[uint32][]string{10: {"id"}, 11: {"account_id", "status"}})
@@ -88,7 +88,7 @@ func TestIndexRecommendationPlanMatrix(t *testing.T) {
 		{"PG-IDX-R1-02", assertMatrixIdentifierByteLimit},
 		{"PG-IDX-R1-03", assertMatrixRendererRejectsUnknowns},
 		{"PG-IDX-STABLE-01", assertMatrixMetadataOrderStable},
-		{"PG-IDX-STABLE-02", assertMatrixLiteralIndependent},
+		{"PG-IDX-STABLE-02", assertMatrixCandidateRepeatability},
 	}
 	if len(cases) != 49 {
 		t.Fatalf("index recommendation matrix has %d cases; want 49", len(cases))
@@ -134,13 +134,16 @@ func assertMatrixSimpleShape(t *testing.T, equality, ranges, projection []string
 	}
 }
 
-func assertMatrixLiteralIndependent(t *testing.T) {
+func assertMatrixCandidateRepeatability(t *testing.T) {
+	// This input has no literal values. Repeating it proves deterministic
+	// generation; SQL literal independence is covered by the parser/binder
+	// pairs in TestStatementCandidateSQLLiteralAndPredicateOrderIndependence.
 	input := matrixInput()
 	input.EqualityColumns = []string{"status"}
 	left := oneSafeMatrixCandidate(t, input)
 	right := oneSafeMatrixCandidate(t, input)
-	if !reflect.DeepEqual(left.Design, right.Design) || strings.Contains(left.Reason, "literal") {
-		t.Fatalf("persistent design depends on unavailable literal evidence: left=%#v right=%#v", left, right)
+	if !reflect.DeepEqual(left, right) {
+		t.Fatalf("candidate generation is not repeatable: left=%#v right=%#v", left, right)
 	}
 }
 
@@ -423,7 +426,8 @@ func assertMatrixRendererQuoting(t *testing.T) {
 }
 
 func assertMatrixIdentifierByteLimit(t *testing.T) {
-	input := RecommendationInput{Table: TableModel{Schema: "public", Name: strings.Repeat("订单", 30), Columns: []ColumnModel{{Name: "标识"}}}, EqualityColumns: []string{"标识"}}
+	// A legal 60-byte table name plus index prefix/key exercises shortening.
+	input := RecommendationInput{Table: TableModel{Schema: "public", Name: strings.Repeat("订单", 10), Columns: []ColumnModel{{Name: "标识"}}}, EqualityColumns: []string{"标识"}}
 	candidate := oneSafeMatrixCandidate(t, input)
 	if len(candidate.Design.Name) > 63 {
 		t.Fatalf("generated name is %d bytes: %q", len(candidate.Design.Name), candidate.Design.Name)

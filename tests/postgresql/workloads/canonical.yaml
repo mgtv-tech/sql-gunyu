@@ -18,7 +18,10 @@ cases:
     tables: [pg_items]
     candidate_indexes:
       - {table: pg_items, name: idx_pg_s1_02_active, method: btree, keys: [{column: active, direction: ASC, nulls: LAST}]}
-    expected: *calibrated_action
+    expected:
+      <<: *calibrated_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The frequent true value leaves the sequential scan cheaper."
 
   - id: PG-S1-03
     title: MCV hot value versus non-MCV value
@@ -146,7 +149,10 @@ cases:
     candidate_indexes:
       - {table: pg_items, name: idx_pg_s7_02_tenant, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}]}
       - {table: pg_items, name: idx_pg_s7_02_status, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}]}
-    expected: *calibrated_action
+    expected:
+      <<: *calibrated_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "Neither single index can cover both OR branches. This capture tests the two designs independently."
 
   - id: PG-S7-03
     title: Lossy bitmap risk under constrained work_mem
@@ -169,7 +175,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_j1_01_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}], include: [id]}
-    expected: *calibrated_action
+    expected:
+      <<: *calibrated_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The candidate on the inner key does not displace the captured baseline join."
 
   - id: PG-J1-02
     title: Join lookup plus composite inner filter
@@ -197,7 +206,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_j3_01_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
-    expected: *calibrated_action
+    expected:
+      <<: *calibrated_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The unfiltered aggregation retains the baseline full-input join."
 
   - id: PG-J3-02
     title: Merge join with ordered inputs
@@ -206,7 +218,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_j3_02_account_id, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: id, direction: ASC, nulls: LAST}]}
-    expected: *calibrated_action
+    expected:
+      <<: *calibrated_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The ordered join keeps its baseline paths with this data and settings."
 
   - id: PG-J3-03
     title: Nested loop versus hash join crossover
@@ -215,7 +230,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_j3_03_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The bounded join retains its baseline path at the captured selectivity."
 
   - id: PG-J4-01
     title: Left join preserved rows
@@ -224,7 +242,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_j4_01_account_status, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}], include: [id]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The preserved-side join retains the baseline paths with the tested inner index."
 
   - id: PG-J4-02
     title: Right join preserved rows
@@ -233,7 +254,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_accounts, name: idx_pg_j4_02_id, method: btree, keys: [{column: id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The right-preserved join retains the baseline paths with this index design."
 
   - id: PG-J4-03
     title: Full join preserved rows
@@ -256,7 +280,10 @@ cases:
     tables: [pg_orders, pg_accounts]
     candidate_indexes:
       - {table: pg_accounts, name: idx_pg_j6_01_id, method: btree, keys: [{column: id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The repeated lookup retains the captured baseline despite the additional key."
 
   - id: PG-Q1-01
     title: Uncorrelated IN semi join
@@ -265,7 +292,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_q1_01_status_account, method: btree, keys: [{column: status, direction: ASC, nulls: LAST}, {column: account_id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The semi join keeps the native baseline with this index."
 
   - id: PG-Q2-01
     title: Correlated EXISTS
@@ -274,7 +304,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_q2_01_account_status, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The EXISTS shape keeps the native baseline with this index."
 
   - id: PG-Q2-02
     title: Correlated scalar aggregate
@@ -299,7 +332,10 @@ cases:
     tables: [pg_accounts, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_q3_02_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The anti join keeps the native baseline with this index."
 
   - id: PG-C1-01
     title: Inlined single-use CTE
@@ -495,7 +531,10 @@ cases:
     tables: [pg_order_archive, pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_dml_03_created, method: btree, keys: [{column: created_at, direction: ASC, nulls: LAST}], include: [id, tenant_id, payload]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The broad source date filter retains its baseline access path."
 
   - id: PG-DML-04
     title: Candidate index adds write cost
@@ -504,7 +543,10 @@ cases:
     tables: [pg_orders]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_dml_04_tenant_status, method: btree, keys: [{column: tenant_id, direction: ASC, nulls: LAST}, {column: status, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "VALUES has no read path for the candidate, and EXPLAIN does not measure write maintenance."
 
   - id: PG-DML-05
     title: Update from multiple source matches
@@ -520,7 +562,10 @@ cases:
     tables: [pg_orders, pg_accounts]
     candidate_indexes:
       - {table: pg_orders, name: idx_pg_dml_06_account, method: btree, keys: [{column: account_id, direction: ASC, nulls: LAST}]}
-    expected: *direction_action
+    expected:
+      <<: *direction_action
+      native_candidate_index_required: false
+      native_candidate_unused_reason: "The DELETE USING source and target retain their baseline access paths."
 
   - id: PG-DML-07
     title: Insert on conflict do update

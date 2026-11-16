@@ -12,7 +12,7 @@ func (identityColumnExplicitValueRule) Name() string { return "PG.IDENTITY_COLUM
 func (identityColumnExplicitValueRule) SubRules() []string {
 	return []string{"PG.IDENTITY_COLUMN_EXPLICIT_VALUE.REVIEW"}
 }
-func (identityColumnExplicitValueRule) Requirements() Requirement { return RequiresAST }
+func (identityColumnExplicitValueRule) Requirements() Requirement { return RequiresMetadata }
 func (identityColumnExplicitValueRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	target := rootWriteTarget(ctx)
 	if target == nil {

@@ -30,17 +30,21 @@ type Suggestion struct {
 // Issue is an engine-neutral diagnostic summary. Rule evidence and triggering
 // logic remain engine-specific.
 type Issue struct {
-	Rule        string               `json:"rule"`
-	Source      analysis.IssueSource `json:"source"`
-	Category    string               `json:"category"`
-	Type        string               `json:"type"`
-	Severity    analysis.Severity    `json:"severity"`
-	Clause      string               `json:"clause,omitempty"`
-	Schema      string               `json:"schema,omitempty"`
-	Table       string               `json:"table,omitempty"`
-	Column      string               `json:"column,omitempty"`
-	Location    *analysis.Location   `json:"location,omitempty"`
-	Description string               `json:"description"`
+	// Targets and Evidence retain already observed structural scope and evidence.
+	// They are request-local inputs, not an extension of the legacy JSON shape.
+	Targets     []analysis.SQLTarget   `json:"-"`
+	Evidence    []analysis.EvidenceRef `json:"-"`
+	Rule        string                 `json:"rule"`
+	Source      analysis.IssueSource   `json:"source"`
+	Category    string                 `json:"category"`
+	Type        string                 `json:"type"`
+	Severity    analysis.Severity      `json:"severity"`
+	Clause      string                 `json:"clause,omitempty"`
+	Schema      string                 `json:"schema,omitempty"`
+	Table       string                 `json:"table,omitempty"`
+	Column      string                 `json:"column,omitempty"`
+	Location    *analysis.Location     `json:"location,omitempty"`
+	Description string                 `json:"description"`
 	// DescriptionRef identifies the message template that produced Description.
 	DescriptionRef *analysis.MessageRef `json:"description_ref,omitempty"`
 	Suggestions    []*Suggestion        `json:"suggestions,omitempty"`
@@ -56,6 +60,7 @@ type Result struct {
 	// Language records the language used to materialize the message text.
 	Language        string                         `json:"language,omitempty"`
 	Database        string                         `json:"database,omitempty"`
+	DefaultSchema   string                         `json:"default_schema,omitempty"`
 	Profile         analysis.VersionProfile        `json:"profile"`
 	Capabilities    []analysis.CapabilityStatus    `json:"capabilities,omitempty"`
 	Status          analysis.AnalysisStatus        `json:"status"`

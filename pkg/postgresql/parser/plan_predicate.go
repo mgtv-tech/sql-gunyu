@@ -217,6 +217,9 @@ func collectPlanJoinEqualities(sqlText string, node *pgquery.Node) ([]PlanJoinEq
 		return nil, false
 	}
 	if expression := node.GetAExpr(); expression != nil {
+		if expression.GetKind() != pgquery.A_Expr_Kind_AEXPR_OP {
+			return nil, false
+		}
 		predicate, ok := convertPredicate(sqlText, expression, 0)
 		if !ok || predicate.Operator != "=" || !predicate.ColumnComparison ||
 			predicate.Column.Relation.Value == "" || predicate.RightColumn.Relation.Value == "" {

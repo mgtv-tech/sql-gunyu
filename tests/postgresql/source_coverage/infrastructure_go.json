@@ -1,0 +1,1564 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContextGetTableInfoBaseOmitsGenerationExpressionOnMySQL56",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 INFORMATION_SCHEMA.COLUMNS lacks GENERATION_EXPRESSION and MySQL driver error 1054 selects a compatibility query. PostgreSQL supported 16/17 both expose pg_attribute.attgenerated plus pg_attrdef, so this version-specific MySQL fallback must not be executed for PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContextInvalidateTableInfoClearsLocalAndSharedCaches",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAgentInvalidatesEveryCachedLevelForNamedRelation",
+        "assertion": "Actual Agent invalidation removes every cached metadata level for the named schema/relation and preserves another schema."
+      }
+    ],
+    "reason": "Portable invalidation applies to every existing PG cache owner/level. PG has no separate request-local mutable metadata tier, so no duplicate MySQL-private ownership graph is invented; PostgreSQL exact schema/name semantics are retained."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContextInvalidateTableInfoToleratesPartiallyInitializedContext",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "BASE and STATS keys cannot satisfy each other; late BASE publication preserves STATS, named invalidation clears all levels but not another schema; Clear removes all entries; nil cache methods are safe and nil values are not cached."
+      }
+    ],
+    "reason": "PG uses distinct immutable BASE/STATS cache entries rather than merged MySQL layers; equivalent level-isolation/invalidation semantics are tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_GetTableInfoBase_UsesMetadataOnly",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      }
+    ],
+    "reason": "PostgreSQL pg_catalog provides the equivalent metadata facts directly; its BASE level must retain structural evidence without statistics or user sampling."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_version_test.go",
+    "source_id": "TestNewDBContextWithTableCacheDoesNotPanicWhenVersionLookupFails",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestPlanningFailureDoesNotLogPrivateDetails",
+        "assertion": "Version lookup failure returns zero PlanningContext plus errors.Is cause and writes zero slog bytes."
+      }
+    ],
+    "reason": "PG planning context capture fails closed on version lookup failure instead of constructing a MySQL fallback context; it preserves the original error and never logs driver details."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_version_test.go",
+    "source_id": "TestVersionLookupDoesNotLogDriverDetails",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestPlanningFailureDoesNotLogPrivateDetails",
+        "assertion": "Version lookup failure returns zero PlanningContext plus errors.Is cause and writes zero slog bytes."
+      }
+    ],
+    "reason": "PG planning context capture fails closed on version lookup failure instead of constructing a MySQL fallback context; it preserves the original error and never logs driver details."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestEstimateIndexClusterFactorDistinguishesLocality",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/info_test.go",
+    "source_id": "TestGetVirtualIndexesKeepsMetadataFlagsWithoutStatistics",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      }
+    ],
+    "reason": "PostgreSQL pg_catalog provides the equivalent metadata facts directly; its BASE level must retain structural evidence without statistics or user sampling."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/info_test.go",
+    "source_id": "TestTableInfoAccessorCaches",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/metadata_snapshot_identity_test.go",
+        "test": "TestMetadataNamesPrimaryAndIdentity",
+        "assertion": "Exact ordered mixed-case column names, primary-key membership and identity flag; returned observations cannot mutate source metadata."
+      }
+    ],
+    "reason": "Source asserts accessor values, not cache hits or memoization. PostgreSQL immutable snapshots expose the same names/primary/identity facts; quoted mixed-case identifiers deliberately retain exact case instead of inventing lowercase aliases."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/info_test.go",
+    "source_id": "TestTableMetaGetIndexByColSkipsEmptyColumnIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestEmptyCatalogIndexDoesNotSuppressDesign",
+        "assertion": "Empty valid index neither panics nor suppresses user_id design; an additional exact existing user_id index correctly suppresses its duplicate."
+      }
+    ],
+    "reason": "The PG consumer checks empty/malformed native index keys before existing-index coverage; no accessor-specific API is introduced."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestColumnDataType_GetType",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_accessor_test.go",
+        "test": "TestNativeColumnTypeIdentity",
+        "assertion": "Fourteen native type-OID/name/typmod forms survive the production catalog decoder."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/metadata_lookup_test.go",
+        "test": "TestCatalogNativeTypeFamilies",
+        "assertion": "Numeric/text/date-time/bytea/jsonb/unknown native type families, including refusal to infer built-in semantics from a user type display name."
+      }
+    ],
+    "reason": "PostgreSQL uses native OID and typmod rather than MySQL display-width/type-class strings. Integer and floating identities remain distinct OIDs; the existing comparison-family API intentionally groups them as numeric. Unsupported user types remain unknown."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetColumnDataType",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_accessor_test.go",
+        "test": "TestNativeColumnTypeIdentity",
+        "assertion": "int2/int4/int8/float4/float8/numeric/varchar/bpchar/text/timestamp/bytea/jsonb/user enum retain independent native name and modifiers."
+      }
+    ],
+    "reason": "The portable contract is base-type identity independent of parameters. PostgreSQL obtains that identity directly from pg_type and retains typmod for numeric precision/scale and character width; MySQL unsigned/display-width syntax has no PostgreSQL equivalent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetIndexMetaFromInnonDB",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_test.go",
+        "test": "TestCollectorDecodesOfflineCatalogRows",
+        "assertion": "Decoded index pages=7/tuples=1000, ordered key/INCLUDE, opclass/collation, partition parentOID42/child43 and bounds; no empty-statistics inference."
+      }
+    ],
+    "reason": "Adapt native catalog source to PostgreSQL pg_class/pg_index/pg_partition_tree; page/tuple estimates, ordered keys/INCLUDE and parent-child partition ownership are asserted independently of MySQL catalog layouts."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetIndexMetaFromStatistics",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_test.go",
+        "test": "TestCollectorDecodesOfflineCatalogRows",
+        "assertion": "Decoded index pages=7/tuples=1000, ordered key/INCLUDE, opclass/collation, partition parentOID42/child43 and bounds; no empty-statistics inference."
+      }
+    ],
+    "reason": "Adapt native catalog source to PostgreSQL pg_class/pg_index/pg_partition_tree; page/tuple estimates, ordered keys/INCLUDE and parent-child partition ownership are asserted independently of MySQL catalog layouts."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetPartitionMeta",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_test.go",
+        "test": "TestCollectorDecodesOfflineCatalogRows",
+        "assertion": "Decoded index pages=7/tuples=1000, ordered key/INCLUDE, opclass/collation, partition parentOID42/child43 and bounds; no empty-statistics inference."
+      }
+    ],
+    "reason": "Adapt native catalog source to PostgreSQL pg_class/pg_index/pg_partition_tree; page/tuple estimates, ordered keys/INCLUDE and parent-child partition ownership are asserted independently of MySQL catalog layouts."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetSchemaMeta",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL schemas carry independent default character-set/collation metadata (utf8mb4/utf8mb4_general_ci). PostgreSQL schemas are namespaces within a database and do not own a separate database encoding/default character set."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableColumnMeta",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      }
+    ],
+    "reason": "PostgreSQL pg_catalog provides the equivalent metadata facts directly; its BASE level must retain structural evidence without statistics or user sampling."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableColumnMetaFallsBackWhenGenerationExpressionIsMissing",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 INFORMATION_SCHEMA.COLUMNS lacks GENERATION_EXPRESSION and MySQL driver error 1054 selects a compatibility query. PostgreSQL supported 16/17 both expose pg_attribute.attgenerated plus pg_attrdef, so this version-specific MySQL fallback must not be executed for PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableColumnMetaReadsGenerationExpressionWhenSupported",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      }
+    ],
+    "reason": "PostgreSQL pg_catalog provides the equivalent metadata facts directly; its BASE level must retain structural evidence without statistics or user sampling."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableMeta",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      }
+    ],
+    "reason": "PostgreSQL pg_catalog provides the equivalent metadata facts directly; its BASE level must retain structural evidence without statistics or user sampling."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableMetaOmitsGenerationExpressionOnMySQL56",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 INFORMATION_SCHEMA.COLUMNS lacks GENERATION_EXPRESSION and MySQL driver error 1054 selects a compatibility query. PostgreSQL supported 16/17 both expose pg_attribute.attgenerated plus pg_attrdef, so this version-specific MySQL fallback must not be executed for PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestInformationSchemaGenerationExpressionAvailability",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 INFORMATION_SCHEMA.COLUMNS lacks GENERATION_EXPRESSION and MySQL driver error 1054 selects a compatibility query. PostgreSQL supported 16/17 both expose pg_attribute.attgenerated plus pg_attrdef, so this version-specific MySQL fallback must not be executed for PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestMissingGenerationExpressionColumn",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 INFORMATION_SCHEMA.COLUMNS lacks GENERATION_EXPRESSION and MySQL driver error 1054 selects a compatibility query. PostgreSQL supported 16/17 both expose pg_attribute.attgenerated plus pg_attrdef, so this version-specific MySQL fallback must not be executed for PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestTableMeta_GetColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/metadata_lookup_test.go",
+        "test": "TestCatalogColumnExactNameLookup",
+        "assertion": "Actual SQL Parse/Bind plus catalog lookup: id/name and exact quotes resolve; quoted ID/Name and nonexistent names do not."
+      }
+    ],
+    "reason": "Exact-name lookup is exercised through the existing scoped PostgreSQL catalog resolver rather than requiring the MySQL TableMeta map representation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestEqRangeIndexDiveLimitFallbacks",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestGetPageConfigReadsFillFactorWhenVersionIsUnknown",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestGetPageConfigSkipsFillFactorBeforeMySQL57",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestIndexDiveEstimatorUsesMySQL56Limit",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestMySQL56OptimizerSwitchBaseline",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/mysql56_compat_test.go",
+    "source_id": "TestParseOptimizerSwitchKeepsMySQL80Baseline",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "Exact contracts use MySQL optimizer_switch, eq_range_index_dive_limit and InnoDB page/fill-factor system variables with 5.6/5.7/8.0 feature gates. PostgreSQL has separate planner GUCs and no corresponding MySQL native switch or dive-limit protocol."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/quoting_sql_test.go",
+    "source_id": "TestQueryColMinMaxQuotesReservedColumn",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/quoting_sql_test.go",
+    "source_id": "TestSamplingRangeQueryQuotesBacktickColumn",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/quoting_sql_test.go",
+    "source_id": "TestShowCreateSchemaQuotesReservedAndBacktickNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCatalogIdentifierBinding",
+        "assertion": "Reserved identifiers, embedded quotes, semicolon/GRANT/DROP payloads and case-sensitive names remain exact bound data; only the constant catalog query runs and decoded identity matches."
+      }
+    ],
+    "reason": "Transfer the injection-resistance/qualified-identifier contract: PG resolves names using bound JSON in fixed catalog SQL, rather than MySQL SHOW CREATE with backticks. It does not claim full CREATE DDL reconstruction."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/quoting_sql_test.go",
+    "source_id": "TestShowCreateTableQuotesQualifiedIdentifiers",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCatalogIdentifierBinding",
+        "assertion": "Reserved identifiers, embedded quotes, semicolon/GRANT/DROP payloads and case-sensitive names remain exact bound data; only the constant catalog query runs and decoded identity matches."
+      }
+    ],
+    "reason": "Transfer the injection-resistance/qualified-identifier contract: PG resolves names using bound JSON in fixed catalog SQL, rather than MySQL SHOW CREATE with backticks. It does not claim full CREATE DDL reconstruction."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/quoting_sql_test.go",
+    "source_id": "TestShowCreateTableRejectsIdentifierBreakout",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCatalogIdentifierBinding",
+        "assertion": "Reserved identifiers, embedded quotes, semicolon/GRANT/DROP payloads and case-sensitive names remain exact bound data; only the constant catalog query runs and decoded identity matches."
+      }
+    ],
+    "reason": "Transfer the injection-resistance/qualified-identifier contract: PG resolves names using bound JSON in fixed catalog SQL, rather than MySQL SHOW CREATE with backticks. It does not claim full CREATE DDL reconstruction."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestAdjustDistinctForDenseIntegerRange",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestCalculateColumnStatsSingletonDoesNotScaleDistinctByPageRatio",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestDecimalStringsUseNumericOrderingAndRangeDive",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestEstimateDistinctFromSampleFrequencies",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestMySQL57SystematicFloatUsesMinFltMaxFlt",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestMySQL57SystematicIntegerUsesMinIntMaxInt",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestMySQL57SystematicOffsetSkipsIntegerBounds",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_buffer_pool_test.go",
+    "source_id": "TestGetBufferPoolSizeNilDBUsesDefault",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert the InnoDB buffer-pool variable and its MySQL default. PostgreSQL shared_buffers/effective_cache_size have different memory semantics and must not inherit the InnoDB fallback value."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_buffer_pool_test.go",
+    "source_id": "TestGetBufferPoolSizeReadsVariable",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert the InnoDB buffer-pool variable and its MySQL default. PostgreSQL shared_buffers/effective_cache_size have different memory semantics and must not inherit the InnoDB fallback value."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_buffer_pool_test.go",
+    "source_id": "TestScanSQLRowInt64NilRowDoesNotPanic",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCatalogResolverFaultBoundaries/deadline",
+        "assertion": "Deadline error returns nil resolved relations and errors.Is deadline; no nil Row dereference occurs."
+      }
+    ],
+    "reason": "PG does not expose the MySQL sql.Row wrapper; equivalent pre-scan query failure returns no partial catalog and preserves error identity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/system_variable_sql_test.go",
+    "source_id": "TestGetSystemVariableAllowsUnderscoreNames",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/system_variable_sql_test.go",
+    "source_id": "TestGetSystemVariableRejectsMaliciousNamesBeforeSQL",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestTableInfoLayeredCacheKeepsExplicitNonPositiveTTL",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCachePolicyDefaultsAndExplicitDisable",
+        "assertion": "Explicit zero TTL is valid only at its exact deadline; negative TTL never hits; advancing one nanosecond expires without replacing user values with defaults."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Explicit zero TTL is valid only at its exact deadline; negative TTL never hits; advancing one nanosecond expires without replacing user values with defaults."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestTableInfoLayeredCacheNonPositiveCapacityDisablesLayer",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCachePolicyDefaultsAndExplicitDisable",
+        "assertion": "Zero/negative catalog capacity disables hits; TestMetadataCachePolicySampleLimitsAndWeights independently excludes raw samples at zero sample capacity."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Zero/negative catalog capacity disables hits; TestMetadataCachePolicySampleLimitsAndWeights independently excludes raw samples at zero sample capacity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestTableInfoLayeredCacheSampleTTLDoesNotExpireBase",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_isolation_test.go",
+    "source_id": "TestTableInfoLayeredCacheIsolatesSameTableNameAcrossDatabases",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_test.go",
+        "test": "TestMetadataCacheKeyIncludesPlanningContextAndReturnsCopies",
+        "assertion": "Changing database OID, relation OID, metadata level or any planning identity component makes the previous cached value miss."
+      }
+    ],
+    "reason": "PG planning identity includes database OID, effective role, search_path, snapshot and relation OID, so the same table spelling cannot cross database identity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_isolation_test.go",
+    "source_id": "TestTableInfoLayeredCacheMode0DoesNotCollideFoldedNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCacheCaseSensitiveRelationIsolation",
+        "assertion": "Same-schema Orders and orders with different OIDs retain independent columns; invalidating Orders does not remove orders."
+      }
+    ],
+    "reason": "PG quoted relations are case sensitive and identified by OID; adapt MySQL mode-0 collision safety to exact PG identity and invalidation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoCanceledFollowerDoesNotFailLeader",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCacheLoadWaitingFollowerCancellation",
+        "assertion": "A context wrapper proves the follower reached the active-flight wait; cancel returns context.Canceled while the original loader remains active and succeeds after release."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. A context wrapper proves the follower reached the active-flight wait; cancel returns context.Canceled while the original loader remains active and succeeds after release."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoCoalescesSameKeyAndDetail",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCacheLoadCoalescesAndDoesNotCacheFailures",
+        "assertion": "Eight concurrent identical catalog requests call the real loader once and receive detached mutable relation/statistics snapshots; catalog versus explicit-sample requirements have distinct flights."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Eight concurrent identical catalog requests call the real loader once and receive detached mutable relation/statistics snapshots; catalog versus explicit-sample requirements have distinct flights."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoDoesNotDowngradeSamplesWhenBaseFinishesLater",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoDoesNotDowngradeStatsWhenBaseFinishesLater",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "BASE and STATS keys cannot satisfy each other; late BASE publication preserves STATS, named invalidation clears all levels but not another schema; Clear removes all entries; nil cache methods are safe and nil values are not cached."
+      }
+    ],
+    "reason": "PG uses distinct immutable BASE/STATS cache entries rather than merged MySQL layers; equivalent level-isolation/invalidation semantics are tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoDoesNotReuseInsufficientDetail",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "BASE and STATS keys cannot satisfy each other; late BASE publication preserves STATS, named invalidation clears all levels but not another schema; Clear removes all entries; nil cache methods are safe and nil values are not cached."
+      }
+    ],
+    "reason": "PG uses distinct immutable BASE/STATS cache entries rather than merged MySQL layers; equivalent level-isolation/invalidation semantics are tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoFailureIsNotCached",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCacheLoadCoalescesAndDoesNotCacheFailures",
+        "assertion": "Typed loader failure leaves no cache entry and a subsequent successful loader runs and publishes the replacement."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Typed loader failure leaves no cache entry and a subsequent successful loader runs and publishes the replacement."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoLeaderCancelDoesNotReturnBeforeLoaderExits",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCacheLoadCancellationAndInvalidation",
+        "assertion": "Cancel an active synchronous leader while its loader is blocked; it cannot return before release. Clear/OID/name/Close prevent delayed publication."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Cancel an active synchronous leader while its loader is blocked; it cannot return before release. Clear/OID/name/Close prevent delayed publication."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestDBContext_GetTableInfoWithSamples_UsesSharedCacheSamples",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestDBContext_GetTableInfo_RetainsSamplesLocally",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestDefaultTableInfoCacheConfig",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_policy_test.go",
+        "test": "TestMetadataCachePolicyDefaultsAndExplicitDisable",
+        "assertion": "Asserts exact PostgreSQL default TTL/capacity/sample-byte/sample-row/sweep configuration; explicit configuration never inherits omitted defaults."
+      }
+    ],
+    "reason": "PostgreSQL now has bounded catalog/raw-sample cache storage and explicit coalesced loading; request-local observations preserve already-used sample evidence. Keys retain PostgreSQL planning identity and exact relation OID/metadata level. Sampling remains explicit: this entry proves retention/loading contracts with synthetic typed raw rows, not the separate native sampler producer. Asserts exact PostgreSQL default TTL/capacity/sample-byte/sample-row/sweep configuration; explicit configuration never inherits omitted defaults."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestEstimatePageSamplesBytes_FallbackWithoutApproxBytes",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestEstimatePageSamplesBytes_PrefersApproxBytes",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCacheCloseDropsBaseAndSamples",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAgentCloseClearsMetadataCache",
+        "assertion": "Agent Close removes BASE/STATS entries and is idempotent."
+      },
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAgentCloseRejectsDelayedMetadataPublication",
+        "assertion": "Delayed metadata publication cannot repopulate a closed agent cache."
+      }
+    ],
+    "reason": "Source asserts resource release and repeated Close, not a particular sweeper implementation. PG Agent.Close clears every owned metadata/statistics level and blocks later publication; there is no separate raw-page sample tier."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_BackgroundSweep",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_BaseAndSampleHit",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheDeepCopy",
+        "assertion": "Put/Get preserves complete metadata plus MCV/frequency/histogram evidence; input and returned nested slice mutations never change the next cache hit."
+      }
+    ],
+    "reason": "The source seeds already-created statistics and tests cache hits/ownership; it does not invoke a sample loader or assert TTL. PG MCV/histogram arrays are the existing statistical-evidence analogue. This establishes cache isolation only and does not claim a raw sampling pipeline."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_BaseEvictionAndTTL",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_ConcurrentReadersReceiveIndependentCopies",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheConcurrentSnapshots",
+        "assertion": "32 readers each perform 20 reads/private mutations/publications; every observed nested snapshot equals the immutable original."
+      }
+    ],
+    "reason": "PG snapshots must remain independent under parallel reads and publications."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_InvalidateTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "BASE and STATS keys cannot satisfy each other; late BASE publication preserves STATS, named invalidation clears all levels but not another schema; Clear removes all entries; nil cache methods are safe and nil values are not cached."
+      }
+    ],
+    "reason": "PG uses distinct immutable BASE/STATS cache entries rather than merged MySQL layers; equivalent level-isolation/invalidation semantics are tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_InvalidateTableAll",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "BASE and STATS keys cannot satisfy each other; late BASE publication preserves STATS, named invalidation clears all levels but not another schema; Clear removes all entries; nil cache methods are safe and nil values are not cached."
+      }
+    ],
+    "reason": "PG uses distinct immutable BASE/STATS cache entries rather than merged MySQL layers; equivalent level-isolation/invalidation semantics are tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_NoApproxBytesWithoutMemoryBudget",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_ReturnedInfoDoesNotShareCacheData",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheDeepCopy",
+        "assertion": "Nineteen nested mutation variants cover both input-after-Put and output-after-Get isolation, including keys/INCLUDE/MCV/histograms/extended statistics/partitions/publications."
+      }
+    ],
+    "reason": "Adapt the transferable immutable snapshot contract from MySQL metadata/sample graph to PG catalog/statistics graph."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SampleMemoryBudgetEviction",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SetTableInfoClearsStaleSamples",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_replacement_test.go",
+        "test": "TestCacheReplacementClearsStaleStatistics",
+        "assertion": "Same-key replacement without distribution removes stale MCV/histogram arrays in both returned and stored snapshots while preserving row estimate and prior caller-owned snapshots."
+      }
+    ],
+    "reason": "Portable invalidation of stale collected distribution is adapted to existing PG statistics snapshots. No independent raw-sample cache or sampling producer is claimed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SetTableInfoCopiesCallerData",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheDeepCopy",
+        "assertion": "Nineteen nested mutation variants cover both input-after-Put and output-after-Get isolation, including keys/INCLUDE/MCV/histograms/extended statistics/partitions/publications."
+      }
+    ],
+    "reason": "Adapt the transferable immutable snapshot contract from MySQL metadata/sample graph to PG catalog/statistics graph."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SkipLargeSampleEntry",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_definition_test.go",
+    "source_id": "TestCloneTableInfoPreservesCreateTableDefinition",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_definition_test.go",
+    "source_id": "TestCollectCreateTableDefinitionStoresServerDDL",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/audit_integration_helpers_test.go",
+    "source_id": "TestLegacyAuditViewPreservesAssertedFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/report_observation_test.go",
+        "test": "TestAuditObservationKeepsIssueAndSQLIdentity",
+        "assertion": "Synthetic public report observation preserves rule/code/table/severity and only issue-linked AVAILABLE INDEX SQL; unrelated SQL/nil reports/advisory text cannot acquire authority."
+      }
+    ],
+    "reason": "The source is an observation-adapter test with a synthetic report, not proof that the producer creates executable recommendations. PostgreSQL fixtures now have an equivalent typed observer; this mapping does not claim positive executable recommendation production."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/audit_integration_test.go",
+    "source_id": "TestMySQLAuditIntegrationSuite",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native migration verifies all live SQL/DDL/row semantics, but a connected public-agent audit suite with the full original recommendation executable-SQL expectations is incomplete while public physical plan-tree evidence is missing. Native EXPLAIN alone does not prove connected report acceptance."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/audit_integration_test.go",
+    "source_id": "TestMySQLConnectedAuditSmoke",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native migration verifies all live SQL/DDL/row semantics, but a connected public-agent audit suite with the full original recommendation executable-SQL expectations is incomplete while public physical plan-tree evidence is missing. Native EXPLAIN alone does not prove connected report acceptance."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/cases_test.go",
+    "source_id": "TestLiveProjectionPreservesEveryRetainedAssertion",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/live_projection_test.go",
+        "test": "TestLiveProjectionPreservesRetainedAssertions",
+        "assertion": "All 142 source IDs preserve SQL, legacy ID, tags, expected/unexpected rules, ordered index columns/table, historical reason/verdict/actual rules; reloads are isolated."
+      }
+    ],
+    "reason": "The actual PG native harness now uses this complete retained-contract loader before its explicit SQL adaptation. Historical MySQL observations stay historical; rule behavior and PG native behavior remain independently asserted by their respective migration tests."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/cases_test.go",
+    "source_id": "TestPortedLiveCasesReplaceEmbeddedTables",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "tests/postgresql/native_scenarios_integration_test.go",
+        "test": "TestNativeScenarioSQLAdapters",
+        "assertion": "Exact138 accepted adapter count and4 engine exclusions; each accepted SQL parses as safe SELECT with reviewed deterministic ordering."
+      }
+    ],
+    "reason": "Native PG scenario adapters load the source JSON, preserve all IDs and explicitly account for four unsupported FORCE INDEX directives."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/outcome_test.go",
+    "source_id": "TestCleanupFailsOnDropErrorEvenWhenAuditIsEmpty",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "tests/postgresql/native_contracts_integration_test.go",
+        "test": "TestNativeCleanupFailures",
+        "assertion": "Tests clean success, rollback failure with empty audit, audit error and leftover namespace; error causes retained and expected calls closed."
+      }
+    ],
+    "reason": "PG native migration uses transaction rollback plus independent namespace audit. Failed rollback is fatal even when the audit returns zero namespaces."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/outcome_test.go",
+    "source_id": "TestLiveCommandRejectsMissingDSNBeforeOpeningDatabase",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestenv/env_test.go",
+        "test": "TestIntegrationDSN",
+        "assertion": "Whitespace-only DSN resolves empty with no source; explicitly supplied DSN is trimmed and retains the exact environment identity."
+      }
+    ],
+    "reason": "PG integration DSN resolution has no implicit credentials or fallback; opt-in tests stop before opening a connection when empty."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/outcome_test.go",
+    "source_id": "TestLiveOutcomeNeverReportsUnconditionalSuccess",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/live_outcome_test.go",
+        "test": "TestLiveOutcomeNeverReportsUnconditionalSuccess",
+        "assertion": "Only nonempty unique all-PASS records with successful cleanup yield exit code 0; FAIL/GAP/BLOCKED/unknown, empty, duplicate and uncleaned batches yield 1 and NOT ESTABLISHED; NaN/Inf timing is omitted."
+      }
+    ],
+    "reason": "A native PostgreSQL test-infrastructure API now implements the source contract instead of treating its MySQL fixture DTO as engine-specific. Only nonempty unique all-PASS records with successful cleanup yield exit code 0; FAIL/GAP/BLOCKED/unknown, empty, duplicate and uncleaned batches yield 1 and NOT ESTABLISHED; NaN/Inf timing is omitted."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/outcome_test.go",
+    "source_id": "TestLiveTargetRequiresExplicitAuthorizationAndExactDisposableDatabase",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestenv/env_test.go",
+        "test": "TestValidateMutationTarget",
+        "assertion": "Rejects remote unapproved target, missing database, public schema, quote injection and invalid DSN; accepts explicitly authorized remote schema."
+      }
+    ],
+    "reason": "PG mutation guard requires an explicit disposable sql_gunyu_* schema; nonlocal DDL additionally requires opt-in. PG schema isolation replaces MySQL dedicated-database ownership."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/report_test.go",
+    "source_id": "TestIndexExecutionRequiresApprovedPublicRecommendation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "Typed candidate and advisory recommendation retain INDEX definition but no execution SQL/AVAILABLE state even when executable-rewrites option is true."
+      },
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestUnassessableIndexRecording",
+        "assertion": "NOT_EVALUABLE candidates cannot retain index recommendations."
+      }
+    ],
+    "reason": "PG candidate recording never grants execution authority from generated DDL or design safety alone."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/cmd/live_acceptance/report_test.go",
+    "source_id": "TestPhysicalDesignEvaluationRequiresUniqueScenario",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/report_observation_test.go",
+        "test": "TestPhysicalDesignObservationRequiresUniqueIdentity",
+        "assertion": "Unique physical design resolves, two designs and nil report reject, explicit recommendation evaluation ID selects the right one, dangling ID rejects."
+      }
+    ],
+    "reason": "The PostgreSQL audit observation helper resolves the shared analysis/v2 physical evaluation by evidence identity, preserving the portable unique-selection contract."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/dynamic/acceptance_test.go",
+    "source_id": "TestAcceptance",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/dynamic_catalog_test.go",
+        "test": "TestDynamicCatalog",
+        "assertion": "Actual parser/binder/catalog tests cover source minimal/negative/boundary/nested metadata rules with exact issue identity and no executable action."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/dynamic_catalog_test.go",
+        "test": "TestDynamicJoinCatalog",
+        "assertion": "Join type/index diagnostics retain query-block ownership and native-plan evidence."
+      }
+    ],
+    "reason": "The source Dynamic suite asserts metadata/diagnostic behavior and exact collector IO budgets, not public executable recommendations. Its metadata cases are ported, but its connected sampled-statistics variants still lack a PG end-to-end fixture runner driving actual catalog/EXPLAIN IO with explicit per-case budgets; separate collector and registry tests are partial evidence only."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/io_test.go",
+    "source_id": "TestIOPreservesTypedFaultsAndNullValues",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "NULL statistics target stays -1 rather than known zero; nullable city remains nullable."
+      },
+      {
+        "file": "pkg/postgresql/explain/query_safety_test.go",
+        "test": "TestExplainFaults",
+        "assertion": "Actual canceled/deadline/permission causes survive wrapping without native plan evidence."
+      }
+    ],
+    "reason": "PG catalog and EXPLAIN adapters retain typed driver failures and unknown/NULL statistics fields."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/io_test.go",
+    "source_id": "TestIORecordsSwallowedAndExtraRequests",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestenv/recording_test.go",
+        "test": "TestRecordingDBTracksSwallowedCalls",
+        "assertion": "Pool and pinned sessions first accept expected PG query, then independently reject a swallowed extra query with exact call count 2."
+      },
+      {
+        "file": "pkg/postgresql/db/metadata_accessor_test.go",
+        "test": "TestNativeColumnTypeIdentity",
+        "assertion": "Production PostgreSQL column collector runs through the recorder with one exact catalog query."
+      }
+    ],
+    "reason": "A PostgreSQL recording database/sql driver wraps sqlmock and retains unexpected errors even if callers swallow them. It is used at the real PG catalog IO boundary; no network or real database is involved."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/io_test.go",
+    "source_id": "TestIORejectsForbiddenExecutionAndMissingCalls",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestenv/recording_test.go",
+        "test": "TestRecordingDBRejectsForbiddenAndMissing",
+        "assertion": "Exec and query forms of DML/DDL/ANALYZE, modifying CTE, SELECT INTO, locking SELECT and multiple statements reject; required but missing query rejects."
+      }
+    ],
+    "reason": "The PG fixture recorder guards both query and execution paths with parsed PG statement structure and independently verifies unmet sqlmock expectations."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/io_test.go",
+    "source_id": "TestInputViewsKeepObservedFieldsAndRejectNilIssues",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/report_observation_test.go",
+        "test": "TestPublicIssueObservationRejectsNil",
+        "assertion": "Shared public observer rejects nil PG issue and retains title/description/query-block/columns."
+      },
+      {
+        "file": "internal/postgresqltestworkload/report_observation_test.go",
+        "test": "TestAuditObservationKeepsIssueAndSQLIdentity",
+        "assertion": "PG typed observer retains table-reference identity and query block, copies column slices and rejects nil issue."
+      }
+    ],
+    "reason": "PostgreSQL uses the shared Issue model. The two existing observation surfaces are tested directly; alias ownership is represented by ReferenceID linked to table occurrences rather than a MySQL-private TableAlias string."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/io_test.go",
+    "source_id": "TestMetadataResponseMappingAndVariant",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "Actual BASE collector executes exactly five catalog queries with no statistics/user-row query, preserving schema/OID/pages/tuples, int8/text type OIDs, column ordinal/nullability/identity/generated expression and exact primary/unique key plus INCLUDE order."
+      },
+      {
+        "file": "pkg/postgresql/agent_catalog_evidence_test.go",
+        "test": "TestPublicCatalogEvidence",
+        "assertion": "Public columns/indexes and schema/table identities reflect exact fixture catalog variants, including city index and primary key."
+      }
+    ],
+    "reason": "PG production collector and public snapshots retain typed structural catalog facts; index-variant suppression is separately checked."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/lint_test.go",
+    "source_id": "TestCoverageDetectsNewRegistryRules",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/fixture_coverage_test.go",
+        "test": "TestFixtureCoverageUsesActualRegistry",
+        "assertion": "Current actual PG registry is checked against a fixed reviewed 141-name inventory; adding an untracked registry rule rejects. Actual SELECT_STAR positive/negative scenarios execute parser and selected production registry."
+      }
+    ],
+    "reason": "Pure registry-drift rejection contract is ported using shared ValidateCoverageInputs. Only explicitly linked SELECT_STAR scenarios claim graph coverage; other rules remain explicitly undisclosed by this graph."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/lint_test.go",
+    "source_id": "TestFixtureLint",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has a fixed actual-registry inventory and shared coverage-rejection tests with real SELECT_STAR positive/negative scenarios. The complete source fixture-suite lint still lacks a maintained PG per-rule run/assertion/dimension graph; inventory membership or unrelated Go test names are not claimed as complete fixture provenance."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/lint_test.go",
+    "source_id": "TestRuleSelectionRejectsUnknownAndDuplicateNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/request_test.go",
+        "test": "TestRequestSelectionValidationAndFreeze",
+        "assertion": "Unknown and duplicate rule names fail, request options evaluate once and caller mutation cannot alter the frozen rule selection."
+      }
+    ],
+    "reason": "Public PG RuleNames selection validates exact registered names and rejects duplicate/unknown selections before IO."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/metadata_test.go",
+    "source_id": "TestMetadataContextPreservesLegacyUnsetFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_accessor_test.go",
+        "test": "TestNativeColumnTypeIdentity",
+        "assertion": "Unbounded varchar retains typmod -1, empty identity/generated/default and false sequence-backed flag instead of guessing width or auto-increment from type name."
+      }
+    ],
+    "reason": "PG catalog evidence adapts the legacy unspecified-metadata boundary: native type identity is retained, unknown width stays typmod -1, and omitted identity/sequence facts are not invented. MySQL-only DataTypeClass and CharacterMaximumLength DTO fields are not fabricated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/metadata_test.go",
+    "source_id": "TestMetadataTypeMismatchStaysExplicit",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/dynamic_catalog_test.go",
+        "test": "TestDynamicJoinCatalog",
+        "assertion": "Source on_col_type minimal/boundary/nested cases retain numeric versus text mismatch, exact issue identity and no executable action; same-type negative remains absent."
+      }
+    ],
+    "reason": "Native PG builtin type families remain explicit catalog facts for join comparison diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/metadata_test.go",
+    "source_id": "TestMetadataVariantAddsOrdersPrimary",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/metadata_accessor_test.go",
+        "test": "TestCatalogIndexNameDoesNotInventFlags",
+        "assertion": "Base fixture has zero indexes; one index named PRIMARY preserves id key order but does not invent Primary/Unique/UniqueImmediate flags."
+      }
+    ],
+    "reason": "The existing PG catalog decoder distinguishes an index name from native constraint flags, preserving the source fixture contract without requiring a MySQL-private metadata adapter."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/public_test.go",
+    "source_id": "TestAnalysisErrorsDoNotInferFaultsFromExpectedOutcomes",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/query_safety_test.go",
+        "test": "TestExplainFaults",
+        "assertion": "Cancellation/deadline/SQLSTATE42501/malformed JSON produce no plan; original error cause is retained and all rows are closed."
+      }
+    ],
+    "reason": "PG EXPLAIN faults are classified from actual returned typed errors and parse failures, not expected-case labels."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/public_test.go",
+    "source_id": "TestPublicReferenceChecksRejectDanglingTargets",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_observation_test.go",
+        "test": "TestSharedPublicReferenceChecksRejectDanglingTargets",
+        "assertion": "All source invalid-evidence/ownership cases are retained with EnginePostgreSQL: wrong index/cost/rows/model identity, ordered columns/physical owner or dangling reference is rejected."
+      }
+    ],
+    "reason": "Reuse public analysis/v2 observation validation for PostgreSQL reports; synthetic mutations prove the checker rather than planner adoption."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/public_test.go",
+    "source_id": "TestPublicViewsPreserveProposalOwnershipAndColumnOrder",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_observation_test.go",
+        "test": "TestSharedPublicViewsPreserveProposalOwnershipAndColumnOrder",
+        "assertion": "All source invalid-evidence/ownership cases are retained with EnginePostgreSQL: wrong index/cost/rows/model identity, ordered columns/physical owner or dangling reference is rejected."
+      }
+    ],
+    "reason": "Reuse public analysis/v2 observation validation for PostgreSQL reports; synthetic mutations prove the checker rather than planner adoption."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/public_test.go",
+    "source_id": "TestRecommendedModelComparisonRejectsInvalidEvidence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_observation_test.go",
+        "test": "TestSharedRecommendedModelComparisonRejectsInvalidEvidence",
+        "assertion": "All source invalid-evidence/ownership cases are retained with EnginePostgreSQL: wrong index/cost/rows/model identity, ordered columns/physical owner or dangling reference is rejected."
+      }
+    ],
+    "reason": "Reuse public analysis/v2 observation validation for PostgreSQL reports; synthetic mutations prove the checker rather than planner adoption."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/statistics_test.go",
+    "source_id": "TestSampledResponseMappingUsesProductionCollector",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/statistics_pipeline_test.go",
+        "test": "TestStatisticsResponsesUseProductionCollector",
+        "assertion": "Production Collector(STATS) consumes exactly nine guarded catalog queries; 100000 rows/two columns/one index/NDV2/NULL fraction .01/MCV North .001 South .989 survive decoding."
+      }
+    ],
+    "reason": "PG 生产 Collector 通过 pg_class/pg_stats 收集列、索引、NDV、NULL 和 MCV，验证九次目录读取。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/static/acceptance_test.go",
+    "source_id": "TestAcceptance",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_matrix_test.go",
+        "test": "TestStaticRuleScenarioMatrix",
+        "assertion": "All source static scenario IDs mapped to PG rules with explicit semantic fields, positive/negative/boundary results and localization."
+      }
+    ],
+    "reason": "The source Dynamic suite asserts metadata/diagnostic behavior and exact collector IO budgets, not public executable recommendations. Its metadata cases are ported, but its connected sampled-statistics variants still lack a PG end-to-end fixture runner driving actual catalog/EXPLAIN IO with explicit per-case budgets; separate collector and registry tests are partial evidence only."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/assertions_test.go",
+    "source_id": "TestAssertionsRejectPerturbedOutputs",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedAssertionsRejectPerturbedOutputs",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/assertions_test.go",
+    "source_id": "TestCollectionUsesOneToOneNonGreedyMatching",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedCollectionUsesOneToOneNonGreedyMatching",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/assertions_test.go",
+    "source_id": "TestFailureContainsStableCaseContext",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedFailureContainsStableCaseContext",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/assertions_test.go",
+    "source_id": "TestInvalidAssertionsFailValidation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedInvalidAssertionsFailValidation",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/assertions_test.go",
+    "source_id": "TestIssueAssertionsInspectEveryMatchAndNeverPassVacuously",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedIssueAssertionsInspectEveryMatchAndNeverPassVacuously",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/coverage_test.go",
+    "source_id": "TestCoverageRejectsLostAssetsAndMisleadingLabels",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/fixture_coverage_test.go",
+        "test": "TestFixtureCoverageRejectsLostEvidence",
+        "assertion": "Real PG positive/negative scenario graph rejects lost case/path/run/assertion, false negative label, hidden pending work and unadmitted issue code."
+      }
+    ],
+    "reason": "Shared in-memory coverage validation is exercised with actual PG parser/registry observations. MySQL disk-loader behavior remains unchanged; PG graph source paths identify the owning Go fixture file."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestCatalogRejectsIncoherentInputs",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestInvalidScenarioContracts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedInvalidScenarioContracts",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestLiveAssetsCannotCountAsOfflineAcceptance",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedLiveOfflineSeparation",
+        "assertion": "Check rejects live execution despite supplied offline assertions; Validate rejects offline expectations/evidence, missing or unknown live contracts and missing index target."
+      },
+      {
+        "file": "tests/postgresql/native_scenarios_integration_test.go",
+        "test": "TestNativeScenarioSQLAdapters",
+        "assertion": "All 142 source live IDs resolve to 138 parsed PG adapters plus four explicit FORCE INDEX engine exclusions; offline adapter success makes no native acceptance claim."
+      }
+    ],
+    "reason": "PG historical live fixtures stay separate from offline parser/rule checks; PostgreSQL-shaped live scenarios cannot be checked as offline evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestLoaderRejectsMissingDuplicateAndEmptySelection",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedLoaderRejectsMissingDuplicateAndEmptySelection",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestLoaderValidatesUnselectedCases",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedLoaderValidatesUnselectedCases",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestReferenceOwnershipAndSymlinks",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedReferenceOwnershipAndSymlinks",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestScenarioGroupsPreserveSelectionAndIsolation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedScenarioGroupsPreserveSelectionAndIsolation",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestScenarioGroupsRejectInvalidMembers",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedScenarioGroupsRejectInvalidMembers",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestSharedCatalogIsolationAndVariantIdentity",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/loader_test.go",
+    "source_id": "TestStrictDecode",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedStrictDecode",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/matrix_assertions_test.go",
+    "source_id": "TestMatrixAssertionsRejectWrongIdentityAndAttribution",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedMatrixAssertionsRejectWrongIdentityAndAttribution",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/matrix_assertions_test.go",
+    "source_id": "TestMatrixContractRejectsIgnoredOptionsAndSelectors",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/scenario_assertion_test.go",
+        "test": "TestSharedMatrixContractRejectsIgnoredOptionsAndSelectors",
+        "assertion": "Retains every positive/negative source assertion: exact typed fields, count/ownership/order or strict loader/path/run contract as applicable, including non-vacuous failure."
+      }
+    ],
+    "reason": "Reuse the existing engine-neutral fixture API with PostgreSQL-shaped SQL/observations. No duplicate assertion DSL is introduced; malformed contracts and perturbed observations must fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/statistics_test.go",
+    "source_id": "TestSampledStatisticsRejectIncoherentEvidence",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/testkit/statistics_test.go",
+    "source_id": "TestSampledStatisticsVersionIsolationAndVariant",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  }
+]

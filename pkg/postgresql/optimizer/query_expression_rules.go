@@ -61,7 +61,7 @@ func (dateLiteralImplicitCastRule) Name() string { return "PG.DATE_LITERAL_IMPLI
 func (dateLiteralImplicitCastRule) SubRules() []string {
 	return queryExpressionSubRules("DATE_LITERAL_IMPLICIT_CAST")
 }
-func (dateLiteralImplicitCastRule) Requirements() Requirement { return RequiresAST }
+func (dateLiteralImplicitCastRule) Requirements() Requirement { return RequiresMetadata }
 func (rule dateLiteralImplicitCastRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return analyzeCatalogQueryExpression(ctx, rule.Name(), parser.QueryExpressionDateLiteral, "CORRECTNESS", analysis.SeverityWarning, func(fact parser.QueryExpressionFact, column queryExpressionCatalogColumn) bool {
 		if !queryExpressionBuiltinOperator(ctx, fact) {
@@ -81,7 +81,7 @@ func (countNullableColumnRule) Name() string { return "PG.COUNT_NULLABLE_COLUMN"
 func (countNullableColumnRule) SubRules() []string {
 	return queryExpressionSubRules("COUNT_NULLABLE_COLUMN")
 }
-func (countNullableColumnRule) Requirements() Requirement { return RequiresAST }
+func (countNullableColumnRule) Requirements() Requirement { return RequiresMetadata }
 func (rule countNullableColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return analyzeCatalogQueryExpression(ctx, rule.Name(), parser.QueryExpressionCountColumn, "CORRECTNESS", analysis.SeverityInfo, func(fact parser.QueryExpressionFact, column queryExpressionCatalogColumn) bool {
 		return fact.FunctionSchema == "pg_catalog" && fact.FunctionName == "count" &&
@@ -95,7 +95,7 @@ func (nullableSumResultRule) Name() string { return "PG.NULLABLE_SUM_RESULT" }
 func (nullableSumResultRule) SubRules() []string {
 	return queryExpressionSubRules("NULLABLE_SUM_RESULT")
 }
-func (nullableSumResultRule) Requirements() Requirement { return RequiresAST }
+func (nullableSumResultRule) Requirements() Requirement { return RequiresMetadata }
 func (rule nullableSumResultRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	return analyzeCatalogQueryExpression(ctx, rule.Name(), parser.QueryExpressionSumResult, "CORRECTNESS", analysis.SeverityInfo, func(fact parser.QueryExpressionFact, column queryExpressionCatalogColumn) bool {
 		if fact.FunctionSchema != "pg_catalog" || fact.FunctionName != "sum" || !builtinSumInput(column.column.TypeOID) {

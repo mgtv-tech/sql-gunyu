@@ -26,6 +26,9 @@ func TestPostgreSQLConnectedCatalogReadOnly(t *testing.T) {
 		t.Fatalf("connect PostgreSQL: %v", err)
 	}
 	t.Cleanup(agent.Close)
+	if err := agent.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if err := pgtestenv.ValidateServerMajor(agent.ServerVersion().Major); err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +62,10 @@ func TestPostgreSQLConnectedExplainSmoke(t *testing.T) {
 }
 
 func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
-	const schema = "sql_gunyu_hypopg_disabled"
+	const schema = "sql_gunyu_internal_provider"
 	dsn, _ := pgtestenv.IntegrationDSN()
 	if dsn == "" {
-		t.Skipf("set %s to run the PostgreSQL HypoPG-disabled integration test", pgtestenv.IntegrationDSNEnv)
+		t.Skipf("set %s to run the PostgreSQL diagnostics integration test", pgtestenv.IntegrationDSNEnv)
 	}
 	if err := pgtestenv.ValidateMutationTarget(dsn, schema, pgtestenv.AllowRemoteDDL()); err != nil {
 		t.Fatal(err)
@@ -75,7 +78,7 @@ func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
-			t.Errorf("close PostgreSQL HypoPG-disabled database: %v", err)
+			t.Errorf("close PostgreSQL diagnostics database: %v", err)
 		}
 	})
 	var versionNum int
@@ -101,7 +104,13 @@ func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cleanupCancel()
 		if _, err := database.ExecContext(cleanupCtx, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`); err != nil {
-			t.Errorf("drop PostgreSQL HypoPG-disabled schema: %v", err)
+			t.Errorf("drop PostgreSQL internal-provider schema: %v", err)
+		}
+		var remaining int
+		if err := database.QueryRowContext(cleanupCtx, `SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname=$1`, schema).Scan(&remaining); err != nil {
+			t.Errorf("audit PostgreSQL internal-provider cleanup: %v", err)
+		} else if remaining != 0 {
+			t.Errorf("PostgreSQL internal-provider schema remains after cleanup: %d", remaining)
 		}
 	})
 	if _, err := database.ExecContext(ctx, `CREATE TABLE `+quotedSchema+`."items" ("id" bigint NOT NULL, "payload" text NOT NULL)`); err != nil {
@@ -138,8 +147,24 @@ func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("analyze with HypoPG disabled: %v (cause: %v)", err, errors.Unwrap(err))
 			}
-			if len(result.Assessment.Evaluations) != 0 || result.Assessment.NativePlan == nil || len(result.Issues) == 0 {
-				t.Fatalf("disabled HypoPG lost diagnostics or ran what-if: %+v", result.Assessment)
+			if len(result.Assessment.Evaluations) != 0 || result.Execution.Stages[5].ReasonCode != "HYPOPG_DISABLED" {
+				t.Fatalf("disabled HypoPG did not skip what-if: %+v", result.Execution)
+			}
+			if result.Assessment.NativePlan == nil || len(result.Assessment.Candidates) == 0 || len(result.Issues) == 0 {
+				t.Fatal("disabled HypoPG lost existing native plan, candidates or issues")
+			}
+			if err := result.ValidateReferences(); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Tables) != 1 || result.Tables[0].Identity.Schema != schema || result.Tables[0].Identity.Name != "items" {
+				t.Fatalf("collected physical table identity lost: %+v", result.Tables)
+			}
+			snapshot := result.Tables[0]
+			if len(snapshot.Structure.Columns) != 2 || snapshot.Structure.Columns[0].Name != "id" || snapshot.Structure.Columns[1].Name != "payload" || snapshot.Statistics.EstimatedRows.Value == nil || *snapshot.Statistics.EstimatedRows.Value != 10000 {
+				t.Fatalf("seeded catalog projection lost: %+v", snapshot)
+			}
+			if len(snapshot.References) != 1 || snapshot.References[0].Role != "READ" || len(snapshot.Statistics.Columns) != 2 {
+				t.Fatalf("catalog statistics/occurrence projection lost: %+v", snapshot)
 			}
 			for _, warning := range result.Assessment.Limitations {
 				if warning.Code == string(analysis.DiagnosticProviderFallback) {
@@ -149,14 +174,48 @@ func TestPostgreSQLDiagnosticsWithHypoPGDisabled(t *testing.T) {
 		})
 	}
 
+	t.Run("cost_failure_retains_native_and_static", func(t *testing.T) {
+		agent, err := NewAnalysisAgent(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(agent.Close)
+		if err := agent.Connect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		cause := errors.New("injected private provider failure")
+		provider := &fakeHypoPGProvider{err: cause}
+		agent.options.agentConfig.OptimizationConfig.HypoPGMode = HypoPGRequired
+		agent.hypoPGProvider = provider
+		result, err := agent.Analyze(ctx, `SELECT * FROM `+quotedSchema+`."items" WHERE "id"=4242`)
+		if err == nil || !errors.Is(err, cause) || result == nil || provider.calls != 1 {
+			t.Fatalf("provider failure lost: result=%+v error=%v calls=%d", result, err, provider.calls)
+		}
+		if result.Execution.Status != "PARTIAL" || result.Execution.Stages[5].Status != "FAILED" || result.Execution.Stages[3].Status != "COMPLETED" || result.Explain == nil || result.Explain.ValidateEvidence() != nil || result.Assessment.NativePlan == nil || len(result.Tables) != 1 {
+			t.Fatalf("completed evidence lost: %+v", result)
+		}
+		static := 0
+		for _, issue := range result.Issues {
+			if issue.Rule == "PG.SELECT_STAR" {
+				static++
+			}
+		}
+		if static != 1 {
+			t.Fatalf("completed static check count=%d", static)
+		}
+		if err := result.ValidateResult(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	var createdIndexes int
 	if err := database.QueryRowContext(ctx, `SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind IN ('i', 'I')`, schema).Scan(&createdIndexes); err != nil {
 		t.Fatal(err)
 	}
 	if createdIndexes != 0 {
-		t.Fatalf("HypoPG-disabled analysis created physical indexes: %d", createdIndexes)
+		t.Fatalf("diagnostic analysis created physical indexes: %d", createdIndexes)
 	}
-	t.Logf("PostgreSQL version=%s HypoPG disabled, physical_indexes=%d", version, createdIndexes)
+	t.Logf("PostgreSQL version=%s HypoPG disabled, advisory candidates retained, physical_indexes=%d", version, createdIndexes)
 }
 
 func assertCapabilityUnavailable(t *testing.T, capabilities []analysis.CapabilityStatus, id analysis.CapabilityID) {
@@ -186,6 +245,9 @@ func TestPostgreSQLManagedObjectsAreFullyCleaned(t *testing.T) {
 		t.Fatalf("connect PostgreSQL for residue audit: %v", err)
 	}
 	t.Cleanup(agent.Close)
+	if err := agent.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if err := pgtestenv.ValidateServerMajor(agent.ServerVersion().Major); err != nil {
 		t.Fatal(err)
 	}

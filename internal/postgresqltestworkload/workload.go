@@ -79,6 +79,7 @@ type Expected struct {
 	CostClass                    CostClass `yaml:"cost_class" json:"cost_class"`
 	OutputRowsEqual              bool      `yaml:"output_rows_equal" json:"output_rows_equal"`
 	NativeCandidateIndexRequired bool      `yaml:"native_candidate_index_required" json:"native_candidate_index_required"`
+	NativeCandidateUnusedReason  string    `yaml:"native_candidate_unused_reason,omitempty" json:"native_candidate_unused_reason,omitempty"`
 	ReasonCode                   string    `yaml:"reason_code,omitempty" json:"reason_code,omitempty"`
 	NativeBaselineRoot           string    `yaml:"native_baseline_root,omitempty" json:"native_baseline_root,omitempty"`
 	NoCandidateReason            string    `yaml:"no_candidate_reason,omitempty" json:"no_candidate_reason,omitempty"`
@@ -192,6 +193,14 @@ func (caseDefinition CaseDefinition) validate() error {
 	}
 	if caseDefinition.Expected.NativeCandidateIndexRequired && len(caseDefinition.CandidateIndexes) == 0 {
 		return fmt.Errorf("native_candidate_index_required requires candidate indexes")
+	}
+	unusedReason := strings.TrimSpace(caseDefinition.Expected.NativeCandidateUnusedReason)
+	if len(caseDefinition.CandidateIndexes) > 0 && !caseDefinition.Expected.NativeCandidateIndexRequired {
+		if unusedReason == "" {
+			return fmt.Errorf("candidate indexes without required adoption need native_candidate_unused_reason")
+		}
+	} else if unusedReason != "" {
+		return fmt.Errorf("native_candidate_unused_reason requires candidates and is incompatible with required adoption")
 	}
 	return nil
 }

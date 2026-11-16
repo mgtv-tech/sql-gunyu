@@ -49,7 +49,7 @@ func TestPublicAnalysisEntrypointsProduceVersionedReports(t *testing.T) {
 			if localized.Context.Language != "zh-CN" || restored.Context.Language != "en" || localized.Issues[0].Description.Text == restored.Issues[0].Description.Text {
 				t.Fatal("persisted messages did not render independently")
 			}
-			if localized.Issues[0].Title.Text != localized.Issues[0].Description.Text {
+			if localized.Issues[0].Title.Text != agent.RenderMessage(&localized.Issues[0].Title.Ref, "zh-CN") || localized.Issues[0].Title.Text == restored.Issues[0].Title.Text {
 				t.Fatal("structured title was not re-rendered")
 			}
 			if err := localized.ValidateReferences(); err != nil {

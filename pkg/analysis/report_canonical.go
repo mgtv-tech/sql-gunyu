@@ -225,6 +225,13 @@ func (r *Report) ValidateReferences() error {
 			referenceOwners[ref.ID] = t.ID
 		}
 	}
+	if r.Assessment.NativePlan != nil {
+		for _, access := range r.Assessment.NativePlan.Accesses {
+			if err := add("NATIVE_ACCESS", access.ID); err != nil {
+				return err
+			}
+		}
+	}
 	for _, i := range r.Issues {
 		if i == nil {
 			return fmt.Errorf("nil issue")

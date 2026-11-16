@@ -29,12 +29,7 @@
   - [MySQL 成本模型与统计采样机制](mysql/sql_gunyu_mysql_cost_and_sampling.md)
   - [MySQL 优化器执行逻辑实现](mysql/sql_gunyu_mysql_optimizer_implementation.md)
 - **PostgreSQL 专项治理与验证**：
-  - [PostgreSQL 设计与选型决策](postgresql/postgresql_design.md)
-  - [PostgreSQL 16/17 支持实施计划](postgresql/postgresql_support_plan.md)
   - PostgreSQL 自建成本模型及其历史校准报告保存在 `dev/pg_cost_model` 实验分支。
   - [PostgreSQL 与 MySQL 基线评估对应表](postgresql/mysql_rules_postgresql_assessment.md)
-  - [PostgreSQL 待决工作项追踪](postgresql/postgresql_remaining_work.md)
 
-### 5. 版本发布验收 (`releases/`)
-- [上线验收测试方案](releases/release_acceptance_test_plan.md)
-- [上线验收测试执行报告](releases/release_acceptance_test_report.md)
+历史迁移与发布验收记录保存在 `codex/postgresql-migration-archive`。

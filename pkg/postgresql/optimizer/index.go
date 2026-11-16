@@ -12,6 +12,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
 
 // AccessMethod identifies a PostgreSQL index access method.
@@ -148,16 +149,26 @@ type IndexCandidate struct {
 	Reason     string
 	Suggestion *analysis.Suggestion
 	Diagnostic analysis.Diagnostic
+	sources    []parser.RelationRef
+}
+
+// SourceReferences returns the physical SQL occurrences used to generate this
+// candidate. Actual use is determined separately by the PostgreSQL planner.
+func (c IndexCandidate) SourceReferences() []parser.RelationRef {
+	return append([]parser.RelationRef(nil), c.sources...)
 }
 
 // GenerateIndexCandidates produces at most one deterministic B-tree design for
 // a single relation workload shape.
 func GenerateIndexCandidates(input RecommendationInput) []IndexCandidate {
+	return generateIndexCandidate(input, buildIndexKeys(input), "")
+}
+
+func generateIndexCandidate(input RecommendationInput, keys []IndexColumn, nameSuffix string) []IndexCandidate {
 	method := input.PreferredAccessMethod
 	if method == "" {
 		method = AccessMethodBTree
 	}
-	keys := buildIndexKeys(input)
 	if len(keys) == 0 {
 		return nil
 	}
@@ -177,7 +188,7 @@ func GenerateIndexCandidates(input RecommendationInput) []IndexCandidate {
 	}
 	include := buildInclude(input.ProjectionColumns, keys, columns)
 	design := CandidateDesign{
-		Name: generatedIndexName(input.Table.Name, keys), Schema: input.Table.Schema, Table: input.Table.Name,
+		Name: generatedIndexNameWithSuffix(input.Table.Name, keys, nameSuffix), Schema: input.Table.Schema, Table: input.Table.Name,
 		AccessMethod: method, Keys: keys, Include: include,
 		Predicate: input.PartialPredicate, Expression: input.Expression,
 	}
@@ -324,7 +335,11 @@ func stableEqualityColumns(values []string, columns []ColumnModel) []string {
 		if leftKnown && left != right {
 			return left > right
 		}
-		return strings.ToLower(result[i]) < strings.ToLower(result[j])
+		leftName, rightName := strings.ToLower(result[i]), strings.ToLower(result[j])
+		if leftName != rightName {
+			return leftName < rightName
+		}
+		return result[i] < result[j]
 	})
 	return result
 }
@@ -451,16 +466,20 @@ func defaultBTreeOperatorClass(typeName string) string {
 }
 
 func generatedIndexName(table string, keys []IndexColumn) string {
+	return generatedIndexNameWithSuffix(table, keys, "")
+}
+
+func generatedIndexNameWithSuffix(table string, keys []IndexColumn, suffix string) string {
 	parts := []string{"idx", sanitizeNamePart(table)}
 	for _, key := range keys {
 		parts = append(parts, sanitizeNamePart(key.Name))
 	}
-	name := strings.Join(parts, "_")
+	name := strings.Join(parts, "_") + suffix
 	if utf8.RuneCountInString(name) <= 63 && len(name) <= 63 {
 		return name
 	}
 	hash := sha256.Sum256([]byte(name))
-	suffix := "_" + hex.EncodeToString(hash[:4])
+	suffix = "_" + hex.EncodeToString(hash[:4])
 	limit := 63 - len(suffix)
 	for len(name) > limit {
 		_, size := utf8.DecodeLastRuneInString(name)

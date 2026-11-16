@@ -20,7 +20,7 @@ func (selectStarRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		if expression.Kind != parser.ExpressionStar {
 			continue
 		}
-		issues = append(issues, describe(&analysis.Issue{
+		issues = append(issues, describeTitled(&analysis.Issue{
 			Rule: "PG.SELECT_STAR", Source: analysis.IssueSourceAST, Category: "READABILITY",
 			Type: "SELECT_STAR", Severity: analysis.SeverityNotice, Clause: expression.Clause,
 			Location: &analysis.Location{
@@ -33,7 +33,7 @@ func (selectStarRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 				selectStarSummaryMessage, nil, selectStarReasonMessage, nil,
 			)},
 		},
-			ctx.Catalog, ctx.Language, selectStarDescriptionMessage, nil))
+			ctx.Catalog, ctx.Language, selectStarTitleMessage, selectStarDescriptionMessage, nil))
 	}
 	return issues
 }
@@ -91,7 +91,7 @@ func (rule sequentialScanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.SEQUENTIAL_SCAN", Source: planIssueSource(catalogUsed), Category: "PERFORMANCE",
 			Type: "SEQUENTIAL_SCAN", Severity: sequentialScanSeverity(ctx, scannedRows, tableRows), Clause: "PLAN",
-			Schema: node.Schema, Table: node.Relation,
+			Schema: node.Schema, Table: node.Relation, Targets: nativeIssueTarget(node, "PLAN"),
 		},
 			ctx.Catalog, ctx.Language, sequentialScanDescriptionMessage, map[string]any{
 				"Rows": displayRows, "Table": normalizedTable(node),
@@ -113,7 +113,7 @@ func (rule explicitSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.EXPLICIT_SORT", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "EXPLICIT_SORT", Severity: explicitSortSeverity(ctx, node.PlanRows), Clause: "ORDER BY",
+			Type: "EXPLICIT_SORT", Severity: explicitSortSeverity(ctx, node.PlanRows), Clause: "ORDER BY", Targets: nativeIssueTarget(node, "ORDER BY"),
 		},
 			ctx.Catalog, ctx.Language, explicitSortDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
@@ -133,7 +133,7 @@ func (rule highNestedLoopRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HIGH_NESTED_LOOP", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "HIGH_NESTED_LOOP", Severity: analysis.SeverityWarning, Clause: "JOIN",
+			Type: "HIGH_NESTED_LOOP", Severity: analysis.SeverityWarning, Clause: "JOIN", Targets: nativeIssueTarget(node, "JOIN"),
 		},
 			ctx.Catalog, ctx.Language, highNestedLoopDescriptionMessage, nil))
 	})

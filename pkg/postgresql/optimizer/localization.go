@@ -17,6 +17,20 @@ import (
 // after initialization.
 var messageByID = buildMessageIndex()
 
+var selectStarTitleMessage = &goi18n.Message{ID: "PGSelectStarTitle", Other: "SELECT * requests every column."}
+var hypoPGUnavailableMessage = &goi18n.Message{
+	ID:    "report.notice." + string(analysis.DiagnosticHypoPGUnavailable),
+	Other: "HypoPG was unavailable or failed. Index candidates could not be evaluated.",
+}
+var hypoPGSearchIncompleteMessage = &goi18n.Message{
+	ID:    "report.notice." + string(analysis.DiagnosticSearchIncomplete),
+	Other: "The HypoPG search budget was reached. Some index designs or combinations were not evaluated.",
+}
+var hypoPGSkippedDesignMessage = &goi18n.Message{
+	ID:    "report.hypopg.search_incomplete",
+	Other: "The HypoPG search budget was reached before this index design was evaluated.",
+}
+
 func buildMessageIndex() map[string]*goi18n.Message {
 	index := make(map[string]*goi18n.Message, 512)
 	register := func(message *goi18n.Message) {
@@ -34,15 +48,20 @@ func buildMessageIndex() map[string]*goi18n.Message {
 	}
 	// Standalone templates declared as package variables.
 	standalone := []*goi18n.Message{
+		hypoPGUnavailableMessage,
+		hypoPGSearchIncompleteMessage, hypoPGSkippedDesignMessage,
+		predicateObservedScanMessage,
 		// catalog_messages_identity.go
 		identityColumnExplicitValueDescriptionMessage, identityColumnExplicitValueSummaryMessage, identityColumnExplicitValueReasonMessage,
 		// catalog_messages_predicate_type.go
 		predicateTypeMismatchDescriptionMessage,
 		// catalog_messages_where_index.go
-		predicateExistingBTreeMessage, whereColumnWithoutIndexMessage, compositeIndexLeadingColumnMessage,
+		predicateExistingBTreeMessage, whereColumnWithoutIndexMessage, compositeIndexLeadingColumnMessage, compositeIndexLeadingPatternMessage,
 		// catalog_rule_messages.go
 		orderByWideValueDescriptionMessage, joinColumnTypeMismatchDescriptionMessage, selectWithoutFilterDescriptionMessage,
-		joinColumnWithoutIndexDescriptionMessage, jsonbGINCandidateDescriptionMessage, collationMismatchDescriptionMessage,
+		joinColumnWithoutIndexDescriptionMessage, joinIndexCoverageMessage, jsonbGINCandidateDescriptionMessage, collationMismatchDescriptionMessage,
+		selectWithoutWhereSyntaxMessage, selectWithoutWhereCatalogMessage,
+		crossSchemaJoinMessage,
 		// ddl_batch_messages.go
 		concurrentIndexInTransactionDescriptionMessage, transactionLeftOpenDescriptionMessage, enumValueUsedBeforeCommitDescriptionMessage,
 		rlsEnabledWithoutPolicyDescriptionMessage, rlsCatalogNoPolicyMessage, rlsCatalogUnknownMessage,
@@ -84,7 +103,7 @@ func buildMessageIndex() map[string]*goi18n.Message {
 		// dml_governance_messages.go
 		dmlAffectedRowsExceedsDescriptionMessage, dmlAffectedRowsExceedsSummaryMessage, dmlAffectedRowsExceedsReasonMessage,
 		// messages.go
-		selectStarDescriptionMessage, selectStarSummaryMessage, selectStarReasonMessage,
+		selectStarTitleMessage, selectStarDescriptionMessage, selectStarSummaryMessage, selectStarReasonMessage,
 		dmlWithoutWhereDescriptionMessage, dmlWithoutWhereSummaryMessage, dmlWithoutWhereReasonMessage,
 		nullComparisonDescriptionMessage, nullComparisonSummaryMessage, nullComparisonReasonMessage,
 		limitWithoutOrderDescriptionMessage, limitWithoutOrderSummaryMessage, limitWithoutOrderReasonMessage,
@@ -107,7 +126,7 @@ func buildMessageIndex() map[string]*goi18n.Message {
 		groupByConstantDescriptionMessage, groupByConstantSummaryMessage, groupByConstantReasonMessage,
 		subqueryCountDescriptionMessage, subqueryCountSummaryMessage, subqueryCountReasonMessage,
 		subqueryDepthDescriptionMessage, subqueryDepthSummaryMessage, subqueryDepthReasonMessage,
-		scalarSubqueryDescriptionMessage, scalarSubquerySummaryMessage, scalarSubqueryReasonMessage,
+		scalarSubqueryDescriptionMessage, scalarSubquerySummaryMessage, scalarSubqueryReasonMessage, scalarSubquerySourceGuidanceMessage,
 		notInSubqueryDescriptionMessage, notInSubquerySummaryMessage, notInSubqueryReasonMessage,
 		tooManyRelationsDescriptionMessage, tooManyRelationsSummaryMessage, tooManyRelationsReasonMessage,
 		repeatedRelationDescriptionMessage, repeatedRelationSummaryMessage, repeatedRelationReasonMessage,
@@ -231,6 +250,15 @@ func describe(issue *analysis.Issue, catalog *sqli18n.Catalog, language string, 
 	issue.Description, issue.DescriptionRef = analysis.Message{Text: text}, ref
 	if issue.DescriptionRef != nil {
 		issue.Description.Ref = *issue.DescriptionRef
+	}
+	return issue
+}
+
+func describeTitled(issue *analysis.Issue, catalog *sqli18n.Catalog, language string, title, detail *goi18n.Message, data map[string]any) *analysis.Issue {
+	issue = describe(issue, catalog, language, detail, data)
+	if issue != nil {
+		text, ref := localized(catalog, language, title, data)
+		issue.Title = analysis.Message{Text: text, Ref: *ref}
 	}
 	return issue
 }

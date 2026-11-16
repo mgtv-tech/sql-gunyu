@@ -64,7 +64,7 @@ type duplicateIndexRule struct{}
 
 func (duplicateIndexRule) Name() string              { return "PG.DUPLICATE_INDEX" }
 func (duplicateIndexRule) SubRules() []string        { return []string{"PG.DUPLICATE_INDEX.REVIEW"} }
-func (duplicateIndexRule) Requirements() Requirement { return RequiresAST }
+func (duplicateIndexRule) Requirements() Requirement { return RequiresMetadata }
 func (duplicateIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	var issues []*analysis.Issue
 	for _, relation := range catalogWarningRelations(ctx) {
@@ -91,7 +91,7 @@ type indexCountExceedsRule struct{ maximum int }
 
 func (indexCountExceedsRule) Name() string              { return "PG.INDEX_COUNT_EXCEEDS" }
 func (indexCountExceedsRule) SubRules() []string        { return []string{"PG.INDEX_COUNT_EXCEEDS.REVIEW"} }
-func (indexCountExceedsRule) Requirements() Requirement { return RequiresAST }
+func (indexCountExceedsRule) Requirements() Requirement { return RequiresMetadata }
 func (rule indexCountExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if rule.maximum <= 0 {
 		return nil
@@ -125,7 +125,7 @@ func (indexKeyCountExceedsRule) Name() string {
 func (indexKeyCountExceedsRule) SubRules() []string {
 	return []string{"PG.INDEX_KEY_COUNT_EXCEEDS.REVIEW"}
 }
-func (indexKeyCountExceedsRule) Requirements() Requirement { return RequiresAST }
+func (indexKeyCountExceedsRule) Requirements() Requirement { return RequiresMetadata }
 func (rule indexKeyCountExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if rule.maximumKeys <= 0 {
 		return nil
@@ -156,7 +156,7 @@ func (nullableUniqueSemanticsRule) Name() string {
 func (nullableUniqueSemanticsRule) SubRules() []string {
 	return []string{"PG.NULLABLE_UNIQUE_SEMANTICS.REVIEW"}
 }
-func (nullableUniqueSemanticsRule) Requirements() Requirement { return RequiresAST }
+func (nullableUniqueSemanticsRule) Requirements() Requirement { return RequiresMetadata }
 func (nullableUniqueSemanticsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	var issues []*analysis.Issue
 	for _, relation := range catalogWarningRelations(ctx) {
@@ -190,7 +190,7 @@ func (replicaIdentityFullCostRule) Name() string {
 func (replicaIdentityFullCostRule) SubRules() []string {
 	return []string{"PG.REPLICA_IDENTITY_FULL_COST.REVIEW"}
 }
-func (replicaIdentityFullCostRule) Requirements() Requirement { return RequiresAST }
+func (replicaIdentityFullCostRule) Requirements() Requirement { return RequiresMetadata }
 func (rule replicaIdentityFullCostRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	var issues []*analysis.Issue
 	for _, relation := range catalogWarningRelations(ctx) {
@@ -212,7 +212,7 @@ func (partitionCountExceedsRule) Name() string {
 func (partitionCountExceedsRule) SubRules() []string {
 	return []string{"PG.PARTITION_COUNT_EXCEEDS.REVIEW"}
 }
-func (partitionCountExceedsRule) Requirements() Requirement { return RequiresAST }
+func (partitionCountExceedsRule) Requirements() Requirement { return RequiresMetadata }
 func (rule partitionCountExceedsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if rule.maximum <= 0 {
 		return nil
@@ -244,7 +244,7 @@ func (defaultPartitionGrowthRule) Name() string {
 func (defaultPartitionGrowthRule) SubRules() []string {
 	return []string{"PG.DEFAULT_PARTITION_GROWTH.REVIEW"}
 }
-func (defaultPartitionGrowthRule) Requirements() Requirement { return RequiresAST }
+func (defaultPartitionGrowthRule) Requirements() Requirement { return RequiresMetadata }
 func (rule defaultPartitionGrowthRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	var issues []*analysis.Issue
 	for _, relation := range catalogWarningRelations(ctx) {
@@ -278,7 +278,7 @@ func (identityRangeTooSmallRule) Name() string {
 func (identityRangeTooSmallRule) SubRules() []string {
 	return []string{"PG.IDENTITY_RANGE_TOO_SMALL.REVIEW"}
 }
-func (identityRangeTooSmallRule) Requirements() Requirement { return RequiresAST }
+func (identityRangeTooSmallRule) Requirements() Requirement { return RequiresMetadata }
 func (rule identityRangeTooSmallRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	var issues []*analysis.Issue
 	for _, relation := range catalogWarningRelations(ctx) {

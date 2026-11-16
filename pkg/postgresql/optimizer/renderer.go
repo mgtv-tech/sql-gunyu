@@ -3,6 +3,7 @@ package optimizer
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // RenderCreateIndex renders executable PostgreSQL DDL from a safe structured
@@ -10,6 +11,11 @@ import (
 func RenderCreateIndex(design CandidateDesign) (string, error) {
 	if design.Name == "" || design.Table == "" {
 		return "", fmt.Errorf("PostgreSQL index name and table are required")
+	}
+	for _, identifier := range []string{design.Name, design.Table, design.Schema} {
+		if identifier != "" && !validRenderedIdentifier(identifier) {
+			return "", fmt.Errorf("invalid PostgreSQL index or relation identifier")
+		}
 	}
 	if design.AccessMethod != AccessMethodBTree {
 		return "", fmt.Errorf("automatic renderer supports only PostgreSQL B-tree indexes")
@@ -27,8 +33,8 @@ func RenderCreateIndex(design CandidateDesign) (string, error) {
 	seen := make(map[string]struct{}, len(design.Keys)+len(design.Include))
 	for _, raw := range design.Keys {
 		key := normalizeIndexColumn(raw)
-		if key.Name == "" {
-			return "", fmt.Errorf("PostgreSQL index key name is empty")
+		if !validRenderedIdentifier(key.Name) {
+			return "", fmt.Errorf("invalid PostgreSQL index key identifier")
 		}
 		if key.Direction != DirectionAsc && key.Direction != DirectionDesc {
 			return "", fmt.Errorf("invalid PostgreSQL index direction %q", key.Direction)
@@ -44,8 +50,8 @@ func RenderCreateIndex(design CandidateDesign) (string, error) {
 	}
 	include := make([]string, 0, len(design.Include))
 	for _, column := range design.Include {
-		if column == "" {
-			return "", fmt.Errorf("PostgreSQL INCLUDE column name is empty")
+		if !validRenderedIdentifier(column) {
+			return "", fmt.Errorf("invalid PostgreSQL INCLUDE column identifier")
 		}
 		if _, duplicate := seen[column]; duplicate {
 			return "", fmt.Errorf("duplicate PostgreSQL index/INCLUDE column %q", column)
@@ -62,6 +68,14 @@ func RenderCreateIndex(design CandidateDesign) (string, error) {
 		result += " INCLUDE (" + strings.Join(include, ", ") + ")"
 	}
 	return result, nil
+}
+
+// The structured renderer targets the default PostgreSQL identifier limit used
+// by generated index names. Reject truncation rather than silently targeting a
+// different identifier; catalog SQL uses bound parameters instead.
+func validRenderedIdentifier(identifier string) bool {
+	return identifier != "" && len(identifier) <= defaultIdentifierByteMaximum &&
+		utf8.ValidString(identifier) && !strings.ContainsRune(identifier, 0)
 }
 
 func quotePGIdentifier(identifier string) string {

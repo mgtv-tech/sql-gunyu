@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -42,6 +43,12 @@ type Session interface {
 	Rollback(context.Context) error
 	Release() error
 	Discard() error
+}
+
+// planningIdentityValidator is implemented by the SQL session so its own
+// planning settings are checked before using catalog evidence from the agent.
+type planningIdentityValidator interface {
+	ValidatePlanningIdentity(context.Context, pgdb.PlanningIdentity) error
 }
 
 // Factory acquires a dedicated physical session for one entire evaluation.
@@ -125,6 +132,11 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		return nil, fmt.Errorf("begin HypoPG repeatable-read snapshot: %w", err)
 	}
 	begun = true
+	if validator, ok := session.(planningIdentityValidator); ok {
+		if err := validator.ValidatePlanningIdentity(ctx, request.Identity); err != nil {
+			return nil, fmt.Errorf("validate dedicated HypoPG planning context: %w", err)
+		}
+	}
 	if err := session.Reset(ctx, extension); err != nil {
 		return nil, fmt.Errorf("initialize HypoPG session: %w", err)
 	}
@@ -164,19 +176,20 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 	if limit > absoluteCandidateLimit {
 		limit = absoluteCandidateLimit
 	}
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-		result.Status = analysis.WhatIfPartial
-		result.Warnings = append(result.Warnings, analysis.Diagnostic{
-			Code: analysis.DiagnosticCostEstimateOnly, Stage: analysis.StageProvider, Feature: "candidate_limit",
-			Message: fmt.Sprintf("HypoPG candidate evaluation was deterministically limited to %d designs.", limit),
-		})
-	}
-	safe := make([]pgoptimizer.IndexCandidate, 0, len(candidates))
+	safe := make([]pgoptimizer.IndexCandidate, 0, min(len(candidates), limit))
+	candidateLimitReached := false
 	for _, candidate := range candidates {
 		if !candidate.Safe || candidate.Suggestion == nil || candidate.Suggestion.Action == nil {
 			result.Status = analysis.WhatIfPartial
 			result.Candidates = append(result.Candidates, skippedCandidate(candidate))
+			continue
+		}
+		if len(safe) == limit {
+			candidateLimitReached = true
+			result.Candidates = append(result.Candidates, analysis.CandidateCost{
+				ID: analysis.SemanticID("hypopg_design_set", candidate.Design.Identity()), Status: analysis.WhatIfNotEvaluated,
+				Reason: string(analysis.DiagnosticSearchIncomplete), SuggestionIDs: []string{candidate.Suggestion.ID},
+			})
 			continue
 		}
 		evaluated, err := provider.evaluateSet(ctx, session, extension, request, baselinePlan.Root.TotalCost, []pgoptimizer.IndexCandidate{candidate})
@@ -186,21 +199,16 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		result.Candidates = append(result.Candidates, evaluated)
 		safe = append(safe, candidate)
 	}
+	if candidateLimitReached {
+		markSearchIncomplete(result, "candidate_limit", limit)
+	}
 	combinationLimit := request.MaxCombinations
 	if combinationLimit == 0 {
 		combinationLimit = defaultCombinationLimit
 	}
-	if combinationLimit > 0 && len(safe) >= 2 {
-		combinations := 0
-		for i := 0; i < len(safe) && combinations < combinationLimit; i++ {
-			for j := i + 1; j < len(safe) && combinations < combinationLimit; j++ {
-				evaluated, err := provider.evaluateSet(ctx, session, extension, request, baselinePlan.Root.TotalCost, []pgoptimizer.IndexCandidate{safe[i], safe[j]})
-				if err != nil {
-					return nil, err
-				}
-				result.Candidates = append(result.Candidates, evaluated)
-				combinations++
-			}
+	if combinationLimit > 0 {
+		if err := provider.evaluatePairs(ctx, session, extension, request, result, safe, combinationLimit); err != nil {
+			return nil, err
 		}
 	}
 	if len(result.Candidates) == 0 {
@@ -231,6 +239,52 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		}
 	}
 	return result, nil
+}
+
+func markSearchIncomplete(result *analysis.WhatIfEvaluation, feature string, limit int) {
+	result.Status = analysis.WhatIfPartial
+	result.Warnings = append(result.Warnings, analysis.Diagnostic{
+		Code: analysis.DiagnosticSearchIncomplete, Stage: analysis.StageProvider, Feature: feature,
+		Message: fmt.Sprintf("HypoPG stopped at the %s budget of %d.", feature, limit),
+	})
+}
+
+func (provider *Provider) evaluatePairs(ctx context.Context, session Session, extension Extension, request Request, result *analysis.WhatIfEvaluation, safe []pgoptimizer.IndexCandidate, limit int) error {
+	combinations := 0
+	for i, first := range safe {
+		for _, second := range safe[i+1:] {
+			if competingLayouts(first.Design, second.Design) {
+				continue
+			}
+			if combinations == limit {
+				markSearchIncomplete(result, "combination_limit", limit)
+				return nil
+			}
+			evaluation, err := provider.evaluateSet(ctx, session, extension, request, result.Baseline.Cost, []pgoptimizer.IndexCandidate{first, second})
+			if err != nil {
+				return err
+			}
+			result.Candidates = append(result.Candidates, evaluation)
+			combinations++
+		}
+	}
+	return nil
+}
+
+// Ordinary B-tree layouts on the same relation with the same key columns
+// compete as alternatives. Other designs may serve complementary lookups.
+func competingLayouts(a, b pgoptimizer.CandidateDesign) bool {
+	if a.Schema != b.Schema || a.Table != b.Table || len(a.Keys) != len(b.Keys) ||
+		a.AccessMethod != pgoptimizer.AccessMethodBTree || b.AccessMethod != pgoptimizer.AccessMethodBTree ||
+		a.Predicate != "" || b.Predicate != "" || a.Expression != "" || b.Expression != "" {
+		return false
+	}
+	for _, key := range a.Keys {
+		if !slices.ContainsFunc(b.Keys, func(other pgoptimizer.IndexColumn) bool { return key.Name == other.Name }) {
+			return false
+		}
+	}
+	return true
 }
 
 func (provider *Provider) evaluateSet(ctx context.Context, session Session, extension Extension, request Request, baseline float64, candidates []pgoptimizer.IndexCandidate) (analysis.CandidateCost, error) {

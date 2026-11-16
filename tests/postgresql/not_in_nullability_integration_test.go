@@ -5,6 +5,7 @@ package postgresql_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,9 @@ func TestNotInNullabilityOnRealPostgreSQL(t *testing.T) {
 		if _, err := database.ExecContext(ctx, `CREATE TABLE `+schema+`.`+table+` (id integer PRIMARY KEY, other_id integer NOT NULL, nullable_id integer, checked_id integer CHECK (checked_id IS NOT NULL), "ID" integer NOT NULL)`); err != nil {
 			t.Fatal("create nullability test table failed")
 		}
+		if _, err := database.ExecContext(ctx, `INSERT INTO `+schema+`.`+table+` (id, other_id, nullable_id, checked_id, "ID") VALUES (1,1,NULL,1,1),(2,2,2,2,2),(3,1,1,3,3)`); err != nil {
+			t.Fatal("insert controlled nullability rows failed")
+		}
 	}
 	var oid uint32
 	if err := database.QueryRowContext(ctx, `SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname='owners'`, schema).Scan(&oid); err != nil {
@@ -112,6 +116,10 @@ func TestNotInNullabilityOnRealPostgreSQL(t *testing.T) {
 			for _, language := range []string{"en", "zh"} {
 				result, err := agent.Analyze(ctx, query, analysis.WithLanguage(language))
 				if err != nil {
+					var structured *analysis.AnalysisError
+					if errors.As(err, &structured) {
+						t.Fatalf("connected analysis failed for %s: stage=%s code=%s cause_type=%T", tc.name, structured.Stage, structured.Code, structured.Cause)
+					}
 					t.Fatalf("connected analysis failed for %s", tc.name)
 				}
 				count := 0

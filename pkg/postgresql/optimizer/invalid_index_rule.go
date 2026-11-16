@@ -9,7 +9,7 @@ type invalidIndexRule struct{}
 
 func (invalidIndexRule) Name() string              { return "PG.INVALID_INDEX" }
 func (invalidIndexRule) SubRules() []string        { return []string{"PG.INVALID_INDEX.REVIEW"} }
-func (invalidIndexRule) Requirements() Requirement { return RequiresAST }
+func (invalidIndexRule) Requirements() Requirement { return RequiresMetadata }
 func (invalidIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || len(ctx.Relations) == 0 {
 		return nil

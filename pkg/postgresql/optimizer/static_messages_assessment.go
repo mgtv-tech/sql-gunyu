@@ -41,7 +41,7 @@ var assessmentMessages = map[string][3]*goi18n.Message{
 		{ID: "PGImplicitCrossJoinReason", Other: "The product is proven by the FROM structure, not inferred from aggregate function names. Adding a condition would change results and requires application intent."},
 	},
 	"SUBQUERY_TO_JOIN_CANDIDATE": {
-		{ID: "PGSubqueryToJoinCandidateDescription", Other: "This simple positive IN filter is a candidate for native semi-join planning."},
+		{ID: "PGSubqueryToJoinCandidateDescription", Other: "Review native semi-join planning for this positive IN filter; unqualified inner columns may still be correlated and their ownership is unresolved."},
 		{ID: "PGSubqueryToJoinCandidateSummary", Other: "Inspect EXPLAIN for an existing semi-join strategy before considering any change."},
 		{ID: "PGSubqueryToJoinCandidateReason", Other: "PostgreSQL may already transform this predicate. Only semi-join filtering preserves outer duplicates and treats NULL comparisons as nonmatches here; an ordinary JOIN can multiply rows. This advisory supplies no executable rewrite or performance guarantee."},
 	},

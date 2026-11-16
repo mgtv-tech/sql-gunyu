@@ -440,7 +440,7 @@ func TestOfflineAgentConcurrentStaticRequestsAreStable(t *testing.T) {
 					failures <- analyzeErr
 					return
 				}
-				if len(result.Issues) != 1 || result.Issues[0].Rule != "PG.SELECT_STAR" {
+				if len(result.Issues) != 2 || migrationIssueByRule(result, "PG.SELECT_STAR") == nil || migrationIssueByRule(result, "PG.SELECT_WITHOUT_WHERE") == nil {
 					failures <- errors.New("concurrent static analysis returned an unstable result")
 					return
 				}

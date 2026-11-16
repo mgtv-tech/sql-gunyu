@@ -136,6 +136,7 @@ func (scalarSubqueryPredicateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issu
 			)},
 		},
 			ctx.Catalog, ctx.Language, scalarSubqueryDescriptionMessage, nil))
+		addScalarSourceGuidance(ctx, issues[len(issues)-1], condition.QueryBlockID, condition.Location)
 	}
 	return issues
 }
@@ -151,6 +152,9 @@ func (notInSubqueryNullSemanticsRule) Analyze(ctx *AnalyzeContext) []*analysis.I
 	issues := make([]*analysis.Issue, 0)
 	for _, condition := range ctx.Statement.Conditions {
 		if condition.Kind != parser.ConditionNotInSubquery {
+			continue
+		}
+		if columns, ok := ctx.Statement.NotInSubqueryNonNullInputs(condition); ok && len(columns) == 0 {
 			continue
 		}
 		if ctx.Bound != nil && ctx.Bound.Statement == ctx.Statement && pgdb.NotInSubqueryOutputNotNull(ctx.Bound, condition, ctx.Relations) {
@@ -170,6 +174,28 @@ func (notInSubqueryNullSemanticsRule) Analyze(ctx *AnalyzeContext) []*analysis.I
 			ctx.Catalog, ctx.Language, notInSubqueryDescriptionMessage, nil))
 	}
 	return issues
+}
+
+// EnrichStatic filters only the already-produced NOT IN findings whose exact
+// subquery output is now proven non-null. It never reruns the syntax audit.
+func (notInSubqueryNullSemanticsRule) EnrichStatic(ctx *AnalyzeContext, issues []*analysis.Issue) []*analysis.Issue {
+	if ctx.Bound == nil || ctx.Bound.Statement != ctx.Statement {
+		return issues
+	}
+	proven := make(map[int]bool)
+	for _, condition := range ctx.Statement.Conditions {
+		if condition.Kind == parser.ConditionNotInSubquery && pgdb.NotInSubqueryOutputNotNull(ctx.Bound, condition, ctx.Relations) {
+			proven[condition.Location.StartOffset] = true
+		}
+	}
+	result := make([]*analysis.Issue, 0, len(issues))
+	for _, issue := range issues {
+		if issue != nil && issue.Rule == "PG.NOT_IN_SUBQUERY_NULL_SEMANTICS" && issue.Location != nil && proven[issue.Location.StartOffset] {
+			continue
+		}
+		result = append(result, issue)
+	}
+	return result
 }
 
 type tooManyRelationsRule struct{ maximumRelations int }

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 
+	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
@@ -17,6 +18,8 @@ type Requirement string
 const (
 	// RequiresAST is safe for offline static analysis.
 	RequiresAST Requirement = "AST"
+	// RequiresMetadata consumes AST and collected catalog facts, without a plan.
+	RequiresMetadata Requirement = "METADATA"
 	// RequiresExplain consumes only PostgreSQL NativePlan facts.
 	RequiresExplain Requirement = "EXPLAIN"
 	// RequiresBoth consumes PostgreSQL AST and NativePlan evidence.
@@ -34,12 +37,14 @@ type Rule interface {
 // AnalyzeContext contains PostgreSQL-owned syntax, binding, catalog, plan, and
 // localization evidence. Rules declare the minimum evidence they consume.
 type AnalyzeContext struct {
-	Statement *parser.Statement
-	Bound     *parser.BoundStatement
-	Relations []*pgdb.Relation
-	Plan      *explain.NativePlan
-	Language  string
-	Catalog   *sqli18n.Catalog
+	// DefaultSchema is caller-declared static namespace context, never catalog proof.
+	DefaultSchema string
+	Statement     *parser.Statement
+	Bound         *parser.BoundStatement
+	Relations     []*pgdb.Relation
+	Plan          *explain.NativePlan
+	Language      string
+	Catalog       *sqli18n.Catalog
 	// DiagnosticPolicy is the request-frozen Agent policy. A zero value uses
 	// the registry's immutable default snapshot.
 	DiagnosticPolicy analysis.DiagnosticPolicy
@@ -52,6 +57,7 @@ type AnalyzeContext struct {
 
 // Registry stores PostgreSQL rules in stable name order.
 type Registry struct {
+	validationError  error
 	rules            []Rule
 	rulePolicy       RulePolicy
 	diagnosticPolicy analysis.DiagnosticPolicy
@@ -62,10 +68,25 @@ func NewRegistry(rules ...Rule) *Registry {
 	return newRegistry(DefaultRulePolicy(), analysis.DefaultDiagnosticPolicy(), rules...)
 }
 
+// WithPolicies returns an independent registry with frozen policies and the
+// same immutable rule implementations. Rule instances must be safe for use by
+// concurrent requests, just as they must be when supplied to NewRegistry.
+func (registry *Registry) WithPolicies(rules RulePolicy, diagnostics analysis.DiagnosticPolicy) *Registry {
+	if registry == nil {
+		return newRegistry(rules, diagnostics)
+	}
+	result := newRegistry(rules, diagnostics, registry.rules...)
+	if registry.validationError != nil {
+		result.validationError = registry.validationError
+	}
+	return result
+}
+
 func newRegistry(rulePolicy RulePolicy, diagnosticPolicy analysis.DiagnosticPolicy, rules ...Rule) *Registry {
-	copyOfRules := append([]Rule(nil), rules...)
+	copyOfRules, err := normalizeRuleChecks(rules)
 	sort.SliceStable(copyOfRules, func(i, j int) bool { return copyOfRules[i].Name() < copyOfRules[j].Name() })
 	return &Registry{
+		validationError:  err,
 		rules:            copyOfRules,
 		rulePolicy:       resolvedRulePolicy(rulePolicy).Clone(),
 		diagnosticPolicy: resolvedDiagnosticPolicy(diagnosticPolicy).Clone(),
@@ -101,7 +122,10 @@ func NewDefaultRegistryWithPolicies(rulePolicy RulePolicy, diagnosticPolicy anal
 		whereColumnWithoutIndexRule{},
 		compositeIndexLeadingColumnRule{},
 		selectWithoutFilterRule{minimumTableRows: thresholds.LargeTableRows, minimumScanRows: thresholds.LargeScanRows},
+		selectWithoutWhereRule{},
+		crossSchemaJoinRule{},
 		joinColumnWithoutIndexRule{minimumRows: thresholds.LargeTableRows, minimumWork: thresholds.LargeScanRows},
+		joinIndexCoverageRule{},
 		jsonbGINCandidateRule{minimumRows: thresholds.LargeTableRows},
 		specialIndexRule{kind: parser.ConditionIndexExpression},
 		specialIndexRule{kind: parser.ConditionPartialNull},
@@ -219,7 +243,7 @@ func (registry *Registry) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			issues = append(issues, issue)
 		}
 	}
-	return finalizeIssues(issues, registry.rulePolicy, resolved.DiagnosticPolicy.Severity)
+	return finalizeIssues(coordinateDiagnosticIssues(ctx, issues), registry.rulePolicy, resolved.DiagnosticPolicy.Severity)
 }
 
 func finalizeIssues(issues []*analysis.Issue, rulePolicy RulePolicy, severityPolicy analysis.SeverityPolicy) []*analysis.Issue {
@@ -228,7 +252,17 @@ func finalizeIssues(issues []*analysis.Issue, rulePolicy RulePolicy, severityPol
 		if issue == nil || ruleDisabled(rulePolicy.DisabledRules, issue.Rule) {
 			continue
 		}
-		filtered = append(filtered, issue)
+		copied := copyDiagnosticIssue(issue)
+		// Advice IDs are selectable subrules. Disabling advice must not erase
+		// the independently proven Issue or mutate a rule's shared result.
+		advice := copied.Suggestions[:0]
+		for _, suggestion := range copied.Suggestions {
+			if !ruleDisabled(rulePolicy.DisabledRules, suggestion.ID) {
+				advice = append(advice, suggestion)
+			}
+		}
+		copied.Suggestions = advice
+		filtered = append(filtered, copied)
 	}
 	issues = filtered
 	sort.SliceStable(issues, func(i, j int) bool { return issueKey(issues[i]) < issueKey(issues[j]) })
@@ -240,6 +274,7 @@ func finalizeIssues(issues []*analysis.Issue, rulePolicy RulePolicy, severityPol
 		}
 		key := issueKey(issue)
 		if write > 0 && key == lastKey {
+			issues[write-1] = mergeDiagnosticIssue(issues[write-1], issue)
 			continue
 		}
 		issues[write] = issue
@@ -288,6 +323,8 @@ func requirementAvailable(requirement Requirement, ctx *AnalyzeContext) bool {
 	switch requirement {
 	case RequiresAST:
 		return ctx.Statement != nil
+	case RequiresMetadata:
+		return ctx.Statement != nil && ctx.Relations != nil
 	case RequiresExplain:
 		return ctx.Plan != nil && ctx.Plan.Root != nil
 	case RequiresBoth:
@@ -305,7 +342,11 @@ func issueKey(issue *analysis.Issue) string {
 	if issue.Location != nil {
 		start, end = issue.Location.StartOffset, issue.Location.EndOffset
 	}
-	return sortableInt(start) + "\x00" + sortableInt(end) + "\x00" + issue.Rule + "\x00" + issue.Type + "\x00" + issue.Schema + "\x00" + issue.Table + "\x00" + issue.Column + "\x00" + issue.Clause
+	key := sortableInt(start) + "\x00" + sortableInt(end) + "\x00" + issue.Rule + "\x00" + issue.Type + "\x00" + issue.Schema + "\x00" + issue.Table + "\x00" + issue.Column + "\x00" + issue.Clause
+	if scope := analysisinput.IssueScopeIdentity(issue.Targets); scope != "" {
+		key += "\x00" + scope
+	}
+	return key
 }
 
 func sortableInt(value int) string {

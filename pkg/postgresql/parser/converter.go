@@ -46,6 +46,7 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 	recursiveCTEs := make(map[*pgquery.CommonTableExpr]bool)
 	writeTargets := make(map[*pgquery.RangeVar]bool)
 	selectBlocks := make(map[*pgquery.SelectStmt]int)
+	provenanceCTEs := make(map[int]*pgquery.CommonTableExpr)
 	subLinks := make(map[subLinkKey]*pgquery.SubLink)
 	statement.QueryBlocks = walkNodeByQueryBlock(root, func(message protoreflect.Message, queryBlockID int) {
 		nodeTypes[string(message.Descriptor().FullName())] = struct{}{}
@@ -80,6 +81,7 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			subLinks[subLinkKey{queryBlockID, int(node.GetLocation())}] = node
 		case *pgquery.JoinExpr:
 			statement.JoinClauses = append(statement.JoinClauses, convertJoinClause(sql, node, queryBlockID))
+			collectPredicateClause(statement, node.GetQuals(), "JOIN_ON", queryBlockID)
 		case *pgquery.WithClause:
 			for ordinal, item := range node.GetCtes() {
 				if cte := item.GetCommonTableExpr(); cte != nil {
@@ -88,6 +90,7 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 				}
 			}
 		case *pgquery.CommonTableExpr:
+			provenanceCTEs[len(statement.CTEDefinitions)] = node
 			features[FeatureCTE] = struct{}{}
 			features[FeatureSubquery] = struct{}{}
 			identifier, identifierEnd := scanIdentifier(sql, int(node.GetLocation()))
@@ -111,8 +114,11 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 			statement.CTEDefinitions = append(statement.CTEDefinitions, definition)
 		case *pgquery.SelectStmt:
 			selectBlocks[node] = queryBlockID
+			collectPredicateClause(statement, node.GetWhereClause(), "WHERE", queryBlockID)
 			collectSelectFeatures(node, features)
 			statement.SelectClauses = append(statement.SelectClauses, SelectClause{
+				WherePresent: node.GetWhereClause() != nil,
+				HasFrom:      len(node.GetFromClause()) > 0,
 				QueryBlockID: queryBlockID, Distinct: len(node.GetDistinctClause()) > 0,
 				DistinctOn: hasDistinctOn(node.GetDistinctClause()), HasOrderBy: len(node.GetSortClause()) > 0,
 				DistinctOnFingerprints: distinctOnFingerprints(sql, node.GetDistinctClause()),
@@ -227,6 +233,8 @@ func convertStatement(sql string, raw *pgquery.RawStmt) (*Statement, error) {
 	})
 
 	collectNotInOutputs(statement, subLinks, selectBlocks)
+	collectColumnProvenance(statement, selectBlocks, provenanceCTEs)
+	statement.outputSyntax = newOutputBindingSyntax(selectBlocks, provenanceCTEs)
 	finishStaticAudit(statement)
 	finishQueryExpressionReview(statement, root)
 	statement.Features = make([]Feature, 0, len(features))
@@ -316,14 +324,30 @@ func extractSelectIndexShape(sql string, selectNode *pgquery.SelectStmt, stateme
 		if target == nil || target.GetVal() == nil {
 			continue
 		}
-		column := target.GetVal().GetColumnRef()
-		if column == nil || columnHasStar(column) {
+		// Direct columns (including stars) need no reflective expression walk.
+		// Keep their source position and block identity on the same path as
+		// column references found inside expressions below.
+		if column := target.GetVal().GetColumnRef(); column != nil {
+			if !columnHasStar(column) {
+				if reference, ok := convertColumnReference(sql, column); ok {
+					reference.QueryBlockID = queryBlockID
+					statement.ProjectionColumns = append(statement.ProjectionColumns, reference)
+				}
+			}
 			continue
 		}
-		if reference, ok := convertColumnReference(sql, column); ok {
-			reference.QueryBlockID = queryBlockID
-			statement.ProjectionColumns = append(statement.ProjectionColumns, reference)
-		}
+		// Every physical input of a projection expression is needed for
+		// covering-index design. Nested query blocks collect their own inputs.
+		walkQueryExpressionNode(target.GetVal().ProtoReflect(), func(message protoreflect.Message) {
+			column, ok := message.Interface().(*pgquery.ColumnRef)
+			if !ok || columnHasStar(column) {
+				return
+			}
+			if reference, ok := convertColumnReference(sql, column); ok {
+				reference.QueryBlockID = queryBlockID
+				statement.ProjectionColumns = append(statement.ProjectionColumns, reference)
+			}
+		})
 	}
 	for _, node := range selectNode.GetGroupClause() {
 		statement.GroupByTerms = append(statement.GroupByTerms, convertClauseTerm(sql, node, "GROUP_BY", queryBlockID))
@@ -342,6 +366,10 @@ func extractSelectIndexShape(sql string, selectNode *pgquery.SelectStmt, stateme
 		}
 		statement.OrderByTerms = append(statement.OrderByTerms, term)
 		column, ok := convertColumnReference(sql, sortBy.GetNode().GetColumnRef())
+		if !ok || sortBy.GetSortbyDir() == pgquery.SortByDir_SORTBY_USING {
+			continue
+		}
+		column, ok = resolveOrderOutputColumn(sql, selectNode, column)
 		if !ok {
 			continue
 		}
@@ -596,6 +624,7 @@ func collectConditions(sql string, node *pgquery.Node, clause string, queryBlock
 		return nil
 	}
 	result := collectIndexPredicates(sql, node, clause, queryBlockID)
+	result = append(result, collectSubqueryLookupConditions(sql, node, clause, queryBlockID)...)
 	result = append(result, collectSpecialIndexConditions(sql, node, clause, queryBlockID)...)
 	walkConditionMessage(node.ProtoReflect(), false, func(message protoreflect.Message, negated bool) {
 		switch value := message.Interface().(type) {
@@ -1073,6 +1102,14 @@ func nullConstantLocation(node *pgquery.Node) int {
 }
 
 func expressionOperator(expression *pgquery.A_Expr) string {
+	// PostgreSQL stores '=' in the name for DISTINCT comparison nodes, but
+	// their NULL truth table is different from an ordinary equality operator.
+	switch expression.GetKind() {
+	case pgquery.A_Expr_Kind_AEXPR_DISTINCT:
+		return "IS DISTINCT FROM"
+	case pgquery.A_Expr_Kind_AEXPR_NOT_DISTINCT:
+		return "IS NOT DISTINCT FROM"
+	}
 	for _, name := range expression.GetName() {
 		if value := name.GetString_(); value != nil {
 			return value.GetSval()

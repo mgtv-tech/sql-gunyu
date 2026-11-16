@@ -3,6 +3,8 @@ package parser
 import (
 	"fmt"
 	"sort"
+	"strings"
+	"unicode/utf8"
 )
 
 // RelationMetadata is the binder-facing PostgreSQL catalog identity.
@@ -11,6 +13,8 @@ type RelationMetadata struct {
 	NamespaceOID uint32
 	Schema       string
 	Name         string
+	// Columns is optional catalog order; nil means column metadata is unavailable.
+	Columns []ColumnMetadata
 }
 
 // RelationBinding associates one source reference with an OID or CTE scope.
@@ -25,6 +29,9 @@ type RelationBinding struct {
 type BoundStatement struct {
 	Statement *Statement
 	Relations []RelationBinding
+	// Outputs contains SELECT output bindings. Incomplete scopes never imply
+	// missing catalog columns are absent. This evidence is not a wire AST field.
+	Outputs map[int]OutputBinding `json:"-"`
 }
 
 // Bind resolves explicit schemas and unqualified relations in search_path
@@ -36,6 +43,9 @@ func Bind(statement *Statement, catalog []RelationMetadata, searchPath []string)
 	result := &BoundStatement{Statement: statement, Relations: make([]RelationBinding, 0, len(statement.Relations))}
 	cteReferences := ResolveCTEReferences(statement)
 	for index, reference := range statement.Relations {
+		if !validBindingIdentifier(reference.Name.Value) || (reference.Schema.Value != "" && !validBindingIdentifier(reference.Schema.Value)) {
+			return nil, fmt.Errorf("bind PostgreSQL relation: invalid physical identifier")
+		}
 		if cteReferences[index] >= 0 {
 			result.Relations = append(result.Relations, RelationBinding{Reference: reference, IsCTE: true})
 			continue
@@ -55,7 +65,12 @@ func Bind(statement *Statement, catalog []RelationMetadata, searchPath []string)
 	sort.SliceStable(result.Relations, func(i, j int) bool {
 		return result.Relations[i].Reference.Location.StartOffset < result.Relations[j].Reference.Location.StartOffset
 	})
+	result.Outputs = bindStatementOutputs(result, catalog)
 	return result, nil
+}
+
+func validBindingIdentifier(value string) bool {
+	return value != "" && len(value) <= 63 && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
 func queryBlockParents(blocks []QueryBlock) map[int]int {

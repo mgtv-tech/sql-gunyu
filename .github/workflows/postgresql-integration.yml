@@ -2,6 +2,17 @@ name: PostgreSQL Integration
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/postgresql-integration.yml'
+      - 'Makefile'
+      - 'internal/analysisinput/**'
+      - 'internal/analysisreport/**'
+      - 'internal/postgresqltestenv/**'
+      - 'internal/postgresqltestworkload/**'
+      - 'pkg/analysis/**'
+      - 'pkg/postgresql/**'
+      - 'tests/postgresql/**'
   schedule:
     - cron: "23 4 * * 3"
 
@@ -65,6 +76,24 @@ jobs:
           printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
           export SQL_GUNYU_POSTGRES_TEST_DSN
           make test-postgresql-matrix
+          make test-postgresql-hypopg-missing
+      - name: Install HypoPG on the disposable PostgreSQL service
+        env:
+          PG_SERVICE_ID: ${{ job.services.postgres.id }}
+          PG_MAJOR: ${{ matrix.major }}
+        run: |
+          docker exec --user root "$PG_SERVICE_ID" apt-mark hold "postgresql-$PG_MAJOR"
+          docker exec --user root "$PG_SERVICE_ID" apt-get update
+          docker exec --user root "$PG_SERVICE_ID" apt-get install -y --no-install-recommends "postgresql-$PG_MAJOR-hypopg"
+          docker exec --user postgres "$PG_SERVICE_ID" psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE EXTENSION hypopg'
+      - name: Run required HypoPG and source coverage acceptance
+        env:
+          PG_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          SQL_GUNYU_POSTGRES_EXPECT_MAJOR: ${{ matrix.major }}
+        run: |
+          printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
+          export SQL_GUNYU_POSTGRES_TEST_DSN
+          make test-postgresql-source-coverage-live
 
   floating-major-smoke:
     if: github.event_name == 'schedule'
@@ -105,24 +134,3 @@ jobs:
           printf -v SQL_GUNYU_POSTGRES_TEST_DSN 'host=%s port=%s user=%s dbname=%s sslmode=%s' 127.0.0.1 "$PG_TEST_PORT" postgres postgres disable
           export SQL_GUNYU_POSTGRES_TEST_DSN
           make test-postgresql-smoke
-
-  hypopg-opt-in:
-    name: Existing HypoPG extension
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      POSTGRES_WITH_HYPOPG_DSN: ${{ secrets.SQL_GUNYU_POSTGRES_HYPOPG_TEST_DSN }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.22.x"
-          cache: true
-      - name: Run HypoPG session/isolation tests when configured
-        if: env.POSTGRES_WITH_HYPOPG_DSN != ''
-        run: |
-          export SQL_GUNYU_POSTGRES_TEST_DSN="$POSTGRES_WITH_HYPOPG_DSN"
-          make test-postgresql-hypopg
-      - name: Report unconfigured HypoPG job
-        if: env.POSTGRES_WITH_HYPOPG_DSN == ''
-        run: echo "HypoPG integration skipped because no PostgreSQL instance with the extension is configured."

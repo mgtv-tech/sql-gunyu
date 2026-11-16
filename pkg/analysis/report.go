@@ -44,10 +44,12 @@ type Report = AnalyzeResult
 
 // AnalysisContext describes the immutable inputs and effective output level.
 type AnalysisContext struct {
-	SQL           string             `json:"sql"`
-	Engine        Engine             `json:"engine"`
-	EngineVersion string             `json:"engine_version,omitempty"`
-	Database      string             `json:"database,omitempty"`
+	SQL           string `json:"sql"`
+	Engine        Engine `json:"engine"`
+	EngineVersion string `json:"engine_version,omitempty"`
+	Database      string `json:"database,omitempty"`
+	// DefaultSchema is an explicit static name-resolution assumption, not catalog evidence.
+	DefaultSchema string             `json:"default_schema,omitempty"`
 	Profile       VersionProfile     `json:"profile"`
 	Capabilities  []CapabilityStatus `json:"capabilities"`
 	Language      string             `json:"language"`

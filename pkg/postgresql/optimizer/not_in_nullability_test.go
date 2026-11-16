@@ -68,7 +68,7 @@ func TestNotInSubqueryCatalogNullability(t *testing.T) {
 		{"using merged output", "a.id NOT IN (SELECT id FROM public.accounts JOIN public.owners USING(id))", true, "id"},
 		{"renamed relation column", "a.id NOT IN (SELECT o.id FROM public.owners o(nullable_id, id))", true, "id"},
 		{"derived output", "a.id NOT IN (SELECT d.id FROM (SELECT id FROM public.owners) d)", true, "id"},
-		{"cte output", "a.id NOT IN (WITH q AS (SELECT id FROM public.owners) SELECT id FROM q)", true, "id"},
+		{"cte output", "a.id NOT IN (WITH q AS (SELECT id FROM public.owners) SELECT id FROM q)", false, "id"},
 		{"rollup injects null", "a.id NOT IN (SELECT id FROM public.owners GROUP BY ROLLUP(id))", true, "id"},
 		{"function output", "a.id NOT IN (SELECT NULLIF(id, 1) FROM public.owners)", true, "id"},
 		{"filter is not catalog proof", "a.id NOT IN (SELECT nullable_id FROM public.owners WHERE nullable_id IS NOT NULL)", true, "id"},

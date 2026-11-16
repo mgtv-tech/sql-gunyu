@@ -3,6 +3,7 @@ package optimizer_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -68,10 +69,31 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(english.Issues) == 0 {
-		t.Fatal("expected at least one issue for SELECT *")
+	pair := func(result *analysis.AnalyzeResult) (*analysis.Issue, *analysis.Issue) {
+		if len(result.Issues) != 2 {
+			t.Fatalf("expected independent STAR and no-WHERE: %#v", result.Issues)
+		}
+		var star, noWhere *analysis.Issue
+		for _, issue := range result.Issues {
+			switch issue.Rule {
+			case "PG.SELECT_STAR":
+				star = issue
+			case "PG.SELECT_WITHOUT_WHERE":
+				noWhere = issue
+			default:
+				t.Fatalf("unexpected issue: %#v", issue)
+			}
+		}
+		if star == nil || noWhere == nil || noWhere.Source != analysis.IssueSourceAST || noWhere.Description.Ref.ID != "PGSelectWithoutWhereSyntaxDescription" {
+			t.Fatalf("missing independent facts: %#v", result.Issues)
+		}
+		return star, noWhere
 	}
-	englishText := english.Issues[0].Description.Text
+	englishStar, englishNoWhere := pair(english)
+	englishText := englishStar.Description.Text
+	if !strings.Contains(englishNoWhere.Description.Text, "no WHERE clause") {
+		t.Fatal("missing English no-WHERE semantics")
+	}
 	if englishText != "Avoid selecting every column when only a subset is needed." {
 		t.Fatalf("unexpected English description=%q", englishText)
 	}
@@ -84,8 +106,9 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if err := json.Unmarshal(payload, &persisted); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
 	}
-	if persisted.Issues[0].Description.Ref.ID == "" {
-		t.Fatalf("DescriptionRef did not survive persistence: %#v", persisted.Issues[0])
+	persistedStar, persistedNoWhere := pair(&persisted)
+	if persistedStar.Description.Ref.ID == "" || persistedNoWhere.Description.Ref.ID == "" {
+		t.Fatalf("DescriptionRef did not survive persistence: %#v", persistedStar)
 	}
 
 	chinese := agent.RenderResult(&persisted, "zh-CN")
@@ -95,17 +118,21 @@ func TestPersistedResultRerendersOffline(t *testing.T) {
 	if chinese.Context.Language != "zh-CN" {
 		t.Fatalf("rendered language=%q", chinese.Context.Language)
 	}
-	if chinese.Issues[0].Description.Text != "仅需要部分列时应避免选择所有列。" {
-		t.Fatalf("re-rendered description=%q", chinese.Issues[0].Description.Text)
+	chineseStar, chineseNoWhere := pair(chinese)
+	if !strings.Contains(chineseNoWhere.Description.Text, "没有 WHERE") || agent.RenderMessage(&persistedNoWhere.Description.Ref, "zh-CN") != chineseNoWhere.Description.Text || persistedNoWhere.Description.Text != englishNoWhere.Description.Text {
+		t.Fatal("no-WHERE persisted localization or immutability changed")
+	}
+	if chineseStar.Description.Text != "仅需要部分列时应避免选择所有列。" {
+		t.Fatalf("re-rendered description=%q", chineseStar.Description.Text)
 	}
 	// Re-rendering must not disturb the persisted artifact or its own language.
-	if persisted.Issues[0].Description.Text != englishText || persisted.Context.Language != "en" {
-		t.Fatalf("persisted result mutated: description=%q language=%q", persisted.Issues[0].Description.Text, persisted.Context.Language)
+	if persistedStar.Description.Text != englishText || persisted.Context.Language != "en" {
+		t.Fatalf("persisted result mutated: description=%q language=%q", persistedStar.Description.Text, persisted.Context.Language)
 	}
 
 	// A single persisted reference can also be rendered on its own.
-	if got := agent.RenderMessage(&persisted.Issues[0].Description.Ref, "zh-CN"); got != chinese.Issues[0].Description.Text {
-		t.Fatalf("RenderMessage=%q want %q", got, chinese.Issues[0].Description.Text)
+	if got := agent.RenderMessage(&persistedStar.Description.Ref, "zh-CN"); got != chineseStar.Description.Text {
+		t.Fatalf("RenderMessage=%q want %q", got, chineseStar.Description.Text)
 	}
 	if got := agent.RenderMessage(nil, "zh-CN"); got != "" {
 		t.Fatalf("nil ref must render empty, got %q", got)

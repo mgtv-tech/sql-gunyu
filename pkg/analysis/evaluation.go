@@ -19,6 +19,7 @@ type NextAction struct {
 
 // NativePlanReport is a native estimate, separate from internal model costs.
 type NativePlanReport struct {
+	Accesses        []NativeAccess       `json:"accesses,omitempty"`
 	Source          string               `json:"source"`
 	Engine          Engine               `json:"engine"`
 	EngineVersion   string               `json:"engine_version,omitempty"`
@@ -66,7 +67,7 @@ type EvaluationAlternative struct {
 	Context     EvaluationContext `json:"context"`
 	Plan        *EstimatedPlan    `json:"plan,omitempty"`
 	UsedIndexes []string          `json:"used_indexes"`
-	// UsedActionIDs identifies the scenario actions adopted by this plan.
+	// UsedActionIDs links adopted hypothetical indexes to submitted scenario actions.
 	UsedActionIDs []string `json:"used_action_ids,omitempty"`
 	Limitations   []Notice `json:"limitations"`
 }

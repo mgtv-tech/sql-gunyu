@@ -1038,3 +1038,6 @@ other = "该方案已有成本比较结果，请审阅优化前后的估算变�
 
 ["report.proposal.policy_passed"]
 other = "估算模型成本降低约 {{formatPercent .Percent}}%{{if .Multiple}}（约改善 {{formatMultiple .Multiple}} 倍）{{end}}，达到配置的推荐阈值（{{.Threshold}}%）。实际性能仍需验证。"
+
+["report.notice.EVIDENCE_REFERENCE_NOT_RECORDED"]
+other = "分析来源引用了尚未记录的证据；缺失引用未被提升为报告事实。"

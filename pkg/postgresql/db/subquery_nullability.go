@@ -2,25 +2,55 @@ package db
 
 import "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 
-// NotInSubqueryOutputNotNull proves every direct output column non-null using
-// the bound physical relation identities and attnotnull catalog snapshots.
-// Missing/ambiguous identities, outer-scope outputs, CTEs, expressions and
-// null-extending query shapes are unproven. Statistics and defaults are never
+// NotInSubqueryOutputNotNull proves each output non-null using syntax evidence
+// or bound physical relation identities and attnotnull catalog snapshots. Direct
+// CTE projections can retain that proof. Missing/ambiguous identities,
+// outer-scope outputs and null-extending shapes are unproven. Statistics are never
 // non-null evidence. This function does not query or mutate the catalog.
 func NotInSubqueryOutputNotNull(bound *parser.BoundStatement, condition parser.Condition, relations []*Relation) bool {
 	if bound == nil || bound.Statement == nil {
 		return false
 	}
-	columns, ok := bound.Statement.NotInSubqueryOutputColumns(condition)
+	columns, ok := bound.Statement.NotInSubqueryNonNullInputs(condition)
 	if !ok {
 		return false
 	}
 	for _, ref := range columns {
+		if physical, ok := localCTEOutputOrigin(bound, ref); ok {
+			ref = physical
+		}
 		if !boundOutputColumnNotNull(bound, ref, relations) {
 			return false
 		}
 	}
 	return true
+}
+
+// Only a locally bound CTE may transfer its projection proof. In particular a
+// qualified outer reference must not gain non-null proof via correlation.
+func localCTEOutputOrigin(bound *parser.BoundStatement, ref parser.ColumnReference) (parser.ColumnReference, bool) {
+	var local *parser.RelationBinding
+	for i := range bound.Relations {
+		binding := &bound.Relations[i]
+		if binding.Reference.QueryBlockID != ref.QueryBlockID {
+			continue
+		}
+		name := binding.Reference.Alias.Value
+		if name == "" {
+			name = binding.Reference.Name.Value
+		}
+		if ref.Relation.Value != "" && ref.Relation.Value != name {
+			continue
+		}
+		if local != nil {
+			return parser.ColumnReference{}, false
+		}
+		local = binding
+	}
+	if local == nil || !local.IsCTE {
+		return parser.ColumnReference{}, false
+	}
+	return bound.Statement.DirectColumnProvenance(ref)
 }
 
 func boundOutputColumnNotNull(bound *parser.BoundStatement, ref parser.ColumnReference, relations []*Relation) bool {

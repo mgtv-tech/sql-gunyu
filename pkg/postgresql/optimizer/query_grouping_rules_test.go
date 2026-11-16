@@ -154,7 +154,7 @@ func TestQueryGroupingRulesDeduplicateAndExportStableOrder(t *testing.T) {
 		t.Fatalf("rules=%#v", rules)
 	}
 	for _, rule := range rules {
-		if rule.Requirements() != RequiresAST || len(rule.SubRules()) != 0 {
+		if rule.Requirements() != RequiresMetadata || len(rule.SubRules()) != 0 {
 			t.Fatalf("rule contract: %s %s %#v", rule.Name(), rule.Requirements(), rule.SubRules())
 		}
 	}

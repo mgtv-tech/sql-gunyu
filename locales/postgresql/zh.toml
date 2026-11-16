@@ -534,7 +534,8 @@ other = "请确认确实需要输入行的所有组合。"
 other = "该乘积由 FROM 结构证明；添加条件会改变结果，需要应用意图。"
 
 [PGSubqueryToJoinCandidateDescription]
-other = "该简单正向 IN 过滤是 PostgreSQL 原生 semi join 规划的候选。"
+other = "可审查此正向 IN 过滤条件的原生半连接规划；内层未限定列仍可能关联外层，所属关系尚未确定。"
+
 [PGSubqueryToJoinCandidateSummary]
 other = "在考虑修改前，请先检查 EXPLAIN 是否已经采用 semi join 策略。"
 [PGSubqueryToJoinCandidateReason]
@@ -1289,5 +1290,41 @@ other = "{{.Reason}}"
 [PGIndexRecommendationDescription]
 other = "存在与查询形态及当前顺序访问相匹配的结构化 PostgreSQL 索引候选。"
 
+[PGPredicateObservedScanDescription]
+other = "列 {{.Column}} 上的表达式{{if .Expression}} {{.Expression}}{{end}} 无法直接使用现有普通 B-tree 索引键{{if .Index}} {{.Index}}{{end}}。原生计划显示别名 {{.Alias}} 进行顺序扫描，估算输出 {{.Rows}} 行；这不能证明替代计划一定更快。"
+
+[PGAnalysisStageIncomplete]
+other = "分析阶段 {{.Stage}}：{{.Reason}}。"
+[PGJoinIndexCoverageDescription]
+other = "表 {{.Table}} 的 JOIN 列（{{.Columns}}）缺少完整的普通 B-tree 前导列覆盖。索引收益取决于连接算法、选择性和成本；这不表示某一侧是驱动表，也不能证明发生了重复扫描。"
+
+
+[PGSelectStarTitle]
+other = "SELECT * 读取所有列。"
+[PGSelectWithoutWhereSyntaxDescription]
+other = "此 SELECT 包含 FROM，但没有 WHERE 子句。请确认读取所有符合连接条件的输入行是预期行为；仅凭 SQL 语法不能确定扫描成本。"
+
+[PGSelectWithoutWhereCatalogDescription]
+other = "此 SELECT 没有 WHERE 子句，源表 {{.Table}} 的估算行数为 {{.Rows}}。请确认未过滤输入是否符合预期；这里是目录基数，不是实测扫描工作量。"
+
+
+[PGCrossSchemaJoinDescription]
+other = "此查询块引用了多个 schema：{{.Schemas}}。若调用方声明了静态默认 schema，未限定名称采用该前提；此处未推断目录对象存在性或访问成本。"
+
+[PGScalarSubquerySourceGuidance]
+other = """待审查的标量子查询：
+({{.Subquery}})
+方案 1：检查 EXPLAIN 使用 InitPlan 还是重复执行 SubPlan，并检查关联输入的索引。
+方案 2：只有证明保留标量空结果的 NULL、多行错误、重复行及聚合语义后，才评估 JOIN、LATERAL 或分组方案。关联结果不能对所有外层行只缓存一次。这是审查指导，不是可执行的替换 SQL。"""
+
+[PGCompositeIndexLeadingPatternDescription]
+other = "现有多列 B-tree 的首列 {{.Column}} 在此布尔分支中使用了前导通配符 LIKE，不能提供直接范围查找所需的固定前缀。仍需通过原生 EXPLAIN 检查其他谓词及仅索引、位图或顺序路径；不要自动改变结果或索引顺序。"
+
 ["report.notice.HYPOPG_UNAVAILABLE"]
 other = "HypoPG 不可用或评估失败，候选索引未完成成本评估。"
+
+["report.notice.SEARCH_INCOMPLETE"]
+other = "HypoPG 搜索预算已用完，部分索引设计或组合尚未评估。"
+
+["report.hypopg.search_incomplete"]
+other = "HypoPG 搜索预算已用完，尚未评估此索引设计。"

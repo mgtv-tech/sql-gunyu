@@ -1,0 +1,1609 @@
+[
+  {
+    "id": "PG-MIG-GC-S1-01",
+    "source": "GC-S1-01",
+    "sql": "SELECT id, name FROM pg_mig_users WHERE city = 'city_0042'",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ],
+      [
+        "2",
+        "B"
+      ],
+      [
+        "6",
+        "F"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S1-02",
+    "source": "GC-S1-02",
+    "sql": "SELECT id, name FROM pg_mig_users WHERE status = 1",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ],
+      [
+        "2",
+        "B"
+      ],
+      [
+        "3",
+        "C"
+      ],
+      [
+        "5",
+        "E"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S2-01",
+    "source": "GC-S2-01",
+    "sql": "SELECT id, user_id, amount FROM pg_mig_orders WHERE created_at >= '2024-01-02' AND created_at < '2024-01-03'",
+    "expected_rows": [
+      [
+        "102",
+        "1",
+        "20"
+      ],
+      [
+        "103",
+        "1",
+        "20"
+      ],
+      [
+        "301",
+        "3",
+        "30"
+      ],
+      [
+        "401",
+        "4",
+        "50"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S3-01",
+    "source": "GC-S3-01",
+    "sql": "SELECT id, amount FROM pg_mig_orders WHERE status = 'PAID' AND created_at >= '2024-01-02' AND created_at < '2024-01-04'",
+    "expected_rows": [
+      [
+        "102",
+        "20"
+      ],
+      [
+        "103",
+        "20"
+      ],
+      [
+        "202",
+        "<NULL>"
+      ],
+      [
+        "301",
+        "30"
+      ],
+      [
+        "401",
+        "50"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S4-01",
+    "source": "GC-S4-01",
+    "sql": "SELECT user_id, created_at FROM pg_mig_orders WHERE user_id = 1",
+    "expected_rows": [
+      [
+        "1",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "1",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "1",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "1",
+        "2024-01-01T06:00:00Z"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S5-01",
+    "source": "GC-S5-01",
+    "sql": "SELECT id, created_at FROM pg_mig_orders WHERE status = 'PAID' ORDER BY created_at DESC, id DESC LIMIT 100",
+    "expected_rows": [
+      [
+        "202",
+        "2024-01-03T00:00:00Z"
+      ],
+      [
+        "301",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "103",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "102",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "401",
+        "2024-01-02T00:00:00Z"
+      ],
+      [
+        "501",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "201",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "101",
+        "2024-01-01T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-S6-01",
+    "source": "GC-S6-01",
+    "sql": "SELECT id, created_at FROM pg_mig_orders WHERE status = 'PAID' ORDER BY created_at DESC, id DESC LIMIT 100 OFFSET 2",
+    "expected_rows": [
+      [
+        "103",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "102",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "401",
+        "2024-01-02T00:00:00Z"
+      ],
+      [
+        "501",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "201",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "101",
+        "2024-01-01T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-J1-01",
+    "source": "GC-J1-01",
+    "sql": "SELECT u.id, o.id, o.amount FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id WHERE u.city = 'city_0042'",
+    "expected_rows": [
+      [
+        "1",
+        "101",
+        "10"
+      ],
+      [
+        "1",
+        "102",
+        "20"
+      ],
+      [
+        "1",
+        "103",
+        "20"
+      ],
+      [
+        "1",
+        "104",
+        "40"
+      ],
+      [
+        "2",
+        "201",
+        "7"
+      ],
+      [
+        "2",
+        "202",
+        "<NULL>"
+      ],
+      [
+        "2",
+        "203",
+        "9"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-J1-02",
+    "source": "GC-J1-02",
+    "sql": "SELECT u.id, o.id FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id WHERE o.status = 'PAID' AND o.created_at >= '2024-01-02'",
+    "expected_rows": [
+      [
+        "1",
+        "102"
+      ],
+      [
+        "1",
+        "103"
+      ],
+      [
+        "2",
+        "202"
+      ],
+      [
+        "3",
+        "301"
+      ],
+      [
+        "4",
+        "401"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-J2-01",
+    "source": "GC-J2-01",
+    "sql": "SELECT u.id, o.id, l.id FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id JOIN pg_mig_logs l ON l.user_id = u.id WHERE u.city = 'city_0042' AND o.status = 'PAID' AND l.level = 'ERROR'",
+    "expected_rows": [
+      [
+        "1",
+        "101",
+        "11"
+      ],
+      [
+        "1",
+        "101",
+        "12"
+      ],
+      [
+        "1",
+        "102",
+        "11"
+      ],
+      [
+        "1",
+        "102",
+        "12"
+      ],
+      [
+        "1",
+        "103",
+        "11"
+      ],
+      [
+        "1",
+        "103",
+        "12"
+      ],
+      [
+        "2",
+        "201",
+        "21"
+      ],
+      [
+        "2",
+        "202",
+        "21"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-J3-01",
+    "source": "GC-J3-01",
+    "sql": "SELECT u.id, o.id FROM pg_mig_users u LEFT JOIN pg_mig_orders o ON o.user_id = u.id AND o.status = 'PAID' WHERE u.city = 'city_0042'",
+    "expected_rows": [
+      [
+        "1",
+        "101"
+      ],
+      [
+        "1",
+        "102"
+      ],
+      [
+        "1",
+        "103"
+      ],
+      [
+        "2",
+        "201"
+      ],
+      [
+        "2",
+        "202"
+      ],
+      [
+        "6",
+        "<NULL>"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-Q1-01",
+    "source": "GC-Q1-01",
+    "sql": "SELECT id, name FROM pg_mig_users WHERE id IN (SELECT user_id FROM pg_mig_orders WHERE status = 'PAID' AND amount >= 20)",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ],
+      [
+        "3",
+        "C"
+      ],
+      [
+        "4",
+        "D"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-Q2-01",
+    "source": "GC-Q2-01",
+    "sql": "SELECT u.id, u.name FROM pg_mig_users u WHERE EXISTS (SELECT 1 FROM pg_mig_orders o WHERE o.user_id = u.id AND o.status = 'PAID')",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ],
+      [
+        "2",
+        "B"
+      ],
+      [
+        "3",
+        "C"
+      ],
+      [
+        "4",
+        "D"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-C1-01",
+    "source": "GC-C1-01",
+    "sql": "WITH paid AS (SELECT user_id, amount FROM pg_mig_orders WHERE status = 'PAID') SELECT u.id, (SELECT COUNT(*) FROM paid p1 WHERE p1.user_id = u.id) AS order_count, (SELECT SUM(amount) FROM paid p2 WHERE p2.user_id = u.id) AS total_amount FROM pg_mig_users u WHERE u.city = 'city_0042'",
+    "expected_rows": [
+      [
+        "1",
+        "3",
+        "50"
+      ],
+      [
+        "2",
+        "2",
+        "7"
+      ],
+      [
+        "6",
+        "0",
+        "<NULL>"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 4,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-O1-01",
+    "source": "GC-O1-01",
+    "sql": "SELECT user_id FROM pg_mig_orders WHERE status = 'PAID' UNION SELECT user_id FROM pg_mig_logs WHERE level = 'ERROR'",
+    "expected_rows": [
+      [
+        "<NULL>"
+      ],
+      [
+        "1"
+      ],
+      [
+        "2"
+      ],
+      [
+        "3"
+      ],
+      [
+        "4"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 3,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GC-W1-01",
+    "source": "GC-W1-01",
+    "sql": "SELECT user_id, created_at, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC, id DESC) AS rn FROM pg_mig_orders WHERE status = 'PAID'",
+    "expected_rows": [
+      [
+        "1",
+        "2024-01-02T12:00:00Z",
+        "1"
+      ],
+      [
+        "1",
+        "2024-01-02T12:00:00Z",
+        "2"
+      ],
+      [
+        "1",
+        "2024-01-01T00:00:00Z",
+        "3"
+      ],
+      [
+        "2",
+        "2024-01-03T00:00:00Z",
+        "1"
+      ],
+      [
+        "2",
+        "2024-01-01T00:00:00Z",
+        "2"
+      ],
+      [
+        "3",
+        "2024-01-02T12:00:00Z",
+        "1"
+      ],
+      [
+        "4",
+        "2024-01-02T00:00:00Z",
+        "1"
+      ],
+      [
+        "<NULL>",
+        "2024-01-01T00:00:00Z",
+        "1"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "WindowAgg"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-SG-01",
+    "source": "GCX-SG-01",
+    "sql": "SELECT user_id, COUNT(*) AS cnt, SUM(amount) AS total_amount FROM pg_mig_orders WHERE status = 'PAID' AND created_at >= '2024-01-01' GROUP BY user_id HAVING SUM(amount) > 20 ORDER BY total_amount DESC, user_id LIMIT 200",
+    "expected_rows": [
+      [
+        "1",
+        "3",
+        "50"
+      ],
+      [
+        "4",
+        "1",
+        "50"
+      ],
+      [
+        "3",
+        "1",
+        "30"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-JS-01",
+    "source": "GCX-JS-01",
+    "sql": "SELECT u.id, u.city, o.id, o.amount FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id WHERE u.status = 1\n  AND o.status = 'PAID'\n  AND o.created_at >= '2024-01-01'\n  AND o.created_at < '2024-01-04'\n  AND EXISTS (\n    SELECT 1 FROM pg_mig_logs l\n    WHERE l.user_id = u.id\n      AND l.level = 'ERROR'\n      AND l.created_at >= o.created_at\n  )\nORDER BY o.created_at DESC, o.id DESC LIMIT 300",
+    "expected_rows": [
+      [
+        "1",
+        "city_0042",
+        "103",
+        "20"
+      ],
+      [
+        "1",
+        "city_0042",
+        "102",
+        "20"
+      ],
+      [
+        "2",
+        "city_0042",
+        "201",
+        "7"
+      ],
+      [
+        "1",
+        "city_0042",
+        "101",
+        "10"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-CTE-01",
+    "source": "GCX-CTE-01",
+    "sql": "WITH recent_paid AS (\n  SELECT user_id, id, amount, created_at\n  FROM pg_mig_orders\n  WHERE status = 'PAID' AND created_at >= '2024-01-01'\n), error_users AS (\n  SELECT user_id\n  FROM pg_mig_logs\n  WHERE level = 'ERROR' AND created_at >= '2024-01-01'\n) SELECT u.city,\n       COUNT(DISTINCT recent_paid.id) AS cnt,\n       SUM(recent_paid.amount) AS total_amount\nFROM pg_mig_users u JOIN recent_paid ON recent_paid.user_id = u.id JOIN error_users ON error_users.user_id = u.id WHERE u.status = 1 GROUP BY u.city HAVING COUNT(DISTINCT recent_paid.id) > 2 ORDER BY total_amount DESC LIMIT 50",
+    "expected_rows": [
+      [
+        "city_0042",
+        "5",
+        "107"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 3,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-WIN-01",
+    "source": "GCX-WIN-01",
+    "sql": "SELECT u.city, o.user_id, o.created_at, o.amount,\n       ROW_NUMBER() OVER (\n         PARTITION BY u.city\n         ORDER BY o.amount DESC NULLS LAST, o.created_at DESC, o.id DESC\n       ) AS rn\nFROM pg_mig_orders o JOIN pg_mig_users u ON u.id = o.user_id WHERE o.status = 'PAID' AND u.status = 1 ORDER BY u.city, rn LIMIT 500",
+    "expected_rows": [
+      [
+        "city_0001",
+        "3",
+        "2024-01-02T12:00:00Z",
+        "30",
+        "1"
+      ],
+      [
+        "city_0042",
+        "1",
+        "2024-01-02T12:00:00Z",
+        "20",
+        "1"
+      ],
+      [
+        "city_0042",
+        "1",
+        "2024-01-02T12:00:00Z",
+        "20",
+        "2"
+      ],
+      [
+        "city_0042",
+        "1",
+        "2024-01-01T00:00:00Z",
+        "10",
+        "3"
+      ],
+      [
+        "city_0042",
+        "2",
+        "2024-01-01T00:00:00Z",
+        "7",
+        "4"
+      ],
+      [
+        "city_0042",
+        "2",
+        "2024-01-03T00:00:00Z",
+        "<NULL>",
+        "5"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "WindowAgg"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-UNION-01",
+    "source": "GCX-UNION-01",
+    "sql": "SELECT u.id AS user_id, o.id AS event_id, 'order' AS src FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id WHERE u.city = 'city_0042' AND o.status = 'PAID' UNION DISTINCT SELECT u.id, l.id, 'log' AS src FROM pg_mig_users u JOIN pg_mig_logs l ON l.user_id = u.id WHERE u.city = 'city_0042' AND l.level = 'ERROR'",
+    "expected_rows": [
+      [
+        "1",
+        "101",
+        "order"
+      ],
+      [
+        "1",
+        "102",
+        "order"
+      ],
+      [
+        "1",
+        "103",
+        "order"
+      ],
+      [
+        "2",
+        "201",
+        "order"
+      ],
+      [
+        "2",
+        "202",
+        "order"
+      ],
+      [
+        "1",
+        "11",
+        "log"
+      ],
+      [
+        "1",
+        "12",
+        "log"
+      ],
+      [
+        "2",
+        "21",
+        "log"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 3,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-ANTI-01",
+    "source": "GCX-ANTI-01",
+    "sql": "SELECT u.id, u.name FROM pg_mig_users u WHERE u.status = 1\n  AND NOT EXISTS (\n    SELECT 1 FROM pg_mig_logs l\n    WHERE l.user_id = u.id\n      AND l.level = 'ERROR'\n      AND l.created_at >= '2024-01-02'\n  )\n  AND EXISTS (\n    SELECT 1 FROM pg_mig_orders o\n    WHERE o.user_id = u.id\n      AND o.status = 'PAID'\n      AND o.amount >= 15\n  )",
+    "expected_rows": [
+      [
+        "3",
+        "C"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 3,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-SG-02",
+    "source": "GCX-SG-02",
+    "sql": "SELECT status,\n       DATE(created_at)::text AS order_date,\n       COUNT(*) AS cnt,\n       AVG(amount)::double precision AS avg_amount\nFROM pg_mig_orders WHERE created_at >= '2024-01-01'\n  AND created_at < '2024-01-04'\nGROUP BY status, DATE(created_at) HAVING COUNT(*) >= 2 ORDER BY order_date DESC, avg_amount DESC LIMIT 120",
+    "expected_rows": [
+      [
+        "PAID",
+        "2024-01-02",
+        "4",
+        "30"
+      ],
+      [
+        "DONE",
+        "2024-01-01",
+        "2",
+        "24.5"
+      ],
+      [
+        "PAID",
+        "2024-01-01",
+        "3",
+        "9.333333333333334"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-SG-03",
+    "source": "GCX-SG-03",
+    "sql": "SELECT u.city,\n       u.status,\n       COUNT(*) AS user_count,\n       MAX(u.created_at) AS last_user_created\nFROM pg_mig_users u WHERE u.bio LIKE 'bio_%'\n  AND u.created_at >= '2023-01-01'\nGROUP BY u.city, u.status HAVING COUNT(*) > 1 ORDER BY user_count DESC, last_user_created DESC LIMIT 100",
+    "expected_rows": [
+      [
+        "city_0042",
+        "1",
+        "2",
+        "2023-02-01T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-SG-04",
+    "source": "GCX-SG-04",
+    "sql": "SELECT user_id,\n       COUNT(*) AS error_count,\n       MIN(created_at) AS first_error_at,\n       MAX(created_at) AS last_error_at\nFROM pg_mig_logs WHERE level = 'ERROR'\n  AND created_at >= '2024-01-01'\nGROUP BY user_id HAVING COUNT(*) >= 2 ORDER BY last_error_at DESC LIMIT 300",
+    "expected_rows": [
+      [
+        "1",
+        "2",
+        "2024-01-02T13:00:00Z",
+        "2024-01-03T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_logs"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-JS-02",
+    "source": "GCX-JS-02",
+    "sql": "SELECT u.city,\n       COUNT(DISTINCT o.id) AS paid_orders,\n       COUNT(DISTINCT l.id) AS error_logs,\n       SUM(o.amount) AS total_amount\nFROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id JOIN pg_mig_logs l ON l.user_id = u.id WHERE u.status = 1\n  AND o.status = 'PAID'\n  AND o.created_at >= '2024-01-01'\n  AND l.level = 'ERROR'\n  AND l.created_at >= '2024-01-01'\nGROUP BY u.city HAVING COUNT(DISTINCT o.id) >= 2 AND COUNT(DISTINCT l.id) >= 2 ORDER BY total_amount DESC LIMIT 80",
+    "expected_rows": [
+      [
+        "city_0042",
+        "5",
+        "3",
+        "107"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-JS-03",
+    "source": "GCX-JS-03",
+    "sql": "SELECT u.city,\n       COUNT(*) AS users_without_recent_error,\n       AVG(u.age)::double precision AS avg_age\nFROM pg_mig_users u LEFT JOIN pg_mig_logs l\n  ON l.user_id = u.id\n AND l.level = 'ERROR'\n AND l.created_at >= '2024-01-02'\nWHERE u.status = 1\n  AND l.id IS NULL\nGROUP BY u.city ORDER BY users_without_recent_error DESC, u.city LIMIT 100",
+    "expected_rows": [
+      [
+        "city_0001",
+        "1",
+        "30"
+      ],
+      [
+        "city_0042",
+        "1",
+        "20"
+      ],
+      [
+        "city_0099",
+        "1",
+        "50"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-JS-04",
+    "source": "GCX-JS-04",
+    "sql": "SELECT u.id, u.name, o.id, o.amount FROM pg_mig_users u JOIN pg_mig_orders o ON o.user_id = u.id WHERE u.city IN ('city_0001', 'city_0042', 'city_0099')\n  AND o.status = 'PAID'\n  AND o.amount >= 15\n  AND u.id IN (\n    SELECT l.user_id\n    FROM pg_mig_logs l\n    WHERE l.level = 'ERROR'\n      AND l.created_at >= '2024-01-01'\n  )\nORDER BY o.amount DESC, o.id LIMIT 500",
+    "expected_rows": [
+      [
+        "1",
+        "A",
+        "102",
+        "20"
+      ],
+      [
+        "1",
+        "A",
+        "103",
+        "20"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-Q-02",
+    "source": "GCX-Q-02",
+    "sql": "SELECT u.id,\n       u.city,\n       (\n         SELECT MAX(o.amount)\n         FROM pg_mig_orders o\n         WHERE o.user_id = u.id\n           AND o.status = 'PAID'\n       ) AS max_paid_amount\nFROM pg_mig_users u WHERE u.status = 1\n  AND u.city LIKE 'city_00%'\nORDER BY max_paid_amount DESC NULLS LAST, u.id LIMIT 200",
+    "expected_rows": [
+      [
+        "3",
+        "city_0001",
+        "30"
+      ],
+      [
+        "1",
+        "city_0042",
+        "20"
+      ],
+      [
+        "2",
+        "city_0042",
+        "7"
+      ],
+      [
+        "5",
+        "city_0099",
+        "<NULL>"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-Q-03",
+    "source": "GCX-Q-03",
+    "sql": "SELECT u.id, u.name FROM pg_mig_users u WHERE u.id IN (\n  SELECT o.user_id\n  FROM pg_mig_orders o\n  WHERE o.status = 'PAID'\n    AND o.created_at >= '2024-01-01'\n  GROUP BY o.user_id\n  HAVING SUM(o.amount) >= 20\n) ORDER BY u.created_at DESC LIMIT 300",
+    "expected_rows": [
+      [
+        "4",
+        "D"
+      ],
+      [
+        "3",
+        "C"
+      ],
+      [
+        "1",
+        "A"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-Q-04",
+    "source": "GCX-Q-04",
+    "sql": "SELECT u.id, u.city FROM pg_mig_users u WHERE u.status = 1\n  AND EXISTS (\n    SELECT 1\n    FROM pg_mig_orders o\n    WHERE o.user_id = u.id\n      AND o.status = 'PAID'\n      AND o.created_at >= '2024-01-01'\n      AND EXISTS (\n        SELECT 1\n        FROM pg_mig_logs l\n        WHERE l.user_id = o.user_id\n          AND l.level = 'ERROR'\n          AND l.created_at >= o.created_at\n      )\n  )",
+    "expected_rows": [
+      [
+        "1",
+        "city_0042"
+      ],
+      [
+        "2",
+        "city_0042"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 3,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-CTE-02",
+    "source": "GCX-CTE-02",
+    "sql": "WITH paid AS (\n  SELECT user_id, id, amount\n  FROM pg_mig_orders\n  WHERE status = 'PAID'\n    AND created_at >= '2024-01-01'\n) SELECT u.id,\n       (SELECT COUNT(*) FROM paid p1 WHERE p1.user_id = u.id) AS order_count,\n       (SELECT SUM(amount) FROM paid p2 WHERE p2.user_id = u.id) AS total_amount,\n       (SELECT MAX(amount) FROM paid p3 WHERE p3.user_id = u.id) AS max_amount\nFROM pg_mig_users u WHERE u.city = 'city_0042' ORDER BY total_amount DESC NULLS LAST LIMIT 100",
+    "expected_rows": [
+      [
+        "1",
+        "3",
+        "50",
+        "20"
+      ],
+      [
+        "2",
+        "2",
+        "7",
+        "7"
+      ],
+      [
+        "6",
+        "0",
+        "<NULL>",
+        "<NULL>"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 5,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-CTE-03",
+    "source": "GCX-CTE-03",
+    "sql": "SELECT u.city,\n       recent.user_id,\n       recent.total_amount,\n       recent.order_count\nFROM pg_mig_users u JOIN (\n  SELECT user_id,\n         SUM(amount) AS total_amount,\n         COUNT(*) AS order_count\n  FROM pg_mig_orders\n  WHERE status = 'PAID'\n    AND created_at >= '2024-01-01'\n  GROUP BY user_id\n  HAVING COUNT(*) >= 2\n) recent ON recent.user_id = u.id WHERE u.status = 1 ORDER BY recent.total_amount DESC LIMIT 200",
+    "expected_rows": [
+      [
+        "city_0042",
+        "1",
+        "50",
+        "3"
+      ],
+      [
+        "city_0042",
+        "2",
+        "7",
+        "2"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-O-02",
+    "source": "GCX-O-02",
+    "sql": "SELECT user_id, COUNT(*) AS event_count FROM (\n  SELECT user_id\n  FROM pg_mig_orders\n  WHERE status = 'PAID' AND created_at >= '2024-01-01'\n  UNION ALL\n  SELECT user_id\n  FROM pg_mig_logs\n  WHERE level = 'ERROR' AND created_at >= '2024-01-01'\n) events GROUP BY user_id HAVING COUNT(*) >= 3 ORDER BY event_count DESC LIMIT 300",
+    "expected_rows": [
+      [
+        "1",
+        "5"
+      ],
+      [
+        "2",
+        "3"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 4,
+    "relations": [
+      "pg_mig_logs",
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-W-02",
+    "source": "GCX-W-02",
+    "sql": "SELECT user_id,\n       created_at,\n       amount,\n       SUM(amount) OVER (\n         PARTITION BY user_id\n         ORDER BY created_at, id\n         ROWS BETWEEN 4 PRECEDING AND CURRENT ROW\n       ) AS rolling_amount\nFROM pg_mig_orders WHERE status = 'PAID'\n  AND created_at >= '2024-01-01'\nORDER BY user_id, created_at, id LIMIT 1000",
+    "expected_rows": [
+      [
+        "1",
+        "2024-01-01T00:00:00Z",
+        "10",
+        "10"
+      ],
+      [
+        "1",
+        "2024-01-02T12:00:00Z",
+        "20",
+        "30"
+      ],
+      [
+        "1",
+        "2024-01-02T12:00:00Z",
+        "20",
+        "50"
+      ],
+      [
+        "2",
+        "2024-01-01T00:00:00Z",
+        "7",
+        "7"
+      ],
+      [
+        "2",
+        "2024-01-03T00:00:00Z",
+        "<NULL>",
+        "7"
+      ],
+      [
+        "3",
+        "2024-01-02T12:00:00Z",
+        "30",
+        "30"
+      ],
+      [
+        "4",
+        "2024-01-02T00:00:00Z",
+        "50",
+        "50"
+      ],
+      [
+        "<NULL>",
+        "2024-01-01T00:00:00Z",
+        "11",
+        "11"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "WindowAgg"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-W-03",
+    "source": "GCX-W-03",
+    "sql": "SELECT ranked.user_id, ranked.id, ranked.amount, ranked.rn FROM (\n  SELECT o.user_id,\n         o.id,\n         o.amount,\n         ROW_NUMBER() OVER (\n           PARTITION BY o.user_id\n           ORDER BY o.amount DESC NULLS LAST, o.created_at DESC, o.id DESC\n         ) AS rn\n  FROM pg_mig_orders o\n  WHERE o.status = 'PAID'\n    AND o.created_at >= '2024-01-01'\n) ranked WHERE ranked.rn <= 3 ORDER BY ranked.user_id, ranked.rn LIMIT 1000",
+    "expected_rows": [
+      [
+        "1",
+        "103",
+        "20",
+        "1"
+      ],
+      [
+        "1",
+        "102",
+        "20",
+        "2"
+      ],
+      [
+        "1",
+        "101",
+        "10",
+        "3"
+      ],
+      [
+        "2",
+        "201",
+        "7",
+        "1"
+      ],
+      [
+        "2",
+        "202",
+        "<NULL>",
+        "2"
+      ],
+      [
+        "3",
+        "301",
+        "30",
+        "1"
+      ],
+      [
+        "4",
+        "401",
+        "50",
+        "1"
+      ],
+      [
+        "<NULL>",
+        "501",
+        "11",
+        "1"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": [
+      "WindowAgg"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-IM-01",
+    "source": "GCX-IM-01",
+    "sql": "SELECT id, name FROM pg_mig_users WHERE city = 'city_0042' OR age = 30",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ],
+      [
+        "2",
+        "B"
+      ],
+      [
+        "3",
+        "C"
+      ],
+      [
+        "6",
+        "F"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-IM-02",
+    "source": "GCX-IM-02",
+    "sql": "SELECT id, name FROM pg_mig_users WHERE city = 'city_0042' AND age = 30 AND status = 1",
+    "expected_rows": [
+      [
+        "1",
+        "A"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-PAGE-01",
+    "source": "GCX-PAGE-01",
+    "sql": "SELECT id, created_at FROM pg_mig_orders\nWHERE status = 'PAID'\n  AND (created_at < '2024-01-02 12:00:00'\n       OR (created_at = '2024-01-02 12:00:00' AND id < 103))\nORDER BY created_at DESC, id DESC LIMIT 100",
+    "expected_rows": [
+      [
+        "102",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "401",
+        "2024-01-02T00:00:00Z"
+      ],
+      [
+        "501",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "201",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "101",
+        "2024-01-01T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-RJ-01",
+    "source": "GCX-RJ-01",
+    "sql": "SELECT u.id, o.id FROM pg_mig_orders o RIGHT JOIN pg_mig_users u\n  ON o.user_id = u.id AND o.status = 'PAID'\nWHERE u.city = 'city_0042'",
+    "expected_rows": [
+      [
+        "1",
+        "101"
+      ],
+      [
+        "1",
+        "102"
+      ],
+      [
+        "1",
+        "103"
+      ],
+      [
+        "2",
+        "201"
+      ],
+      [
+        "2",
+        "202"
+      ],
+      [
+        "6",
+        "<NULL>"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-SELF-01",
+    "source": "GCX-SELF-01",
+    "sql": "SELECT recent.id, previous.id\nFROM pg_mig_orders recent JOIN pg_mig_orders previous\n  ON previous.user_id = recent.user_id\n AND previous.created_at < recent.created_at\n AND previous.status = 'DONE'\nWHERE recent.status = 'PAID'\n  AND recent.created_at >= '2024-01-02'\nORDER BY recent.created_at DESC, recent.id DESC, previous.id LIMIT 200",
+    "expected_rows": [
+      [
+        "202",
+        "203"
+      ],
+      [
+        "103",
+        "104"
+      ],
+      [
+        "102",
+        "104"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders",
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-DIST-01",
+    "source": "GCX-DIST-01",
+    "sql": "SELECT DISTINCT city FROM pg_mig_users WHERE status = 1 ORDER BY city LIMIT 100",
+    "expected_rows": [
+      [
+        "city_0001"
+      ],
+      [
+        "city_0042"
+      ],
+      [
+        "city_0099"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-NULL-01",
+    "source": "GCX-NULL-01",
+    "sql": "SELECT u.id, u.name FROM pg_mig_users u\nWHERE u.status = 1\n  AND u.id NOT IN (\n    SELECT e.user_id FROM pg_mig_events e\n    WHERE e.event_type = 'PAID'\n      AND e.created_at >= '2024-01-02'\n  )",
+    "expected_rows": [],
+    "ordered": false,
+    "query_blocks": 2,
+    "relations": [
+      "pg_mig_events",
+      "pg_mig_users"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-PRED-01",
+    "source": "GCX-PRED-01",
+    "sql": "SELECT id, user_id FROM pg_mig_orders WHERE DATE(created_at) = '2024-01-02' AND status = 'PAID'",
+    "expected_rows": [
+      [
+        "102",
+        "1"
+      ],
+      [
+        "103",
+        "1"
+      ],
+      [
+        "301",
+        "3"
+      ],
+      [
+        "401",
+        "4"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-PRED-02",
+    "source": "GCX-PRED-02",
+    "sql": "SELECT id, user_id FROM pg_mig_orders WHERE created_at >= '2024-01-02' AND created_at < '2024-01-03' AND status = 'PAID'",
+    "expected_rows": [
+      [
+        "102",
+        "1"
+      ],
+      [
+        "103",
+        "1"
+      ],
+      [
+        "301",
+        "3"
+      ],
+      [
+        "401",
+        "4"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-RANGE-01",
+    "source": "GCX-RANGE-01",
+    "sql": "SELECT id, user_id, created_at FROM pg_mig_orders\nWHERE (created_at, id) > ('2024-01-02 12:00:00', 103)\nORDER BY created_at, id LIMIT 200",
+    "expected_rows": [
+      [
+        "301",
+        "3",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "202",
+        "2",
+        "2024-01-03T00:00:00Z"
+      ],
+      [
+        "302",
+        "3",
+        "2024-01-04T00:00:00Z"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_orders"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-RCTE-01",
+    "source": "GCX-RCTE-01",
+    "sql": "WITH RECURSIVE event_chain AS (\n  SELECT id, user_id, parent_event_id, 1 AS depth\n  FROM pg_mig_events\n  WHERE event_type = 'NEW' AND parent_event_id IS NULL\n  UNION ALL\n  SELECT e.id, e.user_id, e.parent_event_id, c.depth + 1\n  FROM event_chain c JOIN pg_mig_events e ON e.parent_event_id = c.id\n  WHERE c.depth < 4\n)\nSELECT id, user_id, depth FROM event_chain\nWHERE depth >= 2 ORDER BY user_id, id LIMIT 500",
+    "expected_rows": [
+      [
+        "2",
+        "1",
+        "2"
+      ],
+      [
+        "3",
+        "2",
+        "2"
+      ],
+      [
+        "5",
+        "3",
+        "3"
+      ],
+      [
+        "6",
+        "3",
+        "3"
+      ],
+      [
+        "4",
+        "<NULL>",
+        "3"
+      ]
+    ],
+    "ordered": true,
+    "query_blocks": 4,
+    "relations": [
+      "pg_mig_events",
+      "pg_mig_events"
+    ],
+    "native_nodes": [
+      "Recursive Union"
+    ]
+  },
+  {
+    "id": "PG-MIG-GCX-JSON-01",
+    "source": "GCX-JSON-01",
+    "sql": "SELECT id, user_id, created_at FROM pg_mig_events\nWHERE priority = 'HIGH'\n  AND created_at >= '2024-01-02'\n  AND created_at < '2024-01-04'",
+    "expected_rows": [
+      [
+        "2",
+        "1",
+        "2024-01-02T00:00:00Z"
+      ],
+      [
+        "3",
+        "2",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "6",
+        "3",
+        "2024-01-03T00:00:00Z"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_events"
+    ],
+    "native_nodes": []
+  },
+  {
+    "id": "PG-MIG-GCX-PART-01",
+    "source": "GCX-PART-01",
+    "sql": "SELECT id, user_id, created_at FROM pg_mig_events\nWHERE event_type = 'ERROR'\n  AND created_at >= '2024-01-01'\n  AND created_at < '2024-01-04'",
+    "expected_rows": [
+      [
+        "3",
+        "2",
+        "2024-01-02T12:00:00Z"
+      ],
+      [
+        "6",
+        "3",
+        "2024-01-03T00:00:00Z"
+      ]
+    ],
+    "ordered": false,
+    "query_blocks": 1,
+    "relations": [
+      "pg_mig_events"
+    ],
+    "native_nodes": []
+  }
+]

@@ -4,6 +4,30 @@ This document is the reference manual for `sql-gunyu` rules targeting **PostgreS
 
 The PostgreSQL adapter features an independent parser (powered by `libpg_query`), semantic Binder, NativePlan model, and HypoPG hypothetical index provider. The engine provides **193 core detection and recommendation capabilities** (141 standard registry rules, 24 specialized production DDL rules, and 28 plan and candidate index rules).
 
+Rule selection retains diagnosis and advice as separate decisions. Disabling a
+parent rule removes its issues; disabling a suggestion ID removes that advice
+while retaining the supported diagnosis. Explicit subrule selection does not
+include unselected sibling suggestions. Selection and localization do not mutate
+the input issues or another request's configuration.
+
+Connected analysis also applies request selection to the existing
+`PG.INDEX_RECOMMENDATION` Agent stage. An explicit empty rule list produces no
+index candidates or what-if evaluations; selecting only an AST rule retains
+that diagnosis without adding unselected index advice. Select
+`PG.INDEX_RECOMMENDATION` explicitly to include this stage in a non-default rule
+list. Disabling it takes precedence over explicit selection. Metadata and native
+EXPLAIN evidence remain available. Static and caller-provided runtime-plan
+analysis do not execute the connected index-design stage.
+
+Catalog-backed missing-index diagnostics, ordinary B-tree candidate generation
+and expression/partial/trigram index DDL
+exclude `pg_catalog`, `information_schema`, TOAST relations, views and foreign
+tables. Ordinary tables, partitioned tables and materialized views remain
+eligible when their collected facts meet the rule. This does not suppress native
+scan observations. Identifiers used for binding and index DDL must be valid UTF-8,
+contain no NUL and fit PostgreSQL's 63-byte identifier limit; the renderer rejects
+an invalid physical identifier instead of silently truncating it.
+
 ---
 
 ## Table of Contents
@@ -83,6 +107,8 @@ This group detects pitfalls in `WHERE`, `HAVING`, and `JOIN ON` conditions.
 ### 1. `PG.NULL_COMPARISON`
 - **Default Severity**: **`CRITICAL`** (AST)
 - **Trigger**: Comparison with `NULL` using `=`, `!=`, or `<>`.
+- **Boundary**: `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` are explicit
+  NULL-safe operators and do not trigger this ordinary-comparison rule.
 - **Bad Example**:
   ```sql
   SELECT * FROM tasks WHERE finished_at = NULL;
@@ -131,11 +157,11 @@ This group detects pitfalls in `WHERE`, `HAVING`, and `JOIN ON` conditions.
 ### 8. `PG.PREDICATE_EXPRESSION`
 - **Default Severity**: `WARNING` (AST / Catalog)
 - **Trigger**: Functions or arithmetic operations applied to filtered columns (e.g. `WHERE lower(email) = '...'`).
-- **Guidance & Troubleshooting**: Prevents standard B-tree index usage. Move computations to the constant side or create expression indexes.
+- **Guidance & Troubleshooting**: A column expression may prevent direct use of an ordinary B-tree key; expression indexes and planner transformations require separate evidence. For a single-relation, single-predicate function filter, exact catalog and native Filter evidence may combine the expression with its own sequential-scan diagnostic, retaining alias, plan path and estimated output rows. Boolean combinations, nested scopes and uncertain index alternatives keep independent diagnostics. No executable rewrite or index DDL is emitted by this rule.
 
 ### 9. `PG.PREDICATE_TYPE_MISMATCH`
 - **Default Severity**: `WARNING` (AST + Catalog)
-- **Trigger**: Filter column and compared value have incompatible types, causing implicit type coercion.
+- **Trigger**: A direct WHERE column and a known typed value or another direct column have different built-in type families. Unknown strings, domains and extension types do not prove a mismatch. PostgreSQL may reject the comparison during planning; this diagnostic does not assert that implicit coercion occurred.
 
 ---
 
@@ -162,7 +188,7 @@ This group detects pitfalls in `WHERE`, `HAVING`, and `JOIN ON` conditions.
 
 ### 5. `PG.JOIN_COLUMN_TYPE_MISMATCH`
 - **Default Severity**: `WARNING` (AST + Catalog)
-- **Trigger**: Data type families on join key sides are incompatible.
+- **Trigger**: Data type families on join key sides are incompatible. Qualified ON predicates require matching native join evidence; INNER JOIN USING can use parser-proven left/right column identities. Direct projections through derived tables or CTEs retain physical query-block ownership.
 
 ### 6. `PG.COLLATION_MISMATCH`
 - **Default Severity**: `WARNING` (AST + Catalog)
@@ -269,7 +295,7 @@ This group consumes PostgreSQL native execution plan trees (NativePlan):
 
 ### 1. `PG.SEQUENTIAL_SCAN`
 - **Default Severity**: Tiered (`INFO` for small tables, `WARNING` for medium tables, `ERROR` for large tables)
-- **Trigger**: `Seq Scan` or `Parallel Seq Scan` in the execution plan.
+- **Trigger**: `Seq Scan` or `Parallel Seq Scan` in the execution plan. Distinct aliases and native plan paths retain separate diagnostics, including self joins. A scan can be combined with a proven expression finding only for that same occurrence.
 - **Guidance & Troubleshooting**: Evaluates table cardinality and filter columns, suggesting B-tree index creation or partition pruning.
 
 ### 2. `PG.EXPLICIT_SORT`
@@ -338,7 +364,8 @@ The optimizer provides advanced candidate index recommendations tailored to Post
   ```
 
 ### 5. `PG.WHERE_COLUMN_WITHOUT_INDEX` & `PG.COMPOSITE_INDEX_LEADING_COLUMN`
-- Detects missing standard B-tree search keys and missing leading columns in composite indexes, emitting standard B-tree index recommendations (including `INCLUDE` covering columns).
+- Detects missing catalog search keys and missing leading columns in ordinary composite B-tree indexes. These rules emit diagnostic-only findings; they do not create DDL.
+- Nested physical references and parser-proven direct projections retain query-block and alias identity. A prefix in another block cannot suppress a finding. Expressions, LIMIT, aggregation, materialization and outer-join null extension block unproven derived-column attribution. Native index paths suppress a finding only when the physical relation and alias are unambiguous across all blocks.
 
 ---
 

@@ -207,6 +207,16 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string)
 func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*AnalysisAgent, error)
 ```
 
+`NewAnalysisAgent` 只校验本地配置，不建立连接。可以调用 `Connect(ctx)` 提前连接；否则首次 `Analyze` / `Explain` 触发一次合并初始化。`Close` 拒绝新请求并等待已接纳请求退出，再释放连接与自有缓存。取消的等待者不取消其他请求的初始化。
+
+统一分析记录 PARSE、STATIC_RULES、METADATA、NATIVE_EXPLAIN、DYNAMIC_RULES、COST 六个阶段。连接、原生计划或成本阶段失败时，返回已完成的诊断、表快照和计划证据；应同时检查结果与错误。解析失败返回 `ReportStatus=NOT_AVAILABLE` 的执行报告。统一入口中的 DDL 只作离线审查，专用 `AnalyzeDDL` 仍可显式读取目录。
+
+`WithBuiltinRuleSet("all"|"static"|"dynamic")`、`WithRequestBuiltinRuleSet` 和 `WithRuleRegistry` 支持规则配置，`plan` 是 `dynamic` 的别名。自定义规则实例须允许并发读取。`WithMetadataCacheConfig` 显式开启目录复用，未配置时保持默认采集路径。采样需要独立启用。
+
+`WithDefaultSchema` 与 `WithRequestDefaultSchema` 只为 `AnalyzeStatic` 声明未限定表名的默认 schema，记录在 `context.default_schema`，与连接 `database` 分开。空请求值保留最后一个非空值或 Agent 默认；非法 UTF-8、NUL、超过 63 字节的名字会拒绝。显式 schema 只属于该表；CTE 名称不会列为物理表。静态表名保持 `NOT_COLLECTED`，不声称目录存在或 OID 绑定。连接分析使用实际会话 `search_path`，忽略 Agent 静态默认并拒绝显式请求 schema。
+
+解析器 `Bind` 可消费 `RelationMetadata.Columns`，输出按 query block 保留顺序的 `Outputs`，支持星号、多层派生表、CTE 和显式聚合别名。`Complete=false` 表示有未证明的输出；字段绑定和来源链不构成谓词下推或物理列等价证明。`QueryBlockSQL` 从原生语法恢复完整 SELECT，保留相关条件，但会规范化格式。
+
 - **版本探测**：连接建立后会读取 `server_version_num`，仅支持 PostgreSQL 16.x 与 17.x。其他大版本会返回 `UnsupportedServerVersion` 错误。
 - **环境要求**：AST 语法树解析基于 `github.com/pganalyze/pg_query_go/v6`，因此编译与运行时必须启用 **CGO** 并具备可用的 C 编译工具链。
 - **参数化查询限制**：当前分析管线要求传入单条完整的非参数化 SQL。若 SQL 中包含 `$1, $2` 等位置参数占位符，将在解析阶段前直接返回 `UnsupportedParameterizedSQL` 错误。
@@ -236,17 +246,25 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 
 ### HypoPG 虚拟索引与代价空间
 
-PostgreSQL Agent 使用 HypoPG 评估候选索引。在同一个专用会话里对同一条 SQL 执行原生 `EXPLAIN`，比较基线和候选计划的代价。
+PostgreSQL Agent 仅通过 HypoPG 评估候选索引。在同一专用会话内，对同一 SQL 获取基线与候选的原生 `EXPLAIN`。两侧各自保留规划器估计的 `Plan Rows`。
 
 评估场景引用一起提交的候选和索引动作，各候选也反向引用对应的评估。候选评估的 `used_action_ids` 标明原生计划实际采用的动作，`used_indexes` 保留显示名称。索引设计标识包含 schema、表和索引定义，可区分跨 schema 的同名索引。调用方应把 ID 作为不透明标识，用索引定义中的名称展示。
 
-通过 `AgentConfig.OptimizationConfig.HypoPGMode` 配置。
+单个索引动作完成评估时，`independent_evaluation` 为 true，也包括规划器保留基线路径的情况。组合场景保留自己的整句成本比较、提交动作和实际采用动作。索引建议仍为咨询性质。
 
-- `HypoPGDisabled`（默认）跳过 what-if，保留诊断、原生计划和咨询性索引候选。
-- `HypoPGPreferred` 在评估失败时记录 `NOT_EVALUABLE` 和 `HYPOPG_UNAVAILABLE`，保留已收集的证据。
-- `HypoPGRequired` 在评估失败时返回 `PROVIDER_UNAVAILABLE` 错误。
+启用 HypoPG 后，Agent 按已绑定的引用生成普通 B-tree 设计，覆盖 JOIN、自连接和子查询内外层。每个引用最多产生首选设计、去掉 INCLUDE 的窄设计、一种替代等值键序和一种替代范围首键。范围键序优先考虑显式 ORDER BY 的首个非等值键，其余按目录统计和稳定列名确定。两种范围键序各自保留方向和 NULL 排序，由规划器对原 SQL 分别评估。
 
-评估的 provider 为 `POSTGRESQL_NATIVE_HYPOPG`，单位为 `POSTGRESQL_NATIVE_COST`。
+相同物理定义共用一个候选和一次单项评估。候选的 `targets` 保留来源别名和查询块，索引动作指向物理表。同表具有相同键列集合的普通 B-tree 设计各自评估。CTE、派生表和集合运算沿用现有候选策略。
+
+默认搜索预算为八个单项和两个符合条件的组合。超出单项预算的结构化设计仍保存在 `assessment.candidates`，处置为 `NOT_EVALUATED`，原因为 `SEARCH_INCOMPLETE`，且无评估引用。任一预算截断搜索时，COST 阶段标记为 `PARTIAL` 并记录 `SEARCH_INCOMPLETE`。已完成的比较仍可使用。
+
+通过 `AgentConfig.OptimizationConfig.HypoPGMode` 配置：
+
+- `HypoPGDisabled`（默认）跳过 what-if，保留诊断、原生计划和 advisory 候选。
+- `HypoPGPreferred` 在扩展可用时进行评估。评估不可用时返回 `NOT_EVALUABLE` 和 `HYPOPG_UNAVAILABLE`，保留已有证据。
+- `HypoPGRequired` 在评估失败时返回带类型的 `PROVIDER_UNAVAILABLE` 错误，并返回保留已有证据的部分报告。
+
+Agent 使用 `POSTGRESQL_NATIVE_HYPOPG` provider，单位为 `POSTGRESQL_NATIVE_COST`。
 
 ### 安全边界与权限要求
 

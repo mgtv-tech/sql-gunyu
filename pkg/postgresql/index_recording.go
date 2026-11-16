@@ -6,6 +6,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
 )
 
@@ -29,7 +30,13 @@ func recordPostgreSQLIndexCandidates(groups []pgoptimizer.RelationCandidates) []
 				definition.Keys = append(definition.Keys, analysis.IndexKeyPart{Column: key.Name, Direction: string(key.Direction), NullOrdering: string(key.Nulls)})
 				columns = append(columns, key.Name)
 			}
-			records = append(records, analysis.RecordedIndexCandidate{SuggestionID: candidate.Suggestion.ID, Safe: true, Design: definition, Target: analysis.SQLTarget{TableID: tableID, Columns: columns, BindingStatus: "BOUND"}})
+			record := analysis.RecordedIndexCandidate{SuggestionID: candidate.Suggestion.ID, Safe: true, Design: definition, Target: analysis.SQLTarget{TableID: tableID, Columns: columns, BindingStatus: "BOUND"}}
+			for _, source := range candidate.SourceReferences() {
+				target := postgreSQLReferenceTarget(tableID, source)
+				target.Columns = columns
+				record.Sources = append(record.Sources, target)
+			}
+			records = append(records, record)
 		}
 	}
 	return records
@@ -37,7 +44,7 @@ func recordPostgreSQLIndexCandidates(groups []pgoptimizer.RelationCandidates) []
 
 // applyPostgreSQLIndexRecording enriches advisory report objects only. A
 // typed persistent design proves neither native adoption nor execution safety.
-func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analysisinput.Result, recording *analysis.Recording) {
+func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analysisinput.Result, recording *analysis.Recording, catalog *sqli18n.Catalog) {
 	if report == nil || input == nil || recording == nil {
 		return
 	}
@@ -61,7 +68,7 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 	candidateRecords := map[string]analysis.RecordedIndexCandidate{}
 	referencedSuggestions := map[string]bool{}
 	for _, issue := range input.Issues {
-		issueID := analysisreport.IssueID(issue)
+		candidateIDs := analysisreport.SuggestionCandidateIDs(analysisreport.IssueID(issue), issue.Suggestions)
 		for _, suggestion := range issue.Suggestions {
 			if suggestion == nil {
 				continue
@@ -75,14 +82,20 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 			if record.Target.TableID != issueTable {
 				continue
 			}
-			candidateRecords[analysisreport.SuggestionCandidateID(issueID, suggestion)] = record
+			candidateRecords[candidateIDs[suggestion]] = record
 			referencedSuggestions[suggestion.ID] = true
 		}
 	}
 	evaluations := postgreSQLHypoPGEvaluations(report, input.WhatIf)
-	for suggestionID, matches := range evaluations {
-		record, exists := records[suggestionID]
-		if !exists || referencedSuggestions[suggestionID] {
+	unsearched := postgreSQLUnsearchedDesigns(input.WhatIf)
+	var budgetMessage analysis.Message
+	if len(unsearched) > 0 {
+		budgetMessage = analysisreport.Message(catalog, report.Context.Language, "report.hypopg.search_incomplete",
+			"The HypoPG search budget was reached before this index design was evaluated.", nil)
+	}
+	for suggestionID, record := range records {
+		matches := evaluations[suggestionID]
+		if referencedSuggestions[suggestionID] || (len(matches) == 0 && !unsearched[suggestionID]) {
 			continue
 		}
 		// A design can reach HypoPG even when no diagnostic owns its suggestion,
@@ -90,32 +103,44 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 		// Record the design without creating a finding or a recommendation.
 		id := analysis.SemanticID("candidate", report.Context.Identity, "postgresql_index", suggestionID)
 		actionID := analysis.SemanticID("action", id, "index")
+		message := budgetMessage
+		if len(matches) > 0 {
+			message = matches[0].evaluation.Title
+		}
 		report.Assessment.Candidates = append(report.Assessment.Candidates, analysis.CandidateReport{
 			ID: id, Rule: "PG.INDEX_RECOMMENDATION", Disposition: "ADVISORY_ONLY",
 			Actions: []analysis.ActionDefinition{{ID: actionID}},
 			FinalDecision: analysisreport.Decision(id, "CANDIDATE", "RECOMMENDATION", "ADVISORY_ONLY",
-				"INDEX_DESIGN_RECORDED_ADVISORY_ONLY", matches[0].evaluation.Title),
+				"INDEX_DESIGN_RECORDED_ADVISORY_ONLY", message),
 		})
 		candidateRecords[id] = record
 	}
 	actions := map[string]analysis.ActionDefinition{}
-	blocked := map[string]bool{}
+	blocked := map[string]analysis.IssueAdvice{}
 	for i := range report.Assessment.Candidates {
 		candidate := &report.Assessment.Candidates[i]
 		record, exists := candidateRecords[candidate.ID]
 		if !exists || len(candidate.Actions) != 1 {
 			continue
 		}
-		target := copyRecordedIndexTarget(record.Target)
+		target := analysisinput.CopyIssueTargets([]analysis.SQLTarget{record.Target})[0]
 		definition := copyRecordedIndexDefinition(record.Design)
 		candidate.Kind = "INDEX"
 		candidate.Targets = []analysis.SQLTarget{target}
+		if len(record.Sources) > 0 {
+			candidate.Targets = analysisinput.CopyIssueTargets(record.Sources)
+		}
 		candidate.Actions[0] = analysis.ActionDefinition{ID: candidate.Actions[0].ID, Kind: "INDEX", Target: target, Index: &definition}
 		candidate.FinalDecision = analysisreport.Decision(candidate.ID, "CANDIDATE", "RECOMMENDATION", candidate.Disposition, "INDEX_DESIGN_RECORDED_ADVISORY_ONLY", candidate.FinalDecision.Message)
-		if postgreSQLIndexNotEvaluable(report, input.WhatIf, record.SuggestionID) {
+		if unsearched[record.SuggestionID] {
+			candidate.Disposition = "NOT_EVALUATED"
+			code := string(analysis.DiagnosticSearchIncomplete)
+			candidate.FinalDecision = analysisreport.Decision(candidate.ID, "CANDIDATE", "COST", candidate.Disposition, code, budgetMessage)
+			blocked[candidate.ID] = analysis.IssueAdvice{Status: candidate.Disposition, ReasonCode: code, Message: &budgetMessage}
+		} else if postgreSQLIndexNotEvaluable(report, input.WhatIf, record.SuggestionID) {
 			candidate.Disposition = "NOT_EVALUABLE"
 			candidate.FinalDecision = analysisreport.Decision(candidate.ID, "CANDIDATE", "COST", "NOT_EVALUABLE", "RECORDED_COMPARISON_NOT_EVALUABLE", candidate.FinalDecision.Message)
-			blocked[candidate.ID] = true
+			blocked[candidate.ID] = analysis.IssueAdvice{Status: "NOT_EVALUABLE", ReasonCode: "RECORDED_COMPARISON_NOT_EVALUABLE"}
 		}
 		actionID := candidate.Actions[0].ID
 		for _, match := range evaluations[record.SuggestionID] {
@@ -125,6 +150,7 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 			evaluation.Scenario.ActionIDs = append(evaluation.Scenario.ActionIDs, actionID)
 			if evaluation.Candidate != nil {
 				evaluation.Scenario.Changes = append(evaluation.Scenario.Changes, analysis.ScenarioChange{Kind: "ADD_INDEX", ActionID: actionID})
+				evaluation.Scenario.IndependentEvaluation = match.independent && len(evaluation.Scenario.ActionIDs) == 1
 				if match.used {
 					evaluation.Candidate.UsedActionIDs = append(evaluation.Candidate.UsedActionIDs, actionID)
 				}
@@ -143,7 +169,7 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 			}
 			definition := copyRecordedIndexDefinition(*recorded.Index)
 			action.Kind = "INDEX"
-			action.Target = copyRecordedIndexTarget(recorded.Target)
+			action.Target = analysisinput.CopyIssueTargets([]analysis.SQLTarget{recorded.Target})[0]
 			action.Definition = analysis.ActionPayload{Index: &definition}
 			// This path never manufactures SQL, quantitative benefit, validation, or
 			// an AVAILABLE execution flag from a generator's Safe design flag.
@@ -171,7 +197,7 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 		for _, recommendation := range report.Recommendations {
 			denied := false
 			for _, id := range recommendation.Provenance.CandidateIDs {
-				denied = denied || blocked[id]
+				denied = denied || blocked[id].Status != ""
 			}
 			if !denied {
 				recommendations = append(recommendations, recommendation)
@@ -179,11 +205,14 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 		}
 		report.Recommendations = recommendations
 		for _, issue := range report.Issues {
-			affected, remaining := false, false
+			var advice analysis.IssueAdvice
+			remaining := false
 			for _, candidate := range report.Assessment.Candidates {
 				for _, id := range candidate.IssueIDs {
 					if id == issue.ID {
-						affected = affected || blocked[candidate.ID]
+						if next := blocked[candidate.ID]; next.Status != "" && (advice.Status == "" || next.Status == "NOT_EVALUATED") {
+							advice = next
+						}
 					}
 				}
 			}
@@ -192,17 +221,33 @@ func applyPostgreSQLIndexRecording(report *analysis.AnalyzeResult, input *analys
 					remaining = remaining || id == issue.ID
 				}
 			}
-			if affected && !remaining {
-				issue.Advice = analysis.IssueAdvice{Status: "NOT_EVALUABLE", ReasonCode: "RECORDED_COMPARISON_NOT_EVALUABLE"}
+			if advice.Status != "" && !remaining {
+				issue.Advice = advice
 			}
 		}
 	}
 	analysisreport.Finalize(report)
 }
 
+func postgreSQLUnsearchedDesigns(whatIf *analysis.WhatIfEvaluation) map[string]bool {
+	if whatIf == nil || whatIf.Provider != analysis.CostProviderPostgreSQLNativeHypoPG {
+		return nil
+	}
+	designs := make(map[string]bool)
+	for _, candidate := range whatIf.Candidates {
+		if candidate.Status == analysis.WhatIfNotEvaluated && candidate.Reason == string(analysis.DiagnosticSearchIncomplete) {
+			for _, id := range candidate.SuggestionIDs {
+				designs[id] = true
+			}
+		}
+	}
+	return designs
+}
+
 type postgreSQLIndexEvaluation struct {
-	evaluation *analysis.EvaluationReport
-	used       bool
+	evaluation  *analysis.EvaluationReport
+	used        bool
+	independent bool
 }
 
 func postgreSQLHypoPGEvaluations(report *analysis.AnalyzeResult, whatIf *analysis.WhatIfEvaluation) map[string][]postgreSQLIndexEvaluation {
@@ -220,7 +265,9 @@ func postgreSQLHypoPGEvaluations(report *analysis.AnalyzeResult, whatIf *analysi
 		if evaluation := byID[id]; evaluation != nil {
 			for _, suggestionID := range result.SuggestionIDs {
 				used := slices.Contains(result.UsedHypotheticalSuggestionIDs, suggestionID)
-				bySuggestion[suggestionID] = append(bySuggestion[suggestionID], postgreSQLIndexEvaluation{evaluation, used})
+				bySuggestion[suggestionID] = append(bySuggestion[suggestionID], postgreSQLIndexEvaluation{
+					evaluation: evaluation, used: used, independent: len(result.SuggestionIDs) == 1,
+				})
 			}
 		}
 	}
@@ -301,10 +348,3 @@ func copyRecordedIndexDefinition(source analysis.IndexDefinition) analysis.Index
 	}
 	return result
 }
-
-func copyRecordedIndexTarget(target analysis.SQLTarget) analysis.SQLTarget {
-	target.Columns = append([]string(nil), target.Columns...)
-	return target
-}
-
-func snapshotBool(value bool) *bool { return &value }

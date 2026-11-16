@@ -19,6 +19,18 @@ func (statement *Statement) NotInSubqueryOutputColumns(condition Condition) ([]C
 	return append([]ColumnReference(nil), columns...), len(columns) > 0
 }
 
+// NotInSubqueryNonNullInputs returns the direct output columns that still need
+// catalog non-null proof. A known empty slice proves all outputs non-null from
+// constants or built-in COALESCE fallbacks. False means output nullability is
+// unproven. The returned slice is caller-owned and preserves query-block scope.
+func (statement *Statement) NotInSubqueryNonNullInputs(condition Condition) ([]ColumnReference, bool) {
+	if statement == nil || condition.Kind != ConditionNotInSubquery {
+		return nil, false
+	}
+	columns, ok := statement.notInNonNullInputs[subLinkKey{condition.QueryBlockID, condition.Location.StartOffset}]
+	return append([]ColumnReference(nil), columns...), ok
+}
+
 func collectNotInOutputs(statement *Statement, links map[subLinkKey]*pgquery.SubLink, blocks map[*pgquery.SelectStmt]int) {
 	for _, condition := range statement.Conditions {
 		if condition.Kind != ConditionNotInSubquery {
@@ -54,9 +66,15 @@ func collectNotInOutputs(statement *Statement, links map[subLinkKey]*pgquery.Sub
 			continue
 		}
 		columns := make([]ColumnReference, 0, width)
+		allDirect := true
 		for _, target := range query.GetTargetList() {
-			ref, direct := convertColumnReference(statement.SQL, target.GetResTarget().GetVal().GetColumnRef())
+			value := target.GetResTarget().GetVal()
+			ref, direct := convertColumnReference(statement.SQL, value.GetColumnRef())
 			if !direct {
+				allDirect = false
+				if syntacticallyNonNullOutput(value) {
+					continue
+				}
 				safe = false
 				break
 			}
@@ -64,12 +82,34 @@ func collectNotInOutputs(statement *Statement, links map[subLinkKey]*pgquery.Sub
 			columns = append(columns, ref)
 		}
 		if safe {
-			if statement.notInOutputs == nil {
-				statement.notInOutputs = make(map[subLinkKey][]ColumnReference)
+			if statement.notInNonNullInputs == nil {
+				statement.notInNonNullInputs = make(map[subLinkKey][]ColumnReference)
 			}
-			statement.notInOutputs[key] = columns
+			statement.notInNonNullInputs[key] = columns
+			if allDirect {
+				if statement.notInOutputs == nil {
+					statement.notInOutputs = make(map[subLinkKey][]ColumnReference)
+				}
+				statement.notInOutputs[key] = columns
+			}
 		}
 	}
+}
+
+func syntacticallyNonNullOutput(node *pgquery.Node) bool {
+	if constant := node.GetAConst(); constant != nil {
+		return !constant.GetIsnull()
+	}
+	// COALESCE is a dedicated AST node, not an arbitrary function that could
+	// return NULL. A NULL fallback, cast, parameter or user function is no proof.
+	if expression := node.GetCoalesceExpr(); expression != nil {
+		for _, argument := range expression.GetArgs() {
+			if syntacticallyNonNullOutput(argument) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func nullPreservingOutputSource(node *pgquery.Node) bool {

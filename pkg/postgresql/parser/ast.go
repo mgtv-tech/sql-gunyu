@@ -214,6 +214,10 @@ const (
 	// IN, BETWEEN or IS NULL filter reached only through AND/OR. It proves
 	// clause ownership, not selectivity or operator-class applicability.
 	ConditionIndexPredicate ConditionKind = "INDEX_PREDICATE"
+	// ConditionSubqueryLookup identifies a direct column in positive IN or
+	// = ANY subquery membership reached through AND/OR in WHERE or JOIN ON.
+	// It is lookup-design evidence, not a literal predicate or NDV estimate.
+	ConditionSubqueryLookup ConditionKind = "SUBQUERY_LOOKUP"
 	// ConditionIndexExpression retains a direct single-column function key.
 	ConditionIndexExpression ConditionKind = "INDEX_EXPRESSION"
 	// ConditionPartialNull is a scalar NULL test implied by the clause.
@@ -302,6 +306,10 @@ type JoinClause struct {
 
 // SelectClause retains query-block-level DISTINCT and ordering facts.
 type SelectClause struct {
+	// WherePresent records syntax independently of predicate conversion support.
+	WherePresent bool
+	// HasFrom distinguishes relation queries from SELECT constants.
+	HasFrom                bool
 	QueryBlockID           int
 	Distinct               bool
 	DistinctOn             bool
@@ -373,9 +381,17 @@ type DMLScope struct {
 // Statement is the PostgreSQL-owned semantic skeleton. It deliberately does
 // not expose pg_query protobuf nodes or any MySQL AST type.
 type Statement struct {
+	// outputSyntax is immutable native syntax used only for explicit column binding.
+	outputSyntax *outputBindingSyntax
+	// predicateClauses preserves Boolean scope without expanding the wire model.
+	predicateClauses []PredicateClause
+	// columnProvenance is conversion-only direct-projection evidence.
+	columnProvenance *columnProvenanceFacts
 	// notInOutputs retains conversion-only projection evidence, outside the JSON contract.
 	notInOutputs map[subLinkKey][]ColumnReference
-	SQL          string
+	// notInNonNullInputs omits outputs with a syntactically non-null fallback.
+	notInNonNullInputs map[subLinkKey][]ColumnReference
+	SQL                string
 	// StaticAuditFacts contains source-only advisory evidence, independent of index design.
 	StaticAuditFacts []StaticAuditFact
 	// QueryExpressionFacts retains scoped expression and query-style evidence.

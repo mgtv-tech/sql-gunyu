@@ -64,7 +64,7 @@ func TestAssessmentStaticRules(t *testing.T) {
 		{"or is not semi candidate", "SELECT a.id FROM a WHERE a.id IN (SELECT b.id FROM b) OR a.id = 1", subqueryToJoinCandidateRule{}, 0, ""},
 		{"aggregate is not semi candidate", "SELECT a.id FROM a WHERE a.id IN (SELECT max(b.id) FROM b)", subqueryToJoinCandidateRule{}, 0, ""},
 		{"limit is not semi candidate", "SELECT a.id FROM a WHERE a.id IN (SELECT b.id FROM b LIMIT 1)", subqueryToJoinCandidateRule{}, 0, ""},
-		{"unqualified inner unknown", "SELECT a.id FROM a WHERE a.id IN (SELECT id FROM b)", subqueryToJoinCandidateRule{}, 0, ""},
+		{"unqualified inner review without ownership claim", "SELECT a.id FROM a WHERE a.id IN (SELECT id FROM b)", subqueryToJoinCandidateRule{}, 1, "WHERE"},
 		{"correlated inner excluded", "SELECT a.id FROM a WHERE a.id IN (SELECT a.id FROM b)", subqueryToJoinCandidateRule{}, 0, ""},
 	}
 	for _, tc := range tests {

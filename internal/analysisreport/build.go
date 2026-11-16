@@ -2,12 +2,14 @@
 package analysisreport
 
 import (
+	"encoding/json"
 	"fmt"
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"math"
+	"sort"
 	"strconv"
 )
 
@@ -50,10 +52,16 @@ func IssueID(i *analysisinput.Issue) string {
 		start = strconv.Itoa(i.Location.StartOffset)
 		end = strconv.Itoa(i.Location.EndOffset)
 	}
-	return analysis.SemanticID("issue", i.Rule, i.Type, i.Schema, i.Table, i.Column, i.Clause, start, end)
+	parts := []string{i.Rule, i.Type, i.Schema, i.Table, i.Column, i.Clause, start, end}
+	if scope := analysisinput.IssueScopeIdentity(i.Targets); scope != "" {
+		parts = append(parts, scope)
+	}
+	return analysis.SemanticID("issue", parts...)
 }
 
-// SuggestionCandidateID separates distinct producer suggestions on one issue.
+// SuggestionCandidateID returns the legacy identity of one producer suggestion.
+// Use SuggestionCandidateIDs when projecting a complete Issue's suggestions so
+// distinct payloads sharing this legacy identity can be disambiguated.
 func SuggestionCandidateID(issueID string, s *analysisinput.Suggestion) string {
 	definition := ""
 	if s.Action != nil {
@@ -67,6 +75,137 @@ func SuggestionCandidateID(issueID string, s *analysisinput.Suggestion) string {
 		parts = append(parts, s.ID)
 	}
 	return analysis.SemanticID("candidate", parts...)
+}
+
+// SuggestionCandidateIDs preserves unambiguous legacy identities and separates
+// conflicting payloads deterministically. Message references use their ID and
+// arguments, never their localized rendering. Text is a last-resort identity
+// only when otherwise indistinguishable suggestions have no message reference.
+func SuggestionCandidateIDs(issueID string, suggestions []*analysisinput.Suggestion) map[*analysisinput.Suggestion]string {
+	type entry struct {
+		suggestion *analysisinput.Suggestion
+		structure  string
+		text       string
+	}
+	groups := map[string][]*analysisinput.Suggestion{}
+	for _, suggestion := range suggestions {
+		if suggestion == nil {
+			continue
+		}
+		id := SuggestionCandidateID(issueID, suggestion)
+		groups[id] = append(groups[id], suggestion)
+	}
+	result := make(map[*analysisinput.Suggestion]string, len(suggestions))
+	for legacy, group := range groups {
+		if len(group) == 1 {
+			result[group[0]] = legacy
+			continue
+		}
+		entries := make([]entry, 0, len(group))
+		texts := map[string]map[string]bool{}
+		for _, suggestion := range group {
+			structure, text := suggestionIdentityPayload(suggestion)
+			item := entry{suggestion, structure, text}
+			entries = append(entries, item)
+			if texts[item.structure] == nil {
+				texts[item.structure] = map[string]bool{}
+			}
+			texts[item.structure][item.text] = true
+		}
+		ambiguous := len(texts) > 1
+		for _, values := range texts {
+			ambiguous = ambiguous || len(values) > 1
+		}
+		for _, item := range entries {
+			id := legacy
+			if ambiguous {
+				parts := []string{legacy, "producer-payload", item.structure}
+				if len(texts[item.structure]) > 1 {
+					parts = append(parts, item.text)
+				}
+				id = analysis.SemanticID("candidate", parts...)
+			}
+			result[item.suggestion] = id
+		}
+	}
+	return result
+}
+
+func suggestionIdentityPayload(s *analysisinput.Suggestion) (string, string) {
+	type messageIdentity struct {
+		ID   string
+		Args map[string]any
+	}
+	message := func(ref *analysis.MessageRef, text string) (messageIdentity, string) {
+		if ref != nil && ref.ID != "" {
+			var args map[string]any
+			if len(ref.Args) > 0 {
+				args = ref.Args
+			}
+			return messageIdentity{ref.ID, args}, ""
+		}
+		if ref != nil && ref.Default != "" {
+			text = ref.Default
+		}
+		return messageIdentity{}, text
+	}
+	summary, summaryText := message(s.SummaryRef, s.Summary)
+	reason, reasonText := message(s.ReasonRef, s.Reason)
+	var actionType analysis.ActionType
+	var sql, explanationText string
+	var explanation messageIdentity
+	if s.Action != nil {
+		actionType, sql = s.Action.Type, s.Action.SQL
+		explanation, explanationText = message(s.Action.ExplanationRef, s.Action.Explanation)
+	}
+	structure, _ := json.Marshal(struct {
+		Type                         analysis.SuggestionType
+		Target                       *analysis.RelationRef
+		ActionType                   analysis.ActionType
+		SQL                          string
+		Summary, Reason, Explanation messageIdentity
+	}{s.Type, s.Target, actionType, sql, summary, reason, explanation})
+	text, _ := json.Marshal([]string{summaryText, reasonText, explanationText})
+	return string(structure), string(text)
+}
+
+func distinctReportSuggestions(suggestions []*analysisinput.Suggestion, ids map[*analysisinput.Suggestion]string) []*analysisinput.Suggestion {
+	selected := make(map[string]*analysisinput.Suggestion, len(ids))
+	for _, suggestion := range suggestions {
+		if suggestion == nil {
+			continue
+		}
+		id := ids[suggestion]
+		existing := selected[id]
+		if existing == nil || suggestion.Priority > existing.Priority {
+			selected[id] = suggestion
+		} else if suggestion.Priority == existing.Priority {
+			// Equivalent producer payloads may carry different display fallbacks.
+			// Pick a stable representative, independent of discovery order.
+			left, _ := json.Marshal(suggestion)
+			right, _ := json.Marshal(existing)
+			if string(left) < string(right) {
+				selected[id] = suggestion
+			}
+		}
+	}
+	keys := make([]string, 0, len(selected))
+	for id := range selected {
+		keys = append(keys, id)
+	}
+	sort.Strings(keys)
+	result := make([]*analysisinput.Suggestion, 0, len(keys))
+	for _, id := range keys {
+		result = append(result, selected[id])
+	}
+	return result
+}
+
+// CanonicalSuggestions selects the same deterministic representatives used by
+// Build, allowing dialect adapters to retain matching legacy guidance without
+// reintroducing duplicates. Neither suggestions nor their payloads are mutated.
+func CanonicalSuggestions(issueID string, suggestions []*analysisinput.Suggestion) []*analysisinput.Suggestion {
+	return distinctReportSuggestions(suggestions, SuggestionCandidateIDs(issueID, suggestions))
 }
 
 // UncollectedTable is identity-only; it never claims an empty physical catalog.
@@ -86,7 +225,10 @@ func New(context analysis.AnalysisContext, status analysis.AnalysisStatus, opts 
 	if opts.OptimizationTrace {
 		effective = "DETAILS"
 	}
-	r := &analysis.AnalyzeResult{SchemaVersion: analysis.ReportSchemaVersion, Context: analysis.AnalysisContext{SQL: context.SQL, Engine: context.Engine, EngineVersion: context.EngineVersion, Database: context.Database, Profile: context.Profile, Capabilities: append([]analysis.CapabilityStatus(nil), context.Capabilities...), Language: context.Language, Mode: context.Mode, Identity: analysis.SemanticID("analysis", string(context.Engine), context.SQL, context.Database, context.Profile.ID), Recording: analysis.RecordingReport{RequestedLevel: level, EffectiveLevel: effective, Status: analysis.AnalysisStatusPartial, Collections: []analysis.CollectionCount{}, Omissions: []analysis.Omission{}}}, Summary: analysis.AnalysisSummary{Status: status, CandidateDispositions: []analysis.DispositionCount{}, Conclusion: Message(catalog, context.Language, "report.conclusion", "Analysis completed within the declared coverage; estimates are not runtime predictions.", nil)}}
+	r := &analysis.AnalyzeResult{SchemaVersion: analysis.ReportSchemaVersion, Context: analysis.AnalysisContext{SQL: context.SQL, Engine: context.Engine, EngineVersion: context.EngineVersion, Database: context.Database, DefaultSchema: context.DefaultSchema, Profile: context.Profile, Capabilities: append([]analysis.CapabilityStatus(nil), context.Capabilities...), Language: context.Language, Mode: context.Mode, Identity: analysis.SemanticID("analysis", string(context.Engine), context.SQL, context.Database, context.Profile.ID), Recording: analysis.RecordingReport{RequestedLevel: level, EffectiveLevel: effective, Status: analysis.AnalysisStatusPartial, Collections: []analysis.CollectionCount{}, Omissions: []analysis.Omission{}}}, Summary: analysis.AnalysisSummary{Status: status, CandidateDispositions: []analysis.DispositionCount{}, Conclusion: Message(catalog, context.Language, "report.conclusion", "Analysis completed within the declared coverage; estimates are not runtime predictions.", nil)}}
+	if context.DefaultSchema != "" {
+		r.Context.Identity = analysis.SemanticID("analysis", string(context.Engine), context.SQL, context.Database, context.Profile.ID, "default_schema", context.DefaultSchema)
+	}
 	r.Assessment.Coverage = analysis.CoverageReport{Status: analysis.AnalysisStatusPartial, Scope: []string{context.Mode}, Stages: []analysis.CheckRecord{}, Checks: []analysis.CheckRecord{}, Gaps: []analysis.Notice{}}
 	gap := Notice(catalog, context.Language, "EXECUTION_NOT_OBSERVED", "Complete check execution recording is not available for this analysis.")
 	r.Assessment.Coverage.Gaps = append(r.Assessment.Coverage.Gaps, gap)
@@ -105,7 +247,7 @@ func Build(in *analysisinput.Result, mode string, opts analysis.RequestOptions, 
 	if in == nil {
 		return nil
 	}
-	r := New(analysis.AnalysisContext{SQL: in.SQL, Engine: in.Engine, EngineVersion: in.EngineVersion, Database: in.Database, Profile: in.Profile, Capabilities: in.Capabilities, Language: in.Language, Mode: mode}, in.Status, opts, catalog)
+	r := New(analysis.AnalysisContext{SQL: in.SQL, Engine: in.Engine, EngineVersion: in.EngineVersion, Database: in.Database, DefaultSchema: in.DefaultSchema, Profile: in.Profile, Capabilities: in.Capabilities, Language: in.Language, Mode: mode}, in.Status, opts, catalog)
 	if in.Engine == analysis.EnginePostgreSQL {
 		r.Context.Recording.Omissions = append(r.Context.Recording.Omissions, analysis.Omission{Scope: "postgresql/report_recording", ReasonCode: "EXECUTION_NOT_OBSERVED"})
 	}
@@ -121,41 +263,83 @@ func Build(in *analysisinput.Result, mode string, opts analysis.RequestOptions, 
 		tableIDs[ref] = t.ID
 		r.Tables = append(r.Tables, t)
 	}
+	knownEvidence := map[analysis.EvidenceRef]bool{}
+	for _, id := range tableIDs {
+		knownEvidence[analysis.EvidenceRef{Kind: "TABLE", ObjectID: id}] = true
+	}
+	for _, old := range in.Issues {
+		if old != nil {
+			knownEvidence[analysis.EvidenceRef{Kind: "FINDING", ObjectID: analysis.SemanticID("evidence", IssueID(old), "rule_finding")}] = true
+		}
+	}
+	evidenceGap := false
 	for _, old := range in.Issues {
 		if old == nil {
 			continue
 		}
-		target := analysis.SQLTarget{BindingStatus: "UNRESOLVED", Location: old.Location, Clause: old.Clause}
-		if id := tableIDs[analysis.RelationRef{Schema: old.Schema, Relation: old.Table}]; id != "" {
-			target.TableID = id
-			target.BindingStatus = "BOUND"
+		targets := analysisinput.CopyIssueTargets(old.Targets)
+		if len(targets) == 0 {
+			targets = []analysis.SQLTarget{{BindingStatus: "UNRESOLVED", Location: old.Location, Clause: old.Clause}}
 		}
-		if old.Column != "" {
-			target.Columns = []string{old.Column}
+		for i := range targets {
+			target := &targets[i]
+			if target.Clause == "" {
+				target.Clause = old.Clause
+			}
+			if target.Location == nil && old.Location != nil {
+				location := *old.Location
+				target.Location = &location
+			}
+			if target.TableID == "" {
+				target.TableID = tableIDs[analysis.RelationRef{Schema: old.Schema, Relation: old.Table}]
+			}
+			if target.TableID != "" && knownEvidence[analysis.EvidenceRef{Kind: "TABLE", ObjectID: target.TableID}] {
+				target.BindingStatus = "BOUND"
+			} else {
+				target.TableID = ""
+				target.BindingStatus = "UNRESOLVED"
+			}
+			if len(target.Columns) == 0 && old.Column != "" {
+				target.Columns = []string{old.Column}
+			}
 		}
-		issue := &analysis.Issue{ID: IssueID(old), Code: old.Type, Rule: old.Rule, Source: old.Source, Category: old.Category, Severity: old.Severity, Location: old.Location, Targets: []analysis.SQLTarget{target}, Evidence: []analysis.EvidenceRef{}, Advice: analysis.IssueAdvice{Status: "NOT_EVALUATED"}}
+		// Sorting copies makes multi-target findings deterministic without
+		// changing the producer's occurrence/column slices.
+		sort.SliceStable(targets, func(i, j int) bool {
+			a, _ := json.Marshal(targets[i])
+			b, _ := json.Marshal(targets[j])
+			return string(a) < string(b)
+		})
+		target := targets[0]
+		evidence := []analysis.EvidenceRef{}
+		for _, ref := range old.Evidence {
+			if knownEvidence[ref] {
+				evidence = append(evidence, ref)
+			} else {
+				evidenceGap = true
+			}
+		}
+		issue := &analysis.Issue{ID: IssueID(old), Code: old.Type, Rule: old.Rule, Source: old.Source, Category: old.Category, Severity: old.Severity, Location: old.Location, Targets: targets, Evidence: evidence, Advice: analysis.IssueAdvice{Status: "NOT_EVALUATED"}}
 		issue.Description = FromRef(catalog, in.Language, old.DescriptionRef, "report.issue.description", "A SQL diagnostic was reported by this rule.")
 		issue.Title = issue.Description
 		issue.Suggestions = []*analysis.Suggestion{}
 		findingID := analysis.SemanticID("evidence", issue.ID, "rule_finding")
-		dependencies := []analysis.EvidenceRef{}
+		dependencies := append([]analysis.EvidenceRef{}, evidence...)
 		if target.TableID != "" {
 			dependencies = append(dependencies, analysis.EvidenceRef{Kind: "TABLE", ObjectID: target.TableID})
 		}
-		r.Assessment.Evidence = append(r.Assessment.Evidence, analysis.EvidenceRecord{ID: findingID, Kind: "FINDING", Source: string(old.Source), Quality: "RULE_REPORTED", ClaimStrength: "FACT", Dependencies: dependencies, Finding: &analysis.FindingFact{Rule: old.Rule, Code: old.Type, Targets: []analysis.SQLTarget{target}}})
+		r.Assessment.Evidence = append(r.Assessment.Evidence, analysis.EvidenceRecord{ID: findingID, Kind: "FINDING", Source: string(old.Source), Quality: "RULE_REPORTED", ClaimStrength: "FACT", Dependencies: dependencies, Finding: &analysis.FindingFact{Rule: old.Rule, Code: old.Type, Targets: analysisinput.CopyIssueTargets(targets)}})
 		issue.Evidence = append(issue.Evidence, analysis.EvidenceRef{Kind: "FINDING", ObjectID: findingID})
-		for _, s := range old.Suggestions {
-			if s == nil {
-				continue
-			}
+		candidateIDs := SuggestionCandidateIDs(issue.ID, old.Suggestions)
+		for _, s := range distinctReportSuggestions(old.Suggestions, candidateIDs) {
 			kind := "OPERATIONAL"
-			cID := SuggestionCandidateID(issue.ID, s)
+			cID := candidateIDs[s]
 			// Generic suggestions do not prove a structured design. A dialect may
 			// replace this guidance using its separately recorded design evidence.
 			msg := FromRef(catalog, in.Language, s.SummaryRef, "report.advice", "Review this SQL analysis recommendation.")
 			aID := analysis.SemanticID("action", cID, "advice")
 			action := analysis.ActionDefinition{ID: aID, Kind: "OPERATIONAL", Target: target, Operational: &msg}
-			c := analysis.CandidateReport{ID: cID, Kind: kind, Rule: old.Rule, IssueIDs: []string{issue.ID}, FindingIDs: []string{}, Targets: []analysis.SQLTarget{target}, Actions: []analysis.ActionDefinition{action}, Evidence: append([]analysis.EvidenceRef{}, issue.Evidence...), Disposition: "ADVISORY_ONLY", EvaluationIDs: []string{}, GenerationReasons: []analysis.RationaleClaim{}}
+			c := analysis.CandidateReport{ID: cID, Kind: kind, Rule: old.Rule, IssueIDs: []string{issue.ID}, FindingIDs: []string{}, Targets: analysisinput.CopyIssueTargets(targets), Actions: []analysis.ActionDefinition{action}, Evidence: append([]analysis.EvidenceRef{}, issue.Evidence...), Disposition: "ADVISORY_ONLY", EvaluationIDs: []string{}, GenerationReasons: []analysis.RationaleClaim{}}
 			c.FinalDecision = Decision(cID, "CANDIDATE", "RECOMMENDATION", "ADVISORY_ONLY", "STRUCTURED_ACTION_NOT_RECORDED", msg)
 			r.Assessment.Candidates = append(r.Assessment.Candidates, c)
 			var reason *analysis.Message
@@ -170,6 +354,9 @@ func Build(in *analysisinput.Result, mode string, opts analysis.RequestOptions, 
 			issue.Advice.Status = "ADVISORY_ONLY"
 		}
 		r.Issues = append(r.Issues, issue)
+	}
+	if evidenceGap {
+		r.Assessment.Limitations = append(r.Assessment.Limitations, Notice(catalog, in.Language, "EVIDENCE_REFERENCE_NOT_RECORDED", "A producer referenced evidence that was not recorded; the missing reference was not promoted to a report fact."))
 	}
 	if in.NativeExplain != nil {
 		source := "EXPLAIN"
@@ -252,33 +439,44 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 		r.Assessment.Limitations = append(r.Assessment.Limitations, Notice(catalog, r.Context.Language, string(code), "The model comparison is subject to this recorded limitation."))
 	}
 	for _, d := range append(append([]analysis.Diagnostic{}, w.Warnings...), w.Unsupported...) {
-		r.Assessment.Limitations = append(r.Assessment.Limitations, Notice(catalog, r.Context.Language, string(d.Code), "Some requested evidence is unavailable; inspect the declared analysis coverage."))
+		message := "Some requested evidence is unavailable; inspect the declared analysis coverage."
+		if d.Code == analysis.DiagnosticHypoPGUnavailable && d.Message != "" {
+			message = d.Message
+		}
+		if d.Code == analysis.DiagnosticSearchIncomplete {
+			message = "The HypoPG search budget was reached. Some index designs or combinations were not evaluated."
+		}
+		r.Assessment.Limitations = append(r.Assessment.Limitations, Notice(catalog, r.Context.Language, string(d.Code), message))
 	}
 	ctx := analysis.EvaluationContext{Provider: w.Provider, ModelIdentity: w.ModelIdentity, Scope: w.Scope, AnalysisIdentity: w.AnalysisIdentity, LogicalQueryFingerprint: w.LogicalQueryFingerprint, CatalogIdentity: w.CatalogIdentity, StatisticsIdentity: w.StatisticsIdentity}
 	for _, c := range w.Candidates {
+		if c.Status == analysis.WhatIfNotEvaluated {
+			continue
+		}
 		id := WhatIfEvaluationID(r.Context.Identity, c.ID, w.AnalysisIdentity)
 		msg := Message(catalog, r.Context.Language, "report.model_comparison", "Comparison within one declared model; not a runtime prediction.", nil)
 		e := analysis.EvaluationReport{ID: id, Kind: "PHYSICAL_DESIGN", Status: string(c.Status), Title: msg, Scenario: analysis.EvaluationScenario{Scope: w.Scope, CandidateIDs: []string{}, ActionIDs: []string{}, Changes: []analysis.ScenarioChange{}, SearchMode: "ENGINE_RECORDED"}, Limitations: []analysis.Notice{Notice(catalog, r.Context.Language, "MODEL_PLAN_TREE_NOT_RECORDED", "The engine has not recorded a complete physical plan tree.")}}
-		if w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG && !validHypoPGComparison(w, c) {
-			e.Status = string(analysis.WhatIfNotEvaluable)
-			unavailable := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
-			e.Decision = Decision(id, "EVALUATION", "COST", e.Status, "INVALID_NATIVE_COMPARISON", unavailable)
-			r.Summary.Status = analysis.AnalysisStatusPartial
-			r.Assessment.Evaluations = append(r.Assessment.Evaluations, e)
-			continue
-		}
-		if w.Baseline != nil {
+		failure := recordedComparisonFailure(w, c)
+		if failure == "" && w.Baseline != nil {
 			e.Baseline = alternative(*w.Baseline, ctx, id, "baseline")
 		}
-		if c.Estimate != nil {
+		if failure == "" && c.Estimate != nil {
 			e.Candidate = alternative(*c.Estimate, ctx, id, "candidate")
 			if w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG {
 				e.Candidate.UsedIndexes = append(e.Candidate.UsedIndexes, c.UsedHypotheticalIndexes...)
 			}
 		}
 		e.Decision = Decision(id, "EVALUATION", "COST", e.Status, "ENGINE_COMPARISON_RECORDED", msg)
-		if e.Baseline != nil && e.Candidate != nil && c.Status != analysis.WhatIfNotEvaluable {
-			e.Comparison = &analysis.EvaluationComparison{Status: "COMPARABLE", Cost: &analysis.RelativeModelCost{ModelCostRatio: c.ModelCostRatio, ModelCostReductionPercent: c.ModelCostReductionPercent, Interpretation: c.Interpretation}, StructureStatus: "UNAVAILABLE", NodeMatches: []analysis.NodeMatch{}, Summary: msg}
+		if failure != "" {
+			e.Status = string(analysis.WhatIfNotEvaluable)
+			unavailable := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
+			e.Decision = Decision(id, "EVALUATION", "COST", e.Status, failure, unavailable)
+			r.Summary.Status = analysis.AnalysisStatusPartial
+		} else if e.Baseline != nil && e.Candidate != nil {
+			e.Comparison = &analysis.EvaluationComparison{Status: "COMPARABLE", StructureStatus: "UNAVAILABLE", NodeMatches: []analysis.NodeMatch{}, Summary: msg}
+			if w.Baseline.Cost > 0 {
+				e.Comparison.Cost = &analysis.RelativeModelCost{ModelCostRatio: c.ModelCostRatio, ModelCostReductionPercent: c.ModelCostReductionPercent, Interpretation: c.Interpretation}
+			}
 		}
 		if w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG {
 			for _, a := range []*analysis.EvaluationAlternative{e.Baseline, e.Candidate} {
@@ -295,30 +493,6 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 		msg := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
 		r.Assessment.Evaluations = append(r.Assessment.Evaluations, analysis.EvaluationReport{ID: id, Kind: "PHYSICAL_DESIGN", Status: "NOT_EVALUABLE", Title: title, Scenario: analysis.EvaluationScenario{Scope: w.Scope, CandidateIDs: []string{}, ActionIDs: []string{}, Changes: []analysis.ScenarioChange{}}, Decision: Decision(id, "EVALUATION", "COST", "NOT_EVALUABLE", "MODEL_UNSUPPORTED", msg), Limitations: []analysis.Notice{}})
 	}
-}
-
-// HypoPG compares native estimates of the same SQL, so estimated row counts
-// can differ between the two plans.
-func validHypoPGComparison(w *analysis.WhatIfEvaluation, c analysis.CandidateCost) bool {
-	if w.Scope != analysis.CostScopeWholeQuery || w.ModelIdentity.Provider != w.Provider || w.ModelIdentity.Unit != "POSTGRESQL_NATIVE_COST" {
-		return false
-	}
-	if w.Status == analysis.WhatIfNotEvaluable || c.Status == analysis.WhatIfNotEvaluable {
-		return false
-	}
-	for _, estimate := range []*analysis.CostEstimate{w.Baseline, c.Estimate} {
-		if estimate == nil || estimate.Cost < 0 || estimate.OutputRows < 0 ||
-			math.IsNaN(estimate.Cost) || math.IsInf(estimate.Cost, 0) ||
-			math.IsNaN(estimate.OutputRows) || math.IsInf(estimate.OutputRows, 0) {
-			return false
-		}
-	}
-	for _, ratio := range []*float64{c.ModelCostRatio, c.ModelCostReductionPercent} {
-		if ratio != nil && (math.IsNaN(*ratio) || math.IsInf(*ratio, 0)) {
-			return false
-		}
-	}
-	return true
 }
 
 // ProjectRewrites projects actionable rewrite attempts as candidates and keeps

@@ -78,6 +78,8 @@ func TestLoadCanonicalManifestRejectsInvalidContracts(t *testing.T) {
 		{name: "unknown method", replace: "method: btree", with: "method: magic", want: "access method"},
 		{name: "calibrated output gate", replace: "output_rows_equal: true", with: "output_rows_equal: false", want: "output_rows_equal"},
 		{name: "calibrated candidate gate", replace: "native_candidate_index_required: true", with: "native_candidate_index_required: false", want: "native_candidate_index_required"},
+		{name: "missing reason for unused candidate", replace: "cost_class: CALIBRATED_30_PERCENT\n      output_rows_equal: true\n      native_candidate_index_required: true", with: "cost_class: DIRECTION_AND_SHAPE\n      output_rows_equal: true\n      native_candidate_index_required: false", want: "native_candidate_unused_reason"},
+		{name: "unused reason conflicts with required adoption", replace: "native_candidate_index_required: true", with: "native_candidate_index_required: true\n      native_candidate_unused_reason: kept baseline", want: "incompatible with required adoption"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

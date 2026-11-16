@@ -7,6 +7,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
@@ -28,6 +29,11 @@ const (
 type Option func(*agentOptions)
 
 type agentOptions struct {
+	defaultSchema     string
+	registry          *pgoptimizer.Registry
+	metadataCache     *pgdb.MetadataCacheConfig
+	ruleSet           *pgoptimizer.RuleSet
+	ruleSetErr        error
 	agentConfig       AgentConfig
 	language          string
 	catalog           *sqli18n.Catalog

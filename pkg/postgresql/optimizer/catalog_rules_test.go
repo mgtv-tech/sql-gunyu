@@ -515,11 +515,11 @@ func TestCatalogRulesLocalizationAndRequirements(t *testing.T) {
 		requirement Requirement
 	}{
 		{orderByWideValueRule{minimumRows: 1000, minimumWidth: 256}, catalogTestWide(), "PGOrderByWideValueDescription", RequiresBoth},
-		{joinColumnTypeMismatchRule{}, types, "PGJoinColumnTypeMismatchDescription", RequiresAST},
+		{joinColumnTypeMismatchRule{}, types, "PGJoinColumnTypeMismatchDescription", RequiresMetadata},
 		{selectWithoutFilterRule{minimumTableRows: 1000, minimumScanRows: 1000}, catalogTestContext(), "PGSelectWithoutFilterDescription", RequiresBoth},
 		{joinColumnWithoutIndexRule{minimumRows: 1000, minimumWork: 10000}, catalogTestJoin(), "PGJoinColumnWithoutIndexDescription", RequiresBoth},
 		{jsonbGINCandidateRule{minimumRows: 1000}, catalogTestJSONB(), "PGJSONBGINCandidateDescription", RequiresBoth},
-		{collationMismatchRule{}, collation, "PGCollationMismatchDescription", RequiresAST},
+		{collationMismatchRule{}, collation, "PGCollationMismatchDescription", RequiresMetadata},
 	} {
 		t.Run(tt.rule.Name(), func(t *testing.T) {
 			if tt.rule.Requirements() != tt.requirement || len(tt.rule.SubRules()) != 0 {

@@ -5,6 +5,8 @@ package analysis
 type RequestOptions struct {
 	// Database is the default name-resolution context, not a relation qualifier.
 	Database string
+	// DefaultSchema is an engine-specific static namespace assumption.
+	DefaultSchema string
 	// RuleNames is an explicit request rule selection. Nil uses engine defaults.
 	RuleNames []string
 	// RuleSelectionError is set by typed engine rule-selection helpers.

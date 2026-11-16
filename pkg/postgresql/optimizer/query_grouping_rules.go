@@ -18,7 +18,7 @@ type redundantGroupByEqualityRule struct{}
 
 func (redundantGroupByEqualityRule) Name() string              { return "PG.REDUNDANT_GROUP_BY_EQUALITY" }
 func (redundantGroupByEqualityRule) SubRules() []string        { return nil }
-func (redundantGroupByEqualityRule) Requirements() Requirement { return RequiresAST }
+func (redundantGroupByEqualityRule) Requirements() Requirement { return RequiresMetadata }
 func (rule redundantGroupByEqualityRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if !queryGroupingCatalogAvailable(ctx) {
 		return nil
@@ -46,7 +46,7 @@ type havingRowFilterCandidateRule struct{}
 
 func (havingRowFilterCandidateRule) Name() string              { return "PG.HAVING_ROW_FILTER_CANDIDATE" }
 func (havingRowFilterCandidateRule) SubRules() []string        { return nil }
-func (havingRowFilterCandidateRule) Requirements() Requirement { return RequiresAST }
+func (havingRowFilterCandidateRule) Requirements() Requirement { return RequiresMetadata }
 func (rule havingRowFilterCandidateRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if !queryGroupingCatalogAvailable(ctx) {
 		return nil

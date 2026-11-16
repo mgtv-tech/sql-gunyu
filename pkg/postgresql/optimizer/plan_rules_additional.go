@@ -31,7 +31,7 @@ func (rule largeAggregationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 			if inputRows < rule.minimumInputRows && payload < 64<<20 {
 				return
 			}
-			issues = append(issues, describe(&analysis.Issue{Rule: rule.Name(), Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "LARGE_AGGREGATION", Severity: analysis.SeverityInfo, Clause: "PLAN"},
+			issues = append(issues, describe(&analysis.Issue{Rule: rule.Name(), Source: analysis.IssueSourceExplain, Category: "PERFORMANCE", Type: "LARGE_AGGREGATION", Severity: analysis.SeverityInfo, Clause: "PLAN", Targets: nativeIssueTarget(node, "PLAN")},
 				ctx.Catalog, ctx.Language, hashAggregateEstimateMessage, map[string]any{"Strategy": stats.Strategy.Value, "Path": node.Path, "Rows": inputRows, "Groups": node.PlanRows, "Width": node.PlanWidth, "Bytes": payload}))
 			return
 		}
@@ -40,7 +40,7 @@ func (rule largeAggregationRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue 
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_AGGREGATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "LARGE_AGGREGATION", Severity: aggregationInputSeverity(ctx, inputRows), Clause: "PLAN",
+			Type: "LARGE_AGGREGATION", Severity: aggregationInputSeverity(ctx, inputRows), Clause: "PLAN", Targets: nativeIssueTarget(node, "PLAN"),
 		}, ctx.Catalog, ctx.Language, largeAggregationDescriptionMessage, map[string]any{"Rows": inputRows}))
 	})
 	return issues
@@ -72,7 +72,7 @@ func (rule largeMaterializationRule) Analyze(ctx *AnalyzeContext) []*analysis.Is
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_MATERIALIZATION", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "LARGE_MATERIALIZATION", Severity: materializationSeverity(ctx, node.PlanRows), Clause: "PLAN",
+			Type: "LARGE_MATERIALIZATION", Severity: materializationSeverity(ctx, node.PlanRows), Clause: "PLAN", Targets: nativeIssueTarget(node, "PLAN"),
 		}, ctx.Catalog, ctx.Language, largeMaterializationDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues
@@ -91,7 +91,7 @@ func (rule highCostSubplanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HIGH_COST_SUBPLAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "HIGH_COST_SUBPLAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
+			Type: "HIGH_COST_SUBPLAN", Severity: analysis.SeverityWarning, Clause: "PLAN", Targets: nativeIssueTarget(node, "PLAN"),
 			Schema: node.Schema, Table: node.Relation,
 		}, ctx.Catalog, ctx.Language, highCostSubplanDescriptionMessage, map[string]any{"Cost": node.TotalCost}))
 	})
@@ -111,7 +111,7 @@ func (rule largeCTEScanRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		}
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_CTE_SCAN", Source: analysis.IssueSourceExplain, Category: "PERFORMANCE",
-			Type: "LARGE_CTE_SCAN", Severity: analysis.SeverityWarning, Clause: "PLAN",
+			Type: "LARGE_CTE_SCAN", Severity: analysis.SeverityWarning, Clause: "PLAN", Targets: nativeIssueTarget(node, "PLAN"),
 		}, ctx.Catalog, ctx.Language, largeCTEScanDescriptionMessage, map[string]any{"Rows": node.PlanRows}))
 	})
 	return issues

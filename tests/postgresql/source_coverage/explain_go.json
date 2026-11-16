@@ -1,0 +1,1719 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_clone_test.go",
+    "source_id": "TestDNFClone_OpConditionsDeepCopy",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainPlanPredicateResultIsolation",
+        "assertion": "Independent parsed predicate results include equal numeric facts; changing one term column and NumericValue pointer cannot change the other."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_test.go",
+    "source_id": "TestConvertToDNFBooleanShape",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_test.go",
+    "source_id": "TestConvertToDNFClassifiesIndexableConditions",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_test.go",
+    "source_id": "TestConvertToDNFKeepsUnsafeOrUnsupportedConditionsAsOther",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainBooleanEvidenceBoundaries",
+        "assertion": "Flat AND/OR retains complete terms; NOT IN, NULL tests, leading wildcard/functions and mixed boolean nesting cannot prove ordinary B-tree predicates; 65 flat OR arms retain every value and 9x8 distribution is OTHER with zero partial terms."
+      }
+    ],
+    "reason": "PG uses a conservative native predicate projection rather than mutable DNF. It retains every flat OR arm and rejects unrepresented mixed distributions; no truncated subset may become complete access evidence. NULL tests remain distinct from ordinary equality."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_test.go",
+    "source_id": "TestConvertToDNFNilExpressionReturnsEmptySimpleConjunct",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainBooleanEvidenceBoundaries",
+        "assertion": "Flat AND/OR retains complete terms; NOT IN, NULL tests, leading wildcard/functions and mixed boolean nesting cannot prove ordinary B-tree predicates; 65 flat OR arms retain every value and 9x8 distribution is OTHER with zero partial terms."
+      }
+    ],
+    "reason": "PG uses a conservative native predicate projection rather than mutable DNF. It retains every flat OR arm and rejects unrepresented mixed distributions; no truncated subset may become complete access evidence. NULL tests remain distinct from ordinary equality."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/dnf_test.go",
+    "source_id": "TestConvertToDNFOverflowIsConservative",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainBooleanEvidenceBoundaries",
+        "assertion": "Flat AND/OR retains complete terms; NOT IN, NULL tests, leading wildcard/functions and mixed boolean nesting cannot prove ordinary B-tree predicates; 65 flat OR arms retain every value and 9x8 distribution is OTHER with zero partial terms."
+      }
+    ],
+    "reason": "PG uses a conservative native predicate projection rather than mutable DNF. It retains every flat OR arm and rejects unrepresented mixed distributions; no truncated subset may become complete access evidence. NULL tests remain distinct from ordinary equality."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONFilteredAcceptsStringAndNumber",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "The source wire fields filtered and string percentage values are MySQL EXPLAIN-specific. PG exposes Plan Rows and numeric Total Cost, with no filtered percentage or percentage-based row derivation; its malformed/presence contracts are separately tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONFilteredRejectsNonNumericJSONType",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/decoder_contract_test.go",
+        "test": "TestNativePlanMalformedFields",
+        "assertion": "Boolean/string/null/overflow/negative native numeric fields, wrong parallel/sort types and malformed child nodes return contextual errors with no plan."
+      }
+    ],
+    "reason": "Malformed type validation is migrated to the actual PG native fields; MySQL-specific filtered and using_temporary_table syntax is not accepted as PG evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONMySQL56RowsAreNormalized",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 legacy rows/filtered normalization, precedence of MySQL rows_examined_per_scan/rows_produced_per_join, or using_temporary_table=\"for update\". Supported PostgreSQL 16/17 have none of these wire fields and use native Plan Rows/ModifyTable/Materialize operators."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONModernRowsTakePrecedenceOverLegacyRows",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 legacy rows/filtered normalization, precedence of MySQL rows_examined_per_scan/rows_produced_per_join, or using_temporary_table=\"for update\". Supported PostgreSQL 16/17 have none of these wire fields and use native Plan Rows/ModifyTable/Materialize operators."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONFilteredIsBoundedPercentage",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "The source wire fields filtered and string percentage values are MySQL EXPLAIN-specific. PG exposes Plan Rows and numeric Total Cost, with no filtered percentage or percentage-based row derivation; its malformed/presence contracts are separately tested."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONMySQL56UsingTemporaryTableForUpdate",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "These assert MySQL 5.6 legacy rows/filtered normalization, precedence of MySQL rows_examined_per_scan/rows_produced_per_join, or using_temporary_table=\"for update\". Supported PostgreSQL 16/17 have none of these wire fields and use native Plan Rows/ModifyTable/Materialize operators."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_json_test.go",
+    "source_id": "TestExplainJSONUsingTemporaryTableRejectsUnsupportedValues",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/decoder_contract_test.go",
+        "test": "TestNativePlanMalformedFields",
+        "assertion": "Boolean/string/null/overflow/negative native numeric fields, wrong parallel/sort types and malformed child nodes return contextual errors with no plan."
+      }
+    ],
+    "reason": "Malformed type validation is migrated to the actual PG native fields; MySQL-specific filtered and using_temporary_table syntax is not accepted as PG evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_relation_binding_test.go",
+    "source_id": "TestExplainBindingSameNameCrossDatabaseWithoutAliasIsAmbiguous",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_binding_test.go",
+        "test": "TestExplainNativeOccurrenceBinding/TestExplainBindingSameNameCrossDatabaseWithoutAliasIsAmbiguous",
+        "assertion": "Actual parser/binder identity is matched to native plan occurrences: same-name cross-schema ambiguity rejects both; distinct aliases, unique table names and nested self-aliases bind only their own access evidence."
+      }
+    ],
+    "reason": "PG native occurrences use schema/OID/alias rather than MySQL attached-subquery positions; ambiguous evidence cannot be borrowed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_relation_binding_test.go",
+    "source_id": "TestExplainBindingDifferentAliasesAreMapped",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_binding_test.go",
+        "test": "TestExplainNativeOccurrenceBinding/TestExplainBindingDifferentAliasesAreMapped",
+        "assertion": "Actual parser/binder identity is matched to native plan occurrences: same-name cross-schema ambiguity rejects both; distinct aliases, unique table names and nested self-aliases bind only their own access evidence."
+      }
+    ],
+    "reason": "PG native occurrences use schema/OID/alias rather than MySQL attached-subquery positions; ambiguous evidence cannot be borrowed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_relation_binding_test.go",
+    "source_id": "TestExplainBindingUniqueTableNamesAreMapped",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_binding_test.go",
+        "test": "TestExplainNativeOccurrenceBinding/TestExplainBindingUniqueTableNamesAreMapped",
+        "assertion": "Actual parser/binder identity is matched to native plan occurrences: same-name cross-schema ambiguity rejects both; distinct aliases, unique table names and nested self-aliases bind only their own access evidence."
+      }
+    ],
+    "reason": "PG native occurrences use schema/OID/alias rather than MySQL attached-subquery positions; ambiguous evidence cannot be borrowed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/explain_relation_binding_test.go",
+    "source_id": "TestExplainBindingTableAttachedSubqueryIsMapped",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_binding_test.go",
+        "test": "TestExplainNativeOccurrenceBinding/TestExplainBindingTableAttachedSubqueryIsMapped",
+        "assertion": "Actual parser/binder identity is matched to native plan occurrences: same-name cross-schema ambiguity rejects both; distinct aliases, unique table names and nested self-aliases bind only their own access evidence."
+      }
+    ],
+    "reason": "PG native occurrences use schema/OID/alias rather than MySQL attached-subquery positions; ambiguous evidence cannot be borrowed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/having_dependencies_test.go",
+    "source_id": "TestHavingAliasesKeepPhysicalDependencies",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG 要求在 HAVING 重复聚合表达式。源的 HAVING 依赖及查询块隔离仍需 PG 原生计划或绑定证据，旧成本模型测试已撤出。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/having_dependencies_test.go",
+    "source_id": "TestHavingDependenciesDoNotCrossQueryBlocks",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG 要求在 HAVING 重复聚合表达式。源的 HAVING 依赖及查询块隔离仍需 PG 原生计划或绑定证据，旧成本模型测试已撤出。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/having_dependencies_test.go",
+    "source_id": "TestHavingAliasDependenciesStayInTheirRelation",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG 要求在 HAVING 重复聚合表达式。源的 HAVING 依赖及查询块隔离仍需 PG 原生计划或绑定证据，旧成本模型测试已撤出。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestPushdownKeepsCompleteDisjunction",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestPushdownPreservesOverflow",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainBooleanEvidenceBoundaries",
+        "assertion": "Flat AND/OR retains complete terms; NOT IN, NULL tests, leading wildcard/functions and mixed boolean nesting cannot prove ordinary B-tree predicates; 65 flat OR arms retain every value and 9x8 distribution is OTHER with zero partial terms."
+      }
+    ],
+    "reason": "PG uses a conservative native predicate projection rather than mutable DNF. It retains every flat OR arm and rejects unrepresented mixed distributions; no truncated subset may become complete access evidence. NULL tests remain distinct from ordinary equality."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestOuterJoinAndOccurrenceDependencies",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/query_join_review_test.go",
+        "test": "TestQueryJoinReviewPreservesOuterJoinSidesAndBooleanBoundary",
+        "assertion": "LEFT/RIGHT/FULL preserved/nullable sides are exact; IS NULL and mixed-side OR give no null-rejection proof, whereas direct comparisons/IS NOT NULL and both rejecting OR arms do."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_subquery_pushdown_regression_test.go",
+    "source_id": "TestExpressionSubqueryPredicateAndJoinPropagation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainExpressionSubqueryOwnership",
+        "assertion": "IN, NOT IN, EXISTS, scalar LIMIT and CTE contexts retain exactly inner i.price/x.amount predicates and one x.user_id=i.sku_id equality in the same inner block, without outer predicate leakage."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryCandidateBoundaries",
+        "assertion": "Positive membership and correlated probes yield exact lookup/range keys, survive 59-row population and suppress an existing exact index."
+      }
+    ],
+    "reason": "SQL expression-subquery context does not erase locally owned predicates or join keys; NOT IN remains distinct from positive membership lookup inference."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_subquery_pushdown_regression_test.go",
+    "source_id": "TestExpressionSubqueryPreservesLimitBarrier",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/derived_LIMIT_barrier",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestPhysicalTableBindsExplicitSchemaOverRequestDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestPhysicalTableBindsExplicitSchemaOverRequestDefault",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestUnqualifiedPhysicalTableBindsRequestDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestUnqualifiedPhysicalTableBindsRequestDefault",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestExplicitSchemaOnlyCoversThatRelation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestExplicitSchemaOnlyCoversThatRelation",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestUnqualifiedPhysicalTableStaysUnresolvedWithoutDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainUnqualifiedBindingRequiresSearchPath",
+        "assertion": "An unqualified relation without search_path returns a binding error and retains its original unresolved parser identity."
+      }
+    ],
+    "reason": "PG requires a proven OID for connected analysis and fails closed rather than returning MySQL virtual-table unresolved identity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestCTEAndDerivedAreNotBoundAsPhysicalDatabases",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestCTEAndDerivedAreNotBoundAsPhysicalDatabases",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestDerivedTableDoesNotStealDefaultDatabaseFromInnerPhysical",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestDerivedTableDoesNotStealDefaultDatabaseFromInnerPhysical",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestCTENameDoesNotBindAsPhysicalTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestCTENameDoesNotBindAsPhysicalTable",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestUnionOutputIsNotPhysicalButBranchesBind",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestUnionOutputIsNotPhysicalButBranchesBind",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestInsertTargetAndSelectSourceUseSameBinding",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestInsertTargetAndSelectSourceUseSameBinding",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestUpdateTargetAndJoinSourceUseSameBinding",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestUpdateTargetAndJoinSourceUseSameBinding",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestDeleteTargetBindsLikeSelectSource",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestDeleteTargetBindsLikeSelectSource",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestBindingHonorsLowerCaseTableNamesMode0",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestBindingHonorsLowerCaseTableNamesMode0",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestBindingHonorsLowerCaseTableNamesMode2Display",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names=2 folds lookup keys while preserving display case; PostgreSQL has no configurable case-folding mode and uses quoted exact identifiers/unquoted lowercase instead. Mode-0 quoted PG equivalents are independently mapped."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestMode0FooAndFooStayDistinctPhysicalTables",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestMode0FooAndFooStayDistinctPhysicalTables",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_bind_test.go",
+    "source_id": "TestMode0DMLTargetDoesNotCollapseOntoCTEName",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestMode0DMLTargetDoesNotCollapseOntoCTEName",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_dml_test.go",
+    "source_id": "TestExplain_DeleteStatement",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_DeleteStatement",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/delete",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_dml_test.go",
+    "source_id": "TestExplain_UpdateStatement",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UpdateStatement",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/update",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_dml_test.go",
+    "source_id": "TestExplain_InsertStatement",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_InsertStatement",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/insert",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_join_access_test.go",
+    "source_id": "TestExplain_Join",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_Join",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/join",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_join_access_test.go",
+    "source_id": "TestExplain_IndexMerge",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_IndexMerge",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/bitmap union",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_join_access_test.go",
+    "source_id": "TestExplain_DerivedTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_DerivedTable",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/derived",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_join_access_test.go",
+    "source_id": "TestExplain_AggregateFunction",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_AggregateFunction",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/aggregate",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_join_access_test.go",
+    "source_id": "TestExplain_LargeJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_LargeJoin",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/aggregate",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_nested_test.go",
+    "source_id": "TestExplain_MultiLevelNestedSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_MultiLevelNestedSubquery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/scalar subplan",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_nested_test.go",
+    "source_id": "TestExplain_DeepNestedSubqueryWithJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_DeepNestedSubqueryWithJoin",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/scalar subplan",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_nested_test.go",
+    "source_id": "TestExplain_MixedNestedSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_MixedNestedSubquery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/derived",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_SimpleSelect",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_SimpleSelect",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/index lookup",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_SelectWithIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_SelectWithIndex",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/index lookup",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_JoinQuery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_JoinQuery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/join",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_SubqueryInWhere",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_SubqueryInWhere",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/scalar subplan",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_ExistsSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_ExistsSubquery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/scalar subplan",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_OrderBy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_OrderBy",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/order limit",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_GroupByWithHaving",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_GroupByWithHaving",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/aggregate",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_select_test.go",
+    "source_id": "TestExplain_Distinct",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_Distinct",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/distinct",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_UnionQuery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQuery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/union branches",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_UnionQueryWithSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQueryWithSubquery",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/union branches",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_UnionQueryWithJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQueryWithJoin",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/union branches",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_DerivedTableAliasConflict",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance",
+        "assertion": "Derived/CTE/GROUP aliases shadow outer same-name physical aliases: no outer candidate leaks across LIMIT/materialization/grouping; ordinary correlated references remain positive."
+      },
+      {
+        "file": "pkg/postgresql/parser/explain_correlation_test.go",
+        "test": "TestExplainCorrelatedProvenanceBoundaries",
+        "assertion": "Qualified correlation and permitted preceding LATERAL sources resolve; local derived/CTE barriers, non-LATERAL, later sibling and RIGHT JOIN references do not."
+      }
+    ],
+    "reason": "The source named test has an empty body. PG adds concrete positive/negative scope assertions rather than counting the empty source as existing coverage."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_SubqueryInSelectList",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_SubqueryInSelectList",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/scalar subplan",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_build_union_test.go",
+    "source_id": "TestExplain_UnionSubqueryAsDerivedTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionSubqueryAsDerivedTable",
+        "assertion": "The source SQL, with explicit PostgreSQL dialect changes, preserves exact physical-relation multiplicities, nested query blocks, statement kind, write-target count and deterministic parse/bind."
+      },
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainNativeOperator/union branches",
+        "assertion": "PG 16/17 reviewed native fragments assert root operator, total cost and rows, exact schema/table/alias/access/index occurrence traversal, stable node paths, and public native summary; BitmapOr retains both named indexes."
+      }
+    ],
+    "reason": "SQL and native-plan contracts are checked at their owning PG layers. PostgreSQL Startup/Total Cost replaces MySQL read/eval/query_cost components; no equality between engine cost units or planner adoption is claimed. FORCE INDEX is removed only from the index-merge SQL; PG BitmapOr is asserted explicitly."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_scope_test.go",
+    "source_id": "TestCTEScopeDoesNotLeakFromDerivedSubqueryToSiblingJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestCTEScopeDoesNotLeakFromDerivedSubqueryToSiblingJoin",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_scope_test.go",
+    "source_id": "TestParentCTEIsVisibleToDescendantSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestParentCTEIsVisibleToDescendantSubquery",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_scope_test.go",
+    "source_id": "TestCTEScopeRestoredAfterLeavingDerivedBlock",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestCTEScopeRestoredAfterLeavingDerivedBlock",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_scope_test.go",
+    "source_id": "TestRecursiveCTECanSelfReference",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestRecursiveCTECanSelfReference",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_setopr_selectlist_test.go",
+    "source_id": "TestSetOprTopLevelWITHDoesNotBindCTEAsDefaultPhysical",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestSetOprTopLevelWITHDoesNotBindCTEAsDefaultPhysical",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_setopr_selectlist_test.go",
+    "source_id": "TestSetOprNestedWITHDoesNotBindInnerCTEAsPhysical",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestSetOprNestedWITHDoesNotBindInnerCTEAsPhysical",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_setopr_selectlist_test.go",
+    "source_id": "TestSetOprWITHShadowsPhysicalNameInOneBranchOnly",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestSetOprWITHShadowsPhysicalNameInOneBranchOnly",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_setopr_selectlist_test.go",
+    "source_id": "TestSetOprSiblingBranchesDoNotShareWITHScope",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestSetOprSiblingBranchesDoNotShareWITHScope",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_cte_setopr_selectlist_test.go",
+    "source_id": "TestSelectListWITHDoesNotBindCTEAsDefaultPhysical",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestSelectListWITHDoesNotBindCTEAsDefaultPhysical",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_identifier_test.go",
+    "source_id": "TestBuildVirtualTableRejectsInvalidExplicitDatabaseDespiteDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_identifier_test.go",
+        "test": "TestExplainBindingRejectsInvalidExplicitIdentifier",
+        "assertion": "Constructed AST plus matching malformed catalog cannot bind NUL/invalid UTF-8/64-byte explicit schema/table or fall back; legal quotes, 63 ASCII bytes and 63 UTF-8 bytes retain exact identity."
+      }
+    ],
+    "reason": "PG NAMEDATALEN/quoted-schema rules replace the MySQL 64-character identifier contract; invalid explicit identity fails at Binder before default search_path fallback."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_identifier_test.go",
+    "source_id": "TestBuildVirtualTableKeepsLegalBacktickDatabaseDisplay",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_binding_test.go",
+        "test": "TestExplainPhysicalBinding/TestBuildVirtualTableKeepsLegalBacktickDatabaseDisplay",
+        "assertion": "Exact sorted physical OID multiset and CTE-reference count; CTEs retain OID zero, DML write-target OID/count, source byte ranges and query-block identity; repeated Bind is deterministic."
+      }
+    ],
+    "reason": "Preserves source physical-relation and lexical-scope contract using PostgreSQL schema/search_path and OIDs. UPDATE JOIN/DELETE syntax is adapted to UPDATE FROM/DELETE USING; quoted identifiers preserve PG case."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestNestedDerivedTable_PushdownWithAliasMapping",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/renamed_twice",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestNestedJoinDerived_PushdownToRespectiveBranches",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/separate_derived_branches",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestCTE_NestedAliasAndBlockPushdown",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/aggregate_CTE_barrier",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestCTE_PassThroughPushdown",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/plain_CTE",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestNestedCrossDatabaseDerivedWithAlias",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/cross_schema_derived",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestNestedSubqueryInWhere_PushdownIsolation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainExpressionSubqueryOwnership",
+        "assertion": "IN, NOT IN, EXISTS, scalar LIMIT and CTE contexts retain exactly inner i.price/x.amount predicates and one x.user_id=i.sku_id equality in the same inner block, without outer predicate leakage."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryCandidateBoundaries",
+        "assertion": "Positive membership and correlated probes yield exact lookup/range keys, survive 59-row population and suppress an existing exact index."
+      }
+    ],
+    "reason": "SQL expression-subquery context does not erase locally owned predicates or join keys; NOT IN remains distinct from positive membership lookup inference."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_nested_pushdown_test.go",
+    "source_id": "TestNestedLeftJoinAlias_NullRejectionPushdown",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/nullable_derived_rejecting_filter",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_projection_test.go",
+    "source_id": "TestBuildVirtualTableTracksProjectionDependenciesPerPhysicalTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG uses typed statement slices and source locations instead of VirtualFieldSet; the observable column-role, alias and occurrence multiplicity contracts are asserted on actual parsed SQL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_projection_test.go",
+    "source_id": "TestBuildVirtualTableTracksTableWildcardPerPhysicalTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG uses typed statement slices and source locations instead of VirtualFieldSet; the observable column-role, alias and occurrence multiplicity contracts are asserted on actual parsed SQL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_SimpleSelect",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestProjectionDependencyCandidates",
+        "assertion": "Explicit output columns alone become INCLUDE dependencies, while WHERE columns become keys and sibling OR columns do not become covering payload."
+      },
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG separates physical access keys and explicit projection dependencies instead of merging WHERE columns into a SELECT field collection."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_SelectStar",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/operator_test.go",
+        "test": "TestExplainWildcardNativeDependencies",
+        "assertion": "Native verbose Output for a wildcard retains exactly five physical users columns in order."
+      },
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG keeps SQL wildcard opaque for persistent design and consumes native verbose physical Output for coverage; it does not expand the catalog into unsolicited covering-index payload."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_Join",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/query_join_review_test.go",
+        "test": "TestQueryJoinReviewExtractsScopedJoinEvidence",
+        "assertion": "Actual LEFT JOIN records correct nullable alias, exact WHERE rejection column/operator/location and isolated nested join query block."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/outer_preserved_input",
+        "assertion": "LEFT JOIN keeps users(id,age) and orders(user_id) relation-owned index opportunities."
+      }
+    ],
+    "reason": "PG keeps join-side evidence in scoped facts and native nodes instead of VirtualTable children."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_Subquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/derived_inner_and_outer_local_filters",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_Union",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQueryWithJoin",
+        "assertion": "Two UNION branches retain each users/orders occurrence in separate query blocks with exact physical multiplicities."
+      },
+      {
+        "file": "pkg/postgresql/parser/parser_test.go",
+        "test": "TestQueryBlockWalkAndNativeNodeInventoryAreStable",
+        "assertion": "Query-block parent/origin traversal is stable across CTE, derived and sublink sources."
+      }
+    ],
+    "reason": "PG flat occurrence lists plus explicit query-block parentage replace virtual-table traversal; repeated physical names are not collapsed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_WhereSubquery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_SubqueryInWhere",
+        "assertion": "Membership SQL preserves one users and one orders physical occurrence in separate query blocks."
+      },
+      {
+        "file": "pkg/postgresql/parser/index_dependency_test.go",
+        "test": "TestSubqueryLookupFactsDoNotInventLiteralSelectivity",
+        "assertion": "IN/ANY subquery lookup belongs to outer WHERE and contains no fabricated literal list cardinality."
+      }
+    ],
+    "reason": "PG expression subqueries preserve block ownership without requiring a WhereSubs virtual-table slice."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_OrderGroupBy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/parser_test.go",
+        "test": "TestParseRetainsGroupingAndOrderingTerms",
+        "assertion": "GROUP/ORDER terms retain column/function/ordinal/expression kinds, direction, exact source positions and query blocks."
+      },
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestDirectColumnProvenance/group_barrier",
+        "assertion": "Grouped derived output cannot provide transparent physical predicate provenance."
+      }
+    ],
+    "reason": "PG grouping/order facts and explicit provenance barriers replace VirtualTable grouping/aggregate flags."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_OrderByAggregateAliasKeepsOnlyPhysicalDependencies",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/order_alias_test.go",
+        "test": "TestOrderOutputAlias",
+        "assertion": "Expression and aggregate output aliases cannot become physical ordering keys."
+      },
+      {
+        "file": "pkg/postgresql/parser/index_dependency_test.go",
+        "test": "TestProjectionDependenciesPreserveExpressionAndQueryScope",
+        "assertion": "Arithmetic/CASE/function/window projections retain actual physical dependencies and nested scalar-subquery boundaries."
+      }
+    ],
+    "reason": "PG retains aggregate ORDER expression as an expression and derives covering inputs from physical expression dependencies."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_OrderBySimpleAliasResolvesPhysicalColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/order_alias_test.go",
+        "test": "TestOrderOutputAlias",
+        "assertion": "Direct/qualified/quoted ORDER aliases resolve physical columns with correct precedence; WHERE remains independent and expression/ambiguous aliases cannot infer keys."
+      }
+    ],
+    "reason": "PG output-alias precedence is resolved before candidate generation rather than indexing a virtual alias."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualFieldSet_FindByTableCol",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Known repeated physical keys are deduplicated; quoted case remains distinct; unknown physical column makes the design unsafe and produces no executable action."
+      }
+    ],
+    "reason": "PG has typed dependency collections rather than a generic field-set lookup API. Physical identity, distinct clause/occurrence ownership and candidate key dedup/unknown-column safety are tested at their consumers."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualFieldSet_FilterByType",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG uses typed statement slices and source locations instead of VirtualFieldSet; the observable column-role, alias and occurrence multiplicity contracts are asserted on actual parsed SQL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualFieldSet_Add_DedupJoinFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Known repeated physical keys are deduplicated; quoted case remains distinct; unknown physical column makes the design unsafe and produces no executable action."
+      }
+    ],
+    "reason": "PG has typed dependency collections rather than a generic field-set lookup API. Physical identity, distinct clause/occurrence ownership and candidate key dedup/unknown-column safety are tested at their consumers."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualFieldSet_Add_KeepDuplicateSelectFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG uses typed statement slices and source locations instead of VirtualFieldSet; the observable column-role, alias and occurrence multiplicity contracts are asserted on actual parsed SQL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_CanPushdownWhere",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestDirectColumnProvenance",
+        "assertion": "Transparent direct derived/CTE chains resolve physical columns; DISTINCT/GROUP/window/LIMIT/OFFSET/UNION/materialized/recursive/outer-projection barriers reject proof."
+      }
+    ],
+    "reason": "PG candidate provenance checks the same semantic barriers without introducing a MySQL virtual-table API."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_LeftJoin",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/query_join_review_test.go",
+        "test": "TestQueryJoinReviewPreservesOuterJoinSidesAndBooleanBoundary",
+        "assertion": "LEFT/RIGHT/FULL preserved/nullable sides are exact; IS NULL and mixed-side OR give no null-rejection proof, whereas direct comparisons/IS NOT NULL and both rejecting OR arms do."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualTable_Walk",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQueryWithJoin",
+        "assertion": "Two UNION branches retain each users/orders occurrence in separate query blocks with exact physical multiplicities."
+      },
+      {
+        "file": "pkg/postgresql/parser/parser_test.go",
+        "test": "TestQueryBlockWalkAndNativeNodeInventoryAreStable",
+        "assertion": "Query-block parent/origin traversal is stable across CTE, derived and sublink sources."
+      }
+    ],
+    "reason": "PG flat occurrence lists plus explicit query-block parentage replace virtual-table traversal; repeated physical names are not collapsed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestVirtualTable_AllPhysicalTables",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_shape_test.go",
+        "test": "TestExplainStatementShape/TestExplain_UnionQueryWithJoin",
+        "assertion": "Two UNION branches retain each users/orders occurrence in separate query blocks with exact physical multiplicities."
+      },
+      {
+        "file": "pkg/postgresql/parser/parser_test.go",
+        "test": "TestQueryBlockWalkAndNativeNodeInventoryAreStable",
+        "assertion": "Query-block parent/origin traversal is stable across CTE, derived and sublink sources."
+      }
+    ],
+    "reason": "PG flat occurrence lists plus explicit query-block parentage replace virtual-table traversal; repeated physical names are not collapsed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_WhereDNFPushdown",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/derived_inner_and_outer_local_filters",
+        "assertion": "A direct-projection derived users query combines its own age range with the outer name equality as physical keys in deterministic equality/range order."
+      }
+    ],
+    "reason": "Source wildcard is adapted to its explicit metadata-known direct projection for proof; PG will not guess the output columns of an unexpanded wildcard."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_WhereDNFPushdown_Join",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/separate_derived_branches",
+        "assertion": "Each branch receives only its own physical equality/range candidate keys, including join keys resolved through distinct derived aliases."
+      }
+    ],
+    "reason": "PG maps relation-local key opportunities without mutating SQL predicates; the native plan continues to own mandatory-filter execution semantics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_WhereDNFPushdown_NestedJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_plan_matrix_test.go",
+        "test": "TestIndexRecommendationPlanMatrix/PG-IDX-J1-03",
+        "assertion": "Three-table JOIN parser/binder/generator gives accounts(id), orders(account_id,status) and events(account_id,status) without cross-relation keys."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/outer_preserved_input",
+        "assertion": "LEFT JOIN preserved side retains only its own filter key."
+      },
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "Nested JOIN input dependencies retain occurrence and physical relation ownership; candidates express key opportunities and never assert nullable-side predicate pushdown."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_WhereDNFPushdown_LeftJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/outer_preserved_input",
+        "assertion": "Actual SQL parser→binder→generator asserts exact physical-relation key columns (or zero candidates at a barrier), resolves renamed direct projections, keeps schemas separate and never substitutes virtual aliases as physical keys."
+      }
+    ],
+    "reason": "PG direct-projection provenance supplies physical candidate opportunities, while actual mandatory filters and cost remain native-plan evidence. Cardinality/materialization barriers do not propagate candidate predicates."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestPushdownChecker_WhereDNFPushdown_NestedLeftJoinToPhysical",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_plan_matrix_test.go",
+        "test": "TestIndexRecommendationPlanMatrix/PG-IDX-J1-03",
+        "assertion": "Three-table JOIN parser/binder/generator gives accounts(id), orders(account_id,status) and events(account_id,status) without cross-relation keys."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/outer_preserved_input",
+        "assertion": "LEFT JOIN preserved side retains only its own filter key."
+      },
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "Nested JOIN input dependencies retain occurrence and physical relation ownership; candidates express key opportunities and never assert nullable-side predicate pushdown."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_JoinFieldsSeparateLookupKeysFromResidualPredicates",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainJoinLookupAndResidualProof",
+        "assertion": "Every ON/residual expression retains exact qualified dependency columns; inequality/literal/OR/function expressions do not become whole-condition direct equality proof; same-alias equality remains same-relation."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_JoinLookupFieldsRejectNonLookupComparisons",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainJoinLookupAndResidualProof",
+        "assertion": "Every ON/residual expression retains exact qualified dependency columns; inequality/literal/OR/function expressions do not become whole-condition direct equality proof; same-alias equality remains same-relation."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_JoinLookupFieldsKeepBothSidesOfFunctionalEquality",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainJoinLookupAndResidualProof",
+        "assertion": "Every ON/residual expression retains exact qualified dependency columns; inequality/literal/OR/function expressions do not become whole-condition direct equality proof; same-alias equality remains same-relation."
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/explain_predicate_test.go",
+        "test": "TestExplainProjectionAndClauseOwnership",
+        "assertion": "Projection dependencies retain per-alias order and duplicate SELECT outputs; ORDER has its own role; o.* does not leak onto u; two JOIN edges retain separate source locations for the same t1.a dependency."
+      }
+    ],
+    "reason": "PG uses typed statement slices and source locations instead of VirtualFieldSet; the observable column-role, alias and occurrence multiplicity contracts are asserted on actual parsed SQL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_UsingFieldsDistributedToBothChildren",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestUsingComparisons",
+        "assertion": "INNER USING emits exact qualified physical operands for both children, including safe derived direct projections; outer/NATURAL/merged outputs cannot invent equality proof; returned slices are independent."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/explain_provenance_test.go",
+        "test": "TestExplainDerivedPredicateCandidateProvenance/using_both_physical_operands",
+        "assertion": "INNER USING(id) creates exactly users(id) and orders(id) candidates."
+      }
+    ],
+    "reason": "PG merged USING output semantics remain distinct from two physical index lookup operands; only explicitly proven INNER comparisons enter candidate generation."
+  }
+]

@@ -516,7 +516,7 @@ func collectSemiJoinAudit(statement *Statement, node *pgquery.Node, outer *pgque
 		return
 	}
 	inner := link.GetSubselect().GetSelectStmt()
-	if inner == nil || inner.GetOp() != pgquery.SetOperation_SETOP_NONE || inner.GetWithClause() != nil || len(inner.GetFromClause()) != 1 || inner.GetFromClause()[0].GetRangeVar() == nil || len(inner.GetTargetList()) != 1 || inner.GetWhereClause() != nil || inner.GetHavingClause() != nil || len(inner.GetGroupClause()) != 0 || len(inner.GetDistinctClause()) != 0 || len(inner.GetWindowClause()) != 0 || len(inner.GetSortClause()) != 0 || inner.GetLimitCount() != nil || inner.GetLimitOffset() != nil || len(inner.GetLockingClause()) != 0 {
+	if inner == nil || inner.GetOp() != pgquery.SetOperation_SETOP_NONE || inner.GetWithClause() != nil || len(inner.GetFromClause()) != 1 || inner.GetFromClause()[0].GetRangeVar() == nil || len(inner.GetTargetList()) != 1 || !simpleSemiJoinReviewFilter(inner.GetWhereClause()) || inner.GetHavingClause() != nil || len(inner.GetGroupClause()) != 0 || len(inner.GetDistinctClause()) != 0 || len(inner.GetWindowClause()) != 0 || len(inner.GetSortClause()) != 0 || inner.GetLimitCount() != nil || inner.GetLimitOffset() != nil || len(inner.GetLockingClause()) != 0 {
 		return
 	}
 	projection, ok := convertColumnReference(statement.SQL, inner.GetTargetList()[0].GetResTarget().GetVal().GetColumnRef())
@@ -528,12 +528,47 @@ func collectSemiJoinAudit(statement *Statement, node *pgquery.Node, outer *pgque
 	if relation.GetAlias() != nil {
 		qualifier = relation.GetAlias().GetAliasname()
 	}
-	// Require explicit inner qualification: unbound columns may be correlated.
-	if projection.Relation.Value != qualifier || projection.Schema.Value != "" {
+	// An unqualified output remains unresolved and can be correlated. This
+	// source-only review never asserts local ownership or supplies a rewrite.
+	// Explicit qualification to another scope remains outside this subset.
+	if (projection.Relation.Value != "" && projection.Relation.Value != qualifier) || projection.Schema.Value != "" {
 		return
 	}
 	left.QueryBlockID = block
 	appendAudit(statement, "SUBQUERY_TO_JOIN_CANDIDATE", "WHERE", block, left.Location, left, "IN")
+}
+
+// Restrict advisory expansion to ordinary comparisons of direct columns and
+// constants. Volatility, subqueries, casts and compound expressions need their
+// own proof; a nullable literal is retained without assuming two-valued logic.
+func simpleSemiJoinReviewFilter(node *pgquery.Node) bool {
+	if node == nil {
+		return true
+	}
+	if boolean := node.GetBoolExpr(); boolean != nil {
+		if boolean.GetBoolop() != pgquery.BoolExprType_AND_EXPR {
+			return false
+		}
+		for _, argument := range boolean.GetArgs() {
+			if !simpleSemiJoinReviewFilter(argument) {
+				return false
+			}
+		}
+		return true
+	}
+	expression := node.GetAExpr()
+	if expression == nil || expression.GetKind() != pgquery.A_Expr_Kind_AEXPR_OP || len(expression.GetName()) != 1 {
+		return false
+	}
+	switch expressionOperator(expression) {
+	case "=", "<>", "!=", "<", "<=", ">", ">=":
+	default:
+		return false
+	}
+	simple := func(value *pgquery.Node) bool {
+		return value.GetAConst() != nil || value.GetColumnRef() != nil && !columnHasStar(value.GetColumnRef())
+	}
+	return simple(expression.GetLexpr()) && simple(expression.GetRexpr())
 }
 
 func finishStaticAudit(statement *Statement) {

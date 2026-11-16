@@ -1,0 +1,1750 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_acceptance_test.go",
+    "source_id": "TestAgentOfflineAcceptance",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "shared源资产已逐ID迁移，但统计正向场景仍要求可归属的完整physical candidate/evaluation/可执行recommendation；PG当前只能诚实记录ADVISORY_ONLY，整套公共验收不能记作等价完成。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_continuation_test.go",
+    "source_id": "TestUnifiedCancellationRetainsEvidenceWithoutStaleBindings",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedCancellationAndConcurrentInvocations",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestAgentExplainRejectsUnsupportedStatementBeforeDatabaseAccess",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestExplainPreflightReturnsFailureExecution",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestCheckExplainCapabilityDefersParserErrorsToDatabase",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源故意允许TiDB parser语法失败回退MySQL服务器；PG使用原生PostgreSQL grammar并在执行器前拒绝非法SQL，不复制不安全解析回退。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestBuildLocaleCatalogUsesAgentScopedTranslations",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLocaleIsolation",
+        "assertion": "显式catalog指针、私有翻译文件、全局及另一Agent隔离、请求语言覆盖、静态分析无服务调用。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestBuildLocaleCatalogPrefersExplicitCatalog",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLocaleIsolation",
+        "assertion": "显式catalog指针、私有翻译文件、全局及另一Agent隔离、请求语言覆盖、静态分析无服务调用。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestBuildLocaleCatalogDefaultIsAgentScopedWithBuiltins",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentBuiltinTranslations",
+        "assertion": "common及PG内置消息在zh/zh-CN可用，English保留默认fallback；MySQL filesort/中文文案按PG规则消息适配。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestBuildLocaleCatalogChineseOptimizerTranslations",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestChineseOptimizerMessageFamilies",
+        "assertion": "排序、JOIN缺索引、索引建议、WHERE缺索引四消息族均验证zh/zh-CN翻译、参数插值及不回退英文。"
+      }
+    ],
+    "reason": "按PG原生显式Sort/B-tree建议措辞适配MySQL filesort和索引消息；保留源全部四个消息类别，不复制MySQL物理结论。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestBuildLocaleCatalogLoadsSplitBuiltins",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentBuiltinTranslations",
+        "assertion": "common及PG内置消息在zh/zh-CN可用，English保留默认fallback；MySQL filesort/中文文案按PG规则消息适配。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestResolveLanguagePrefersRequestLanguage",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLanguageFallback",
+        "assertion": "请求优先、Agent默认、空值与nil Agent回退en；WithLanguage选项生效。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestResolveLanguageFallsBackToDefaultAndEnglish",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLanguageFallback",
+        "assertion": "请求优先、Agent默认、空值与nil Agent回退en；WithLanguage选项生效。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestWithLanguageAliasIsBackwardCompatible",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLanguageFallback",
+        "assertion": "请求优先、Agent默认、空值与nil Agent回退en；WithLanguage选项生效。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestAgentAnalyzeStaticUsesAgentCatalogAndRequestLanguage",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentIndependentTitleAndDescription",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestAgentAnalyzeStaticLanguageSelectionIsOffline",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestOfflineLanguagePrecedence",
+        "assertion": "四种agent默认英文/中文及双向request override实际AnalyzeStatic返回匹配语言SELECT_STAR描述；无连接/原生计划/成本证据。"
+      }
+    ],
+    "reason": "逐个覆盖源四个语言子场景，使用PG WithLanguage与共享request语言选项；不以仅显式请求语言矩阵代替agent默认值。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_initialization_cleanup_test.go",
+    "source_id": "TestLazyInitializationPanicReleasesWaiters",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestLazyInitializationPanicReleasesWaiters",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_initialization_cleanup_test.go",
+    "source_id": "TestLazyInitializationCacheFailureClosesUnpublishedPool",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求自建优化成本缓存的生命周期、复用或键隔离。PG 的 HypoPG what-if 不依赖这套缓存。目录缓存有独立的测试。",
+    "scope_boundary": "optimization_cache"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_initialization_cleanup_test.go",
+    "source_id": "TestAgentCloseDropsCachesAndPersistenceFile",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_cache_lifecycle_test.go",
+        "test": "TestCloseReleasesMetadataCache",
+        "assertion": "保留目录缓存配置冻结、关闭清理和连接只释放一次的覆盖。"
+      }
+    ],
+    "reason": "源用例要求自建优化成本缓存的生命周期、复用或键隔离。PG 的 HypoPG what-if 不依赖这套缓存。目录缓存有独立的测试。",
+    "scope_boundary": "optimization_cache"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_initialization_cleanup_test.go",
+    "source_id": "TestFailedInitializationKeepsOptimizationCacheFile",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求自建优化成本缓存的生命周期、复用或键隔离。PG 的 HypoPG what-if 不依赖这套缓存。目录缓存有独立的测试。",
+    "scope_boundary": "optimization_cache"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_issue_semantics_test.go",
+    "source_id": "TestAgentDiagnosesPredicatesNotCandidateDesigns",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestGeneratedCityIndexRecording",
+        "assertion": "partial evidence：真实generator输出的city索引形状、table target与单IssueIDs关联；不是源OR/AND两场景的诊断集合等价。"
+      }
+    ],
+    "reason": "源不要求physical plan树或可执行DDL：missing_path要求唯一city列诊断及所有candidate回指；covered_path要求唯一INFO INDEX_DESIGN_IMPROVEMENT派生诊断且推荐candidate回指。PG已有typed city candidate/IssueIDs，但仍按native Seq Scan或通用INDEX_RECOMMENDATION归属，无源的predicate-specific诊断与已有覆盖下model improvement派生producer。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_issue_semantics_test.go",
+    "source_id": "TestAgentStaticDoesNotPromoteIndexOpportunities",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_wire_test.go",
+        "test": "TestPublicReportWire",
+        "assertion": "EN/ZH/unknown语言的shared severity字符串JSON、roundtrip引用校验；静态无INDEX action或model evaluation。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_lifecycle_test.go",
+    "source_id": "TestLazyInitializationCoalescesAndWaiterCancels",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestLazyInitializationCoalescesAndWaiterCancels",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_lifecycle_test.go",
+    "source_id": "TestLazyInitializationFailureBackoffAndRecovery",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestLazyInitializationFailureBackoffAndRecovery",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_lifecycle_test.go",
+    "source_id": "TestLazyInitializerCancellationDoesNotPoisonWaiters",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestLazyInitializerCancellationDoesNotPoisonWaiters",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_lifecycle_test.go",
+    "source_id": "TestCloseRejectsLateInitializationAndWaitsForRequests",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestCloseRejectsLateInitializationAndWaitsForRequests",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_lifecycle_test.go",
+    "source_id": "TestConcurrentCloseWaitsAndRejectsNewRequests",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestConcurrentCloseWaitsAndRejectsNewRequests",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestWithDefaultDatabaseAndWithSchemaShareLastWriter",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL公开兼容别名WithDefaultDatabase/WithSchema指向同一默认数据库；PG数据库与schema是不同概念，无该兼容别名历史。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticRequestDatabaseOverridesAgentDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticEmptyRequestDatabaseDoesNotClearAgentDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticLastNonEmptyRequestDatabaseWins",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticReportsBoundPhysicalTablesNotCTENames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticUnresolvedRelationsKeepEmptyDatabase",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticAllowsFullyQualifiedSQLWithoutDefaultDatabase",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_request_database_test.go",
+    "source_id": "TestAnalyzeStaticRejectsInvalidRequestDatabaseName",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestWithBuiltinRuleSetProfiles",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_ruleset_test.go",
+        "test": "TestBuiltinRuleSetProfiles",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestNewAgentRejectsUnknownBuiltinRuleSet",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_ruleset_test.go",
+        "test": "TestBuiltinRuleSetProfiles",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestNewAgentRejectsInvalidDiagnosticPolicyBeforeConnecting",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestNewAnalysisAgentRejectsInvalidDiagnosticPolicy",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestAgentDiagnosticPolicyIsFrozenAndTypeOverrideWins",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAnalysisAgentDiagnosticPolicyIsFrozenAndTypeOverrideWins",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestAgentConfigResolveFreezesCallerOwnedState",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAnalysisAgentConfigIsFrozen",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestNewAgentRejectsInvalidRuleAndOptimizationConfigBeforeConnecting",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestNewAnalysisAgentRejectsInvalidRuleAndOptimizationConfigBeforeConnecting",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestAgentRulePolicyDisabledRulesAffectStaticAnalysis",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAnalysisAgentDisabledRulesAffectStaticAnalysis",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestAnalyzeStaticRequestBuiltinRuleSet",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_ruleset_test.go",
+        "test": "TestRequestBuiltinRuleSetOverridesDefault",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabasePrefersRequestDefault",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseRequestOptionOverridesAgentDefault",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseDerivesSingleExplicitDatabase",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseExplicitRelationDoesNotChangeRequestDefault",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseRequiresDefaultForUnqualifiedTable",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseRequiresDefaultForMultipleExplicitDatabases",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseRequiresDefaultWhenNoPhysicalRelation",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseNilStatementRequiresDatabase",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseQuotesReservedAndBacktickNames",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseRejectsInvalidDatabaseName",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseFailureLeavesDefaultUnchanged",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseSuccessIsVisibleToLaterRequests",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestDefaultDatabaseSnapshotIsCompleteUnderConcurrentUseDatabase",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestAnalyzeStaticConcurrentWithUseDatabaseSeesCompleteSnapshot",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestSQLExplainResultDatabaseJSONContract",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_wire_test.go",
+        "test": "TestExplainDatabaseWire",
+        "assertion": "共享analysis.ExplainResult在Database非空时精确序列化database字段、空值omitempty，反序列化保留database/SQL。"
+      }
+    ],
+    "reason": "源仅检查公开Explain DTO的database JSON契约，不涉及USE。PG直接适配共享ExplainResult已有Database字段；不声称本测试验证连接数据库选择或Agent.Explain填充该字段。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseRejectsInvalidExplicitDatabaseDespiteDefault",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabasePreservesLegalBacktickDisplay",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseWrapsContextCauseAndSwitchSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestConnectedExplainUseWrapsContextCauseAndSwitchSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestConnectedAnalyzeUseWrapsContextCauseAndSwitchSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestUseDatabaseWrapsIdentifierCauseAndSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestPrepareRequestWrapsIdentifierCauseAndSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestResolveSessionDatabaseWrapsIdentifierCauseAndSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_session_test.go",
+    "source_id": "TestAnalyzeStaticWrapsIdentifierCauseAndSentinel",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源验证MySQL USE/default database的会话切换、反引号转义、ErrDatabaseSwitchFailed及lower_case_table_names语义；PG连接数据库固定且schema由search_path解析，不能执行USE或照搬数据库推导。可复用的标识符安全边界另在PG renderer及binder测试迁移。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_database_test.go",
+    "source_id": "TestAnalyzeStaticUsesAgentDefaultDatabaseForUnqualifiedTables",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_database_test.go",
+    "source_id": "TestAnalyzeStaticExplicitDatabaseDoesNotBecomeQueryWideDefault",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_database_test.go",
+    "source_id": "TestAnalyzeStaticSameDatabaseDoesNotReportCrossSchema",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_database_test.go",
+    "source_id": "TestAnalyzeStaticWithoutDatabaseStillRunsSchemaNeutralRules",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_static_test.go",
+        "test": "TestAnalyzeStaticNeedsNoConnectionMetadataOrExplain",
+        "assertion": "无连接metadata或EXPLAIN时仍产生SELECT_STAR AST诊断，不伪造已绑定catalog表。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_database_test.go",
+    "source_id": "TestAnalyzeStaticSnapshotFollowsAgentDefaultAtRequestStart",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_rules_test.go",
+    "source_id": "TestAgentAnalyzeStaticCoversASTAuditRulesOffline",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_static_matrix_test.go",
+        "test": "TestStaticAgentSourceCases",
+        "assertion": "10个可适配静态正例保留同源SQL（无ON JOIN改CROSS JOIN），验证EN/ZH规则数、AST字段及无连接；无WHERE场景只验证PG动态证据门槛负例。"
+      }
+    ],
+    "reason": "源11个正例中10个已迁移；SELECT id FROM users的源WHERE_NO_WHERE必须静态正向命中。PG SELECT_WITHOUT_FILTER要求catalog/native scan证据，当前静态为0；与static_canonical中同一形状的gap保持一致，不能以动态规则或静态负例冒充该正向契约。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_rules_test.go",
+    "source_id": "TestAgentAnalyzeStaticASTRuleBoundaries",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_static_matrix_test.go",
+        "test": "TestStaticAgentSourceCases",
+        "assertion": "逐个保留源4个边界SQL：显式WHERE/投影、确定ORDER+LIMIT、简单JOIN等式、GROUP匹配ORDER，断言所有源禁报规则的PG对应项均0且无连接。"
+      }
+    ],
+    "reason": "全部4个源负例按PG现有规则适配，独立枚举每个禁止出现的规则，不靠较大资产矩阵相似SQL推断。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedConstructorIsLocal",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_lifecycle_test.go",
+        "test": "TestUnifiedConstructorIsLocal",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedExecutionJSONFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestUnifiedExecutionAndOfflinePartial",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedOfflinePartialAndParseFailure",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestUnifiedExecutionAndOfflinePartial",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedFailureExecutionAndUnprobedBindings",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestUnifiedExecutionAndOfflinePartial",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedConfigurationAndRequestFreeze",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespace",
+        "assertion": "逐项验证Agent默认、request覆盖、空值保留、末个非空值、CTE排除、未解析空schema、显式schema不污染默认、跨schema和同schema。"
+      },
+      {
+        "file": "pkg/postgresql/agent_namespace_test.go",
+        "test": "TestStaticNamespaceValidationAndFreeze",
+        "assertion": "NUL/UTF-8/63字节边界、选项只执行一次、请求隔离与context identity、默认快照、connected显式schema拒绝。"
+      },
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedCancellationAndConcurrentInvocations",
+        "assertion": "无连接constructor/错误和取消保留，独立并发调用的冻结与阶段证据。"
+      }
+    ],
+    "reason": "按PG命名空间语义迁移：显式静态default schema在Context.DefaultSchema，与连接Database分开；返回未采集表名不伪造OID/物理绑定。connected继续session search_path，不按MySQL USE切换数据库。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedNativeFormatsAndStaticChecksOnce",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL传统行与JSON双格式采集本身专属；可移植部分为阶段独立失败后保留已完成诊断/证据和只运行一次，PG缺少对应分阶段执行记录，不能整项标专属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedWarmStaticUsesObservedVersionWithoutIO",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_version_observation_test.go",
+        "test": "TestObservedVersionIsCopiedAndReused",
+        "assertion": "已观察版本下两次静态请求保持版本/profile且不建立连接或读取动态证据。"
+      }
+    ],
+    "reason": "移植warm静态分析使用已观察版本且不执行I/O的可复用断言；源MySQL8 mixed-DESC不再报警的特定版本规则不搬至PG16/17。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unified_test.go",
+    "source_id": "TestUnifiedDatabasePreflightDefersCaseSemantics",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源要求探测lower_case_table_names=0/1/2后重绑定大小写并推导USE数据库；PG按SQL引号折叠及catalog/search_path解析，没有此服务器模式。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_version_test.go",
+    "source_id": "TestAgentDBContextUsesObservedServerVersion",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_version_observation_test.go",
+        "test": "TestObservedVersionIsCopiedAndReused",
+        "assertion": "PG16.3/17.2 observed version/profile值副本不受调用方修改影响；两次静态请求复用同一版本且不触发连接、metadata或EXPLAIN。"
+      }
+    ],
+    "reason": "源实际验证observed version复制/复用及无额外I/O，没有mixed-DESC断言；按PG现有ServerVersion/VersionProfile值对象及AnalyzeStatic请求上下文适配。MySQL/MariaDB版本列表替换为PG16/17支持边界。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_version_test.go",
+    "source_id": "TestUnifiedContinuationUsesInitializedServerVersion",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_pipeline_trace_test.go",
+        "test": "TestConnectedPipelineExplainsOnce",
+        "assertion": "连续两次真实Analyze各仅1次EXPLAIN、3次PLANNING_IDENTITY、0独立VERSION_QUERY/未知prepared分类，两个报告均保持初始化server.Raw/profile。"
+      },
+      {
+        "file": "pkg/postgresql/agent_pipeline_trace_test.go",
+        "test": "TestQueryTraceUsesActualFrontendFrames",
+        "assertion": "实际pgproto3.Frontend frame验证多行SQL归类、缓存prepared Execute计数及trace前已prepare不能静默漏计。"
+      }
+    ],
+    "reason": "源限制额外专用SELECT VERSION往返；PG适配为每次Analyze既有三次planning identity采集（合并server_version/database/role/search_path/RLS）及零独立版本查询，并连续两请求验证初始化版本/profile稳定。保留PG身份核验，不搬MySQL5.7/8.0 mixed-DESC规则。PG16.3真实trace已通过。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_adapter_test.go",
+    "source_id": "TestWithAgentConfigAcceptsOptimizerConfigPointer",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_test.go",
+        "test": "TestAnalysisAgentConfigIsFrozen",
+        "assertion": "无效配置连接前拒绝/配置深复制、类型severity覆盖、disabled rule的对应源断言；PG使用已有值配置API。"
+      }
+    ],
+    "reason": "现有 PostgreSQL 测试已验证所列源语义；不按文件名或测试数量推定等价。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_adapter_test.go",
+    "source_id": "TestToAnalysisResultKeepsSameTableAcrossDatabasesDistinct",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestCrossSchemaReportKeepsComparableCosts",
+        "assertion": "两schema同名users保留独立Tables/Issues/suggestion Target/native summary.Relations；单evaluation保持完整baseline/candidate/comparison、.4 model ratio及相同INTERNAL_COST_UNIT，并通过引用/JSON校验。"
+      }
+    ],
+    "reason": "源实际断言的是跨schema公开摘要与成本比较，不要求完整physical plan树或校验selected index集合。使用PG已有公开摘要和共享what-if投影适配，未新增物理计划recording能力。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_adapter_test.go",
+    "source_id": "TestToAnalysisResultUnmappedAndAmbiguousAccessDoNotFabricateRelations",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "源只要求native summary中仅保留MAPPED关系，并对UNMAPPED/AMBIGUOUS分别生成NOT_EVALUABLE_PLAN/EXPLAIN及原feature；并未断言physical tree或field analysis。PG原生plan summary保留数据库Relation Name/Schema而不使用MySQL alias重绑定状态，现无相同未解析/歧义访问的diagnostic producer；不能仅凭普通schema摘要关闭。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_adapter_test.go",
+    "source_id": "TestToAnalysisResultNotEvaluableClearsBaselineAndKeepsPrivateReason",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "whole-query与candidate均验证NOT_EVALUABLE清除baseline/candidate/comparison；保留结构化statistics缺失原因及诊断，私有上下文不进入JSON。"
+      }
+    ],
+    "reason": "按PG共享报告契约适配：统计缺失稳定code保留在Assessment.Limitations，evaluation Decision使用通用MODEL_UNSUPPORTED而非MySQL的NOT_EVALUABLE_STATS；baseline/candidate/comparison清空及私有文本不泄露均被验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_adapter_test.go",
+    "source_id": "TestToAnalysisResultMetadataUnavailableMapsPublicStageAndCode",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL、METADATA_UNAVAILABLE、METADATA stage和feature精确投影；无虚构targets、错误消息不泄露连接信息。"
+      }
+    ],
+    "reason": "按PG已有共享报告契约移植；验证稳定字段与失败原因，不把部分结果伪装成完整成本比较。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeRetainsStaticBeforeConnectionFailure",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedFailuresRetainStaticAndFreezeRequest",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeDoesNotApplyStorageBudget",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedFailureHasNoStorageTruncation",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeDoesNotAcquireForParseFailureOrDDL",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedParseAndDDLNeverAcquire",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeCancellationDuringStaticChecksRetainsCompletedWork",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedCancellationDuringStaticRetainsCompletedWork",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeChecksAndNativeFormatsRunOnce",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "源验证统一Analyze按阶段先静态后连接、失败/取消仍保留已完成报告并记录Execution；PG现有pipeline尚未实现该continuation契约，静态独立入口不能替代此回归。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeCancellationAndConcurrentInvocations",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedCancellationAndConcurrentInvocations",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeConnectionCancellationRetainsStaticWork",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStagedCancellationAndConcurrentInvocations",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestStagedAnalyzeStageMessagesUseRequestLanguage",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestStageMessagesRespectLanguageAndIdentity",
+        "assertion": "迁移源合同的真实PG入口/生命周期：校验稳定状态、已完成证据、取消或失败边界、身份/资源所有权；不是仅检查结果非空。"
+      }
+    ],
+    "reason": "已补齐PG惰性连接、六阶段报告、不可重复continuation、独立标题或规则profile能力；具体源合同由所链测试的正反例验证。PG使用固定大小写语义、单JSON原生计划及schema归属。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_bundle_test.go",
+    "source_id": "TestPreparedSessionDatabaseUsesFrozenBindings",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源由已冻结物理绑定选择MySQL USE数据库并拒绝多库/无库歧义；PG数据库在建立连接时固定，SQL schema由search_path解析，不做该推导。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/helper/ast_helper_test.go",
+    "source_id": "TestGetJoinTableCount",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestRelationAndPredicateOwnership",
+        "assertion": "10种JOIN/四表/派生链/UNION/内外WHERE的独立physical occurrence和predicate block计数。"
+      }
+    ],
+    "reason": "沿用源SQL形状；按PG query block分别断言物理表及谓词，不把派生表别名再当物理表，也不复刻MySQL单一全局JOIN计数。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/helper/visitor_test.go",
+    "source_id": "TestTableWhereVisitor",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/predicate_location_test.go",
+        "test": "TestWherePhysicalRelationOwnership",
+        "assertion": "源全部4条SQL精确验证WHERE所属queryblock与该block内物理relations；分别保留2/1/1/0关联，外层WHERE不能误归属无WHERE的内层物理表。"
+      }
+    ],
+    "reason": "使用PG clause/queryblock事实表达源TableNameWhereVisitor的关系归属；显式断言WHERE block而非用JOIN+WHERE总predicate数近似。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/locale/localize_test.go",
+    "source_id": "TestNewCatalogLoadsFileWithoutMutatingDefaultCatalog",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLocaleIsolation",
+        "assertion": "显式catalog指针、私有翻译文件、全局及另一Agent隔离、请求语言覆盖、静态分析无服务调用。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/converter_position_test.go",
+    "source_id": "TestConvertTiDBStmtToCustomPreservesOriginTextPosition",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/predicate_location_test.go",
+        "test": "TestStatementPredicateAndOperandPositions",
+        "assertion": "同源SELECT a FROM t WHERE a=1验证statement完整源文本/起点0、WHERE等值结构及predicate/左操作数非零有效位置。"
+      }
+    ],
+    "reason": "适配PG原生AST证据，显式覆盖源的statement、WHERE表达式与左侧列三个位置断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/converter_subquery_test.go",
+    "source_id": "TestConvertSubqueryExprRestoresText",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestCompleteSubqueryText",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_SimpleTableAlias",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_ColumnAlias",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/order_alias_test.go",
+        "test": "TestOrderOutputAlias",
+        "assertion": "ORDER BY直接输出别名还原物理列，WHERE不见输出别名；quoted/重复/表达式/wildcard/自定义operator边界。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_ColumnAliasInWhereNotVisible",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/order_alias_test.go",
+        "test": "TestOrderOutputAlias",
+        "assertion": "ORDER BY直接输出别名还原物理列，WHERE不见输出别名；quoted/重复/表达式/wildcard/自定义operator边界。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_JoinWithAliases",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_DerivedTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestDerivedAggregateOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestColumnName_RealItem",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestColumnName_GetBaseTableInfo",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestColumnName_ActualMethods",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestBoundColumnNameFallback",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_MultiLayerSubqueryWithAliases",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_MultiLayerWithJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_DuplicateAliasInDifferentScopes",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_AliasMatchesTableName",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestColumnIdentityChains",
+        "assertion": "原始alias不变、直接投影链回溯schema/table/column、JOIN两支及同名局部alias隔离；表达式聚合和未知引用不伪造物理列。"
+      }
+    ],
+    "reason": "PG采用值类型、query-block provenance及binding验证同一语义，不复制TiDB可变RefItem指针；源部分只有日志的链式例子被加强为实际断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_SimpleTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_QualifiedWildcard",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_MultipleTablesWithQualified",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_DerivedTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_MultiLayerDerivedTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_MixedFields",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_NoProvider",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestDirectColumnProvenance/derived_wildcard",
+        "assertion": "无catalog列清单时不猜测wildcard输出的物理列provenance；源无provider场景只有不崩溃要求，这里补明确拒绝证明断言。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestWildcardExpansion_JoinWithWildcard",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestResolvedField_OriginField",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestWildcardOutputBinding",
+        "assertion": "验证metadata列顺序/原始alias/完整输出名/源target及派生链；聚合输出绑定不伪造物理列，缺metadata和歧义明确不完整；完整子查询恢复保留相关WHERE。"
+      }
+    ],
+    "reason": "新增PG输出列binder与完整SELECT块恢复，按源正向语义迁移；UNKNOWN列元数据不推断字段存在，未模拟MySQL大小写或星号隐藏列规则。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestCanonicalizerMode0PreservesOriginalCaseAndDoesNotCollide",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names三种服务器模式专属；PG未加引号折叠/双引号保持是语法规则，不创建MySQL模式模拟器。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestCanonicalizerMode1LowercasesLookupKeys",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names三种服务器模式专属；PG未加引号折叠/双引号保持是语法规则，不创建MySQL模式模拟器。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestCanonicalizerMode2LowercasesKeyButPreservesDisplay",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names三种服务器模式专属；PG未加引号折叠/双引号保持是语法规则，不创建MySQL模式模拟器。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestCanonicalizerUsesOriginalIdentifierNotPreLowercasedInput",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names三种服务器模式专属；PG未加引号折叠/双引号保持是语法规则，不创建MySQL模式模拟器。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestRelationKeyIsStructuredMapKeyNotDottedString",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotIdentity",
+        "assertion": "不同schema同名表即使OID相同也不合并，物理引用不串schema。"
+      },
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestUnresolvedAndQuotedNamespace",
+        "assertion": "\"a.b\".c与a.\"b.c\"分别绑定OID1和2，schema/table元组不会因点号拼接碰撞。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestCanonicalizerKeepsUnresolvedDatabaseEmpty",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/binding_identity_test.go",
+        "test": "TestUnresolvedAndQuotedNamespace",
+        "assertion": "未限定schema保持空值，无search_path拒绝未解析表；带点的两个schema/table元组独立绑定，不借用兄弟显式schema。"
+      }
+    ],
+    "reason": "MySQL数据库概念适配PG schema/search_path；不引入lower_case_table_names模式。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/canonicalizer_test.go",
+    "source_id": "TestNewCanonicalizerRejectsUnknownLowerCaseTableNames",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL lower_case_table_names三种服务器模式专属；PG未加引号折叠/双引号保持是语法规则，不创建MySQL模式模拟器。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/identifier_test.go",
+    "source_id": "TestValidateIdentifierAcceptsMySQLNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierRendering",
+        "assertion": "PG双引号/内嵌引号/保留字/点号schema表分隔和63字节UTF8合法边界；MySQL64字符边界按PG实际限制适配。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/identifier_test.go",
+    "source_id": "TestValidateIdentifierRejectsEmptyNULAndOverlongNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierInvalidBoundaries",
+        "assertion": "index/schema/table/key/INCLUDE各入口空名、NUL、超63字节及非法UTF8均返回error且无DDL。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/identifier_test.go",
+    "source_id": "TestQuoteIdentifierUsesMySQLBackticks",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierRendering",
+        "assertion": "PG双引号/内嵌引号/保留字/点号schema表分隔和63字节UTF8合法边界；MySQL64字符边界按PG实际限制适配。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/identifier_test.go",
+    "source_id": "TestQuoteQualifiedJoinsDatabaseAndTable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierRendering",
+        "assertion": "PG双引号/内嵌引号/保留字/点号schema表分隔和63字节UTF8合法边界；MySQL64字符边界按PG实际限制适配。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/relation/identifier_test.go",
+    "source_id": "TestQuoteIdentifierRejectsInvalidNames",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierInvalidBoundaries",
+        "assertion": "index/schema/table/key/INCLUDE各入口空名、NUL、超63字节及非法UTF8均返回error且无DDL。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/report_wire_compatibility_test.go",
+    "source_id": "TestAgentPublicReportWireCompatibility",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_wire_test.go",
+        "test": "TestPublicReportWire",
+        "assertion": "EN/ZH/unknown语言的shared severity字符串JSON、roundtrip引用校验；静态无INDEX action或model evaluation。"
+      }
+    ],
+    "reason": "按 PostgreSQL 语义移植；源测试的稳定断言由所列测试验证。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/report_wire_compatibility_test.go",
+    "source_id": "TestNativeExplainFieldUsesSharedSeverityWire",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "源要求native逐访问/逐字段的binding状态、field analysis及severity wire；PG当前公共summary未保留同等逐节点访问证据，不能用普通report severity测试代替。"
+  }
+]

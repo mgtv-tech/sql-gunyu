@@ -1,0 +1,1946 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/case_sensitive_identity_test.go",
+    "source_id": "TestCaseSensitiveIssueDedupDoesNotCollapseFooAndFoo",
+    "classification": "ported",
+    "reason": "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/case_sensitive_identity_test.go",
+    "source_id": "TestCaseSensitiveDMLTargetDoesNotCollapseWithCTELineage",
+    "classification": "ported",
+    "reason": "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/case_sensitive_identity_test.go",
+    "source_id": "TestAnalyzeStaticMode0KeepsFooAndFooTablesAnalyzed",
+    "classification": "ported",
+    "reason": "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "适配 MySQL mode=0 大小写身份为 PG 引号/折叠规则：覆盖 Foo/foo 去重、物理DML与CTE lineage、公开TablesAnalyzed身份；不移植 lower_case_table_names 配置。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestTraditionalExplainIterationFailureIsNotSuccess",
+    "classification": "ported",
+    "reason": "读取第0行或合法第1行后出现迭代错误均保留原error且不得返回partial plan，Rows关闭。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/executor_contract_test.go",
+        "test": "TestExplainIterationFailureIsNotSuccess",
+        "assertion": "RowError(0/1)、errors.Is、nil plan、关闭rows、全部SQL期待满足。"
+      }
+    ],
+    "subcases": [
+      "源在已读取行后 RowError 必须失败；PG已有 query取消/权限/坏JSON失败保护，但缺迭代中途错误精确回归（现有executor API可直接补，不能认定专属）。",
+      "最终适配范围：读取第0行或合法第1行后出现迭代错误均保留原error且不得返回partial plan，Rows关闭。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestReportKeepsRepeatedPredicateLocations",
+    "classification": "ported",
+    "reason": "重复 NULL 比较 en/zh 与空格变体保留不同位置和稳定ID。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicPredicateLocations",
+        "assertion": "重复/reversed NULL 比较、UNION、多行、空格及合法 IS NULL 矩阵：精确数量、不同 byte offsets、正 Line/Column、en/zh 稳定ID、私有路径不泄露。"
+      }
+    ],
+    "subcases": [
+      "重复 NULL 比较 en/zh 与空格变体保留不同位置和稳定ID。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestReportIssueIdentityBindingAndLocation",
+    "classification": "ported",
+    "reason": "同类诊断身份依赖实际关系和位置，PG quote/fold 代替MySQL服务端大小写模式；schema/alias/plan位置由共享target契约保持。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      },
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicPredicateLocations",
+        "assertion": "重复/reversed NULL 比较、UNION、多行、空格及合法 IS NULL 矩阵：精确数量、不同 byte offsets、正 Line/Column、en/zh 稳定ID、私有路径不泄露。"
+      },
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "同表不同alias/plan path issue分离，JSON引用有效。"
+      }
+    ],
+    "subcases": [
+      "同类诊断身份依赖实际关系和位置，PG quote/fold 代替MySQL服务端大小写模式；schema/alias/plan位置由共享target契约保持。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestPreparedAnalysisKeepsMixedOnlineChecks",
+    "classification": "ported",
+    "reason": "PG新增PreparedAnalysis；同一AST先产生NULL静态诊断，再续跑真实catalog类型检查，NULL恰一次，消费后禁止第二次续跑。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/prepared_analysis_test.go",
+        "test": "TestPreparedMixedNullAndTypeChecks",
+        "assertion": "真实NULL_COMPARISON与PREDICATE_TYPE_MISMATCH各1；分阶段结果等同一次完整registry结果。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/prepared_analysis_test.go",
+        "test": "TestPreparedChecksRunOnceAndGainMetadata",
+        "assertion": "计数检查static1/dynamic1，offline不看到catalog，continuation不得二次消费。"
+      }
+    ],
+    "subcases": [
+      "源 PreparedAnalysis 暴露已完成static检查与待connected检查；PG没有PreparedAnalysis续跑对象和相应完成阶段记录API。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestPreparedMixedRuleRunsOnlineTypeChecksWithoutRepeatingNullCheck",
+    "classification": "ported",
+    "reason": "PG新增PreparedAnalysis；同一AST先产生NULL静态诊断，再续跑真实catalog类型检查，NULL恰一次，消费后禁止第二次续跑。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/prepared_analysis_test.go",
+        "test": "TestPreparedMixedNullAndTypeChecks",
+        "assertion": "真实NULL_COMPARISON与PREDICATE_TYPE_MISMATCH各1；分阶段结果等同一次完整registry结果。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/prepared_analysis_test.go",
+        "test": "TestPreparedChecksRunOnceAndGainMetadata",
+        "assertion": "计数检查static1/dynamic1，offline不看到catalog，continuation不得二次消费。"
+      }
+    ],
+    "subcases": [
+      "源对同一PreparedAnalysis续跑类型检查，同时复用原static问题指针不重复NULL诊断；PG没有该可续跑对象，已有独立static/connected入口不能替代指针复用契约。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestImprovementIdentityExcludesRecommendationEvidence",
+    "classification": "capability_gap",
+    "reason": "源派生 INDEX_DESIGN_IMPROVEMENT 身份排除candidate/rule/ExprSQL但保留queryblock；PG尚无该机会转收益发现producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "源派生 INDEX_DESIGN_IMPROVEMENT 身份排除candidate/rule/ExprSQL但保留queryblock；PG尚无该机会转收益发现producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestReportLocalLocationsPreserveDistinctFindings",
+    "classification": "capability_gap",
+    "reason": "重复/reversed/UNION NULL与合法ISNULL已迁移。余下nested SELECT无过滤2条与IN内SELECT无过滤1条：PG SELECT_WITHOUT_FILTER要求catalog/native大表证据且仅看根WherePresent，不存在源每queryblock静态无WHEREproducer；不能凭当前NULL位置测试关闭。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicPredicateLocations",
+        "assertion": "重复/reversed NULL 比较、UNION、多行、空格及合法 IS NULL 矩阵：精确数量、不同 byte offsets、正 Line/Column、en/zh 稳定ID、私有路径不泄露。"
+      }
+    ],
+    "subcases": [
+      "重复/reversed/UNION NULL与合法ISNULL已迁移。余下nested SELECT无过滤2条与IN内SELECT无过滤1条：PG SELECT_WITHOUT_FILTER要求catalog/native大表证据且仅看根WherePresent，不存在源每queryblock静态无WHEREproducer；不能凭当前NULL位置测试关闭。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/execution_identity_test.go",
+    "source_id": "TestReportLocalDeduplicationUsesExistingLocations",
+    "classification": "existing_pg",
+    "reason": "PG共享issue identity将offset、alias、plan path和queryblock scope纳入身份；同一位置同一scope去重，不同scope保留；MySQL ExplainRow编号用PG plan path适配。",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "同规则同表不同alias/path/queryblock保留身份；targets投射scope。"
+      },
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "两物理occurrence的public ID和targets独立。"
+      }
+    ],
+    "subcases": [
+      "PG共享issue identity将offset、alias、plan path和queryblock scope纳入身份；同一位置同一scope去重，不同scope保留；MySQL ExplainRow编号用PG plan path适配。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_support_test.go",
+    "source_id": "TestCheckExplainSupport",
+    "classification": "ported",
+    "reason": "适配8类SQL：SELECT/CTE/UNION/UPDATE仅安全EXPLAIN，SHOW/COMMIT/ALTER/非法SELECT在执行器前拒绝；PG parser自身返回能力与语法错误类型。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/executor_contract_test.go",
+        "test": "TestExplainStatementSupportMatrix",
+        "assertion": "8SQL supported/unsupported分组，仅合法语句期待安全EXPLAIN，拒绝组无DB查询。"
+      }
+    ],
+    "subcases": [
+      "源 SELECT/CTE/UNION/UPDATE支持，SHOW/COMMIT/DDL能力拒绝与语法错误分离；PG Parse/Execute实现该安全入口但未将这8项等价矩阵组成一个精确测试。",
+      "最终适配范围：适配8类SQL：SELECT/CTE/UNION/UPDATE仅安全EXPLAIN，SHOW/COMMIT/ALTER/非法SELECT在执行器前拒绝；PG parser自身返回能力与语法错误类型。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestParseExplainRowsHandlesNullableID",
+    "classification": "mysql_only",
+    "reason": "传统MySQL tabular EXPLAIN id字段（NULL→0、十进制字符串与非法id）解码；PG FORMAT JSON无该id列。",
+    "pg_tests": [],
+    "subcases": [
+      "传统MySQL tabular EXPLAIN id字段（NULL→0、十进制字符串与非法id）解码；PG FORMAT JSON无该id列。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestAnalyzeExplainRowsLowFiltered",
+    "classification": "mysql_only",
+    "reason": "源主断言为MySQL传统EXPLAIN filtered=19同时触发Rows与低filtered两个结果，PG native JSON无filtered百分比，不能造第二个诊断。可共用的大行数部分已另在TestNativeIssuesRetainMessageReferences和TestNativeRowThresholds精确覆盖；此项专属分类仅保留该双结果/filtered特定合同。",
+    "pg_tests": [],
+    "subcases": [
+      "传统EXPLAIN filtered=19百分比同时触发rows/filtered规则；PG FORMAT JSON无filtered百分比字段，该字段阈值不能伪造为PG证据。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestAnalyzeExplainRowsCustomThresholds",
+    "classification": "ported",
+    "reason": "源Rows自定义阈值为通用合同，迁至PG实际DiagnosticPolicy接口和包含边界。源filtered百分比阈值不适用于PG native JSON（无该字段），未伪造对应证据或复制MySQL过滤百分比规则。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/native_diagnostic_contract_test.go",
+        "test": "TestNativeRowThresholds",
+        "assertion": "Custom 300000 scan/sort thresholds suppress 200000 and299999 rows, trigger exact two rules at300000 and300001; mutating input policy after registry creation cannot change behavior."
+      }
+    ],
+    "subcases": [
+      "专门设置传统MySQL RowsMaximum/FilteredRatioMinimum阈值并对ALL/Using filesort/filtered列审计；PG Plan Rows/Sort节点有独立阈值与事实，不复制filtered百分比规则。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestAnalyzeExplainRowsPreservesRuleMessageRefs",
+    "classification": "ported",
+    "reason": "源扫描、排序、物化和大行数诊断的消息引用合同可跨方言移植；PG采用native树的对应规则和消息ID，不因不存在ExplainRuleResult而排除。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/native_diagnostic_contract_test.go",
+        "test": "TestNativeIssuesRetainMessageReferences",
+        "assertion": "Actual native SeqScan/Sort/Materialize/high-row NestedLoop produce their precise PG issue type/source and stable Ref.ID, Default and rendered text; JSON roundtrip plus Chinese re-render preserve rule/type/severity/clause/targets."
+      }
+    ],
+    "subcases": [
+      "检查传统MySQL AccessType ALL、Extra Using temporary/Using filesort及Rows列返回ExplainRuleResult.MessageRef；PG没有此tabular字段及ExplainRuleResult对象。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestExplainRuleResultMessageRefJSONCompatibility",
+    "classification": "mysql_only",
+    "reason": "保持MySQL旧 ExplainRuleResult 的 msg/level:3 wire而不写 message_ref；PG没有该传统EXPLAIN兼容DTO，公开severity为名称。",
+    "pg_tests": [],
+    "subcases": [
+      "保持MySQL旧 ExplainRuleResult 的 msg/level:3 wire而不写 message_ref；PG没有该传统EXPLAIN兼容DTO，公开severity为名称。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestResolveExplainThresholdsFallback",
+    "classification": "ported",
+    "reason": "迁移配置缺省/非法值边界到PG现有公共接口。PG零值取默认、负值显式错误，不沿用MySQL legacy负值静默fallback；filtered百分比配置为MySQL专属子断言，PG无该配置。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/native_diagnostic_contract_test.go",
+        "test": "TestNativeThresholdResolution",
+        "assertion": "Zero fields resolve exact PG defaults without mutating input; negative table/scan/sort thresholds are rejected by public Resolve; real registry scan boundary999/1000 matches the resolved default."
+      }
+    ],
+    "subcases": [
+      "源传统EXPLAIN RowsMax/FilterMax/FilteredRatioMinimum无效值 fallback涉及MySQL filtered百分比；PG无该输入配置，仅保留自身diagnostic threshold默认契约。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_test.go",
+    "source_id": "TestExplainRowsToIssues",
+    "classification": "ported",
+    "reason": "通用native证据到诊断合同已迁移；PG大行数按具体算子诊断，采用SeqScan/Sort/NestedLoop而非MySQL传统Rows/Extra列DTO。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/native_diagnostic_contract_test.go",
+        "test": "TestNativeIssuesRetainMessageReferences",
+        "assertion": "Native plan operators produce exact SEQUENTIAL_SCAN/EXPLICIT_SORT/LARGE_MATERIALIZATION/HIGH_NESTED_LOOP issues with EXPLAIN source and persistable references."
+      }
+    ],
+    "subcases": [
+      "传统MySQL ExplainString/ExplainInt64列内结果转换为FULL_SCAN/FILESORT/ROWS issues；PG由native树规则直接产生相应诊断，无这些列DTO。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestAnalyzeStaticIssuesCarryPersistableMessageRefs",
+    "classification": "ported",
+    "reason": "五类static SQL含CTE子块均验证模板可持久化，且离线中文不改变语义字段。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMessageReferenceMatrix",
+        "assertion": "LIMIT无ORDER、STAR、UPDATE无WHERE、大OFFSET、CTE内STAR均有持久化模板；JSON离线转中文后ID/type/table/column/targets稳定。"
+      }
+    ],
+    "subcases": [
+      "五类static SQL含CTE子块均验证模板可持久化，且离线中文不改变语义字段。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestAnalyzeStaticPersistedMessageRefRerendersChinese",
+    "classification": "ported",
+    "reason": "STAR与LIMIT持久化消息在JSON之后离线转中文；保留ID和目标。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMessageReferenceMatrix",
+        "assertion": "LIMIT无ORDER、STAR、UPDATE无WHERE、大OFFSET、CTE内STAR均有持久化模板；JSON离线转中文后ID/type/table/column/targets稳定。"
+      }
+    ],
+    "subcases": [
+      "STAR与LIMIT持久化消息在JSON之后离线转中文；保留ID和目标。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestAnalyzeStaticPersistedUpdateIssueRerendersChinese",
+    "classification": "ported",
+    "reason": "UPDATE无WHERE在PG使用DML_WITHOUT_WHERE，离线中文保持类型、列/表、targets。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMessageReferenceMatrix",
+        "assertion": "LIMIT无ORDER、STAR、UPDATE无WHERE、大OFFSET、CTE内STAR均有持久化模板；JSON离线转中文后ID/type/table/column/targets稳定。"
+      }
+    ],
+    "subcases": [
+      "UPDATE无WHERE在PG使用DML_WITHOUT_WHERE，离线中文保持类型、列/表、targets。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestWhereCheckIndexValTypeIssueCarriesMessageRef",
+    "classification": "ported",
+    "reason": "int与timestamp列比较由metadata证明，消息Default/ref JSON中文均保留目标身份。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_message_reference_test.go",
+        "test": "TestMetadataIssueMessageReferences",
+        "assertion": "metadata int/timestamp比较与identity显式INSERT两类诊断模板、JSON、中文及规则/目标身份保持。"
+      }
+    ],
+    "subcases": [
+      "源online列int与datetime predicate mismatch的MessageRef/default/中文持久化；PG有类型诊断与通用离线消息测试，但未组合此具体metadata依赖诊断的持久化矩阵。",
+      "最终适配范围：int与timestamp列比较由metadata证明，消息Default/ref JSON中文均保留目标身份。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestJoinOnColCharsetMismatchIssueCarriesMessageRef",
+    "classification": "mysql_only",
+    "reason": "源MySQL两列utf8mb4/latin1字符集不一致诊断；PG字符编码是数据库级而非该列级charset模型，collation诊断另行覆盖。",
+    "pg_tests": [],
+    "subcases": [
+      "源MySQL两列utf8mb4/latin1字符集不一致诊断；PG字符编码是数据库级而非该列级charset模型，collation诊断另行覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestInsertAutoIncrementIssueCarriesMessageRef",
+    "classification": "ported",
+    "reason": "MySQL auto_increment适配PG identity BY DEFAULT显式值，验证具体metadata诊断的消息模板和离线中文。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_message_reference_test.go",
+        "test": "TestMetadataIssueMessageReferences",
+        "assertion": "metadata int/timestamp比较与identity显式INSERT两类诊断模板、JSON、中文及规则/目标身份保持。"
+      }
+    ],
+    "subcases": [
+      "源显式写auto_increment列的消息模板；可适配PG identity/serial语义，但现有identity诊断的模板/JSON/中文矩阵未核验，不能以通用消息测试代替。",
+      "最终适配范围：MySQL auto_increment适配PG identity BY DEFAULT显式值，验证具体metadata诊断的消息模板和离线中文。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/issue_message_ref_test.go",
+    "source_id": "TestNewMessageRefDefaultRendersEnglishFallback",
+    "classification": "existing_pg",
+    "reason": "PG已检查缺翻译/未知ID/已删除模板以持久化Default回退，并保留参数。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/localization_test.go",
+        "test": "TestRenderMessageFallsBackToPersistedDefault",
+        "assertion": "unknown/nil/untranslated/stale模板fallback。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/localization_test.go",
+        "test": "TestNewMessageRefPersistsIDAndEnglishDefault",
+        "assertion": "模板ID、Default、Args持久化。"
+      }
+    ],
+    "subcases": [
+      "PG已检查缺翻译/未知ID/已删除模板以持久化Default回退，并保留参数。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/localization_test.go",
+    "source_id": "TestRenderResultRelocalizesPersistedIndexRecommendation",
+    "classification": "existing_pg",
+    "reason": "PG现有报告重渲染检查索引summary/reason/action explanation、SQL不变、输入不变和JSON回放。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/localization_test.go",
+        "test": "TestRenderResultRerendersWithoutMutatingInput",
+        "assertion": "index summary/reason/action explanation英文转中文，SQL及原报告不变。"
+      }
+    ],
+    "subcases": [
+      "PG现有报告重渲染检查索引summary/reason/action explanation、SQL不变、输入不变和JSON回放。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/localization_test.go",
+    "source_id": "TestRenderResultRelocalizesPersistedWhatIfRejectionReason",
+    "classification": "capability_gap",
+    "reason": "源whatif rejected suggestion与CandidateOutcome原因持久化重渲染；PG暂无同等typed rejection/outcome producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "整体或单候选NOT_EVALUABLE保留诊断，清除baseline/candidate/comparison、无推荐；统计失败code保留，私有reason不出wire。"
+      }
+    ],
+    "subcases": [
+      "源whatif rejected suggestion与CandidateOutcome原因持久化重渲染；PG暂无同等typed rejection/outcome producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/localization_test.go",
+    "source_id": "TestRenderMessageUsesPersistedDefaultWhenTranslationIsMissing",
+    "classification": "existing_pg",
+    "reason": "PG已有unknown ID与无翻译catalog fallback；模板参数拷贝独立。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/localization_test.go",
+        "test": "TestRenderMessageFallsBackToPersistedDefault",
+        "assertion": "unknown/stale/nil/unsupported locale回退。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/localization_test.go",
+        "test": "TestNewMessageRefCopiesArguments",
+        "assertion": "参数不与调用者共享。"
+      }
+    ],
+    "subcases": [
+      "PG已有unknown ID与无翻译catalog fallback；模板参数拷贝独立。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/localization_test.go",
+    "source_id": "TestRenderResultRelocalizesCandidateOutcomeReasons",
+    "classification": "capability_gap",
+    "reason": "五种CandidateOutcome terminal decision/reason及每候选reason重渲染；PG未公开等价terminal outcome producer，不把普通advisory消息当成五种决定。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "整体或单候选NOT_EVALUABLE保留诊断，清除baseline/candidate/comparison、无推荐；统计失败code保留，私有reason不出wire。"
+      }
+    ],
+    "subcases": [
+      "五种CandidateOutcome terminal decision/reason及每候选reason重渲染；PG未公开等价terminal outcome producer，不把普通advisory消息当成五种决定。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/location_test.go",
+    "source_id": "TestApplyIssueFromExprSetsOffsets",
+    "classification": "ported",
+    "reason": "PG原生Location的StartOffset/EndOffset及Line/Column覆盖表达式范围；PG以end byte offset表示终点，源EndLine/EndColumn不是单独字段。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicPredicateLocations",
+        "assertion": "重复/reversed NULL 比较、UNION、多行、空格及合法 IS NULL 矩阵：精确数量、不同 byte offsets、正 Line/Column、en/zh 稳定ID、私有路径不泄露。"
+      }
+    ],
+    "subcases": [
+      "PG原生Location的StartOffset/EndOffset及Line/Column覆盖表达式范围；PG以end byte offset表示终点，源EndLine/EndColumn不是单独字段。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/location_test.go",
+    "source_id": "TestPopulateIssueLocationsSupportsZeroOffset",
+    "classification": "ported",
+    "reason": "PG以end byte offset而非独立EndLine/EndColumn存储终点；对终点调用相同source mapper验证精确坐标。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/source_location_test.go",
+        "test": "TestSourceLocationCoordinates",
+        "assertion": "offset0→1:1/end1→1:2；多行9→2:3/end10→2:4，byte range保持。"
+      }
+    ],
+    "subcases": [
+      "源明确验证offset0→1:1及end1→1:2；PG Location具备该契约但当前新增public矩阵表达式均非0，需补精确回归。",
+      "最终适配范围：PG以end byte offset而非独立EndLine/EndColumn存储终点；对终点调用相同source mapper验证精确坐标。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/location_test.go",
+    "source_id": "TestPopulateIssueLocationsWithMultilineSQL",
+    "classification": "ported",
+    "reason": "精确移植多行9→2:3/end10→2:4，PG终点以byte offset表达。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/source_location_test.go",
+        "test": "TestSourceLocationCoordinates",
+        "assertion": "offset0→1:1/end1→1:2；多行9→2:3/end10→2:4，byte range保持。"
+      }
+    ],
+    "subcases": [
+      "PG多行NULL表达式验证byte range与正line/column，但源精确9→2:3及end10未直接迁入；补精确坐标后才能关闭。",
+      "最终适配范围：精确移植多行9→2:3/end10→2:4，PG终点以byte offset表达。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoUsesCompleteSamples",
+    "classification": "capability_gap",
+    "reason": "源三阶段样本+stats+base metadata优先级及一次采样调用；PG没有该受控采样collector API。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "源三阶段样本+stats+base metadata优先级及一次采样调用；PG没有该受控采样collector API。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoFallsBackToBaseMetadata",
+    "classification": "capability_gap",
+    "reason": "源sample统计失败降级base、Structure AVAILABLE/Statistics PARTIAL；PG暂无同等三层样本collector和细分source completeness记录。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "源sample统计失败降级base、Structure AVAILABLE/Statistics PARTIAL；PG暂无同等三层样本collector和细分source completeness记录。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoReportsUnavailableAfterAllLevelsFail",
+    "classification": "capability_gap",
+    "reason": "源三个collector层均失败后unavailable及诊断code；PG没有该三层采样API，现有metadata失败安全投射仅部分保护。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "源三个collector层均失败后unavailable及诊断code；PG没有该三层采样API，现有metadata失败安全投射仅部分保护。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCandidateRelationEvidenceLoadsBaseMetadataWithoutSampling",
+    "classification": "capability_gap",
+    "reason": "源终局candidate evidence仅取base metadata且禁止采样调用；PG没有terminal CandidateOutcome relation-evidence collector，不能用常规metadata缓存测试替代。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "源终局candidate evidence仅取base metadata且禁止采样调用；PG没有terminal CandidateOutcome relation-evidence collector，不能用常规metadata缓存测试替代。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestMetadataSampleFailureKeepsStatsAndMarksPartial",
+    "classification": "capability_gap",
+    "reason": "源sample失败保留已缓存stats，同时PARTIAL和无secret警告；PG无该sample collector/API，普通统计缓存与错误脱敏不是等价。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "源sample失败保留已缓存stats，同时PARTIAL和无secret警告；PG无该sample collector/API，普通统计缓存与错误脱敏不是等价。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestMetadataUnavailableDiagnosticOmitsConnectionSecrets",
+    "classification": "ported",
+    "reason": "PG metadata unavailable公开code、stage和feature，去掉连接错误内容；source诊断不泄露密码/DSN适配为明确secret断言。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMetadataFailureProjection",
+        "assertion": "PARTIAL+METADATA_UNAVAILABLE code/stage/feature公开，不造targets，不暴露connection secret。"
+      }
+    ],
+    "subcases": [
+      "PG metadata unavailable公开code、stage和feature，去掉连接错误内容；source诊断不泄露密码/DSN适配为明确secret断言。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/native_access_snapshot_test.go",
+    "source_id": "TestNativeAccessSnapshotMappedRelationKeepsDatabasePhysicalTableAliasAndStatus",
+    "classification": "capability_gap",
+    "reason": "源public native Access列保存db_a/db_b、users physical name、alias/MAPPED状态；PG public NativePlan目前summary-only，无对应per-access producer，native树内部字段不能替代公开断言。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "部分保护：诊断alias/plan path保留，不是native access快照。"
+      }
+    ],
+    "subcases": [
+      "源public native Access列保存db_a/db_b、users physical name、alias/MAPPED状态；PG public NativePlan目前summary-only，无对应per-access producer，native树内部字段不能替代公开断言。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_analyze_test.go",
+    "source_id": "TestAnalyzeFallsBackToASTOnlyForAlterTable",
+    "classification": "existing_pg",
+    "reason": "PG通过单独AnalyzeDDL入口进行AST/catalog DDL分析，离线无Native/whatif、没有caller DDL执行；MySQL Analyze内fallback属于入口差异，PG不伪造CandidateOutcome。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_test.go",
+        "test": "TestPublicAnalysisEntrypointsProduceVersionedReports",
+        "assertion": "STATIC/DDL/DDL_BATCH versioned reports与无连接执行边界。"
+      },
+      {
+        "file": "pkg/postgresql/agent_preflight_test.go",
+        "test": "TestPreflightSafety",
+        "assertion": "DDL分析不造native计划和cost。"
+      }
+    ],
+    "subcases": [
+      "PG通过单独AnalyzeDDL入口进行AST/catalog DDL分析，离线无Native/whatif、没有caller DDL执行；MySQL Analyze内fallback属于入口差异，PG不伪造CandidateOutcome。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_i18n_test.go",
+    "source_id": "TestAnalyzeStaticUsesExplicitCatalogWithoutDependingOnDefaultCatalog",
+    "classification": "ported",
+    "reason": "PG每agent默认catalog独立，显式自定义catalog生效，请求language覆盖且不污染全局/其他agent。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestAgentLocaleIsolation",
+        "assertion": "自定义文件翻译、agent与请求override、默认/全局catalog独立。"
+      }
+    ],
+    "subcases": [
+      "PG每agent默认catalog独立，显式自定义catalog生效，请求language覆盖且不污染全局/其他agent。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_lazy_explain_test.go",
+    "source_id": "TestRunConnectedRulesLoadsExplainBeforeTableIndex",
+    "classification": "ported",
+    "reason": "PG采用eager pipeline，实际metadata关系/列/统计查询先于唯一native EXPLAIN，之后产生绑定id候选和完整内部比较；用真实连接协议追踪而非mock核心。已由root在PG16.3实跑通过；MySQL lazy rule加载顺序适配为PG明确pipeline。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_pipeline_trace_test.go",
+        "test": "TestConnectedPipelineExplainsOnce",
+        "assertion": "真实1万行fixture；actual RELATIONS/COLUMNS/STATISTICS各一次先于唯一EXPLAIN；SELECT_STAR静态诊断保留，table/columns/stats/候选id归属与baseline/candidate rows相等；无实际index DDL；拥有schema清理且独立审计。"
+      },
+      {
+        "file": "pkg/postgresql/agent_pipeline_trace_test.go",
+        "test": "TestQueryTraceCountsPreparedExecutions",
+        "assertion": "trace以Bind/Execute计数，缓存statement重复执行不被单次Parse掩盖；不保留bind值或采样行。"
+      }
+    ],
+    "subcases": [
+      "实际pipeline查询顺序与单次EXPLAIN，不包括NewAnalysisAgent初始化请求。",
+      "PG结构化候选及静态诊断/模型比较均有可审阅语义断言。",
+      "注册ConnConfig token不被产品pgx.ParseConfig接受，使用公开Frontend.Trace API，无产品注入API。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_lazy_explain_test.go",
+    "source_id": "TestRunConnectedRulesEvaluatesIndexCandidateFromMySQL56Explain",
+    "classification": "mysql_only",
+    "reason": "针对MySQL5.6 JSON缺少rows-produced/filtered fallback、PRIMARY覆盖和stream_id/app_name生成；PG16/17无该5.6兼容输入语义。",
+    "pg_tests": [],
+    "subcases": [
+      "针对MySQL5.6 JSON缺少rows-produced/filtered fallback、PRIMARY覆盖和stream_id/app_name生成；PG16/17无该5.6兼容输入语义。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_result_test.go",
+    "source_id": "TestDeduplicateIssuesMergeSuggestions",
+    "classification": "existing_pg",
+    "reason": "PG诊断协调会合并同一occurrence重复证据/建议，保持最高严重性及不同建议；scope不同不能合并。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationDuplicateEvidenceAndAdvice",
+        "assertion": "重复evidence去重/同建议合并/不同建议保留。"
+      }
+    ],
+    "subcases": [
+      "PG诊断协调会合并同一occurrence重复证据/建议，保持最高严重性及不同建议；scope不同不能合并。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_result_test.go",
+    "source_id": "TestSuggestionDoesNotExposeLegacyCost",
+    "classification": "ported",
+    "reason": "PG建议DTO没有Cost，JSON无旧cost字段。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicSemanticIssueOrderAndCostSeparation",
+        "assertion": "三种同表问题倒序输入得到相同报告；Suggestion类型及JSON不含旧cost字段。"
+      }
+    ],
+    "subcases": [
+      "PG建议DTO没有Cost，JSON无旧cost字段。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_result_test.go",
+    "source_id": "TestOptimizeResultSerializesOnlySeparatedCostViews",
+    "classification": "capability_gap",
+    "reason": "PG native plan与evaluation已分离，但源还要求非nil CandidateOutcome对象及removed字段；PG缺CandidateOutcome生产接口，不能只按2个cost分区关闭。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_plan_evidence_test.go",
+        "test": "TestPlanEvidence",
+        "assertion": "部分保护：native与internal provider来源分离。"
+      }
+    ],
+    "subcases": [
+      "PG native plan与evaluation已分离，但源还要求非nil CandidateOutcome对象及removed字段；PG缺CandidateOutcome生产接口，不能只按2个cost分区关闭。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/prepared_binding_test.go",
+    "source_id": "TestPreparedAnalysisPreservesSpellingAndRebindsServerModes",
+    "classification": "capability_gap",
+    "reason": "四类SQL×MySQL mode0/1/2有服务端canonicalizer重绑定且不重新parse，consumed不能rebind；PG quote/fold已覆盖身份，但无PreparedAnalysis延迟rebind生命周期API。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "四类SQL×MySQL mode0/1/2有服务端canonicalizer重绑定且不重新parse，consumed不能rebind；PG quote/fold已覆盖身份，但无PreparedAnalysis延迟rebind生命周期API。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/prepared_regression_test.go",
+    "source_id": "TestPreparedJoinFactsGainOnlineIndexEvidence",
+    "classification": "capability_gap",
+    "reason": "源static JOIN事实在同一PreparedAnalysis获得online blocked/index/access证据，抑制重复fullscan；PG无该阶段对象，独立诊断协调不是该复用生命周期。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "源static JOIN事实在同一PreparedAnalysis获得online blocked/index/access证据，抑制重复fullscan；PG无该阶段对象，独立诊断协调不是该复用生命周期。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/prepared_regression_test.go",
+    "source_id": "TestPreparedExplainEvidenceBeforeOnlineContext",
+    "classification": "capability_gap",
+    "reason": "源分别记录传统EXPLAIN失败/部分/跳过发生在online context之前；PG未产生这套Execution阶段记录。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "源分别记录传统EXPLAIN失败/部分/跳过发生在online context之前；PG未产生这套Execution阶段记录。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestIssueMergeKeyIncludesDatabase",
+    "classification": "ported",
+    "reason": "PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicRelationWireIdentity",
+        "assertion": "同名跨schema issue/table ID独立；target保留relation schema而非request default；JSON显式schema和empty omitempty；引用有效。"
+      }
+    ],
+    "subcases": [
+      "源关系schema/database参与IssueMergeKeyIncludesDatabase的精确wire/merge断言；PG存在结构化schema relation，但当前引用只覆盖quoted身份与快照，不足以覆盖此顶层所有断言，待补精确表驱动public回归。",
+      "最终适配范围：PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestIssueJSONIncludesDatabase",
+    "classification": "ported",
+    "reason": "PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicRelationWireIdentity",
+        "assertion": "同名跨schema issue/table ID独立；target保留relation schema而非request default；JSON显式schema和empty omitempty；引用有效。"
+      }
+    ],
+    "subcases": [
+      "源关系schema/database参与IssueJSONIncludesDatabase的精确wire/merge断言；PG存在结构化schema relation，但当前引用只覆盖quoted身份与快照，不足以覆盖此顶层所有断言，待补精确表驱动public回归。",
+      "最终适配范围：PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestSuggestionCarriesRelationDatabase",
+    "classification": "ported",
+    "reason": "PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicRelationWireIdentity",
+        "assertion": "同名跨schema issue/table ID独立；target保留relation schema而非request default；JSON显式schema和empty omitempty；引用有效。"
+      }
+    ],
+    "subcases": [
+      "源关系schema/database参与SuggestionCarriesRelationDatabase的精确wire/merge断言；PG存在结构化schema relation，但当前引用只覆盖quoted身份与快照，不足以覆盖此顶层所有断言，待补精确表驱动public回归。",
+      "最终适配范围：PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestOptimizeResultTablesAnalyzedIsStructuredAndKeepsSameNameAcrossDatabases",
+    "classification": "ported",
+    "reason": "PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicRelationWireIdentity",
+        "assertion": "同名跨schema issue/table ID独立；target保留relation schema而非request default；JSON显式schema和empty omitempty；引用有效。"
+      }
+    ],
+    "subcases": [
+      "源关系schema/database参与OptimizeResultTablesAnalyzedIsStructuredAndKeepsSameNameAcrossDatabases的精确wire/merge断言；PG存在结构化schema relation，但当前引用只覆盖quoted身份与快照，不足以覆盖此顶层所有断言，待补精确表驱动public回归。",
+      "最终适配范围：PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestEmptyRelationRefDatabaseOmitsJSONField",
+    "classification": "ported",
+    "reason": "PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicRelationWireIdentity",
+        "assertion": "同名跨schema issue/table ID独立；target保留relation schema而非request default；JSON显式schema和empty omitempty；引用有效。"
+      }
+    ],
+    "subcases": [
+      "源关系schema/database参与EmptyRelationRefDatabaseOmitsJSONField的精确wire/merge断言；PG存在结构化schema relation，但当前引用只覆盖quoted身份与快照，不足以覆盖此顶层所有断言，待补精确表驱动public回归。",
+      "最终适配范围：PG relation.Schema适配MySQL database，显式跨schema same-name不合并，结构化schema/target/wire/unknown omitempty完整覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/relation_result_contract_test.go",
+    "source_id": "TestIndexSpecUsesRelationDatabaseNotRequestDefault",
+    "classification": "existing_pg",
+    "reason": "PG index renderer使用结构化design.Target schema/name并正确引号，不从请求默认schema覆盖。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/identifier_test.go",
+        "test": "TestIdentifierRendering",
+        "assertion": "schema/table/index/column引号与特殊标识符render。"
+      }
+    ],
+    "subcases": [
+      "PG index renderer使用结构化design.Target schema/name并正确引号，不从请求默认schema覆盖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceAccessBinding",
+    "classification": "capability_gap",
+    "reason": "四子场景要求public NativeAccess的self aliases/schema/unknown binding状态；PG未产生公开per-access binding列表。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "四子场景要求public NativeAccess的self aliases/schema/unknown binding状态；PG未产生公开per-access binding列表。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceTableSnapshot",
+    "classification": "ported",
+    "reason": "PG快照structure/index/stats、unknown bytes、统计不泄露原采样值、fingerprint与deep clone均有明确断言；DDL文本不同不当作结构身份。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotIdentity",
+        "assertion": "physical schema/name身份不由OID或alias改变。"
+      },
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotMetrics",
+        "assertion": "row/NDV/NULL与unknown byte指标边界。"
+      },
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotIsolationAndFingerprint",
+        "assertion": "返回快照深复制，统计/结构fingerprint分离。"
+      }
+    ],
+    "subcases": [
+      "PG快照structure/index/stats、unknown bytes、统计不泄露原采样值、fingerprint与deep clone均有明确断言；DDL文本不同不当作结构身份。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceOrderingStrategyIsNotProof",
+    "classification": "ported",
+    "reason": "候选生成只说明结构理由；en/zh均不得宣称eliminates sort/ICP或保证使用。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_message_reference_test.go",
+        "test": "TestIndexStrategyDoesNotClaimPlanProof",
+        "assertion": "safe equality+ordering候选正例；消息禁止未经plan证明的排序/ICP收益断言。"
+      }
+    ],
+    "subcases": [
+      "源ESR策略名不得宣称eliminates filesort/ICP；PG有不同strategy说明，但缺精确negative text断言，不能把物理模型保Sort测试当作用户消息断言。",
+      "最终适配范围：候选生成只说明结构理由；en/zh均不得宣称eliminates sort/ICP或保证使用。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceRecordedScenarioAndUnsafeBoundary",
+    "classification": "capability_gap",
+    "reason": "源匹配CandidateOutcome.AppliedDesign与scenario action set时COMPLETE/可执行，否则PARTIAL/advisory；PG录制单index action但暂无完整多action scenario匹配与执行资格producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护：safe structured city action，未知SQL保持advisory。"
+      }
+    ],
+    "subcases": [
+      "源匹配CandidateOutcome.AppliedDesign与scenario action set时COMPLETE/可执行，否则PARTIAL/advisory；PG录制单index action但暂无完整多action scenario匹配与执行资格producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceInvalidComparisonCannotRecommend",
+    "classification": "ported",
+    "reason": "已迁入输出rows变化不可比较/不可推荐，并summary PARTIAL，补finite数值边界。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      },
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicIncompleteCostEvidence",
+        "assertion": "缺baseline、缺candidate、均缺、父NOT_EVALUABLE但子COMPLETE都降级NOT_EVALUABLE/清估计/无比较无推荐；引用有效。"
+      }
+    ],
+    "subcases": [
+      "已迁入输出rows变化不可比较/不可推荐，并summary PARTIAL，补finite数值边界。",
+      "新增缺证据与父子状态冲突回归；源TestAcceptanceInvalidComparisonCannotRecommend原来只测rows变化，TestCompatibilityUnavailableEvaluationRetainsIssue原来测NOT_EVALUABLE清估计，此处是额外安全边界，不假称源已具备这4子场景。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceNativeMismatchKeepsInternalComparison",
+    "classification": "out_of_scope",
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "pg_tests": [],
+    "subcases": [
+      "源断言内部联系模型在原生成本差异下保持自身成本及差异诊断。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceCombinedScenarioIsNotIndependentBenefit",
+    "classification": "capability_gap",
+    "reason": "组合保留自己的一组动作和整句成本，单项咨询建议不引用组合收益。PG 尚未发布带量化收益的组合推荐。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
+        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      }
+    ],
+    "subcases": [
+      "组合场景由一组动作构成。源用例还断言一条组合推荐拥有一条量化收益记录。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceQualifiedSQLUsesStructuredDefinition",
+    "classification": "capability_gap",
+    "reason": "源typed列/未确认类型决定是否发布结构化CREATE INDEX可执行SQL，忽略untrusted legacySQL；PG现有public索引统一advisory，缺该执行资格producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源typed列/未确认类型决定是否发布结构化CREATE INDEX可执行SQL，忽略untrusted legacySQL；PG现有public索引统一advisory，缺该执行资格producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceSearchRecordsDesignBeforeRecommendationPolicy",
+    "classification": "capability_gap",
+    "reason": "源threshold500%拒绝推荐但仍记录applied design、selection evidence；PG无全局search/minbenefit policy/candidate outcome producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源threshold500%拒绝推荐但仍记录applied design、selection evidence；PG无全局search/minbenefit policy/candidate outcome producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceInvalidNumericEstimates",
+    "classification": "ported",
+    "reason": "NaN、Inf、负数估计不允许JSON/推荐；zero baseline没有relative metrics；补invalid baseline和rows。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      }
+    ],
+    "subcases": [
+      "NaN、Inf、负数估计不允许JSON/推荐；zero baseline没有relative metrics；补invalid baseline和rows。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceLocalizedEvidenceAndStrategy",
+    "classification": "capability_gap",
+    "reason": "源en/zh策略文案不冒充物理证明且native alignment notice中文；PG缺该alignment/strategy provenance producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicMessageReferenceMatrix",
+        "assertion": "LIMIT无ORDER、STAR、UPDATE无WHERE、大OFFSET、CTE内STAR均有持久化模板；JSON离线转中文后ID/type/table/column/targets稳定。"
+      }
+    ],
+    "subcases": [
+      "源en/zh策略文案不冒充物理证明且native alignment notice中文；PG缺该alignment/strategy provenance producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceAmbiguousAccessOccurrenceStaysUnresolved",
+    "classification": "capability_gap",
+    "reason": "源两个同alias且缺queryblock的native accesses必须UNRESOLVED；PG未投射public per-access binding快照。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "诊断scope分离保护，非native access binding。"
+      }
+    ],
+    "subcases": [
+      "源两个同alias且缺queryblock的native accesses必须UNRESOLVED；PG未投射public per-access binding快照。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceAggregateSortRetainedByWholeQueryModel",
+    "classification": "out_of_scope",
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "pg_tests": [],
+    "subcases": [
+      "源断言 GROUP BY 后 ORDER BY 聚合结果并 LIMIT 的完整内部算子成本。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_acceptance_test.go",
+    "source_id": "TestAcceptanceScenarioRejectsWrongTargetAndUnrecordedIndexes",
+    "classification": "capability_gap",
+    "reason": "源应用设计与target/catalog索引记录严格匹配后才放行可执行scenario；PGsafe recording单动作有归属保护，但未实现该完整scenario执行资格API。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源应用设计与target/catalog索引记录严格匹配后才放行可执行scenario；PGsafe recording单动作有归属保护，但未实现该完整scenario执行资格API。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilitySelectedCandidatePublishesProposal",
+    "classification": "capability_gap",
+    "reason": "源selected candidate发布QUANTIFIED且可执行proposal/provenance；PG现有INDEX建议明确ADVISORY_ONLY，无同等执行资格。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源selected candidate发布QUANTIFIED且可执行proposal/provenance；PG现有INDEX建议明确ADVISORY_ONLY，无同等执行资格。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilityEvaluationDoesNotInventAccessOutputRows",
+    "classification": "capability_gap",
+    "reason": "PGsummary不编造access output，但源另要求retained per-access rows_examined与SCENARIO_ACTIONS_NOT_RECORDED PARTIAL marker；该public access/scenario producer缺失。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      }
+    ],
+    "subcases": [
+      "PGsummary不编造access output，但源另要求retained per-access rows_examined与SCENARIO_ACTIONS_NOT_RECORDED PARTIAL marker；该public access/scenario producer缺失。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilityRejectedCandidateIsNotAdvice",
+    "classification": "capability_gap",
+    "reason": "源明确rejected disposition与NO_RECOMMENDATION issue advice；PG原始CandidateCost只有COMPLETE/PARTIAL/NOT_EVALUABLE，缺typed rejection producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "整体或单候选NOT_EVALUABLE保留诊断，清除baseline/candidate/comparison、无推荐；统计失败code保留，私有reason不出wire。"
+      }
+    ],
+    "subcases": [
+      "源明确rejected disposition与NO_RECOMMENDATION issue advice；PG原始CandidateCost只有COMPLETE/PARTIAL/NOT_EVALUABLE，缺typed rejection producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilityUnavailableEvaluationRetainsIssue",
+    "classification": "capability_gap",
+    "reason": "unsupported/missingstats/NOT_EVALUABLE分支已适配；源nil whatif还要求NOT_EVALUATED且无advice，PG刻意保留未评价advisory建议，需独立terminal outcome API后才能等价。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "整体或单候选NOT_EVALUABLE保留诊断，清除baseline/candidate/comparison、无推荐；统计失败code保留，私有reason不出wire。"
+      },
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicIncompleteCostEvidence",
+        "assertion": "缺baseline、缺candidate、均缺、父NOT_EVALUABLE但子COMPLETE都降级NOT_EVALUABLE/清估计/无比较无推荐；引用有效。"
+      }
+    ],
+    "subcases": [
+      "unsupported/missingstats/NOT_EVALUABLE分支已适配；源nil whatif还要求NOT_EVALUATED且无advice，PG刻意保留未评价advisory建议，需独立terminal outcome API后才能等价。",
+      "新增缺证据与父子状态冲突回归；源TestAcceptanceInvalidComparisonCannotRecommend原来只测rows变化，TestCompatibilityUnavailableEvaluationRetainsIssue原来测NOT_EVALUABLE清估计，此处是额外安全边界，不假称源已具备这4子场景。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilityIndexDefinitionRetainsKeyProperties",
+    "classification": "ported",
+    "reason": "键属性投射是通用合同，已用PG真实parser→generator→report链验证DESC和PG NULL/INCLUDE属性。源MySQL varchar prefix-length12为引擎专属子属性，PG不支持且断言不发明PrefixLength；不能因此把整个键方向保留测试排除。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedIndexKeyProperties",
+        "assertion": "Actual parsed ORDER BY city DESC NULLS FIRST generates a physical B-tree, then public recorded INDEX preserves exact column/direction/NULL order/INCLUDE id and no PrefixLength with valid references."
+      }
+    ],
+    "subcases": [
+      "源是MySQL varchar prefix length12+descending key的兼容投射；PG B-tree不支持此prefix-length语法，PG方向/NULL属性另有现有结构化key测试。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_compatibility_test.go",
+    "source_id": "TestCompatibilityEvaluationKeepsLocalizedFailureEvidence",
+    "classification": "capability_gap",
+    "reason": "PG保留coded stats failure但隐藏原始private reason；源保留typed unsupported私有状态码与per-evaluation literal limitation并要求candidate中文；完整reason provenance producer未等价。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicUnavailableEvidence",
+        "assertion": "整体或单候选NOT_EVALUABLE保留诊断，清除baseline/candidate/comparison、无推荐；统计失败code保留，私有reason不出wire。"
+      }
+    ],
+    "subcases": [
+      "PG保留coded stats failure但隐藏原始private reason；源保留typed unsupported私有状态码与per-evaluation literal limitation并要求candidate中文；完整reason provenance producer未等价。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_issue_semantics_test.go",
+    "source_id": "TestDiscoveryOwnsOneProblemWithIndependentCandidates",
+    "classification": "capability_gap",
+    "reason": "一诊断两ordered候选/稳定ID已经迁移；源还要求 OR-of-equality诊断目标恰为两个predicate列，标题同时包含2列且仅一条source finding。PG当前one-column diagnosis尚未完整投射此集合。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "一诊断两ordered候选/稳定ID已经迁移；源还要求 OR-of-equality诊断目标恰为两个predicate列，标题同时包含2列且仅一条source finding。PG当前one-column diagnosis尚未完整投射此集合。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_issue_semantics_test.go",
+    "source_id": "TestReportCandidateExplorationDoesNotInventProblems",
+    "classification": "capability_gap",
+    "reason": "源有无issue的OptimizationOpportunity，selected/unselected仍记录candidate来源并可QUANTIFIED推荐；PG无独立opportunity producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源有无issue的OptimizationOpportunity，selected/unselected仍记录candidate来源并可QUANTIFIED推荐；PG无独立opportunity producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_issue_semantics_test.go",
+    "source_id": "TestExistingCoverageGeneratesOpportunitiesNotIssues",
+    "classification": "capability_gap",
+    "reason": "已有索引覆盖时继续生成可探索opportunity且送global评估，无diagnostic；PG暂无独立opportunity/global evaluation producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "已有索引覆盖时继续生成可探索opportunity且送global评估，无diagnostic；PG暂无独立opportunity/global evaluation producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_issue_semantics_test.go",
+    "source_id": "TestMergePreservesOpportunitiesWithoutCreatingIssues",
+    "classification": "capability_gap",
+    "reason": "源合并opportunities、去重相同设计但保留ordered key差异且不造issues；PG没有此private机会集合。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源合并opportunities、去重相同设计但保留ordered key差异且不造issues；PG没有此private机会集合。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_issue_semantics_test.go",
+    "source_id": "TestMissingPredicateMessageLanguages",
+    "classification": "capability_gap",
+    "reason": "源missing-predicate集合两个列名同时在en/zh/default/fr标题；PG当前单列诊断消息与OR多个predicate集合不是同一producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "源missing-predicate集合两个列名同时在en/zh/default/fr标题；PG当前单列诊断消息与OR多个predicate集合不是同一producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_missing_index_identity_test.go",
+    "source_id": "TestMissingIndexReportKeepsOrderedCandidatesDistinct",
+    "classification": "ported",
+    "reason": "完整适配2 ordered designs、same index name、1 issue、逆序wire与引用不变，投射不修改facts。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "完整适配2 ordered designs、same index name、1 issue、逆序wire与引用不变，投射不修改facts。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_missing_index_identity_test.go",
+    "source_id": "TestMissingIndexIssueIdentityIsStableWithoutPhysicalChange",
+    "classification": "ported",
+    "reason": "内部ID/描述语言/建议数量与物理key顺序不得改变诊断身份；PG column集合另由Targets canonicalization维护。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      },
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeLegacyIDUnchangedAndTargetOrderStable",
+        "assertion": "target列顺序不影响scope身份。"
+      }
+    ],
+    "subcases": [
+      "内部ID/描述语言/建议数量与物理key顺序不得改变诊断身份；PG column集合另由Targets canonicalization维护。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementQualifiedReport",
+    "classification": "capability_gap",
+    "reason": "derived INDEX_DESIGN_IMPROVEMENT需整查询可比/selected/usedindex/binding/provenance/policy，PG无该派生发现producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "derived INDEX_DESIGN_IMPROVEMENT需整查询可比/selected/usedindex/binding/provenance/policy，PG无该派生发现producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementRejectionGates",
+    "classification": "capability_gap",
+    "reason": "15项源拒绝门：below policy/unselected/unused/unbound/wrongalias/missingmap/wrongkeys/provenance/NaN/zero cost/local scope/model mismatch/无statsidentity/status；PG缺完整opportunity评估producer，不能只以finite guard代替。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      }
+    ],
+    "subcases": [
+      "15项源拒绝门：below policy/unselected/unused/unbound/wrongalias/missingmap/wrongkeys/provenance/NaN/zero cost/local scope/model mismatch/无statsidentity/status；PG缺完整opportunity评估producer，不能只以finite guard代替。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementLanguagesAndSeverity",
+    "classification": "capability_gap",
+    "reason": "opportunity收益发现en/zh/default/fr、Severity override且ID稳定；PG没有该INDEX_DESIGN_IMPROVEMENT规则。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "opportunity收益发现en/zh/default/fr、Severity override且ID稳定；PG没有该INDEX_DESIGN_IMPROVEMENT规则。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementThresholdUsesUnroundedEvaluatorPolicy",
+    "classification": "capability_gap",
+    "reason": "精确百分比阈值与Nextafter边界由evaluator policy控制；PG无minimum-benefit global evaluation policy producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "精确百分比阈值与Nextafter边界由evaluator policy控制；PG无minimum-benefit global evaluation policy producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementSharesPhysicalCandidateWithDiagnosis",
+    "classification": "capability_gap",
+    "reason": "一physical candidate被诊断和opportunity两种来源共享产生2finding/1rec；PG无独立机会来源。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "一physical candidate被诊断和opportunity两种来源共享产生2finding/1rec；PG无独立机会来源。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementCombinedIndexAndHint",
+    "classification": "mysql_only",
+    "reason": "MySQL FORCE INDEX removal与新index构成联合场景；PG无该原生hint语法，不能移植FORCE INDEX语义。",
+    "pg_tests": [],
+    "subcases": [
+      "MySQL FORCE INDEX removal与新index构成联合场景；PG无该原生hint语法，不能移植FORCE INDEX语义。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementMaterializationIsIdempotentAndEstimateSafe",
+    "classification": "capability_gap",
+    "reason": "重复materialize不重复收益发现，跨来源保持ESTIMATE/InternalModel证据；PG无该materialization producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "重复materialize不重复收益发现，跨来源保持ESTIMATE/InternalModel证据；PG无该materialization producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementMergeDoesNotBorrowBenefit",
+    "classification": "capability_gap",
+    "reason": "merge另一个来源不能借用selected candidate收益；PG没有独立opportunity merge及派生收益发现。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "merge另一个来源不能借用selected candidate收益；PG没有独立opportunity merge及派生收益发现。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityOnlyRuleSurvivesDiagnosticProcessingAndSerialization",
+    "classification": "capability_gap",
+    "reason": "仅机会规则经diagnostic replacement/selection仍保留，private opportunity ID不在wire/issue ID；PG无机会专属规则。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "仅机会规则经diagnostic replacement/selection仍保留，private opportunity ID不在wire/issue ID；PG无机会专属规则。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityUnsupportedKindAndBindingFailClosed",
+    "classification": "capability_gap",
+    "reason": "源unsupported kind/descending key/unbound机会有明确rejection codes；PG supported key方向不同且无terminal opportunity rejection producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "源unsupported kind/descending key/unbound机会有明确rejection codes；PG supported key方向不同且无terminal opportunity rejection producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementStaticAndIncompleteSearch",
+    "classification": "capability_gap",
+    "reason": "STATIC不能造收益发现；bounded搜索accepted但SEARCH_INCOMPLETE作为limitations；PG无bounded global search producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "STATIC不能造收益发现；bounded搜索accepted但SEARCH_INCOMPLETE作为limitations；PG无bounded global search producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityImprovementMultipleIndexesHaveOneCombinedFinding",
+    "classification": "capability_gap",
+    "reason": "OR多index联合只一个收益发现，联合action/candidate顺序稳定；PG暂无multi-index联合scenario/opportunity producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "OR多index联合只一个收益发现，联合action/candidate顺序稳定；PG暂无multi-index联合scenario/opportunity producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityPureHintRemovalDoesNotCreateIndexFinding",
+    "classification": "mysql_only",
+    "reason": "纯MySQL FORCE INDEX移除应非INDEX_DESIGN_IMPROVEMENT；PG无该hint动作。",
+    "pg_tests": [],
+    "subcases": [
+      "纯MySQL FORCE INDEX移除应非INDEX_DESIGN_IMPROVEMENT；PG无该hint动作。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityBindingPreservesCaseSensitiveRelations",
+    "classification": "capability_gap",
+    "reason": "有无已绑定opportunity在case-sensitive Foo/foo下分别归属；PGquote身份测试只覆盖issue/table，机会binding接口缺失。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestQuotedRelationsAndCTETargetIdentity",
+        "assertion": "quoted Foo 与未引号 foo 身份不同；CTE foo 不吞掉 UPDATE Foo/Bar 物理目标；报告 issue/table ID 与引用有效。"
+      }
+    ],
+    "subcases": [
+      "有无已绑定opportunity在case-sensitive Foo/foo下分别归属；PGquote身份测试只覆盖issue/table，机会binding接口缺失。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestOpportunityBoundSourcesSurvivePhysicalDedup",
+    "classification": "capability_gap",
+    "reason": "UNION两个queryblock的同physical design去重后仍保留两个predicate/source OpportunityIDs且不造issues；PG无此source机会生产接口。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "UNION两个queryblock的同physical design去重后仍保留两个predicate/source OpportunityIDs且不造issues；PG无此source机会生产接口。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_public_projection_test.go",
+    "source_id": "TestReportIssueIDKeepsRepeatedFindingsDistinct",
+    "classification": "existing_pg",
+    "reason": "PG shared scope identity与公开selfjoin alias/path保持同类重复诊断，列集合顺序canonical不改变身份；MySQLExplainRow编号适配plan path。",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "same rule/table不同scope独立。"
+      },
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "公开JSON roundtrip及引用合法。"
+      }
+    ],
+    "subcases": [
+      "PG shared scope identity与公开selfjoin alias/path保持同类重复诊断，列集合顺序canonical不改变身份；MySQLExplainRow编号适配plan path。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_public_projection_test.go",
+    "source_id": "TestPublicReportCandidatesAndRetainedPlansValidate",
+    "classification": "capability_gap",
+    "reason": "summary baseline/candidate plan ID及decision ownership已迁移，但源完整retained model plan tree/access ownership引用未由PG public producer保留。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      },
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicOrderedCandidatesKeepOneIssue",
+        "assertion": "相同索引名不同key顺序产生2候选、1诊断，关联引用有效；输入倒序报告逐字节相同；移除建议/改变内部ID和展示文本不改变诊断ID；不修改原facts、不发布旧SQL。"
+      }
+    ],
+    "subcases": [
+      "summary baseline/candidate plan ID及decision ownership已迁移，但源完整retained model plan tree/access ownership引用未由PG public producer保留。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestBuildNativeExplainBaselineSeparatesRootAndAccessCosts",
+    "classification": "capability_gap",
+    "reason": "源native query cost42与每access read7/eval2/rows100独立；PG public只摘要总成本，没有公开read/eval breakdown producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_plan_evidence_test.go",
+        "test": "TestPlanEvidence",
+        "assertion": "部分保护：native与internal model空间不混合。"
+      }
+    ],
+    "subcases": [
+      "源native query cost42与每access read7/eval2/rows100独立；PG public只摘要总成本，没有公开read/eval breakdown producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestPredictedChangeUsesScaleIndependentMetrics",
+    "classification": "capability_gap",
+    "reason": "源relative cost .6/40%、speedup100/60与rows75%共同输出；PG明确不把成本比解释为运行加速且物理设计要求输出rows相同。其完整PredictedChange旧DTO无等价，应按公共契约另行决定，不能伪造speedup。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      }
+    ],
+    "subcases": [
+      "源relative cost .6/40%、speedup100/60与rows75%共同输出；PG明确不把成本比解释为运行加速且物理设计要求输出rows相同。其完整PredictedChange旧DTO无等价，应按公共契约另行决定，不能伪造speedup。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestModelPlanEstimatePreservesMultiTableAccessOwnership",
+    "classification": "capability_gap",
+    "reason": "源每个模型access保存database/table/alias/queryblock/planpath且不压缩root单index字段；PG public模型plan summary-only没有per-access ownership producer。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicCostEvidenceSafety",
+        "assertion": "同模型同输出rows比较，NaN/Inf/负成本/负或NaN rows/输出rows变化全部NOT_EVALUABLE且无推荐；zero baseline保留绝对比较但无ratio；baseline/candidate plan ID分离。"
+      }
+    ],
+    "subcases": [
+      "源每个模型access保存database/table/alias/queryblock/planpath且不压缩root单index字段；PG public模型plan summary-only没有per-access ownership producer。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_sort_test.go",
+    "source_id": "TestOptimizeResultSortUsesStableSemanticTieBreakers",
+    "classification": "ported",
+    "reason": "PG三同表静态问题按语义canonical，反转输入得到相同报告。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicSemanticIssueOrderAndCostSeparation",
+        "assertion": "三种同表问题倒序输入得到相同报告；Suggestion类型及JSON不含旧cost字段。"
+      }
+    ],
+    "subcases": [
+      "PG三同表静态问题按语义canonical，反转输入得到相同报告。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_sort_test.go",
+    "source_id": "TestOptimizeResultSortUsesStableSuggestionTieBreakers",
+    "classification": "ported",
+    "reason": "priority降序，同priority按Summary而非ID排序；urgent/alpha/beta结果稳定，返回target/nested ref args独立。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_contract_test.go",
+        "test": "TestPublicSuggestionOrderAndIsolation",
+        "assertion": "明确20>10、alpha<beta且输出mutation不修改facts。"
+      }
+    ],
+    "subcases": [
+      "priority降序，同priority按Summary而非ID排序；urgent/alpha/beta结果稳定，返回target/nested ref args独立。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/system_table_eligibility_test.go",
+    "source_id": "TestTableSupportsIndexDDLRejectsServerManagedRelations",
+    "classification": "ported",
+    "reason": "root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexEligibilityUsesRelationOwnership",
+        "assertion": "10种relation身份×WHERE/ORDER/JOIN候选资格，含ordinary/partition/materialized正例和system/view/foreign负例。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexDiagnosticsUseRelationOwnership",
+        "assertion": "11种schema/kind×WHERE/composite/JOIN索引诊断；case-sensitive普通schema正例，system/view/foreign/toast负例。"
+      }
+    ],
+    "subcases": [
+      "红测已确认，root正在修现有API：适配MySQL information_schema/performance_schema为PG information_schema/pg_catalog；user view/foreign不可造index，普通/partitioned/materialized可；unknown kind保留legacy fixture兼容。",
+      "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/system_table_eligibility_test.go",
+    "source_id": "TestVirtualTableSupportsIndexDDLUsesBoundSchemaWithoutMetadata",
+    "classification": "ported",
+    "reason": "root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexEligibilityUsesRelationOwnership",
+        "assertion": "10种relation身份×WHERE/ORDER/JOIN候选资格，含ordinary/partition/materialized正例和system/view/foreign负例。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexDiagnosticsUseRelationOwnership",
+        "assertion": "11种schema/kind×WHERE/composite/JOIN索引诊断；case-sensitive普通schema正例，system/view/foreign/toast负例。"
+      }
+    ],
+    "subcases": [
+      "红测已确认，root正在修现有API：bound system schema无metadata不得造索引；PG缺metadata统一不产候选，比源unknown允许helper更保守。",
+      "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/system_table_eligibility_test.go",
+    "source_id": "TestTableIndexRuleSkipsServerManagedRelations",
+    "classification": "ported",
+    "reason": "root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexEligibilityUsesRelationOwnership",
+        "assertion": "10种relation身份×WHERE/ORDER/JOIN候选资格，含ordinary/partition/materialized正例和system/view/foreign负例。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexDiagnosticsUseRelationOwnership",
+        "assertion": "11种schema/kind×WHERE/composite/JOIN索引诊断；case-sensitive普通schema正例，system/view/foreign/toast负例。"
+      }
+    ],
+    "subcases": [
+      "红测已确认，root正在修现有API：PG按关系ownership拒绝system/view/foreign的WHERE/ORDER/JOIN候选；真实SeqScan是事实诊断可保留，不把源MySQL整个规则静默原样照搬。",
+      "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/system_table_eligibility_test.go",
+    "source_id": "TestJoinRuleSkipsServerManagedRelations",
+    "classification": "ported",
+    "reason": "root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexEligibilityUsesRelationOwnership",
+        "assertion": "10种relation身份×WHERE/ORDER/JOIN候选资格，含ordinary/partition/materialized正例和system/view/foreign负例。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexDiagnosticsUseRelationOwnership",
+        "assertion": "11种schema/kind×WHERE/composite/JOIN索引诊断；case-sensitive普通schema正例，system/view/foreign/toast负例。"
+      }
+    ],
+    "subcases": [
+      "红测已确认，root正在修现有API：PG只抑制对system/view/foreign的missing-index/index候选，保留native JOIN扫描事实；源MySQL连join-buffer/fullscan一起静默不适配PG，需ledger明确边界。",
+      "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/system_table_eligibility_test.go",
+    "source_id": "TestWhereAuditSkipsIndexChecksForServerManagedRelations",
+    "classification": "ported",
+    "reason": "root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexEligibilityUsesRelationOwnership",
+        "assertion": "10种relation身份×WHERE/ORDER/JOIN候选资格，含ordinary/partition/materialized正例和system/view/foreign负例。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/system_relation_test.go",
+        "test": "TestIndexDiagnosticsUseRelationOwnership",
+        "assertion": "11种schema/kind×WHERE/composite/JOIN索引诊断；case-sensitive普通schema正例，system/view/foreign/toast负例。"
+      }
+    ],
+    "subcases": [
+      "红测已确认，root正在修现有API：system/view/foreign的WHERE缺index不得发DDL候选；PG普通表/分区表/materialized view保留positive。",
+      "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
+    ]
+  }
+]

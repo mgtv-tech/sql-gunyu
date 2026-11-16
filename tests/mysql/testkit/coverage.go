@@ -54,6 +54,17 @@ func ValidateCoverage(root string, registered map[string][]string) error {
 			cases[s.ID] = s
 		}
 	}
+	return ValidateCoverageInputs(cases, manifest, registered)
+}
+
+// ValidateCoverageInputs checks the engine-neutral coverage graph after a
+// dialect's fixture loader has supplied validated scenarios. It shares exactly
+// the same assertion and registry checks as ValidateCoverage without imposing
+// the historical MySQL catalog/statistics loader on another dialect.
+func ValidateCoverageInputs(cases map[string]Scenario, manifest Coverage, registered map[string][]string) error {
+	if manifest.SchemaVersion != 1 {
+		return fmt.Errorf("unknown coverage version")
+	}
 	if len(cases) != len(manifest.Cases) {
 		return fmt.Errorf("case manifest mismatch: actual=%d required=%d", len(cases), len(manifest.Cases))
 	}

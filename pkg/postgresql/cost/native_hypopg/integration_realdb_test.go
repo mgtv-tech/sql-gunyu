@@ -36,19 +36,37 @@ func TestHypoPGSameSessionVisibilityIsolationAndCleanup(t *testing.T) {
 			t.Errorf("close PostgreSQL HypoPG database: %v", err)
 		}
 	})
+	var versionNum int
+	var version string
+	if err := database.QueryRowContext(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&versionNum, &version); err != nil {
+		t.Fatal(err)
+	}
+	major := versionNum / 10000
+	if err := pgtestenv.ValidateServerMajor(major); err != nil {
+		t.Fatal(err)
+	}
 	probeConn, err := database.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	probeSession := &sqlSession{connection: probeConn}
 	extension, err := probeSession.Probe(ctx)
-	_ = probeConn.Close()
+	closeErr := probeConn.Close()
 	if err != nil {
-		t.Skipf("HypoPG is not installed or callable: %v", err)
+		t.Fatalf("configured test database must provide HypoPG: %v", err)
 	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	t.Logf("PostgreSQL %s, HypoPG %s", version, extension.Version)
 	quotedSchema := `"` + schema + `"`
-	if _, err := database.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`); err != nil {
+	const countNamespace = `SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname=$1`
+	var namespaces int
+	if err := database.QueryRowContext(ctx, countNamespace, schema).Scan(&namespaces); err != nil {
 		t.Fatal(err)
+	}
+	if namespaces != 0 {
+		t.Fatalf("integration schema %q already exists", schema)
 	}
 	if _, err := database.ExecContext(ctx, `CREATE SCHEMA `+quotedSchema); err != nil {
 		t.Fatal(err)
@@ -59,6 +77,12 @@ func TestHypoPGSameSessionVisibilityIsolationAndCleanup(t *testing.T) {
 		if _, err := database.ExecContext(cleanupCtx, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`); err != nil {
 			t.Errorf("drop PostgreSQL HypoPG schema: %v", err)
 		}
+		var remaining int
+		if err := database.QueryRowContext(cleanupCtx, countNamespace, schema).Scan(&remaining); err != nil {
+			t.Errorf("audit PostgreSQL HypoPG schema cleanup: %v", err)
+		} else if remaining != 0 {
+			t.Error("PostgreSQL HypoPG schema remains after cleanup")
+		}
 	})
 	if _, err := database.ExecContext(ctx, `CREATE TABLE `+quotedSchema+`."items" ("id" bigint NOT NULL, "payload" text NOT NULL)`); err != nil {
 		t.Fatal(err)
@@ -67,15 +91,6 @@ func TestHypoPGSameSessionVisibilityIsolationAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := database.ExecContext(ctx, `ANALYZE `+quotedSchema+`."items"`); err != nil {
-		t.Fatal(err)
-	}
-	var versionNum int
-	var version string
-	if err := database.QueryRowContext(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&versionNum, &version); err != nil {
-		t.Fatal(err)
-	}
-	major := versionNum / 10000
-	if err := pgtestenv.ValidateServerMajor(major); err != nil {
 		t.Fatal(err)
 	}
 	design := pgoptimizer.GenerateIndexCandidates(pgoptimizer.RecommendationInput{
@@ -164,6 +179,14 @@ func TestHypoPGSameSessionVisibilityIsolationAndCleanup(t *testing.T) {
 			t.Fatalf("hypothetical index leaked across sessions: before=%f after=%f", secondBaseline.Root.TotalCost, secondStillBaseline.Root.TotalCost)
 		}
 	}()
+	// Force reuse of the provider backend so a clean second session cannot
+	// accidentally satisfy the check.
+	database.SetMaxOpenConns(1)
+	database.SetMaxIdleConns(1)
+	var providerPID int
+	if err := database.QueryRowContext(ctx, `SELECT pg_catalog.pg_backend_pid()`).Scan(&providerPID); err != nil {
+		t.Fatal(err)
+	}
 	result, err := NewProvider(NewSQLFactory(database)).Evaluate(ctx, Request{
 		SQL: query, Profile: profileID, ServerVersion: version,
 		Identity: planning.Identity(profileID, "test-snapshot"), Candidates: design,
@@ -171,16 +194,35 @@ func TestHypoPGSameSessionVisibilityIsolationAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Provider != analysis.CostProviderPostgreSQLNativeHypoPG || len(result.Candidates) != 1 || result.Candidates[0].Estimate == nil || !(result.Candidates[0].Estimate.Cost < result.Baseline.Cost) {
+	if result.Provider != analysis.CostProviderPostgreSQLNativeHypoPG ||
+		result.ModelIdentity.Unit != "POSTGRESQL_NATIVE_COST" || result.ModelIdentity.Profile != profileID ||
+		result.ModelIdentity.ExtensionVersion != extension.Version ||
+		result.Baseline == nil || len(result.Candidates) != 1 || result.Candidates[0].Estimate == nil || !(result.Candidates[0].Estimate.Cost < result.Baseline.Cost) {
 		t.Fatalf("native evaluation=%#v extension=%s", result, extension.Version)
+	}
+	if used := result.Candidates[0].UsedHypotheticalIndexes; len(used) != 1 || used[0] != design[0].Design.Name {
+		t.Fatalf("native plan did not attribute the hypothetical index to its submitted design: %v", used)
+	}
+	if selected := result.SelectedSuggestions; len(selected) != 1 || selected[0] != design[0].Suggestion.ID {
+		t.Fatalf("native adoption did not select the submitted design: %v", selected)
 	}
 	// Provider cleanup reset the dedicated session; a normal pool EXPLAIN must
 	// not retain any hypothetical index state.
-	var hypotheticalCount int
-	if err := database.QueryRowContext(ctx, `SELECT count(*) FROM `+quoteIdentifier(extension.Schema)+`.hypopg_list_indexes`).Scan(&hypotheticalCount); err != nil {
+	var actualPID, hypotheticalCount int
+	if err := database.QueryRowContext(ctx, `SELECT pg_catalog.pg_backend_pid(), count(*) FROM `+quoteIdentifier(extension.Schema)+`.hypopg_list_indexes`).Scan(&actualPID, &hypotheticalCount); err != nil {
 		t.Fatalf("verify HypoPG cleanup: %v", err)
+	}
+	if actualPID != providerPID {
+		t.Fatalf("HypoPG cleanup was checked on backend %d, want %d", actualPID, providerPID)
 	}
 	if hypotheticalCount != 0 {
 		t.Fatalf("HypoPG state leaked after provider cleanup: %d indexes", hypotheticalCount)
+	}
+	var physicalCount int
+	if err := database.QueryRowContext(ctx, `SELECT count(*) FROM pg_catalog.pg_index WHERE indrelid=pg_catalog.to_regclass($1)`, quotedSchema+`."items"`).Scan(&physicalCount); err != nil {
+		t.Fatalf("audit physical index catalog: %v", err)
+	}
+	if physicalCount != 0 {
+		t.Fatalf("HypoPG evaluation left %d physical indexes", physicalCount)
 	}
 }

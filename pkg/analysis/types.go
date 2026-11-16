@@ -139,6 +139,8 @@ const (
 	DiagnosticProviderFallback DiagnosticCode = "PROVIDER_FALLBACK"
 	// DiagnosticHypoPGUnavailable means an optional HypoPG evaluation could not run.
 	DiagnosticHypoPGUnavailable DiagnosticCode = "HYPOPG_UNAVAILABLE"
+	// DiagnosticSearchIncomplete means a configured search budget left alternatives untested.
+	DiagnosticSearchIncomplete DiagnosticCode = "SEARCH_INCOMPLETE"
 	// DiagnosticUnsafeRecommendation indicates that SQL action was withheld.
 	DiagnosticUnsafeRecommendation DiagnosticCode = "UNSAFE_RECOMMENDATION"
 	// DiagnosticMetadataUnavailable indicates that catalog metadata was unavailable
@@ -379,6 +381,8 @@ const (
 	WhatIfPartial WhatIfStatus = "PARTIAL"
 	// WhatIfNotEvaluable means no safe comparison was possible.
 	WhatIfNotEvaluable WhatIfStatus = "NOT_EVALUABLE"
+	// WhatIfNotEvaluated marks a candidate that was never submitted to the planner.
+	WhatIfNotEvaluated WhatIfStatus = "NOT_EVALUATED"
 )
 
 // CostScope identifies the scope of comparable estimates.
@@ -476,8 +480,7 @@ type CostLimitationCode string
 const (
 	// CostLimitationNotMySQLNativeCost means the values are not MySQL query_cost.
 	CostLimitationNotMySQLNativeCost CostLimitationCode = "not_mysql_native_cost"
-	// CostLimitationNotPostgreSQLNativeCost means the values are not PostgreSQL
-	// native planner costs.
+	// CostLimitationNotPostgreSQLNativeCost applies to modeled PostgreSQL costs.
 	CostLimitationNotPostgreSQLNativeCost CostLimitationCode = "not_postgresql_native_cost"
 	// CostLimitationNotDatabasePlanPrediction means the result does not predict
 	// which physical plan the database will select.
@@ -526,8 +529,8 @@ func LogicalIRCostLimitations() []CostLimitationCode {
 	}
 }
 
-// PostgreSQLInternalCostLimitations returns the stable boundaries required on
-// every PostgreSQL internal-model comparison.
+// PostgreSQLInternalCostLimitations returns limitations for historical
+// PostgreSQL internal model results.
 func PostgreSQLInternalCostLimitations() []CostLimitationCode {
 	return []CostLimitationCode{
 		CostLimitationNotPostgreSQLNativeCost,

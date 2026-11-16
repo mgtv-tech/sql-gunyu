@@ -2,6 +2,7 @@ package optimizer_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -23,10 +24,24 @@ func TestStaticRulesSemanticFieldsMessagesAndLanguageOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(english.Issues) != 1 {
+	if len(english.Issues) != 2 {
 		t.Fatalf("issues=%#v", english.Issues)
 	}
-	issue := english.Issues[0]
+	var issue *analysis.Issue
+	seen := map[string]int{}
+	for _, candidate := range english.Issues {
+		seen[candidate.Rule]++
+		if candidate.Rule == "PG.SELECT_STAR" {
+			issue = candidate
+			continue
+		}
+		if candidate.Rule != "PG.SELECT_WITHOUT_WHERE" || candidate.Source != analysis.IssueSourceAST || candidate.Severity != analysis.SeverityWarning || candidate.Description.Ref.ID != "PGSelectWithoutWhereSyntaxDescription" || !strings.Contains(candidate.Description.Text, "no WHERE clause") {
+			t.Fatalf("independent no-WHERE fact=%#v", candidate)
+		}
+	}
+	if issue == nil || seen["PG.SELECT_STAR"] != 1 || seen["PG.SELECT_WITHOUT_WHERE"] != 1 {
+		t.Fatal("SELECT_STAR disappeared")
+	}
 	if issue.Rule != "PG.SELECT_STAR" || issue.Source != analysis.IssueSourceAST || issue.Category != "READABILITY" || issue.Type != "SELECT_STAR" || issue.Severity != analysis.SeverityNotice || issue.Clause != "SELECT" {
 		t.Fatalf("semantic fields=%#v", issue)
 	}
@@ -41,8 +56,27 @@ func TestStaticRulesSemanticFieldsMessagesAndLanguageOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(chinese.Issues) != 1 || chinese.Issues[0].Description.Text != "仅需要部分列时应避免选择所有列。" {
+	if len(chinese.Issues) != 2 {
 		t.Fatalf("Chinese request/default override=%#v", chinese.Issues)
+	}
+	seen = map[string]int{}
+	for _, candidate := range chinese.Issues {
+		seen[candidate.Rule]++
+		switch candidate.Rule {
+		case "PG.SELECT_STAR":
+			if candidate.Description.Text != "仅需要部分列时应避免选择所有列。" {
+				t.Fatalf("Chinese STAR=%#v", candidate)
+			}
+		case "PG.SELECT_WITHOUT_WHERE":
+			if candidate.Description.Ref.ID != "PGSelectWithoutWhereSyntaxDescription" || !strings.Contains(candidate.Description.Text, "没有 WHERE") {
+				t.Fatalf("Chinese no-WHERE=%#v", candidate)
+			}
+		default:
+			t.Fatalf("unexpected finding=%#v", candidate)
+		}
+	}
+	if seen["PG.SELECT_STAR"] != 1 || seen["PG.SELECT_WITHOUT_WHERE"] != 1 {
+		t.Fatalf("Chinese independent rules=%v", seen)
 	}
 }
 

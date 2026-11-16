@@ -1,0 +1,2962 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/correlated_scalar_subquery_regression_test.go",
+    "source_id": "TestSubqueryRulePreservesCorrelatedScalarSubqueryText",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/scalar_source_test.go",
+        "test": "TestScalarSubqueryCompleteGuidance",
+        "assertion": "predicate: complete correlated AVG SQL preserved once inside parentheses in localized guidance Args/text; owning WHERE location, warning, one suggestion, immutable input. PostgreSQL public Action is deliberately nil; the source MySQL action template is illustrative text with placeholders, so reviewed guidance is represented by Reason rather than unproved executable SQL."
+      },
+      {
+        "file": "pkg/postgresql/parser/scalar_source_test.go",
+        "test": "TestScalarSourcePreservesNestedScope",
+        "assertion": "Native AST deparse keeps nested scalar/sibling/correlated blocks separate; parentheses in string literals and unknown block/location negative checks; shared input unchanged."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/correlated_scalar_subquery_regression_test.go",
+    "source_id": "TestSubqueryRulePreservesSelectScalarSubqueryText",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/scalar_source_test.go",
+        "test": "TestScalarSubqueryCompleteGuidance",
+        "assertion": "projection: same complete correlated AVG SQL and exact SELECT ownership; one non-executable guidance suggestion; normalized native formatting retains aliases/correlation without truncation or duplicate parentheses."
+      },
+      {
+        "file": "pkg/postgresql/parser/scalar_source_test.go",
+        "test": "TestScalarSourcePreservesNestedScope",
+        "assertion": "Native AST deparse keeps nested scalar/sibling/correlated blocks separate; parentheses in string literals and unknown block/location negative checks; shared input unchanged."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/correlated_scalar_subquery_regression_test.go",
+    "source_id": "TestSubqueryRuleChineseActionUsesNewlinesAndCompleteSQL",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/scalar_source_test.go",
+        "test": "TestScalarSubqueryCompleteGuidance",
+        "assertion": "Both WHERE and SELECT guidance render zh-CN with actual newline before 方案 1, complete scalar query, no literal backslash-n/ellipsis. English and unknown-language fallback checked. PostgreSQL retains non-executable Reason with message ref instead of MySQL placeholder SQL action."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/correlated_scalar_subquery_regression_test.go",
+    "source_id": "TestCorrelatedScalarSubqueryProducesIndexCandidateAndWhatIf",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_scalar_adopts_only_at_inner_access",
+        "assertion": "PG16/17 同表相关标量子查询在 SELECT 与 WHERE 两种位置分别验证三种内层设计的索引采用、动作引用和整句成本，外层保持原主键。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_order_by_prefers_the_ordered_range",
+        "assertion": "PG16/17 对比两个范围首键，保留 DESC NULLS LAST。ORDER BY LIMIT 查询中，排序兼容设计的整句原生规划成本较低。"
+      }
+    ],
+    "reason": "同表相关子查询的多种物理设计、内外层引用隔离、内层采用和整句原生成本均已验收。PG 保留原生估计行数，LIMIT 下的精确扫描行数属于原 MySQL 模型断言。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/cte_semantics_test.go",
+    "source_id": "TestBuildCTESemanticsCollectsRefAndBinding",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestDirectColumnProvenance/cte_chain",
+        "assertion": "Chained CTE aliases resolve to the defining physical users.id with a verified relation/query-block match."
+      },
+      {
+        "file": "internal/postgresqltestworkload/diversity_test.go",
+        "test": "TestDiversityQueryBlocksAndBindings",
+        "assertion": "Repeated CTE consumers are not counted as physical tables; exact physical relation occurrence multisets and query-block contracts are checked for every shared SQL case."
+      },
+      {
+        "file": "internal/postgresqltestworkload/diversity_test.go",
+        "test": "TestDiversityCorrelationCTEAndAliasOwnership/PG-DIV-CTE-WINDOW-UNION",
+        "assertion": "Exactly one CTE definition is bound separately by c1 and c2 aliases; both remain CTE occurrences and do not become physical catalog tables."
+      }
+    ],
+    "reason": "Lineage is ported. Repeated CTE references and definition identity are independently checked by the shared SQL diversity corpus."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/cte_semantics_test.go",
+    "source_id": "TestAnalyzeContextResolveCTEColumnToPhysicalFallback",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/provenance_test.go",
+        "test": "TestDirectColumnProvenance/cte",
+        "assertion": "Direct CTE output alias user_id resolves to physical users.id in its defining query block; expressions, materialization, recursion and uncertain lineage decline proof."
+      }
+    ],
+    "reason": "Physical lineage is derived from the PostgreSQL AST and binder rather than MySQL VirtualTable fallback."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/cte_semantics_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndexByCTEExecutionMode",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCTEExecutionAndCoordinationBoundaries",
+        "assertion": "Inline native physical scan emits no CTE scan issue; MATERIALIZED CTE Scan emits one Warning with rows=100 and alias/path ownership."
+      }
+    ],
+    "reason": "The execution-mode distinction uses actual PostgreSQL native node kinds instead of MySQL CTEExecMode; the source direct producer boundary is tested at the same 100 rows."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/cte_semantics_test.go",
+    "source_id": "TestSubqueryRuleCheckNotInNullWithCTEColumnResolution",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/not_in_nullability_test.go",
+        "test": "TestNotInSubqueryCatalogNullability/cte_output",
+        "assertion": "NOT IN over a CTE retains a NULL-semantics warning without executable rewrite; unknown lineage cannot suppress it."
+      }
+    ],
+    "reason": "The positive nullable/unknown warning is preserved; non-null CTE suppression is a separate capability gap."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/cte_semantics_test.go",
+    "source_id": "TestSubqueryRuleCheckNotInNullSkipsNonNullableCTEColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/not_in_proof_test.go",
+        "test": "TestNotInProjectionNonNullProof",
+        "assertion": "13 projection shapes assert static and metadata-stage warning presence, exact semantic issue fields, no executable action, direct/staged agreement, and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/not_in_proof_test.go",
+        "test": "TestNotInCTEAncestorDefinition",
+        "assertion": "Renamed CTE output follows the source physical NOT NULL column; changing only catalog nullable restores the warning."
+      },
+      {
+        "file": "pkg/postgresql/parser/not_in_proof_test.go",
+        "test": "TestNotInNonNullInputs",
+        "assertion": "Mixed row output retains only unresolved direct column with exact alias, quoted identifier, byte position and query block; NULL fallback stays unknown and returned evidence is copied."
+      }
+    ],
+    "reason": "PG parser retains complete scoped projection evidence; catalog attnotnull follows a direct CTE projection, while built-in COALESCE with a non-NULL constant fallback supplies syntax proof. PreparedAnalysis consumes the same proof via EnrichStatic without rerunning static checks. Nullable, unknown function, outer reference, and null-extension counterexamples retain the warning."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorStaticPathDoesNotRun",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestStaticCoordinationEvidence",
+        "assertion": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+      }
+    ],
+    "reason": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorSerializationContract",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_scope_test.go",
+        "test": "TestDiagnosticCoordinatorPublicOccurrenceScope",
+        "assertion": "Public JSON and reference validation retain both self-join occurrence identities; native plan objects and COMPLETE observation status are not fabricated."
+      }
+    ],
+    "reason": "PostgreSQL uses the existing public SQLTarget/Evidence fields; request-local coordination inputs do not add legacy wire fields."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorReplacementKeepsEveryOtherIssue",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Replacing duplicate WHERE missing-index checks with native blocked-index diagnoses across two relations while preserving unrelated style/DML issues is not implemented in the PG coordinator."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorIsDeterministic",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationConcurrentAndDeterministic",
+        "assertion": "Repeated and reversed-rule-order analysis gives identical issues while shared AST/catalog/native plan remains unchanged under concurrent readers."
+      }
+    ],
+    "reason": "Repeated and reversed-rule-order analysis gives identical issues while shared AST/catalog/native plan remains unchanged under concurrent readers."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorWhatIfUsesCoordinatedSuggestions",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG coordination and lossless suggestions are tested separately, but the post-coordination whole-query what-if selection/retention path has no source-equivalent positive test."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_contract_test.go",
+    "source_id": "TestDiagnosticCoordinatorSameTableDifferentAliasesStaySeparate",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationPlanOccurrencesStaySeparate",
+        "assertion": "Two Seq Scan occurrences of the same physical events table keep exactly two issues with alias/path pairs a/0.0 and b/0.1."
+      }
+    ],
+    "reason": "Two Seq Scan occurrences of the same physical events table keep exactly two issues with alias/path pairs a/0.0 and b/0.1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationLeftJoinUpgradesOnlyExplainedSide",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: LEFT JOIN blocked ON fact = %+v, want one Warning; LEFT JOIN fact relation = %s/%s, want orders/o; LEFT JOIN detail = %+v, want %s"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationRightJoinUpgradesOnlyExplainedSide",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: RIGHT JOIN blocked ON fact = %+v, want one Warning; RIGHT JOIN fact relation = %s/%s, want orders/o; RIGHT JOIN detail = %+v, want blocked idx_create_time"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationArithmeticOnFactUpgrades",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: arithmetic ON fact = %+v, want one Warning; arithmetic ON fact relation = %s/%s, want users/u; arithmetic ON detail = %+v, want blocked idx_users_create_time Source SQL shape: SELECT * FROM users u JOIN orders o ON u.create_time + 1 = o.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationUsingClauseProducesNoFunctionFact",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestUsingPreservesNativeHashEvidence",
+        "assertion": "USING(id) emits no expression fact and preserves one native Hash-build issue with exact orders alias, path, 20000 rows and 160000 bytes."
+      }
+    ],
+    "reason": "MySQL join-buffer evidence is adapted to a PostgreSQL Hash node, without inventing an ON expression."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationSelfJoinBindsByAlias",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
+        "assertion": "PG16/17 验证自连接同表两个别名的候选来源和诊断引用互相独立，单项由各自别名采用，两种组合各采用一项外侧和一项内侧设计。"
+      }
+    ],
+    "reason": "同表不同别名各自生成设计并与对应的顺序扫描诊断关联，原生计划验证不同别名的索引采用。源的 ON 表达式警告升级、阻塞索引归因和遮盖去重仍是独立诊断行为。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationNullCurrentKeyStillUpgrades",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: NULL key ON fact = %+v, want one Warning; NULL key detail = %+v, want blocked idx_create_time; NULL key side kept JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationOtherServingColumnDoesNotSuppressSymptoms",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked ON fact = %+v, want one Warning; JOIN_NO_INDEX = %+v, want both sides preserved; partially served side lost JOIN_NO_INDEX: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time AND o.id = u.id."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationBothSidesUpgradeIndependently",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestTwoJoinExpressionFactsKeepOwnSides",
+        "assertion": "Both actual ON expressions produce separate Warning facts with parser-located u.age and o.id ownership."
+      }
+    ],
+    "reason": "Source body asserts two Warning facts and distinct u/o aliases; it does not assert before/after escalation or blocked-index message/evidence transfer. PG existing severity is preserved, not a fabricated upgrade."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationSameSideBufferAndScanBothSuppressed",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked ON fact = %+v, want one Warning; suppressed scan evidence was not transferred: %+v; JOIN_FULL_SCAN was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
+    "source_id": "TestJoinCoordinationSameSideSuppressorIsIndependentOfOnFacts",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: plain equality ON produced a causal fact: %+v; unindexed side lost JOIN_NO_INDEX: %+v; same-side JOIN_NO_INDEX did not suppress JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON u.id = o.user_id."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationScenarioBlockedOnOpSuppressesScan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked JOIN ON fact = %+v, want one Warning; blocked JOIN detail ref = %+v, want expression and index; duplicate JOIN scan was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationMissingIndexKeepsSuggestion",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: JOIN ON function fact missing: %+v; missing-index JOIN ON fact was treated as blocked existing index: %+v; JOIN_NO_INDEX was dropped: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationTypeMismatchDoesNotSuppressScan",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestJoinCoordinatorPreservesIndependentEvidence/type_mismatch",
+        "assertion": "One catalog-proven numeric/text mismatch survives alongside two independently owned native scans; none acquires a blocked-index causal message."
+      }
+    ],
+    "reason": "The source mismatch and no-suppression contract is exercised through the real PostgreSQL registry/coordinator."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationOtherSideWhereDoesNotExplainJoin",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestJoinCoordinatorPreservesIndependentEvidence/other_side_WHERE",
+        "assertion": "A WHERE expression on users cannot consume the orders scan; both native paths and row evidence survive."
+      }
+    ],
+    "reason": "DATE is adapted to a type-valid ABS expression; the source cross-side causal isolation is preserved."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationCTEFullScanDoesNotBackPropagate",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCTEExecutionAndCoordinationBoundaries",
+        "assertion": "Materialized ua scan retains Warning/100 rows/native path and alias; an unrelated physical JOIN expression survives and no missing-index issue is invented."
+      }
+    ],
+    "reason": "CTE occurrence identity is carried by native alias/path rather than a MySQL virtual-table field; no child-table cause is inferred from a CTE Scan."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationDriverTableStaysIndependent",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: expected same-side JOIN_FULL_SCAN suppression: %+v; driver table issue was changed"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationOtherQueryBlockNotMerged",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/same_alias_different_blocks",
+        "assertion": "Same table/alias in distinct query blocks and native paths remains two issues; ordering is deterministic."
+      }
+    ],
+    "reason": "Same table/alias in distinct query blocks and native paths remains two issues; ordering is deterministic."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationOneEnabledRuleDoesNotInventTheOther",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestJoinCoordinatorDoesNotReviveDisabledFacts",
+        "assertion": "Disabling either expression or scan producer keeps only the other enabled source facts, with exact counts and no causal upgrade."
+      }
+    ],
+    "reason": "Uses immutable PostgreSQL DisabledRules and the real registry/coordinator, not a test-only producer."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationDeferredRulesStayUntouched",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_preservation_test.go",
+        "test": "TestCoordinatorPreservesUnrelatedIssues",
+        "assertion": "真实PG因果协调确实将function+scan合并，仍原样保留不相关style/DML/CTE的内容、顺序及指针；源JOIN协调方式按PG已支持的同一关系因果证明适配，不宣称JOIN侧升级已实现。"
+      }
+    ],
+    "reason": "复核源断言后使用现有PG接口移植；无需复制MySQL私有DTO或新增公共能力。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationUnknownEvidenceDoesNotUpgrade",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestChosenJoinIndexIsNotBlockedProof",
+        "assertion": "A chosen inner Index Scan preserves its ON expression at the PG default Warning without blocked-scan attribution; only the outer native scan remains."
+      }
+    ],
+    "reason": "Conflicting chosen-key evidence is represented by PostgreSQL Index Scan, not an impossible Seq Scan plus a MySQL RawKey field."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationBlockedOnOpUpgradesOnlyItsOwnSide",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: JOIN_FULL_SCAN before coordination = %d, want both sides (issues=%+v); blocked JOIN ON fact = %+v, want one Warning; blocked JOIN ON relation = %s/%s qb=%d, want t2/t2 qb=1 Source SQL shape: SELECT * FROM t1 JOIN t2 ON DATE(t2.ref_id) = t1.id."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
+    "source_id": "TestJoinCoordinationLanguageOverrideKeepsRefs",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: language refs missing: %+v; Chinese render did not use the translated detail: %q; request override lost the blocked index: %q Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_merge_scope_test.go",
+    "source_id": "TestDiagnosticCoordinatorSynonymDoesNotMergeAcrossRelations",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/different_relations",
+        "assertion": "Different physical relation/node issues and their suggestions remain separate under reversed input order."
+      }
+    ],
+    "reason": "Different physical relation/node issues and their suggestions remain separate under reversed input order."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_merge_scope_test.go",
+    "source_id": "TestDiagnosticCoordinatorCrossRelationMergeIsOrderIndependent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/different_relations",
+        "assertion": "Different physical relation/node issues and their suggestions remain separate under reversed input order."
+      }
+    ],
+    "reason": "Different physical relation/node issues and their suggestions remain separate under reversed input order."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_merge_scope_test.go",
+    "source_id": "TestDiagnosticCoordinatorCoveringIndexStaysOutOfScanGroup",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/covering_index_independent",
+        "assertion": "Index-only and sequential-scan symptoms retain their own type/node and suggestions; a same-table match does not merge them."
+      }
+    ],
+    "reason": "Index-only and sequential-scan symptoms retain their own type/node and suggestions; a same-table match does not merge them."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_merge_scope_test.go",
+    "source_id": "TestDiagnosticCoordinatorBoundCoveringIndexDoesNotJoinFullScanGroup",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/covering_index_independent",
+        "assertion": "Index-only and sequential-scan symptoms retain their own type/node and suggestions; a same-table match does not merge them."
+      }
+    ],
+    "reason": "Index-only and sequential-scan symptoms retain their own type/node and suggestions; a same-table match does not merge them."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_merge_scope_test.go",
+    "source_id": "TestDiagnosticCoordinatorSameTableAliasesDoNotMergeSymptoms",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationPlanOccurrencesStaySeparate",
+        "assertion": "Two Seq Scan occurrences of the same physical events table keep exactly two issues with alias/path pairs a/0.0 and b/0.1."
+      }
+    ],
+    "reason": "Two Seq Scan occurrences of the same physical events table keep exactly two issues with alias/path pairs a/0.0 and b/0.1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_order_test.go",
+    "source_id": "TestDiagnosticCoordinatorRunsBeforeRelationIdentityFill",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Source coordinates missing-index duplicates before legacy identity fill; PG occurrence identity is native-first and currently lacks equivalent missing-index duplicate replacement."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_order_test.go",
+    "source_id": "TestDiagnosticCoordinatorRespectsSeverityOverrideOnFact",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/causal_family_test.go",
+        "test": "TestCausalPreEscalatedFactIsUntouched",
+        "assertion": "Actual expression+scan producers; pre-escalated Error fact prevents causal rewrite/scan absorption; entire issue set and source bytes unchanged. Regression failed before adding guard to both parsed-branch and legacy coordinator."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_order_test.go",
+    "source_id": "TestDiagnosticSeverityOverrideRunsAfterCoordination",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The source jointly exercises negation blocked-index upgrades and missing-index duplicate suppression before final severity override. PG covers final override order for function facts but lacks those two positive coordination paths."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_order_test.go",
+    "source_id": "TestDiagnosticSeverityOverrideWinsAfterCoordinatorUpgrade",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationRuleSelectionLanguageAndOverrides",
+        "assertion": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+      }
+    ],
+    "reason": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_order_test.go",
+    "source_id": "TestPriorityAndSeverityOverridesRunAfterDeduplication",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/registry_test.go",
+        "test": "TestFinalizeIssuesAppliesTypeOverridesAfterDeduplication",
+        "assertion": "Duplicate issue dedup preserves independent suggestions; all suggestions receive priority 9 and the survivor gets Critical severity after dedup."
+      }
+    ],
+    "reason": "Strengthens the source contract by preserving independent suggestion payloads instead of dropping the second one."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_overflow_test.go",
+    "source_id": "TestWhereCoordinationRealDNFOverflowProducesNoFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestLargeORCannotInventCausalEvidence/false",
+        "assertion": "Actual 70-term SQL keeps zero expression facts for plain equalities or all 70 individually located expression facts; native scan and pre-coordination evidence are unchanged."
+      }
+    ],
+    "reason": "PG does not distribute predicates into DNF, so there is no synthetic Overflow flag to port. The source complexity/unknown-attribution contract is exercised with the same 70 branches; PG static Warning is preserved without upgrades."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_overflow_test.go",
+    "source_id": "TestWhereCoordinationRealDNFOverflowKeepsFactsNotice",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestLargeORCannotInventCausalEvidence/true",
+        "assertion": "Actual 70-term SQL keeps zero expression facts for plain equalities or all 70 individually located expression facts; native scan and pre-coordination evidence are unchanged."
+      }
+    ],
+    "reason": "PG does not distribute predicates into DNF, so there is no synthetic Overflow flag to port. The source complexity/unknown-attribution contract is exercised with the same 70 branches; PG static Warning is preserved without upgrades."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderByRegistersOrderingFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderByDoesNotRegisterPlainColumnFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderByOpOnItemCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderByIndependentIssuesAreNotOrderingFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingStructuralFacts",
+        "assertion": "Nine source structural/style shapes assert exact positive group/order/constant/ordinal/mixed/cross-relation rule counts and absence of both expression issue types."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestSortGroupRegistersBoundPlanAssessments",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationIndependentPlanSymptoms",
+        "assertion": "Independent repeated native Sort, Aggregate, Materialize, CTE, SubPlan, Window-sort, nested-loop and hash-build nodes each produce two path-scoped issues, never one table-level merged symptom."
+      }
+    ],
+    "reason": "Independent repeated native Sort, Aggregate, Materialize, CTE, SubPlan, Window-sort, nested-loop and hash-build nodes each produce two path-scoped issues, never one table-level merged symptom."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderByStructuralIssuesAreNotOrderingFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingStructuralFacts",
+        "assertion": "Nine source structural/style shapes assert exact positive group/order/constant/ordinal/mixed/cross-relation rule counts and absence of both expression issue types."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestGroupByOrderBySemanticsAndStyleIssuesAreNotOrderingFacts",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingStructuralFacts",
+        "assertion": "Nine source structural/style shapes assert exact positive group/order/constant/ordinal/mixed/cross-relation rule counts and absence of both expression issue types."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourOrderingFactsDoNotRewritePlanSymptoms",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourBoundOrderingFactIsDeferredWithoutSuppression",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourUnboundOrderingFactRecordsUnknownEvidence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourSameNodeFilesortMergeStillApplies",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG same-node suggestion/evidence union is covered; the source also merges maximum native row/filtered/extra evidence while preserving expression advice, which lacks a focused PG native-recorded-evidence test."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourRuleSetIsolationDoesNotInventIssues",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourSubqueryFactsDoNotExplainOuterScans",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG preserves native SubPlan occurrences, but the source also removes a duplicate outer missing-index check while retaining both dependent/materialization facts; the replacement path is absent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourSubqueryUnboundFactRecordsUnknownEvidence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestUnboundSubplanDoesNotExplainOuterScan",
+        "assertion": "Unbound SubPlan retains UNRESOLVED with no invented query-block/path and cannot consume the correctly scoped outer scan."
+      }
+    ],
+    "reason": "Unknown linkage is represented by PG SQLTarget binding/occurrence evidence rather than a private MySQL sortEvidenceUnknown link enum."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_sort_test.go",
+    "source_id": "TestStageFourLanguageOverrideKeepsRefs",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorMergesSameNodeFullScans",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationDuplicateEvidenceAndAdvice",
+        "assertion": "Same semantic occurrence merges once, retains both Evidence references and independent suggestions, takes maximum severity, keeps both SQL actions when a producer reuses a suggestion ID, and does not mutate inputs."
+      }
+    ],
+    "reason": "PG retains observed evidence by references rather than copying MySQL Rows/Filtered/Extra fields that do not exist in the PG public Issue model."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorKeepsDifferentSymptoms",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/same_node_different_symptoms",
+        "assertion": "A SCAN and SORT at the same node stay separate by semantic issue identity, with no cross-suggestion transfer."
+      }
+    ],
+    "reason": "A SCAN and SORT at the same node stay separate by semantic issue identity, with no cross-suggestion transfer."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorDoesNotMergeIncompleteIdentity",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCoordinatorKeepsIncompleteOccurrencesSeparate",
+        "assertion": "Mapped, missing reference, ambiguous alias, other alias and other query block remain five distinct source-preserving occurrences."
+      }
+    ],
+    "reason": "Reference/alias/query-block ownership replaces the private MySQL relation key; no pointer-address identity or fabricated producer is used."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorNoActionReturnsOriginalSet",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_preservation_test.go",
+        "test": "TestCoordinatorNoActionPreservesOriginalSet",
+        "assertion": "直接调用真实PG协调器，无可协调上下文时保持原集合顺序、指针及字段字节不变；后续报告复制不混入这个协调器合同。"
+      }
+    ],
+    "reason": "复核源断言后使用现有PG接口移植；无需复制MySQL私有DTO或新增公共能力。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationScenarioAKeepsServedPredicateNotice",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: DATE fact = %+v, want one Notice; served predicate invented a scan: %+v Source SQL shape: SELECT * FROM users WHERE user_id = 10 AND DATE(create_time) = '2023-01-01'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationScenarioBUpgradesAndSuppressesScan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG simple function attribution is implemented, but the source additionally requires blocked index name/expression and transferred scan evidence in the final coordinated description. The PG description currently lacks the exact blocked index identity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationBlockedFactAbsorbsScanEvidence",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Source unary numeric !a negation is upgraded and acquires native scan evidence even without a duplicate scan issue. PG has no equivalent proven negation index-blocking attribution; NOT(a=1) is not equivalent to MySQL !a=1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationBlockedFactStaysSilentWithSecondConjunct",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationConservativeEvidenceBoundaries/other_second_conjunct",
+        "assertion": "A second unrelated conjunct prevents attributing the scan to a single expression; the independent scan is preserved."
+      }
+    ],
+    "reason": "The positive wildcard attribution contract remains separate; this port checks only the source negative second-conjunct guard."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationLeadingWildcardBlocksIndexAndAbsorbsScan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG leading-LIKE static and trigram advice exist, but no catalog/native ordinary-B-tree blocked-index attribution absorbs the corresponding scan symptom."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationLeadingWildcardStaysNoticeWithSecondConjunct",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The source asserts a leading-wildcard fact remains Notice with a second conjunct while the native scan remains independent. Current PG coordinator regression covers a function expression rather than this LIKE variant; no equivalent exact test is claimed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationLeadingWildcardStaticPathKeepsNotice",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestStaticCoordinationEvidence",
+        "assertion": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+      }
+    ],
+    "reason": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationScenarioCKeepsIndependentIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereResidualOwnership/independent_missing_column",
+        "assertion": "The unrelated age expression retains PG default Warning without scan evidence; status-only missing-index diagnosis and native scan survive."
+      }
+    ],
+    "reason": "Source only requires preservation of the independent function fact and scan/missing-index diagnosis; its historical Notice default is not imposed on PG."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationScenarioDKeepsORBranchesIndependent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereResidualOwnership/OR_served_sibling",
+        "assertion": "Indexed OR branches retain one Warning function fact and no missing-index issue; PG native scan evidence remains separate."
+      }
+    ],
+    "reason": "Source body checks final Warning and absence of missing-index advice; it does not require a blocked-index message, native-row transfer, or scan suppression despite the previous gap description."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCheckHasIndexRemainsWithoutExplainAndDropsOnlyExplainedDuplicate",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "The no-EXPLAIN fallback is covered, but PG lacks the positive explained-duplicate removal half of the source contract."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationUnknownEvidenceDoesNotChangeIssues",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestLargeORCannotInventCausalEvidence",
+        "assertion": "Large OR input keeps all independent facts unchanged, while missing-binding/alias/OID/unknown-native evidence declines attribution in the existing boundary matrix."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationConservativeEvidenceBoundaries",
+        "assertion": "Missing binding/catalog/OID/alias/native evidence preserves the scan and refuses the causal blocked-index message."
+      }
+    ],
+    "reason": "The two source unknown-evidence paths are adapted to PG Boolean proof refusal and binder/native ownership uncertainty."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationOneEnabledRuleDoesNotInventTheOther",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationRuleSelectionLanguageAndOverrides",
+        "assertion": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+      }
+    ],
+    "reason": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationDeferredRulesStayUntouched",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_preservation_test.go",
+        "test": "TestCoordinatorPreservesUnrelatedIssues",
+        "assertion": "Actual single-relation causal coordination preserves unrelated style/DML/CTE issues once, with original pointers and unchanged payloads."
+      }
+    ],
+    "reason": "Existing newly added PG regression already proves the entire source unrelated-issue preservation contract."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationLanguageOverrideKeepsRefs",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationRuleSelectionLanguageAndOverrides",
+        "assertion": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+      }
+    ],
+    "reason": "Disabling either causal or native rule prevents invented evidence; Chinese renders the native estimated-row argument; request severity/priority overrides apply after coordination and no executable rewrite appears."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationCompositeIndexPartialHitKeepsNotice",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereResidualOwnership/composite_served_prefix",
+        "assertion": "A served id leading key leaves abs(age) residual at its unchanged PG static severity with exact age location and no causal scan attribution or missing-index warning."
+      }
+    ],
+    "reason": "The source residual ownership and no-false-missing-index assertions are adapted without changing PostgreSQL default severity."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationCompositeIndexFatalBlockUpgradesLeftmost",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG cannot yet attribute only the blocked first composite key while retaining the trailing-key missing-index/leftmost diagnoses and their own evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationMultipleFactsOnOneIndexedColumnUpgradeIndependently",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG simple coordinator deliberately declines multiple expression facts; independent YEAR/MONTH equivalents on one indexed column are not each upgraded with native evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationResidualFilterKeepsNoticeWithoutScan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: residual filter changed the issue set:\\nbefore=%s\\nafter=%s; residual DATE fact = %+v, want one Notice; residual fact expression = %q, want the DATE predicate Source SQL shape: SELECT * FROM users WHERE status = 1 AND DATE(create_time) = '2023' AND other = 3."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationCorrelatedSubqueryKeepsRelationIsolation",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: correlated subquery changed decisions:\\nbefore=%s\\nafter=%s; inner function fact count = %d, want 1 (issues=%+v); inner function fact = severity %s relation %s/%s qb=%d, want Notice orders/o qb=2 Source SQL shape: SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = ABS(u.id))."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationSuppressesOnlyExplainedDuplicateRelation",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Source demands two relation-scoped dynamic replacements with different native access paths; PG currently leaves the catalog/static checks independent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationORBranchUpgradeKeepsOtherBranchDiagnosis",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Required branch-specific blocked-expression upgrade plus independent missing-index diagnosis for the other OR branch is absent from PG coordination."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationMissingIndexSideKeepsFactNotice",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG keeps unproved function facts, but source also requires a retained status-only blocked-candidate issue and removal of its static duplicate; that dynamic replacement is absent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationValTypeCheckSurvives",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereTypeMismatchSurvivesCoordination",
+        "assertion": "id versus created_at preserves numeric/date operands, Warning and the exact message reference while the independent scan survives."
+      }
+    ],
+    "reason": "Physical operands come from the PG parser/catalog; coordination keeps the original type-mismatch fact untouched."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationCombineIndexLeftmostPerORBranch",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has scoped leading-key diagnostics but lacks source per-branch grouped missing-index diagnosis and dynamic duplicate replacement."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationServedConjunctDoesNotCreateMissingIndex",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: served conjunct changed the issue set:\\nbefore=%s\\nafter=%s; covered predicate must not receive an NDV veto or candidate: %+v; served conjunct produced a missing-index or scan diagnosis: %+v Source SQL shape: SELECT * FROM users WHERE user_id = 10."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationPartialServedKeepsServedBranchIntact",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG lacks per-OR-branch access assessments and dynamic duplicate replacement while retaining only unserved columns; no equivalent contract is claimed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationPartiallyServedStateStaysSilent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCoordinatorDerivedAndBranchBoundaries",
+        "assertion": "Both blocked-branch OR shapes preserve the complete pre-coordination issue set, default severities, locations and native scan."
+      }
+    ],
+    "reason": "PG declines Boolean causal attribution directly, rather than exposing the unreachable MySQL PartiallyServed enum; no branch is upgraded or suppressed."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationMissingIndexConjunctStaysUnchanged",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG missing-column and sequential-scan rules are independent; the source requires replacing the static duplicate with a single blocked-candidate native diagnosis."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationDynamicExplainRemovesDuplicateStaticCheck",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not yet collapse catalog missing-column advice into a corresponding native blocked-index diagnosis."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationWithoutExplainKeepsStaticFallback",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestWhereIndexMissingAndLeadingEvidence/no_index",
+        "assertion": "Catalog-proven missing WHERE key remains visible without native EXPLAIN; combined source, physical relation/column and WHERE location are checked."
+      }
+    ],
+    "reason": "PG severity is informational because catalog absence alone does not prove an expensive scan."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorPrefersIssueWithExecutableIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCoordinatorRetainsExecutableAdviceAndEvidence",
+        "assertion": "Executable SQL advice wins in either input order while both suggestions, both native observation references and the maximum severity survive."
+      }
+    ],
+    "reason": "PostgreSQL retains separate immutable observation references instead of copying maximum Rows/Filtered into a mutable legacy Issue; both source observations remain addressable."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationMetadataExplainConflictStaysSilent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestUnknownChosenIndexPreservesStaticFact",
+        "assertion": "Unknown chosen native index retains one AST-only id expression with the original message/severity and no scan/blocked-index evidence."
+      }
+    ],
+    "reason": "PostgreSQL represents chosen-key evidence as Index Scan; static default Warning replaces MySQL Notice while causal uncertainty and identity remain unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationWithoutMetadataReportsOnlyStaticFact",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestStaticCoordinationEvidence",
+        "assertion": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+      }
+    ],
+    "reason": "AST-only function/leading-LIKE/derived facts retain AST source and no native Targets; no scan issue or coordinated native description is fabricated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationDerivedTableKeepsInvariant",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: derived-table analysis changed decisions:\\nbefore=%s\\nafter=%s; derived-table function fact count = %d, want 1 (issues=%+v); derived-table function fact severity = %s, want Notice Source SQL shape: SELECT * FROM (SELECT id FROM users) dt WHERE ABS(dt.id) = 1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationStageFourSymptomsStayUntouched",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationStageFourSilentWithoutEvidence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestOrderingCoordination",
+        "assertion": "Function/arithmetic grouping and ordering facts remain AST-only with exact clause/location; plain/constant/ordinal/disabled forms do not become expression facts. Two native Sort nodes and one Materialize keep exact independent paths/counts; removing the plan removes native symptoms; EN/ZH/FR preserve message references."
+      }
+    ],
+    "reason": "PG expresses unknown/deferred attribution by leaving observed AST and native issues independent; it does not fabricate private MySQL ordering-link state."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorSynonymRetentionIsOrderIndependent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationDuplicateEvidenceAndAdvice",
+        "assertion": "Same semantic occurrence merges once, retains both Evidence references and independent suggestions, takes maximum severity, keeps both SQL actions when a producer reuses a suggestion ID, and does not mutate inputs."
+      }
+    ],
+    "reason": "PG retains observed evidence by references rather than copying MySQL Rows/Filtered/Extra fields that do not exist in the PG public Issue model."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorSuggestionCollisionIsOrderIndependent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationDuplicateEvidenceAndAdvice",
+        "assertion": "Same semantic occurrence merges once, retains both Evidence references and independent suggestions, takes maximum severity, keeps both SQL actions when a producer reuses a suggestion ID, and does not mutate inputs."
+      }
+    ],
+    "reason": "PG retains observed evidence by references rather than copying MySQL Rows/Filtered/Extra fields that do not exist in the PG public Issue model."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestWhereCoordinationStageFourSubquerySymptomsStayUntouched",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Independent SubPlan diagnostics exist, but the source requires outer missing-index duplicate replacement and retained per-block native evidence in the same analysis."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_test.go",
+    "source_id": "TestDiagnosticCoordinatorMergedSurvivorKeepsBothSidesEvidence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationDuplicateEvidenceAndAdvice",
+        "assertion": "Same semantic occurrence merges once, retains both Evidence references and independent suggestions, takes maximum severity, keeps both SQL actions when a producer reuses a suggestion ID, and does not mutate inputs."
+      }
+    ],
+    "reason": "PG retains observed evidence by references rather than copying MySQL Rows/Filtered/Extra fields that do not exist in the PG public Issue model."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationCoveringIndexDoesNotFabricateScan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: covering-index fact = %+v, want the function fact to still be produced Source SQL shape: SELECT a FROM users WHERE DATE(a) = '2023-01-01'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationForcedIndexHintDoesNotUpgrade",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "FORCE INDEX and MySQL BAD_FORCE_INDEX/removable hint actions are MySQL-only SQL grammar. Core PostgreSQL has no FORCE INDEX clause; pg_hint_plan is an optional external extension outside this contract."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationSmallTableProducesNoScanSymptom",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks:  Source SQL shape: SELECT * FROM users WHERE DATE(a) = '2023-01-01'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationNonEmptyExplainKeyKeepsFactUnupgraded",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: blocked-column fact count = %d, want 1 (issues=%v); the blocked index was reported as the plan key: %+v Source SQL shape: SELECT * FROM users WHERE DATE(a) = '2023-01-01'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationMultiRelationUpgradeStaysOnItsRelation",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG simple causal coordinator is limited to one bound relation and cannot yet upgrade one JOIN relation while retaining the other relation's scan."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationCrossQueryBlockStaysIndependent",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestDiagnosticMergeScope/same_alias_different_blocks",
+        "assertion": "Same table/alias in distinct query blocks and native paths remains two issues; ordering is deterministic."
+      }
+    ],
+    "reason": "Same table/alias in distinct query blocks and native paths remains two issues; ordering is deterministic."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationSameTableDifferentAliasesDoNotShareFacts",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Source fixture duplicates the u2 predicate onto u1; PG must preserve AST alias ownership instead. PG occurrence isolation is fixed, but positive per-alias causal attribution is not yet implemented."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_guard_test.go",
+    "source_id": "TestWhereCoordinationDerivedTableUpgradeStaysInvariant",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestCoordinatorDerivedAndBranchBoundaries",
+        "assertion": "The derived abs(q.id) fact and physical scan remain byte-identical across coordination with no blocked-index causal message."
+      }
+    ],
+    "reason": "Source asserts the no-cross-relation-upgrade invariant; PG retains its existing static Warning level instead of changing dialect severity defaults."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationNotInUpgradesIndependently",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG NOT IN warnings concern NULL semantics; a non-null literal NOT IN list is not yet attributed to blocked ordinary-index access with native evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationBitwiseNotBlocksIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/causal_family_test.go",
+        "test": "TestCausalFunctionAndArithmeticFamilies",
+        "assertion": "~id=1 keeps PostgreSQL expression fact; matched ordinary key and native Filter produce Combined warning retaining exact index/expression/rows/path. No claim that the native planner must choose an alternative."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationLogicalNotIsNegationFact",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL !a=1 means (NOT numeric-a)=1 and requires explicit boolean coercion in PostgreSQL; equivalent semantic/static/native index-blocking proof is not implemented."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationFunctionFamilyBlocksIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/causal_family_test.go",
+        "test": "TestCausalFunctionAndArithmeticFamilies",
+        "assertion": "All five source families DATE/ABS/UPPER/SUBSTRING/CONCAT preserve expression and ordinary index name; only exact matching native Filter transfers Seq Scan rows/path and absorbs own scan. PostgreSQL timestamp/text/int columns used, input immutable."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationArithmeticFamilyBlocksIndex",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/causal_family_test.go",
+        "test": "TestCausalFunctionAndArithmeticFamilies",
+        "assertion": "All nine source cases: left/right addition, multiply, modulo, integer division, bit AND/XOR/shifts. MySQL DIV becomes PostgreSQL / on declared int4; XOR ^ becomes #. Each independently asserts matched expression, idx_wrapped, native 20000 rows/path and one warning with no duplicate scan."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationNegationFamilyProducesNegationFact",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG does not implement source generic NOT IN/NOT LIKE/numeric ! blocked-index fact family; NULL-correctness diagnostics alone are not equivalent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationShapesProduceNoConditionFact",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: %s produced condition facts %v (%s) Source SQL shape: SELECT * FROM users WHERE -a = 1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationUnderscoreWildcardBlocksIndex",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG static underscore-leading LIKE detection is covered, but blocked-index native evidence upgrade and scan absorption are not implemented."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationEmptyExpressionFactsStayNotice",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: %s fact = %+v, want one negation fact; %s expression = %q, want the empty expression this case locks; %s was upgraded despite the empty expression: %+v Source SQL shape: SELECT * FROM users WHERE a NOT BETWEEN 1 AND 2."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_where_shape_test.go",
+    "source_id": "TestWhereCoordinationServedNormalFormsProduceNoFact",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG has conservative occurrence-preserving coordination, but this exact source state/evidence transition is not yet proved by a matching PG regression. Required source checks: %s produced condition facts %v, want none; %s assessment = %+v, want Served Source SQL shape: SELECT * FROM users WHERE a = 1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_ddl_qualify_test.go",
+    "source_id": "TestIndexSuggestionSQLIsQualifiedAndQuoted",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_test.go",
+        "test": "TestRendererQuotesIdentifiersAndRejectsUnsafeDesign",
+        "assertion": "CREATE INDEX quotes schema/table/reserved/embedded-double-quote names exactly; unsafe or empty designs return an error and no SQL."
+      }
+    ],
+    "reason": "MySQL backtick quoting becomes PostgreSQL double-quote escaping."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_ddl_qualify_test.go",
+    "source_id": "TestIndexSuggestionSQLQuotesReservedAndBacktickNames",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_test.go",
+        "test": "TestRendererQuotesIdentifiersAndRejectsUnsafeDesign",
+        "assertion": "CREATE INDEX quotes schema/table/reserved/embedded-double-quote names exactly; unsafe or empty designs return an error and no SQL."
+      }
+    ],
+    "reason": "MySQL backtick quoting becomes PostgreSQL double-quote escaping."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/join_diagnostic_semantics_test.go",
+    "source_id": "TestJoinDiagnosticsDoNotInventPhysicalRoles",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native scan/index diagnostics do not yet implement the complete source JOIN coverage/identity/disable contract. Native repeated-inner lookup is not equivalent to blanket both-side JOIN advice. Required checks: missing-index issues = %d, want both join sides; unexpected table: %s; join identity changed: %+v"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/join_diagnostic_semantics_test.go",
+    "source_id": "TestJoinDiagnosticsPreserveCoverageAndRuleDisable",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/mysql56_compat_test.go",
+    "source_id": "TestBuildNativeExplainBaselineOmitsMissingMySQL56QueryCost",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "This source explicitly tests the MySQL 5.6 profile: absent query_cost/model labeling or absence of unsupported WITH syntax. PostgreSQL supports different native cost fields and WITH; it must not inherit a MySQL-5.6 compatibility switch."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/mysql56_compat_test.go",
+    "source_id": "TestBuildNativeExplainBaselineKeepsReportedZeroQueryCost",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/decoder_contract_test.go",
+        "test": "TestNativePlanPresenceAndCopy",
+        "assertion": "Native reported numeric zero remains present in raw attributes; omitted fields are absent, and caller mutation cannot change retained evidence."
+      }
+    ],
+    "reason": "Adapt query_cost presence to PostgreSQL native plan fields; zero is observed data, never a proxy for missing cost."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/mysql56_compat_test.go",
+    "source_id": "TestInternalCostModelIdentityLabelsMySQL56",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "This source explicitly tests the MySQL 5.6 profile: absent query_cost/model labeling or absence of unsupported WITH syntax. PostgreSQL supports different native cost fields and WITH; it must not inherit a MySQL-5.6 compatibility switch."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/mysql56_compat_test.go",
+    "source_id": "TestSelectScalarSubquerySuggestionOmitsCTEOnMySQL56",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "This source explicitly tests the MySQL 5.6 profile: absent query_cost/model labeling or absence of unsupported WITH syntax. PostgreSQL supports different native cost fields and WITH; it must not inherit a MySQL-5.6 compatibility switch."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dependencies_test.go",
+    "source_id": "TestRegisteredMixedRuleUsesDeclaredDependencies",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/checked_rule_test.go",
+        "test": "TestRegisteredMixedCheckDependencies",
+        "assertion": "同一注册父规则的 AST/Metadata/Both 子检查分别调度；AST离线执行一次，继续阶段仅执行metadata和plan各一次，parent Analyze不重复执行。Catalog声明取每个真实check依赖。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/checked_rule_test.go",
+        "test": "TestRegisteredMixedCheckSelectionAndCompletion",
+        "assertion": "Production PendingRequirements drives metadata and EXPLAIN callbacks exactly once for all pending checks; disabled and already completed checks cause no collection."
+      }
+    ],
+    "reason": "Implemented using PostgreSQL registered-check scheduling and metadata evidence; preserves the complete source assertion with PostgreSQL-specific API representation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dependencies_test.go",
+    "source_id": "TestRegisteredMixedRuleSkipsCompletedOrDisabledChecks",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/checked_rule_test.go",
+        "test": "TestRegisteredMixedCheckSelectionAndCompletion",
+        "assertion": "父选择/子选择/父禁用/子禁用/空选择全部独立验证；真实PendingRequirements驱动collector回调，completed syntax-only和disabled不调用metadata或EXPLAIN，metadata-only不加载EXPLAIN，每check最多一次。"
+      }
+    ],
+    "reason": "Implemented using PostgreSQL registered-check scheduling and metadata evidence; preserves the complete source assertion with PostgreSQL-specific API representation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dependencies_test.go",
+    "source_id": "TestRuleCatalogUsesRegisteredCheckRequirements",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/stage_dependency_test.go",
+        "test": "TestCatalogDependencyFamilies",
+        "assertion": "All ten source families have explicit actual PG evidence dependencies. Predicate-expression is adapted as an AST fact plus StaticEnricher; both paths agree on metadata enrichment without rerunning syntax."
+      }
+    ],
+    "reason": "All ten source families have explicit actual PG evidence dependencies. Predicate-expression is adapted as an AST fact plus StaticEnricher; both paths agree on metadata enrichment without rerunning syntax."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dependencies_test.go",
+    "source_id": "TestLegacyRuleWithoutSubChecksRunsOnce",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/prepared_analysis_test.go",
+        "test": "TestPreparedChecksRunOnceAndGainMetadata",
+        "assertion": "Legacy Rule with nil SubRules executes once during syntax preparation and is not rerun by continuation; separate catalog check executes once, retained static issue is immutable, and second continuation is rejected."
+      }
+    ],
+    "reason": "Legacy Rule with nil SubRules executes once during syntax preparation and is not rerun by continuation; separate catalog check executes once, retained static issue is immutable, and second continuation is rejected."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleInsertRequireColumnsTriggered",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleInsertRequireColumnsTriggered",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleInsertRequireColumnsNotTriggeredWhenSpecified",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleInsertRequireColumnsNotTriggeredWhenSpecified",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleInsertRequireColumnsNotTriggeredForInsertSet",
+    "classification": "mysql_only",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleInsertRequireColumnsNotTriggeredForInsertSet",
+        "assertion": "Parse returns nil statement and SyntaxError for INSERT SET."
+      }
+    ],
+    "reason": "MySQL INSERT ... SET grammar has no PostgreSQL equivalent form; PostgreSQL must reject it as a typed SyntaxError. The equivalent explicit-column VALUES form is separately covered."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleInsertRequireColumnsCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleInsertRequireColumnsCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleUpdateDeleteNoWhereTriggeredForUpdate",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleUpdateDeleteNoWhereTriggeredForUpdate",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleUpdateDeleteNoWhereTriggeredForDelete",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleUpdateDeleteNoWhereTriggeredForDelete",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleUpdateDeleteNoWhereNotTriggeredWhenHasWhere",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleUpdateDeleteNoWhereNotTriggeredWhenHasWhere",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleUpdateDeleteNoWhereNotTriggeredForJoinedDMLWithWhere",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleUpdateDeleteNoWhereNotTriggeredForJoinedDMLWithWhere",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_dml_test.go",
+    "source_id": "TestDMLRuleUpdateDeleteNoWhereCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestDMLRuleUpdateDeleteNoWhereCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByNoOrderByTriggered",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByNoOrderByTriggered",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByNoOrderByNotTriggeredWithOrderBy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByNoOrderByNotTriggeredWithOrderBy",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByNoOrderByCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByNoOrderByCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByNoOrderByNotTriggeredWithoutGroupBy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByNoOrderByNotTriggeredWithoutGroupBy",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByConstOrOrdinalTriggeredByConstant",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByConstOrOrdinalTriggeredByConstant",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByConstOrOrdinalTriggeredByOrdinal",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByConstOrOrdinalTriggeredByOrdinal",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByConstOrOrdinalNotTriggeredByColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByConstOrOrdinalNotTriggeredByColumn",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleGroupByConstOrOrdinalCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleGroupByConstOrOrdinalCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByConstItemTriggeredByConstant",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByConstItemTriggeredByConstant",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByConstItemNotTriggeredByColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByConstItemNotTriggeredByColumn",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByConstItemCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByConstItemCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByMixedAscDescTriggered",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByMixedAscDescTriggered",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByMixedAscDescTriggeredByImplicitAsc",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByMixedAscDescTriggeredByImplicitAsc",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByMixedAscDescNotTriggeredBySameDirection",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByMixedAscDescNotTriggeredBySameDirection",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByMixedAscDescCanBeDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_selection_test.go",
+        "test": "TestStaticRuleSelectionAndSuppression/TestGroupByOrderByRuleOrderByMixedAscDescCanBeDisabled",
+        "assertion": "Source-named SQL adaptation asserts the exact PG rule count, AST source and source location; DML targets remain users, disabled rules remain absent and no unproved executable rewrite is emitted."
+      }
+    ],
+    "reason": "MySQL statement semantics are retained; joined DML uses PostgreSQL UPDATE FROM/DELETE USING. ORDER BY constants remain separate from expression diagnostics."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_groupby_orderby_test.go",
+    "source_id": "TestGroupByOrderByRuleOrderByMixedAscDescNotTriggeredOnMySQL8",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "The source specifically gates mixed ASC/DESC advice at MySQL 8.0 based on MySQL descending-index support. PostgreSQL has native mixed-direction B-tree keys and no MySQL server-version gate; PG direction/NULL-order design tests cover its own behavior."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestSanitizeIndexColumns",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Repeated identical physical keys deduplicate in both structured design and parsed CREATE INDEX; quoted case-distinct identifiers remain distinct; unknown aggregate alias yields an unsafe non-executable candidate."
+      }
+    ],
+    "reason": "MySQL case folding is intentionally not copied: PostgreSQL quoted identifiers are case-sensitive."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestSimpleIndexSuggestion_DedupColumnsInActionSQL",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Repeated identical physical keys deduplicate in both structured design and parsed CREATE INDEX; quoted case-distinct identifiers remain distinct; unknown aggregate alias yields an unsafe non-executable candidate."
+      }
+    ],
+    "reason": "MySQL case folding is intentionally not copied: PostgreSQL quoted identifiers are case-sensitive."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestBuildIndexBasisLocalizesEvidence",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG index suggestions localize generic reasons but do not yet expose the source per-column NDV/table-row/selectivity evidence string and stable translated arguments. Generic Chinese rendering is not an equivalent evidence contract."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestBuildIndexSuggestion_DedupColumnsInActionSQL",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Repeated identical physical keys deduplicate in both structured design and parsed CREATE INDEX; quoted case-distinct identifiers remain distinct; unknown aggregate alias yields an unsafe non-executable candidate."
+      }
+    ],
+    "reason": "MySQL case folding is intentionally not copied: PostgreSQL quoted identifiers are case-sensitive."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestBuildIndexSuggestion_RejectsUnknownPhysicalColumn",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign",
+        "assertion": "Repeated identical physical keys deduplicate in both structured design and parsed CREATE INDEX; quoted case-distinct identifiers remain distinct; unknown aggregate alias yields an unsafe non-executable candidate."
+      }
+    ],
+    "reason": "MySQL case folding is intentionally not copied: PostgreSQL quoted identifiers are case-sensitive."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestCandidateIndexesForConjunct_EnumeratesRangeLeadingAlternatives",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG GenerateIndexCandidates currently emits at most one deterministic design, so it cannot produce both qty-leading and price-leading alternatives for the same SQL. Aggregate alias exclusion and physical projection dependencies are covered, but required range-leading enumeration is still absent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestHandleMissingIndex_RetainsSelectiveCompositeOfLowDistinctRatioColumns",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign/selective_composite_and_explicit_PG_tie_key",
+        "assertion": "Low-ratio stream_id/app_name remain an actionable composite ordered by catalog NDV; PostgreSQL explicitly includes descending id ordering in the key."
+      }
+    ],
+    "reason": "MySQL implicit clustered primary-key suffix becomes an explicit PostgreSQL tie key; no literal-selectivity veto changes persistent index shape."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestHandleMissingIndex_AdmitsLowDistinctRatioCompositeForEvaluation",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_design_test.go",
+        "test": "TestIndexColumnDesign/low_NDV_composite_admitted",
+        "assertion": "Partial contract only: low-NDV legal keys are not rejected and the covering design is executable; multiple alternatives remain missing."
+      }
+    ],
+    "reason": "PG admits the low-NDV (status,enabled) composite and INCLUDE payload, but the source requires both narrow and covering alternatives to enter evaluation. Current PG one-candidate generator does not enumerate both designs."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestHandleMissingIndex_AggregateAliasAndRangeAlternatives",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG GenerateIndexCandidates currently emits at most one deterministic design, so it cannot produce both qty-leading and price-leading alternatives for the same SQL. Aggregate alias exclusion and physical projection dependencies are covered, but required range-leading enumeration is still absent."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestGetColumnSelectivity_ReturnsClampedDistinctRatio",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Source helper explicitly clamps NDV/rows to [0,1] and maps an absent column to zero. PG uses absolute/fractional NDistinct plus separate unavailable states; no matching reviewed adapter-level ratio contract exists yet, so this helper test is not marked migrated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_DedupIssueColumns",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_DedupSameColumnsAcrossJoinIDs",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_KeepLongestWhenPrefixCovered",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_MultiColumnJoinNeedsAllColumnsCovered",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_MultiColumnJoinRequiresOneCompletePrefix",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestJoinRuleCheckJoinIndex_MultiColumnJoinAcceptsCompositeIndexInDifferentOrder",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_warning_propagation_test.go",
+    "source_id": "TestHandleMissingIndexByNew_ReturnsWarningsWhenNoCandidates",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL text-prefix/indexability assumptions cannot be copied because PostgreSQL text supports B-tree. PG unsafe-width/operator-class candidates exist, but source blocked-candidate issue propagation, scan threshold reason and critical-severity escalation have not yet been ported to that PG-native failure condition."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_warning_propagation_test.go",
+    "source_id": "TestHandleOptimizationScenario_ReturnsWarningsWhenNoCandidates",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL text-prefix/indexability assumptions cannot be copied because PostgreSQL text supports B-tree. PG unsafe-width/operator-class candidates exist, but source blocked-candidate issue propagation, scan threshold reason and critical-severity escalation have not yet been ported to that PG-native failure condition."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_warning_propagation_test.go",
+    "source_id": "TestHandleOptimizationScenarioUsesDiagnosticPolicyScanThreshold",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL text-prefix/indexability assumptions cannot be copied because PostgreSQL text supports B-tree. PG unsafe-width/operator-class candidates exist, but source blocked-candidate issue propagation, scan threshold reason and critical-severity escalation have not yet been ported to that PG-native failure condition."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_warning_propagation_test.go",
+    "source_id": "TestHandleMissingIndexByNew_FullScanRaisesBlockedSeverityToCritical",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "MySQL text-prefix/indexability assumptions cannot be copied because PostgreSQL text supports B-tree. PG unsafe-width/operator-class candidates exist, but source blocked-candidate issue propagation, scan threshold reason and critical-severity escalation have not yet been ported to that PG-native failure condition."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_warning_propagation_test.go",
+    "source_id": "TestCriticalFullScanRowsUsesConfiguredDiagnosticPolicy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestConfiguredScanThresholdDimensions",
+        "assertion": "With LargeTableRows=30/LargeScanRows=20/LargeSortRows=40, table rows29/30 produce Warning/Error respectively; the scan/sort dimensions cannot replace the configured table threshold."
+      }
+    ],
+    "reason": "The source getter assertion is adapted to observable PG table-backed scan severity; dialect severity defaults remain unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCrossSchemaTriggered",
+    "classification": "mysql_only",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_matrix_test.go",
+        "test": "TestStaticRuleScenarioMatrix",
+        "assertion": "The five cross_schema SQL variants preserve exact physical relation and namespace identities; no cross-database performance equivalence is claimed."
+      }
+    ],
+    "reason": "The source diagnoses cross-MySQL-database references. PostgreSQL schemas are namespaces inside one database; copying a cross-database performance warning to schema-qualified joins would be false. PG schema/namespace binding coverage is retained separately."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCrossSchemaNotTriggeredForSameSchema",
+    "classification": "mysql_only",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_matrix_test.go",
+        "test": "TestStaticRuleScenarioMatrix",
+        "assertion": "The five cross_schema SQL variants preserve exact physical relation and namespace identities; no cross-database performance equivalence is claimed."
+      }
+    ],
+    "reason": "The source diagnoses cross-MySQL-database references. PostgreSQL schemas are namespaces inside one database; copying a cross-database performance warning to schema-qualified joins would be false. PG schema/namespace binding coverage is retained separately."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCrossSchemaTriggeredWithDefaultSchema",
+    "classification": "mysql_only",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_matrix_test.go",
+        "test": "TestStaticRuleScenarioMatrix",
+        "assertion": "The five cross_schema SQL variants preserve exact physical relation and namespace identities; no cross-database performance equivalence is claimed."
+      }
+    ],
+    "reason": "The source diagnoses cross-MySQL-database references. PostgreSQL schemas are namespaces inside one database; copying a cross-database performance warning to schema-qualified joins would be false. PG schema/namespace binding coverage is retained separately."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCrossSchemaCanBeDisabled",
+    "classification": "mysql_only",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/static_rule_matrix_test.go",
+        "test": "TestStaticRuleScenarioMatrix",
+        "assertion": "The five cross_schema SQL variants preserve exact physical relation and namespace identities; no cross-database performance equivalence is claimed."
+      }
+    ],
+    "reason": "The source diagnoses cross-MySQL-database references. PostgreSQL schemas are namespaces inside one database; copying a cross-database performance warning to schema-qualified joins would be false. PG schema/namespace binding coverage is retained separately."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCheckOnAndUsing_DerivedTableOnTypeMismatch",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG parser/metadata JOIN facts exist, but this exact source cross-schema/default-schema or derived/USING/nested-scope diagnostic matrix has no verified migration test yet. Required checks: expected issue type %s; expected issue type %s Source SQL shape: SELECT * FROM (SELECT id FROM users) u JOIN orders o ON u.id = o.user_id."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCheckOnAndUsing_UsingByJoinSides",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG parser/metadata JOIN facts exist, but this exact source cross-schema/default-schema or derived/USING/nested-scope diagnostic matrix has no verified migration test yet. Required checks: expected issue type %s; expected issue type %s Source SQL shape: SELECT * FROM users u JOIN orders o USING(id)."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_static_test.go",
+    "source_id": "TestJoinStaticRuleCheckOnAndUsing_NestedJoinScopes",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG parser/metadata JOIN facts exist, but this exact source cross-schema/default-schema or derived/USING/nested-scope diagnostic matrix has no verified migration test yet. Required checks: expected at least 2 %s issues for nested join clauses, got %d Source SQL shape: SELECT * FROM t1 JOIN (t2 JOIN t3 ON t2.id = t3.id) ON t1.id = t3.id."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinRuleAnalyzeReportsJoinFullScan",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestNativeJoinScanSelection",
+        "assertion": "One indexed outer side and one sequential inner orders side produce exactly one correctly owned native scan; explicit disable produces none."
+      }
+    ],
+    "reason": "PG reports the native scan occurrence directly instead of a join-specific synonym; the source positive and disabled contracts both remain checked."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinRuleAnalyzeCanDisableJoinFullScan",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestNativeJoinScanSelection",
+        "assertion": "One indexed outer side and one sequential inner orders side produce exactly one correctly owned native scan; explicit disable produces none."
+      }
+    ],
+    "reason": "PG reports the native scan occurrence directly instead of a join-specific synonym; the source positive and disabled contracts both remain checked."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinBufferUsed",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native scan/index diagnostics do not yet implement the complete source JOIN coverage/identity/disable contract. Native repeated-inner lookup is not equivalent to blanket both-side JOIN advice. Required checks: expected issue type %s; expected join rule to emit %s so the coordinator can suppress it; did not expect issue type %s when join buffer issue exists"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinRuleAnalyzeSuppressesJoinFullScanWhenJoinNoIndexExists",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native scan/index diagnostics do not yet implement the complete source JOIN coverage/identity/disable contract. Native repeated-inner lookup is not equivalent to blanket both-side JOIN advice. Required checks: expected issue type %s; expected join rule to emit %s so the coordinator can suppress it; did not expect issue type %s when no-index issue exists"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinColumnsUnCoveredByIndexRequiresCompleteLeadingPrefix",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCompletePrefixCoverage",
+        "assertion": "Eight index layouts assert complete composite prefix versus one-key/separate/gapped/unrelated prefix, exact target columns, side ownership and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageScopesAndDeduplication",
+        "assertion": "Repeated conditions and repeated column sets across joins deduplicate while distinct aliases/query-block lineage retain independent issues; NOT and null-safe comparison do not become ordinary equality."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageKeepsMaximalIndependentSets",
+        "assertion": "Four nested join sets retain only maximal (id,age,status) and independent (id,city); overlapping two-key indexes cannot cover a three-column join, while single leading keys are covered."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/join_coverage_test.go",
+        "test": "TestJoinCoverageDoesNotInventPhysicalRoles",
+        "assertion": "Native Hash/Merge/Nested/unknown algorithm and five language variants retain both uncovered sides with own plan paths; an indexed side is suppressed and disabled rule emits nothing."
+      }
+    ],
+    "reason": "New PG.JOIN_INDEX_COVERAGE consumes original AST ON/USING branch groups and physical catalog bindings without inventing driver/inner execution roles. It deduplicates repeated columns/sets, retains maximal independent equality sets, and requires one complete leading prefix (equality-key order may differ). PG output sorts column names deterministically rather than preserving MySQL VirtualField insertion order; index coverage semantics are unchanged."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinRuleAnalyzeKeepsUnmatchedJoinTablesAndUsesExplainLines",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG native scan/index diagnostics do not yet implement the complete source JOIN coverage/identity/disable contract. Native repeated-inner lookup is not equivalent to blanket both-side JOIN advice. Required checks: expected 3 %s issues, got %d; expected %s issue for orders; orders ExplainLine = %d, want 2"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestFilesortSeverityAtLargePlanBoundary",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestFilesortSeverityExactBoundaries",
+        "assertion": "Direct native sort severity producer asserts 0→Warning,999→Info,1000→Warning,9999→Warning,10000→Error with exact native row/path evidence."
+      }
+    ],
+    "reason": "Like the MySQL source, this tests the severity producer independently of default registry admission thresholds; no thresholds change."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestFilesortSeverityUsesConfiguredDiagnosticPolicy",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_severity_test.go",
+        "test": "TestDiagnosticThresholdDimensionsRemainIndependent",
+        "assertion": "Custom LargeScanRows, LargeTableRows and LargeSortRows remain independent; scan-only, table-backed and sort severities differ at their own exact thresholds."
+      }
+    ],
+    "reason": "MySQL filesort maps to native PostgreSQL Sort."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestJoinFullScanSeverityAtLargePlanBoundary",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_severity_test.go",
+        "test": "TestSequentialScanSeverityUsesPlanAndCatalogEvidence",
+        "assertion": "999/1000/10000 row boundaries distinguish absent catalog vs observed table cardinality; known small relations are informational, large catalog-backed scans become Error."
+      }
+    ],
+    "reason": "PG evaluates scan rows and table rows independently rather than inferring physical join roles from SQL order."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestJoinFullScanSeverityUsesConfiguredDiagnosticPolicy",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_severity_test.go",
+        "test": "TestSequentialScanSeverityUsesPlanAndCatalogEvidence",
+        "assertion": "999/1000/10000 row boundaries distinguish absent catalog vs observed table cardinality; known small relations are informational, large catalog-backed scans become Error."
+      }
+    ],
+    "reason": "PG evaluates scan rows and table rows independently rather than inferring physical join roles from SQL order."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestDiagnosticThresholdDimensionsRemainIndependent",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_severity_test.go",
+        "test": "TestDiagnosticThresholdDimensionsRemainIndependent",
+        "assertion": "Custom LargeScanRows, LargeTableRows and LargeSortRows remain independent; scan-only, table-backed and sort severities differ at their own exact thresholds."
+      }
+    ],
+    "reason": "MySQL filesort maps to native PostgreSQL Sort."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_plan_severity_test.go",
+    "source_id": "TestTableIndexSmallTableUsesDiagnosticPolicy",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_severity_test.go",
+        "test": "TestSequentialScanSeverityUsesPlanAndCatalogEvidence",
+        "assertion": "999/1000/10000 row boundaries distinguish absent catalog vs observed table cardinality; known small relations are informational, large catalog-backed scans become Error."
+      }
+    ],
+    "reason": "PG evaluates scan rows and table rows independently rather than inferring physical join roles from SQL order."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_subquery_semantic_safety_test.go",
+    "source_id": "TestSubqueryRuleCheckNotInNullDirectTableSemantics",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/not_in_proof_test.go",
+        "test": "TestNotInProjectionNonNullProof",
+        "assertion": "13 projection shapes assert static and metadata-stage warning presence, exact semantic issue fields, no executable action, direct/staged agreement, and input immutability."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/not_in_proof_test.go",
+        "test": "TestNotInCTEAncestorDefinition",
+        "assertion": "Renamed CTE output follows the source physical NOT NULL column; changing only catalog nullable restores the warning."
+      },
+      {
+        "file": "pkg/postgresql/parser/not_in_proof_test.go",
+        "test": "TestNotInNonNullInputs",
+        "assertion": "Mixed row output retains only unresolved direct column with exact alias, quoted identifier, byte position and query block; NULL fallback stays unknown and returned evidence is copied."
+      }
+    ],
+    "reason": "PG parser retains complete scoped projection evidence; catalog attnotnull follows a direct CTE projection, while built-in COALESCE with a non-NULL constant fallback supplies syntax proof. PreparedAnalysis consumes the same proof via EnrichStatic without rerunning static checks. Nullable, unknown function, outer reference, and null-extension counterexamples retain the warning."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_subquery_test.go",
+    "source_id": "TestSubqueryRuleToJoinCandidateSeverity",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/subquery_advice_test.go",
+        "test": "TestSubqueryToJoinAdviceBoundaries",
+        "assertion": "Exact source unqualified inner id plus active=1 returns Info review advice; unqualified ownership explicitly unresolved, no executable JOIN. Positive qualified/unfiltered/filtered and NOT IN/literal list/volatile/explicit-correlated-output negatives retain scalar/NULL/duplicate qualification."
+      }
+    ],
+    "reason": "Implemented and verified the full source assertion with PostgreSQL-owned semantics and evidence; see explicit adaptation in assertion."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_subquery_test.go",
+    "source_id": "TestSubqueryRuleToJoinCandidateSkipsUnsafeOrNonSubqueryForms",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/subquery_advice_test.go",
+        "test": "TestSubqueryToJoinAdviceBoundaries",
+        "assertion": "原始NOT IN子查询与IN literal list均不生成semi-join候选；qualified正例独立验证Info/AST/WHERE/列位置和无执行改写。"
+      }
+    ],
+    "reason": "复核源断言后使用现有PG接口移植；无需复制MySQL私有DTO或新增公共能力。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_subquery_test.go",
+    "source_id": "TestExplainPrimaryTableName",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "The source tests recursive navigation of MySQL EXPLAIN query_block/attached_subqueries/ref/<cache> wrapper fields, including a first-table fallback. PostgreSQL emits native node/Parent Relationship/PlanPath evidence instead and must not copy MySQL table-name fallback attribution."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_subquery_test.go",
+    "source_id": "TestExplainDependentIssueTableName",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "The source tests recursive navigation of MySQL EXPLAIN query_block/attached_subqueries/ref/<cache> wrapper fields, including a first-table fallback. PostgreSQL emits native node/Parent Relationship/PlanPath evidence instead and must not copy MySQL table-name fallback attribution."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleCheckWhereIndex_UnknownTableIsConservative",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_test.go",
+        "test": "TestCatalogRulesMissingOrAmbiguousBindingAndDeterminism",
+        "assertion": "Missing or ambiguous physical relation/OID evidence does not produce a catalog-backed diagnosis; stable results do not depend on metadata ordering."
+      }
+    ],
+    "reason": "No table-name-only guessing is accepted."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditNoWhereSeverityUsesConfiguredDiagnosticPolicy",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/without_where_test.go",
+        "test": "TestWithoutWhereConfiguredTableBoundary",
+        "assertion": "PG.SELECT_WITHOUT_WHERE先报告SQL事实，后依据实际catalog tuples与配置LargeTableRows=20在20升级Error、19不升级；unknown和LIMIT不借全表规模升级，直接/分阶段一致。"
+      }
+    ],
+    "reason": "Implemented using PostgreSQL registered-check scheduling and metadata evidence; preserves the complete source assertion with PostgreSQL-specific API representation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleCheckWhereIndex_SkipHasIndexWhenExplainAndTableIndexEnabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereIndexRulesRemainIndependent",
+        "assertion": "The exact age=1 SQL retains one catalog missing-index issue whether native plan exists and whether scan rule is disabled; enabled native scan remains independently owned."
+      }
+    ],
+    "reason": "The source checks producer independence before coordination; PostgreSQL splits WHERE coverage and native scan diagnostics into separate selectable rules."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleCheckWhereIndex_RunHasIndexWhenTableIndexDisabled",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestWhereIndexRulesRemainIndependent",
+        "assertion": "The exact age=1 SQL retains one catalog missing-index issue whether native plan exists and whether scan rule is disabled; enabled native scan remains independently owned."
+      }
+    ],
+    "reason": "The source checks producer independence before coordination; PostgreSQL splits WHERE coverage and native scan diagnostics into separate selectable rules."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_DedupOpOnIndexedColumn",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestPredicateExpressionEnrichesExistingIssue",
+        "assertion": "One existing predicate-expression issue is enriched to COMBINED only with an ordinary live B-tree key; missing/invalid/partial/expression/hash evidence leaves a single AST fact and no executable action."
+      }
+    ],
+    "reason": "PG does not expose a separate redundant invalid-index issue, so index presence changes evidence on the same occurrence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_KeepOpOnNonIndexedColumn",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestPredicateExpressionEnrichesExistingIssue",
+        "assertion": "One existing predicate-expression issue is enriched to COMBINED only with an ordinary live B-tree key; missing/invalid/partial/expression/hash evidence leaves a single AST fact and no executable action."
+      }
+    ],
+    "reason": "PG does not expose a separate redundant invalid-index issue, so index presence changes evidence on the same occurrence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_KeepOpOnColumnWhenIndexInvalidOpDisabled",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestPredicateExpressionEnrichesExistingIssue",
+        "assertion": "One existing predicate-expression issue is enriched to COMBINED only with an ordinary live B-tree key; missing/invalid/partial/expression/hash evidence leaves a single AST fact and no executable action."
+      }
+    ],
+    "reason": "PG does not expose a separate redundant invalid-index issue, so index presence changes evidence on the same occurrence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleCheckCompareNullKeepsNullSafeForms",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_boundary_test.go",
+        "test": "TestNullComparisonSemantics",
+        "assertion": "Only = NULL triggers NULL_COMPARISON; IS NULL, IS NOT NULL and IS NOT DISTINCT FROM NULL have exact zero count."
+      },
+      {
+        "file": "pkg/postgresql/parser/index_dependency_test.go",
+        "test": "TestNullSafeComparisonsRemainDistinctASTFacts",
+        "assertion": "IS [NOT] DISTINCT FROM retains its own operator and PredicateOther, without unsafe NULL-comparison or ordinary constant-comparison facts."
+      }
+    ],
+    "reason": "MySQL <=> maps to PostgreSQL IS NOT DISTINCT FROM; separate parser regression rejects it as ordinary join equality."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_DNFAttachesConjunctFacts",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG predicate/catalog diagnostics do not yet prove the complete source scoped Boolean/access-assessment contract. Required source checks: expected 1 %s, got %d (issues=%+v); expected 1 condition fact from WhereDNF, got %d; fact = %+v, want function on age attached to the issue Source SQL shape: SELECT * FROM users WHERE ABS(age) > 1."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_ReportsEachNegationAndLeadingLike",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_preservation_test.go",
+        "test": "TestEachNegationAndLeadingLike",
+        "assertion": "源SQL原样：1个前导LIKE+2个否定谓词，精确逐列name/status/city归属、WHERE/AST/message ref与无危险改写。"
+      }
+    ],
+    "reason": "复核源断言后使用现有PG接口移植；无需复制MySQL私有DTO或新增公共能力。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_FunctionOnlyDoesNotReportMissingIndex",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestWhereIndexMissingAndLeadingEvidence/function_argument_excluded",
+        "assertion": "An expression/function operand is not a direct missing-index search predicate; clause/operand ownership prevents false missing-column claims."
+      }
+    ],
+    "reason": "Expression evidence is reported separately by PG.PREDICATE_EXPRESSION."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAndTableIndexShareDNFFactKeys",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG predicate/catalog diagnostics do not yet prove the complete source scoped Boolean/access-assessment contract. Required source checks: where_audit produced no DNF facts; table_index produced no conjunct assessments; where fact %q was not present in table_index assessment keys %v Source SQL shape: SELECT * FROM users WHERE DATE(create_time) = '2023-01-01'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestClassifyConditionFactDoesNotTreatEqualityAsArithmetic",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/index_predicate_test.go",
+        "test": "TestIndexPredicateFactsRespectClauseAndOperand",
+        "assertion": "Direct ordinary equality is classified as an index predicate; function/CASE/projection/negated/NULL operands are excluded by AST shape."
+      }
+    ],
+    "reason": "The physical equality predicate does not acquire an arithmetic expression fact."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_DNFReportsMissingIndexAndLeftmost",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/catalog_rules_where_index_test.go",
+        "test": "TestWhereIndexMissingAndLeadingEvidence",
+        "assertion": "Direct id equality without indexes reports WHERE_COLUMN_WITHOUT_INDEX; trailing id in (label,id) reports COMPOSITE_INDEX_LEADING_COLUMN; supplying the leading label suppresses it."
+      }
+    ],
+    "reason": "PG distinguishes missing catalog coverage from native-plan benefit and emits no speculative DDL."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_CombineIndexLeftmostChecksEachORConjunct",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG predicate/catalog diagnostics do not yet prove the complete source scoped Boolean/access-assessment contract. Required source checks: leftmost count = %d, want %d (sql=%s issues=%+v); leftmost message = %+v, want %s Source SQL shape: SELECT * FROM users WHERE city = 'x' OR city = 'y'."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_where_test.go",
+    "source_id": "TestWhereAuditRuleAnalyze_WithoutVirtualTableSkipsPredicateShapeRules",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "PG predicate/catalog diagnostics do not yet prove the complete source scoped Boolean/access-assessment contract. Required source checks: parse SQL failed: %v; predicate-shape rules fell back to AST without WhereDNF: %+v Source SQL shape: SELECT * FROM users WHERE ABS(age) > 1 AND name LIKE '%a%' AND status NOT IN (1)."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/ruleset_test.go",
+    "source_id": "TestDefaultRuleCatalogSubRuleTags",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/stage_dependency_test.go",
+        "test": "TestRuleTagSourceFamilies",
+        "assertion": "All five source tag families are checked: unfiltered safety, cross-relation OR, repeated-join lookup, catalog join coverage, and forbidden-function style/safety. PG adds explicit static/dynamic/plan tags and sorts deterministically."
+      }
+    ],
+    "reason": "All five source tag families are checked: unfiltered safety, cross-relation OR, repeated-join lookup, catalog join coverage, and forbidden-function style/safety. PG adds explicit static/dynamic/plan tags and sorts deterministically."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/ruleset_test.go",
+    "source_id": "TestDefaultRegistryRegistersStaticAndDynamicRules",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
+        "test": "TestDefaultRegistryDeclaresEvidenceFamilies",
+        "assertion": "Ten corresponding default diagnostic families have exact AST/EXPLAIN requirements; real registry runs AST-only, plan-only, both and neither contexts with exact issue sets."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/registry_test.go",
+        "test": "TestDefaultRegistryRuleInventoryIsUniqueAndEvidenceScoped",
+        "assertion": "Exact 141-rule inventory has no duplicate names and 100 AST/24 EXPLAIN/17 BOTH requirements."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/diagnostic_coordination_test.go",
+        "test": "TestDiagnosticCoordinationBlockedExpressionAbsorbsOwnScan",
+        "assertion": "Registry actually runs the coordinator and retains one proven cause with native evidence."
+      }
+    ],
+    "reason": "PG has 141 individual rules rather than ten MySQL parent rules. Complete PG inventory and requirement counts are independently pinned; the built-in coordinator positive is separately exercised."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/ruleset_test.go",
+    "source_id": "TestBuiltinRuleSetAllStaticDynamic",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_ruleset_test.go",
+        "test": "TestRequestBuiltinRuleSetOverridesDefault",
+        "assertion": "Named all/static/dynamic/plan profiles partition actual catalog without overlap; plan aliases dynamic, explicit request overrides default, and unknown selections fail."
+      }
+    ],
+    "reason": "Named all/static/dynamic/plan profiles partition actual catalog without overlap; plan aliases dynamic, explicit request overrides default, and unknown selections fail."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/ruleset_test.go",
+    "source_id": "TestAnalyzeStaticHonorsStaticAndDynamicRuleSets",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_ruleset_test.go",
+        "test": "TestBuiltinRuleSetProfiles",
+        "assertion": "Real Agent AnalyzeStatic returns SELECT_STAR for static/all and omits it for dynamic/plan; stage recommendation gating agrees and unknown profiles fail before connection."
+      }
+    ],
+    "reason": "Real Agent AnalyzeStatic returns SELECT_STAR for static/all and omits it for dynamic/plan; stage recommendation gating agrees and unknown profiles fail before connection."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/table_structure_test.go",
+    "source_id": "TestBuildTableStructuresReturnsDefinitionAndUnavailableDiagnostic",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotIsolationAndFingerprint",
+        "assertion": "Observed structure/statistics snapshots preserve self-join references, change fingerprints only for changed content, and deeply copy nested columns/indexes/reference locations; unobserved metrics remain unavailable."
+      },
+      {
+        "file": "pkg/postgresql/table_snapshot_test.go",
+        "test": "TestTableSnapshotMetrics",
+        "assertion": "Known zero/absolute/fractional NDV is distinguished from unknown/NaN/infinite data; unobserved physical byte metrics remain UNAVAILABLE."
+      }
+    ],
+    "reason": "PG public table snapshots replace MySQL-specific reconstructed CREATE TABLE text; native bytes and private samples are never fabricated."
+  }
+]

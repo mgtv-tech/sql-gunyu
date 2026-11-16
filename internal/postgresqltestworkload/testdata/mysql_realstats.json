@@ -1,0 +1,622 @@
+[
+  {
+    "id": "PG-MIG-REALSTATS-001",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/等值查询-age(使用真实统计)",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age = 25",
+    "sql": "SELECT * FROM cost_test_users WHERE age = 25",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-002",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/范围查询-大于(使用真实统计)",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age > 80",
+    "sql": "SELECT * FROM cost_test_users WHERE age > 80",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-003",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/范围查询-BETWEEN(使用真实统计)",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age BETWEEN 20 AND 30",
+    "sql": "SELECT * FROM cost_test_users WHERE age BETWEEN 20 AND 30",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-004",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-city+age等值查询",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND age = 25",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND age = 25",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-005",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-city等值+age范围",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Shanghai' AND age > 50",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Shanghai' AND age > 50",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-006",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-city等值+age BETWEEN",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Guangzhou' AND age BETWEEN 30 AND 60",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Guangzhou' AND age BETWEEN 30 AND 60",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-007",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-status+age等值查询",
+    "original_sql": "SELECT * FROM cost_test_users WHERE status = 1 AND age = 50",
+    "sql": "SELECT * FROM cost_test_users WHERE status = 1 AND age = 50",
+    "index_columns": [
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-008",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-status等值+age范围",
+    "original_sql": "SELECT * FROM cost_test_users WHERE status = 0 AND age < 30",
+    "sql": "SELECT * FROM cost_test_users WHERE status = 0 AND age < 30",
+    "index_columns": [
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-009",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引-三列(city+status+age)",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND status = 1 AND age > 70",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND status = 1 AND age > 70",
+    "index_columns": [
+      "city",
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-010",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/IN条件-city多值",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city IN ('Beijing', 'Shanghai', 'Guangzhou')",
+    "sql": "SELECT * FROM cost_test_users WHERE city IN ('Beijing', 'Shanghai', 'Guangzhou')",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-011",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/IN条件-status多值+age范围",
+    "original_sql": "SELECT * FROM cost_test_users WHERE status IN (0, 1) AND age > 60",
+    "sql": "SELECT * FROM cost_test_users WHERE status IN (0, 1) AND age > 60",
+    "index_columns": [
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-012",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/多范围条件-age双边界",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age >= 20 AND age <= 40",
+    "sql": "SELECT * FROM cost_test_users WHERE age >= 20 AND age <= 40",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-013",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/NOT等值条件",
+    "original_sql": "SELECT * FROM cost_test_users WHERE status != 2 AND age > 50",
+    "sql": "SELECT * FROM cost_test_users WHERE status != 2 AND age > 50",
+    "index_columns": [
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-014",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合条件-等值+IN+范围",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Shenzhen' AND status IN (0, 1) AND age BETWEEN 25 AND 75",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Shenzhen' AND status IN (0, 1) AND age BETWEEN 25 AND 75",
+    "index_columns": [
+      "city",
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-015",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/OR条件-同列",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age < 10 OR age > 90",
+    "sql": "SELECT * FROM cost_test_users WHERE age < 10 OR age > 90",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-016",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/OR条件-不同列",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' OR status = 0",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' OR status = 0",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-017",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/高选择性-单行匹配",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND age = 1 AND status = 0",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' AND age = 1 AND status = 0",
+    "index_columns": [
+      "city",
+      "age",
+      "status"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-018",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/低选择性-大范围扫描",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age > 1",
+    "sql": "SELECT * FROM cost_test_users WHERE age > 1",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-019",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引部分匹配-仅首列",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Hangzhou'",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Hangzhou'",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-020",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复合索引部分匹配-跳过中间列",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Nanjing' AND age > 50",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Nanjing' AND age > 50",
+    "index_columns": [
+      "city",
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-021",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/多AND条件链",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Chengdu' AND status = 1 AND age >= 30 AND age <= 70",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Chengdu' AND status = 1 AND age >= 30 AND age <= 70",
+    "index_columns": [
+      "city",
+      "status",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-022",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/嵌套条件-(A AND B) OR C 形式",
+    "original_sql": "SELECT * FROM cost_test_users WHERE (city = 'Wuhan' AND age > 80) OR status = 2",
+    "sql": "SELECT * FROM cost_test_users WHERE (city = 'Wuhan' AND age > 80) OR status = 2",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-023",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/多IN条件组合",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city IN ('Beijing', 'Shanghai') AND status IN (0, 1)",
+    "sql": "SELECT * FROM cost_test_users WHERE city IN ('Beijing', 'Shanghai') AND status IN (0, 1)",
+    "index_columns": [
+      "city",
+      "status"
+    ],
+    "native_nodes": [],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-024",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY单列-city",
+    "original_sql": "SELECT city, COUNT(*) FROM cost_test_users GROUP BY city",
+    "sql": "SELECT city, COUNT(*) FROM cost_test_users GROUP BY city",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-025",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY单列-age",
+    "original_sql": "SELECT age, COUNT(*) FROM cost_test_users GROUP BY age",
+    "sql": "SELECT age, COUNT(*) FROM cost_test_users GROUP BY age",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-026",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY单列带WHERE",
+    "original_sql": "SELECT city, COUNT(*) FROM cost_test_users WHERE status = 1 GROUP BY city",
+    "sql": "SELECT city, COUNT(*) FROM cost_test_users WHERE status = 1 GROUP BY city",
+    "index_columns": [
+      "status",
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-027",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY多列",
+    "original_sql": "SELECT city, status, COUNT(*) FROM cost_test_users GROUP BY city, status",
+    "sql": "SELECT city, status, COUNT(*) FROM cost_test_users GROUP BY city, status",
+    "index_columns": [
+      "city",
+      "status"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-028",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY带聚合函数",
+    "original_sql": "SELECT city, AVG(age), MAX(age), MIN(age) FROM cost_test_users GROUP BY city",
+    "sql": "SELECT city, AVG(age), MAX(age), MIN(age) FROM cost_test_users GROUP BY city",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-029",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY带HAVING",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city HAVING cnt > 100",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city HAVING COUNT(*) > 100",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "PostgreSQL HAVING cannot resolve the output alias cnt; expand it to COUNT(*) without changing the threshold."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-030",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY带WHERE和HAVING",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE age > 50 GROUP BY city HAVING cnt > 10",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE age > 50 GROUP BY city HAVING COUNT(*) > 10",
+    "index_columns": [
+      "age",
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": false,
+    "adaptation": "PostgreSQL HAVING cannot resolve the output alias cnt; expand it to COUNT(*) without changing the threshold."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-031",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY单列-age升序",
+    "original_sql": "SELECT * FROM cost_test_users ORDER BY age",
+    "sql": "SELECT * FROM cost_test_users ORDER BY age, id",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-032",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY单列-age降序",
+    "original_sql": "SELECT * FROM cost_test_users ORDER BY age DESC",
+    "sql": "SELECT * FROM cost_test_users ORDER BY age DESC, id",
+    "index_columns": [
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-033",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY带WHERE",
+    "original_sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' ORDER BY age",
+    "sql": "SELECT * FROM cost_test_users WHERE city = 'Beijing' ORDER BY age, id",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-034",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY带WHERE和LIMIT",
+    "original_sql": "SELECT * FROM cost_test_users WHERE status = 1 ORDER BY age LIMIT 100",
+    "sql": "SELECT * FROM cost_test_users WHERE status = 1 ORDER BY age, id LIMIT 100",
+    "index_columns": [
+      "status",
+      "age"
+    ],
+    "native_nodes": [
+      "Limit"
+    ],
+    "ordered": true,
+    "adaptation": "Append id before the unchanged LIMIT 100; the seed has more than 100 status=1 age=0 peers."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-035",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY多列",
+    "original_sql": "SELECT * FROM cost_test_users ORDER BY city, age",
+    "sql": "SELECT * FROM cost_test_users ORDER BY city, age, id",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-036",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY多列混合排序",
+    "original_sql": "SELECT * FROM cost_test_users ORDER BY city ASC, age DESC",
+    "sql": "SELECT * FROM cost_test_users ORDER BY city ASC, age DESC, id",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-037",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/ORDER BY带范围查询",
+    "original_sql": "SELECT * FROM cost_test_users WHERE age > 50 ORDER BY city",
+    "sql": "SELECT * FROM cost_test_users WHERE age > 50 ORDER BY city, id",
+    "index_columns": [
+      "age",
+      "city"
+    ],
+    "native_nodes": [],
+    "ordered": true,
+    "adaptation": "Append the unique id after all original ORDER BY keys to define peer order; preserve PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-038",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY和ORDER BY同列",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY city",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY city",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-039",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY和ORDER BY不同列-按聚合结果排序",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY cnt DESC",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users GROUP BY city ORDER BY cnt DESC, city",
+    "index_columns": [
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Append city as the unique group tie breaker; retain the original aggregate ordering and PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-040",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY带WHERE和ORDER BY",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE status = 1 GROUP BY city ORDER BY cnt DESC",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE status = 1 GROUP BY city ORDER BY cnt DESC, city",
+    "index_columns": [
+      "status",
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Append city as the unique group tie breaker; retain the original aggregate ordering and PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-041",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY多列带ORDER BY",
+    "original_sql": "SELECT city, status, COUNT(*) as cnt FROM cost_test_users GROUP BY city, status ORDER BY city, status",
+    "sql": "SELECT city, status, COUNT(*) as cnt FROM cost_test_users GROUP BY city, status ORDER BY city, status",
+    "index_columns": [
+      "city",
+      "status"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Original SELECT preserved verbatim; unordered results are compared as a NULL-aware multiset."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-042",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/复杂聚合-GROUP BY带多聚合函数和ORDER BY",
+    "original_sql": "SELECT city, COUNT(*) as cnt, AVG(age) as avg_age FROM cost_test_users GROUP BY city ORDER BY avg_age DESC",
+    "sql": "SELECT city, COUNT(*) as cnt, AVG(age) as avg_age FROM cost_test_users GROUP BY city ORDER BY avg_age DESC, city",
+    "index_columns": [
+      "city",
+      "age"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Append city as the unique group tie breaker; retain the original aggregate ordering and PostgreSQL default NULL ordering."
+  },
+  {
+    "id": "PG-MIG-REALSTATS-043",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source": "TestEstimateCost_WithRealStats/GROUP BY带WHERE范围和ORDER BY",
+    "original_sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE age BETWEEN 20 AND 60 GROUP BY city ORDER BY cnt DESC",
+    "sql": "SELECT city, COUNT(*) as cnt FROM cost_test_users WHERE age BETWEEN 20 AND 60 GROUP BY city ORDER BY cnt DESC, city",
+    "index_columns": [
+      "age",
+      "city"
+    ],
+    "native_nodes": [
+      "Aggregate"
+    ],
+    "ordered": true,
+    "adaptation": "Append city as the unique group tie breaker; retain the original aggregate ordering and PostgreSQL default NULL ordering."
+  }
+]

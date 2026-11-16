@@ -30,6 +30,7 @@ type fakeSession struct {
 	calls          []string
 	extension      Extension
 	probeErr       error
+	identityErr    error
 	resetErrAt     int
 	resetCount     int
 	explainCost    []float64
@@ -46,6 +47,26 @@ func (session *fakeSession) Probe(context.Context) (Extension, error) {
 func (session *fakeSession) Begin(context.Context) error {
 	session.calls = append(session.calls, "begin")
 	return nil
+}
+func (session *fakeSession) ValidatePlanningIdentity(context.Context, pgdb.PlanningIdentity) error {
+	return session.identityErr
+}
+
+func TestPlanningIdentityMismatchStopsBeforeExplain(t *testing.T) {
+	mismatch := &pgdb.PlanningContextMismatchError{Field: "planner_settings"}
+	session := &fakeSession{
+		extension:   Extension{Schema: "extensions", Version: "1.4.2"},
+		identityErr: mismatch,
+	}
+	result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+		Profile: "postgresql/17/v1", Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"},
+	})
+	if result != nil || !errors.Is(err, mismatch) {
+		t.Fatalf("result=%+v err=%v, want planning identity mismatch", result, err)
+	}
+	if want := []string{"probe", "begin", "rollback", "reset", "release"}; !reflect.DeepEqual(session.calls, want) {
+		t.Fatalf("mismatched backend call sequence: %v, want %v", session.calls, want)
+	}
 }
 func (session *fakeSession) Reset(context.Context, Extension) error {
 	session.resetCount++
@@ -171,6 +192,36 @@ func TestHypoPGDistinguishesSameNamedIndexesAcrossSchemas(t *testing.T) {
 	}
 }
 
+func TestHypoPGCombinationEvaluatedWhenSinglesRetainBaseline(t *testing.T) {
+	session := &fakeSession{
+		extension:      Extension{Schema: "extensions", Version: "1.4.2"},
+		explainCost:    []float64{100, 100, 100, 25},
+		explainIndexes: [][]string{nil, nil, nil, {"<9001>btree_items", "<9002>btree_items"}},
+	}
+	a, b := safeCandidate("idx_items_a", "a"), safeCandidate("idx_items_b", "b")
+	result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+		SQL: "SELECT payload FROM public.items WHERE a=1 OR b=2", Profile: "postgresql/17/v1",
+		Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"}, Candidates: []pgoptimizer.IndexCandidate{a, b}, MaxCombinations: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := []string{a.Suggestion.ID, b.Suggestion.ID}
+	if len(result.Candidates) != 3 || !reflect.DeepEqual(result.SelectedSuggestions, selected) {
+		t.Fatalf("standalone non-adoption blocked a useful combination: %+v", result)
+	}
+	pair := result.Candidates[0]
+	if pair.Estimate.Cost != 25 || !reflect.DeepEqual(pair.SuggestionIDs, selected) ||
+		!reflect.DeepEqual(pair.UsedHypotheticalSuggestionIDs, selected) {
+		t.Fatalf("combined evaluation lost its precise submitted or adopted set: %+v", pair)
+	}
+	for _, single := range result.Candidates[1:] {
+		if len(single.SuggestionIDs) != 1 || single.Estimate.Cost != result.Baseline.Cost || len(single.UsedHypotheticalSuggestionIDs) != 0 {
+			t.Fatalf("combined benefit changed independent evidence: %+v", single)
+		}
+	}
+}
+
 func TestHypoPGDoesNotSelectAnUnobservedCandidate(t *testing.T) {
 	session := &fakeSession{extension: Extension{Schema: "public", Version: "1.4.2"}, explainCost: []float64{100, 30}}
 	got, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
@@ -239,5 +290,71 @@ func safeCandidate(name, column string) pgoptimizer.IndexCandidate {
 	return pgoptimizer.IndexCandidate{
 		Design: design, Safe: true,
 		Suggestion: &analysis.Suggestion{ID: "PG.INDEX." + name, Action: &analysis.Action{Type: analysis.ActionSQL, SQL: ddl}},
+	}
+}
+
+func TestHypoPGCandidateBudgetRetainsSkippedDesign(t *testing.T) {
+	a, b := safeCandidate("idx_items_a", "a"), safeCandidate("idx_items_a_cover", "a")
+	b.Design.Include = []string{"b"}
+	ddl, err := pgoptimizer.RenderCreateIndex(b.Design)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Suggestion.Action.SQL = ddl
+	session := &fakeSession{
+		extension:      Extension{Schema: "extensions", Version: "1.4.2"},
+		explainCost:    []float64{100, 30},
+		explainIndexes: [][]string{nil, {"<9001>btree_items"}},
+	}
+	result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+		SQL:     "SELECT 1 FROM public.items WHERE a=1 AND b=2",
+		Profile: "postgresql/17/v1", Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"},
+		Candidates: []pgoptimizer.IndexCandidate{b, a}, MaxCandidates: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != analysis.WhatIfPartial || len(result.Candidates) != 2 || strings.Count(strings.Join(session.calls, "\n"), "\ncreate:") != 1 ||
+		!reflect.DeepEqual(result.SelectedSuggestions, []string{a.Suggestion.ID}) {
+		t.Fatalf("candidate budget dropped a design or its evaluated sibling: %+v", result)
+	}
+	omitted := result.Candidates[1]
+	if omitted.Status != "NOT_EVALUATED" || omitted.Reason != "SEARCH_INCOMPLETE" || omitted.Estimate != nil ||
+		!reflect.DeepEqual(omitted.SuggestionIDs, []string{b.Suggestion.ID}) || len(omitted.UsedHypotheticalSuggestionIDs) != 0 {
+		t.Fatalf("budget omitted candidate has incorrect status or plan: %+v", omitted)
+	}
+}
+
+func TestHypoPGPairBudgetKeepsCompletedSingles(t *testing.T) {
+	candidates := []pgoptimizer.IndexCandidate{
+		safeCandidate("idx_items_a", "a"), safeCandidate("idx_items_b", "b"), safeCandidate("idx_items_c", "c"),
+	}
+	session := &fakeSession{
+		extension:   Extension{Schema: "extensions", Version: "1.4.2"},
+		explainCost: []float64{100, 100, 100, 100, 100},
+	}
+	result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
+		SQL:     "SELECT 1 FROM public.items WHERE a=1 AND b=2 AND c=3",
+		Profile: "postgresql/17/v1", Identity: pgdb.PlanningIdentity{Profile: "postgresql/17/v1"},
+		Candidates: candidates, MaxCombinations: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != analysis.WhatIfPartial || len(result.Warnings) != 2 ||
+		result.Warnings[1].Code != analysis.DiagnosticSearchIncomplete || result.Warnings[1].Feature != "combination_limit" ||
+		len(result.Candidates) != 4 || strings.Count(strings.Join(session.calls, "\n"), "\ncreate:") != 5 || len(session.explainCost) != 0 {
+		t.Fatalf("pair budget did not keep exactly three singles and one pair: %+v", result)
+	}
+	want := map[string]bool{
+		candidates[0].Suggestion.ID: true, candidates[1].Suggestion.ID: true, candidates[2].Suggestion.ID: true,
+		candidates[0].Suggestion.ID + "," + candidates[1].Suggestion.ID: true,
+	}
+	for _, candidate := range result.Candidates {
+		key := strings.Join(candidate.SuggestionIDs, ",")
+		if candidate.Status != analysis.WhatIfComplete || candidate.Estimate == nil || !want[key] {
+			t.Fatalf("pair budget invalidated a completed comparison: %+v", candidate)
+		}
+		delete(want, key)
 	}
 }

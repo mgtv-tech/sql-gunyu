@@ -313,7 +313,7 @@ type updateKeyColumnRule struct{}
 
 func (updateKeyColumnRule) Name() string              { return "PG.UPDATE_KEY_COLUMN" }
 func (updateKeyColumnRule) SubRules() []string        { return queryDMLSubRules("UPDATE_KEY_COLUMN") }
-func (updateKeyColumnRule) Requirements() Requirement { return RequiresAST }
+func (updateKeyColumnRule) Requirements() Requirement { return RequiresMetadata }
 func (updateKeyColumnRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil || ctx.Statement.Kind != parser.StatementUpdate {
 		return nil

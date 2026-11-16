@@ -24,6 +24,9 @@ func analyzeAssessment(ctx *AnalyzeContext, kind, category string, severity anal
 				messages[1], nil, messages[2], nil,
 			)},
 		}, ctx.Catalog, ctx.Language, messages[0], map[string]any{"Operator": fact.Operator})
+		if kind == "SCALAR_SUBQUERY_PROJECTION" {
+			addScalarSourceGuidance(ctx, issue, fact.QueryBlockID, fact.Location)
+		}
 		issues = append(issues, issue)
 	}
 	return issues

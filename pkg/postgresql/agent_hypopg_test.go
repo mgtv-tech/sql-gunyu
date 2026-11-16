@@ -27,6 +27,11 @@ func (provider *fakeHypoPGProvider) Evaluate(_ context.Context, request pgnative
 
 func TestHypoPGPreferredRetainsAdvisoryWhenUnavailable(t *testing.T) {
 	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
+	catalog, err := pglocale.NewCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.catalog = catalog
 	for _, tc := range []struct {
 		name     string
 		provider *fakeHypoPGProvider
@@ -50,36 +55,25 @@ func TestHypoPGPreferredRetainsAdvisoryWhenUnavailable(t *testing.T) {
 			if len(got.Unsupported) != 1 || got.Unsupported[0].Code != analysis.DiagnosticHypoPGUnavailable {
 				t.Fatalf("unavailable diagnostic = %+v", got.Unsupported)
 			}
-		})
-	}
-}
-
-func TestHypoPGUnavailableReportDiagnostic(t *testing.T) {
-	agent, identity, candidates := agentWhatIfFixture(t, HypoPGPreferred)
-	catalog, err := pglocale.NewCatalog()
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent.catalog = catalog
-	got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
-	if err != nil || got == nil || len(got.Unsupported) != 1 {
-		t.Fatalf("unavailable = %+v, err = %v", got, err)
-	}
-	for lang, want := range map[string]string{
-		"en": "HypoPG was unavailable or failed. Index candidates could not be evaluated.",
-		"zh": "HypoPG 不可用或评估失败，候选索引未完成成本评估。",
-	} {
-		t.Run(lang, func(t *testing.T) {
-			report := agent.buildReport(&analysis.Result{
-				Engine: analysis.EnginePostgreSQL, Language: lang, WhatIf: got,
-				Status: analysis.AnalysisStatusPartial, Unsupported: got.Unsupported,
-			}, "CONNECTED", analysis.RequestOptions{})
-			for _, notice := range report.Assessment.Limitations {
-				if notice.Code == string(analysis.DiagnosticHypoPGUnavailable) && notice.Message.Text == want {
+			facts := sharedRecordedCandidateFacts(t)
+			facts.WhatIf = got
+			report := agent.buildReport(facts, "CONNECTED", analysis.RequestOptions{})
+			if err := report.ValidateReferences(); err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Assessment.Evaluations) != 1 || report.Assessment.Evaluations[0].Status != string(analysis.WhatIfNotEvaluable) || len(report.Issues) != 1 || len(report.Recommendations) != 1 || report.Issues[0].Advice.Status != "ADVISORY_ONLY" {
+				t.Fatalf("unavailable evaluation or prior advisory findings lost: %+v", report)
+			}
+			chinese := agent.RenderResult(report, "zh")
+			for _, notice := range chinese.Assessment.Limitations {
+				if notice.Code == string(analysis.DiagnosticHypoPGUnavailable) {
+					if notice.Message.Text != "HypoPG 不可用或评估失败，候选索引未完成成本评估。" {
+						t.Fatalf("unexpected Chinese provider diagnostic: %+v", notice)
+					}
 					return
 				}
 			}
-			t.Fatalf("missing localized HypoPG diagnostic: %+v", report.Assessment.Limitations)
+			t.Fatal("missing public provider diagnostic")
 		})
 	}
 }

@@ -7,10 +7,32 @@ MYSQL_CAPTURE_FLAGS ?=
 MYSQL_PACKAGES ?= ./tests/mysql ./pkg/mysql/cost
 MYSQL_INTEGRATION_TAGS ?= mysql_integration
 POSTGRES_INTEGRATION_TAGS ?= postgresql_integration
+# Active source coverage scope: shared PG behavior and native HypoPG evaluation.
+POSTGRES_HYPOPG_PACKAGES = ./pkg/postgresql ./pkg/postgresql/db ./pkg/postgresql/explain ./pkg/postgresql/locale ./pkg/postgresql/optimizer ./pkg/postgresql/parser ./pkg/postgresql/profile ./pkg/postgresql/cost/native_hypopg
 
 define assert_named_tests
 	@count=`$(GO) test $(1) -list '$(2)' | awk '/^Test/{count++} END{print count+0}'`; \
 		test "$$count" -gt 0 || (echo "no tests matched $(2) in $(1)"; exit 1)
+endef
+
+# Go can exit successfully when a test is skipped or the pattern matches
+# nothing. Require each named top-level test to pass and reject subtest skips.
+define run_required_postgresql_tests
+	@output=$$(mktemp) || exit 1; trap 'rm -f "$$output"' EXIT HUP INT TERM; \
+		status=0; $(GO) test -json -count=1 -tags $(POSTGRES_INTEGRATION_TAGS) $(1) -run '$(2)' > "$$output" || status=$$?; \
+		cat "$$output"; test "$$status" -eq 0 && \
+		awk -v pattern='$(2)' -v expected=$(3) '\
+			/"Action":"skip"/ { skipped++ } \
+			/"Action":"pass"/ && match($$0, /"Test":"[^"]+"/) { \
+				name = substr($$0, RSTART + 8, RLENGTH - 9); \
+				if (name ~ pattern && !passed[name]++) count++; \
+			} \
+			END { \
+				if (skipped || count != expected) { \
+					printf "required PostgreSQL tests %s: %d/%d passed, %d skipped\n", pattern, count, expected, skipped; \
+					exit 1; \
+				} \
+			}' "$$output"
 endef
 
 .PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
@@ -39,9 +61,7 @@ test-golden-mysql:
 	$(call assert_named_tests,./pkg/mysql/optimizer,^TestGlobalCost(GoldenPlans|WhatIfGolden)$$)
 	$(GO) test ./pkg/mysql/optimizer -run '^TestGlobalCost(GoldenPlans|WhatIfGolden)$$' -count=1
 
-test-golden-postgresql:
-	$(call assert_named_tests,./pkg/postgresql,^TestHypoPGPublicContractGolden$$)
-	$(GO) test ./pkg/postgresql -run '^TestHypoPGPublicContractGolden$$' -count=1
+test-golden-postgresql: test-postgresql-whatif test-postgresql-fixtures
 
 test-fixtures: test-mysql-fixtures test-postgresql-fixtures
 
@@ -141,7 +161,35 @@ test-postgresql-fixtures:
 	$(call assert_named_tests,./tests/postgresql,^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$)
 	$(GO) test ./tests/postgresql -run '^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$' -count=1
 
-test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures
+.PHONY: test-postgresql-diversity test-postgresql-diversity-live test-postgresql-source-coverage test-postgresql-source-coverage-live test-postgresql-hypopg-missing
+
+test-postgresql-diversity:
+	$(call assert_named_tests,./internal/postgresqltestworkload,^TestDiversity)
+	$(call assert_named_tests,./pkg/postgresql,^(TestSQLDiversity|TestRelationCatalog))
+	$(call assert_named_tests,./pkg/postgresql/optimizer,^(TestSQLDiversity|TestStatementCandidateSQLLiteral))
+	$(call assert_named_tests,./tests/postgresql,^TestSQLDiversityPlanbench)
+	$(GO) test ./internal/postgresqltestworkload ./pkg/postgresql ./pkg/postgresql/optimizer ./tests/postgresql -run '^(TestDiversity|TestSQLDiversity|TestRelationCatalog|TestStatementCandidateSQLLiteral)' -count=1
+
+test-postgresql-diversity-live:
+	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database"; exit 1)
+	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./tests/postgresql -run '^TestSQLDiversityNativeSemantics$$' -count=1 -v
+
+# Check source inventory and evidence in the active HypoPG scope.
+# Inventory integrity is not proof that the remaining capability gaps are closed.
+test-postgresql-source-coverage:
+	$(call assert_named_tests,./internal/postgresqltestworkload,^TestSourceCoverageInventory$$)
+	$(GO) test ./internal/postgresqltestworkload ./internal/analysisinput ./internal/analysisreport ./pkg/analysis $(POSTGRES_HYPOPG_PACKAGES) ./tests/postgresql -count=1
+
+test-postgresql-source-coverage-live:
+	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database"; exit 1)
+	$(MAKE) test-postgresql-hypopg
+	$(call run_required_postgresql_tests,./tests/postgresql,^(TestSQLDiversityNativeSemantics|TestNativeScenarioSemantics|TestRealStatsNativeSemantics|TestNativeCleanupFailures|TestExistsOrderAndLimitNativeSemantics)$$,5)
+	$(call run_required_postgresql_tests,./pkg/postgresql,^(TestConnectedPipelineExplainsOnce|TestPostgreSQLConnectedRequestIndexSelection|TestPostgreSQLDiagnosticsWithHypoPGDisabled)$$,3)
+	$(call run_required_postgresql_tests,./pkg/postgresql,^TestPostgreSQLManagedObjectsAreFullyCleaned$$,1)
+
+test-postgresql-source-coverage-live: export SQL_GUNYU_POSTGRES_VERIFY_RESIDUE = 1
+
+test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-diversity
 
 test-race:
 	$(GO) test -race ./pkg/mysql/... ./pkg/postgresql/... ./tests/mysql/testkit ./tests/mysql/mysqlfixture ./tests/mysql/static ./tests/mysql/dynamic -count=1
@@ -180,6 +228,7 @@ test-postgresql-matrix:
 	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL 16/17 database"; exit 1)
 	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^(TestPostgreSQLConnectedCatalogReadOnly|TestPostgreSQLConnectedExplainSmoke|TestPostgreSQLDiagnosticsWithHypoPGDisabled)$$' -count=1 -v
 	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./tests/postgresql -run '^TestCanonicalPostgreSQLSyntaxPlansOnRealServer$$' -count=1 -v
+	$(MAKE) test-postgresql-diversity-live
 	SQL_GUNYU_POSTGRES_VERIFY_RESIDUE=1 $(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^TestPostgreSQLManagedObjectsAreFullyCleaned$$' -count=1 -v
 
 test-postgresql-no-hypopg:
@@ -188,8 +237,15 @@ test-postgresql-no-hypopg:
 	SQL_GUNYU_POSTGRES_VERIFY_RESIDUE=1 $(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql -run '^TestPostgreSQLManagedObjectsAreFullyCleaned$$' -count=1 -v
 
 test-postgresql-hypopg:
-	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database with HypoPG"; exit 1)
-	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./pkg/postgresql/cost/native_hypopg -run '^TestHypoPGSameSessionVisibilityIsolationAndCleanup$$' -count=1 -v
+	@case "$$SQL_GUNYU_POSTGRES_TEST_DSN" in *[![:space:]]*) ;; *) echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database with HypoPG"; exit 1 ;; esac
+	@case "$$SQL_GUNYU_POSTGRES_EXPECT_MAJOR" in 16|17) ;; *) echo "set SQL_GUNYU_POSTGRES_EXPECT_MAJOR to 16 or 17"; exit 1 ;; esac
+	$(call run_required_postgresql_tests,./pkg/postgresql/cost/native_hypopg,^TestHypoPGSameSessionVisibilityIsolationAndCleanup$$,1)
+	$(call run_required_postgresql_tests,./pkg/postgresql,^(TestAgentHypoPGRequiredOnRealServer|TestAgentHypoPGIndexCandidateAttribution|TestAgentHypoPGIndexAlternativesAndBudget)$$,3)
+
+test-postgresql-hypopg-missing:
+	@case "$$SQL_GUNYU_POSTGRES_TEST_DSN" in *[![:space:]]*) ;; *) echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database without HypoPG"; exit 1 ;; esac
+	@case "$$SQL_GUNYU_POSTGRES_EXPECT_MAJOR" in 16|17) ;; *) echo "set SQL_GUNYU_POSTGRES_EXPECT_MAJOR to 16 or 17"; exit 1 ;; esac
+	$(call run_required_postgresql_tests,./pkg/postgresql,^TestAgentHypoPGOnRealServerWithoutExtension$$,1)
 
 benchmark: benchmark-mysql benchmark-postgresql
 

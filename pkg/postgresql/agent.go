@@ -7,10 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
@@ -44,7 +47,15 @@ type AnalysisAgent struct {
 	catalog           *locale.Catalog
 	hypoPGProvider    hypoPGWhatIfProvider
 	collectDDLCatalog func(context.Context, []pgdb.DDLRelationRequest, []string) (*pgdb.DDLCatalog, error)
-	closeOnce         sync.Once
+	lifecycleMu       sync.Mutex
+	active            sync.WaitGroup
+	closeDone         chan struct{}
+	initializing      chan struct{}
+	retryAfter        time.Time
+	initErr           error
+	dsn               string
+	openResources     func(context.Context, string) (*onlineResources, error)
+	closePool         func()
 	// metadataMu serializes cacheRelations with Close and protects metadataClosed.
 	metadataMu     sync.Mutex
 	metadataClosed bool
@@ -52,10 +63,9 @@ type AnalysisAgent struct {
 
 var _ analysis.Agent = (*AnalysisAgent)(nil)
 
-// NewAnalysisAgent constructs the PostgreSQL agent. An empty DSN creates an
-// offline agent suitable for static analysis once parser support is available.
-// Connected initialization is completed by the connection layer; until then,
-// connected methods return a structured unsupported error rather than panic.
+// NewAnalysisAgent validates and freezes local configuration without connecting.
+// Empty DSNs enable offline analysis. A nonempty DSN is checked syntactically;
+// authentication, server discovery and metadata wait for the first online request.
 func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*AnalysisAgent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -66,11 +76,23 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 			option(&resolved)
 		}
 	}
+	if err := validateDefaultSchema(resolved.defaultSchema); err != nil {
+		return nil, err
+	}
+	if resolved.ruleSetErr != nil {
+		return nil, resolved.ruleSetErr
+	}
 	config, err := resolved.agentConfig.Resolve()
 	if err != nil {
 		return nil, err
 	}
 	resolved.agentConfig = config.Clone()
+	if resolved.registry != nil {
+		if err := resolved.registry.Validate(); err != nil {
+			return nil, fmt.Errorf("configure PostgreSQL rule registry: %w", err)
+		}
+		resolved.registry = resolved.registry.WithPolicies(config.RulePolicy, config.DiagnosticPolicy)
+	}
 	catalog := resolved.catalog
 	if catalog == nil {
 		var err error
@@ -90,35 +112,17 @@ func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*Anal
 		},
 		resolved.configurationCapabilities(),
 	)
-	if dsn == "" {
-		return &AnalysisAgent{
-			options: resolved, capabilities: offlineCapabilities, metadataCache: pgdb.NewMetadataCache(), catalog: catalog,
-		}, nil
+	if dsn != "" {
+		if _, err := pgx.ParseConfig(dsn); err != nil {
+			return nil, errors.New("invalid PostgreSQL DSN")
+		}
 	}
-	store, err := pgdb.Open(ctx, dsn, pgdb.ConnectionConfig{})
-	if err != nil {
-		return nil, err
+	cache := pgdb.NewMetadataCache()
+	if resolved.metadataCache != nil {
+		cache.Close()
+		cache = pgdb.NewMetadataCacheWithConfig(resolved.metadataCache)
 	}
-	planning, err := store.PlanningContext(ctx)
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	agent, err := newAnalysisAgentForVersion(resolved, planning.ServerVersion, planning.ServerVersionNum)
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	agent.store = store
-	agent.collectDDLCatalog = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
-		return pgdb.CollectDDLCatalog(ctx, store.SQLDB(), requests, targetTypes)
-	}
-	agent.catalog = catalog
-	agent.planningIdentity = planning.Identity(agent.profile.ID, "")
-	if resolved.agentConfig.OptimizationConfig.HypoPGMode != HypoPGDisabled {
-		agent.hypoPGProvider = pgnative.NewProvider(pgnative.NewSQLFactory(store.SQLDB()))
-	}
-	return agent, nil
+	return &AnalysisAgent{dsn: dsn, options: resolved, capabilities: offlineCapabilities, metadataCache: cache, catalog: catalog}, nil
 }
 
 func newAnalysisAgentForVersion(options agentOptions, rawVersion string, versionNum int) (*AnalysisAgent, error) {
@@ -162,14 +166,18 @@ func (agent *AnalysisAgent) ServerVersion() analysis.ServerVersion {
 	if agent == nil {
 		return analysis.ServerVersion{}
 	}
+	agent.lifecycleMu.Lock()
+	defer agent.lifecycleMu.Unlock()
 	return agent.server
 }
 
 // VersionProfile returns the selected 16/17 profile, or zero values offline.
 func (agent *AnalysisAgent) VersionProfile() analysis.VersionProfile {
-	if agent == nil || agent.profile.ID == "" {
+	if agent == nil {
 		return analysis.VersionProfile{}
 	}
+	agent.lifecycleMu.Lock()
+	defer agent.lifecycleMu.Unlock()
 	return agent.profile.Public()
 }
 
@@ -178,45 +186,84 @@ func (agent *AnalysisAgent) Capabilities() []analysis.CapabilityStatus {
 	if agent == nil {
 		return nil
 	}
+	agent.lifecycleMu.Lock()
+	defer agent.lifecycleMu.Unlock()
 	return append([]analysis.CapabilityStatus(nil), agent.capabilities...)
 }
 
 // Explain safely plans one non-parameterized statement without ANALYZE and
 // returns only the stable public summary.
 func (agent *AnalysisAgent) Explain(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.ExplainResult, error) {
-	_ = analysis.ResolveRequestOptions(options...)
-	plan, err := agent.NativeExplain(ctx, sql)
-	if err != nil {
+	if err := agent.accept(ctx); err != nil {
 		return nil, err
 	}
-	result := &analysis.ExplainResult{
-		SQL: sql, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
-		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(),
-		Status: analysis.AnalysisStatusComplete, NativeExplain: pgexplain.Summarize(plan),
+	defer agent.active.Done()
+	request := freezePostgreSQLRequest(options)
+	if _, err := agent.staticDefaultSchema(request, false); err != nil {
+		return nil, err
 	}
+	stages := newExecutionStages()
+	for _, i := range []int{1, 4, 5} {
+		stages.set(i, analysis.ExecutionStatusSkipped, "NOT_REQUESTED")
+	}
+	result := &analysis.ExplainResult{SQL: sql, Engine: analysis.EnginePostgreSQL, Status: analysis.AnalysisStatusPartial}
+	currentStage := 0
+	finish := func(err error) (*analysis.ExplainResult, error) {
+		if err != nil {
+			stages.failed(currentStage, err, "EXPLAIN_UNAVAILABLE")
+		}
+		result.EngineVersion, result.Profile, result.Capabilities = agent.ServerVersion().Raw, agent.VersionProfile(), agent.Capabilities()
+		result.Execution = agent.finishExecution(nil, sql, "EXPLAIN", request, stages).Execution
+		if result.NativeExplain != nil {
+			result.Execution.Status, result.Execution.ReportStatus = analysis.ExecutionStatusCompleted, analysis.ReportStatusAvailable
+		}
+		result.Canonicalize()
+		return result, err
+	}
+	if _, err := parser.Parse(sql); err != nil {
+		return finish(mapParserError(err))
+	}
+	stages.set(0, analysis.ExecutionStatusCompleted, "")
+	currentStage = 2
+	if err := agent.ensureOnline(ctx); err != nil {
+		return finish(connectedStageError(analysis.StageExplain, "PostgreSQL EXPLAIN requires an available connection", err))
+	}
+	stages.set(2, analysis.ExecutionStatusCompleted, "")
+	currentStage = 3
+	plan, err := agent.nativeExplain(ctx, sql)
+	if err != nil {
+		return finish(err)
+	}
+	stages.set(3, analysis.ExecutionStatusCompleted, "")
+	result.NativeExplain = pgexplain.Summarize(plan)
+	result.Status = analysis.AnalysisStatusComplete
 	if len(result.NativeExplain.Limitations) > 0 {
 		result.Status = analysis.AnalysisStatusPartial
 		result.Unsupported = append(result.Unsupported, result.NativeExplain.Limitations...)
 	}
-	result.Canonicalize()
-	return result, nil
+	return finish(nil)
 }
 
 // NativeExplain returns the PostgreSQL-native decoded plan for callers that
 // explicitly opt into the engine extension API.
 func (agent *AnalysisAgent) NativeExplain(ctx context.Context, sqlText string) (*pgexplain.NativePlan, error) {
+	if err := agent.accept(ctx); err != nil {
+		return nil, err
+	}
+	defer agent.active.Done()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if _, err := parser.Parse(sqlText); err != nil {
 		return nil, mapParserError(err)
 	}
-	if agent == nil || agent.store == nil {
-		return nil, &analysis.AnalysisError{
-			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
-			Message: "PostgreSQL EXPLAIN requires a connected AnalysisAgent",
-		}
+	if err := agent.ensureOnline(ctx); err != nil {
+		return nil, connectedStageError(analysis.StageExplain, "PostgreSQL EXPLAIN requires an available connection", err)
 	}
+	return agent.nativeExplain(ctx, sqlText)
+}
+
+func (agent *AnalysisAgent) nativeExplain(ctx context.Context, sqlText string) (*pgexplain.NativePlan, error) {
 	planning, err := agent.store.PlanningContext(ctx)
 	if err != nil {
 		return nil, &analysis.AnalysisError{
@@ -231,7 +278,7 @@ func (agent *AnalysisAgent) NativeExplain(ctx context.Context, sqlText string) (
 			Message: err.Error(), Cause: err,
 		}
 	}
-	plan, err := pgexplain.Execute(ctx, agent.store.SQLDB(), sqlText, agent.server.Raw)
+	plan, err := pgexplain.Execute(ctx, agent.store.SQLDB(), sqlText, agent.ServerVersion().Raw)
 	if err != nil {
 		if mapped := parserErrorOrNil(err); mapped != nil {
 			return nil, mapped
@@ -252,13 +299,31 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 		return nil, err
 	}
 	if agent == nil {
+		return nil, &analysis.AnalysisError{Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain, Message: "caller-provided PostgreSQL plan analysis requires a non-nil AnalysisAgent"}
+	}
+	if err := agent.accept(ctx); err != nil {
+		return nil, err
+	}
+	defer agent.active.Done()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	request := freezePostgreSQLRequest(options)
+	if _, err := agent.staticDefaultSchema(request, false); err != nil {
+		return nil, err
+	}
+	registry, err := agent.requestRegistry(request)
+	if err != nil {
+		return nil, err
+	}
+	if agent == nil {
 		return nil, &analysis.AnalysisError{
 			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
 			Message: "caller-provided PostgreSQL plan analysis requires a non-nil AnalysisAgent",
 		}
 	}
 	if serverVersion == "" {
-		serverVersion = agent.server.Raw
+		serverVersion = agent.ServerVersion().Raw
 	}
 	plan, err := pgexplain.Decode(raw, serverVersion)
 	if err != nil {
@@ -267,25 +332,26 @@ func (agent *AnalysisAgent) AnalyzeRuntimePlan(ctx context.Context, raw []byte, 
 			Message: "decode caller-provided PostgreSQL JSON EXPLAIN plan", Cause: err,
 		}
 	}
-	language := agent.resolveLanguage(options...)
+	language := agent.requestLanguage(request)
 	result := &analysis.Result{
 		Engine: analysis.EnginePostgreSQL, EngineVersion: serverVersion,
 		Profile: runtimePlanProfile(agent, serverVersion), Capabilities: agent.Capabilities(),
 		Status: analysis.AnalysisStatusComplete, Language: language,
-		Issues: agent.optimizerRegistry().Analyze(&pgoptimizer.AnalyzeContext{
+		Issues: registry.Analyze(&pgoptimizer.AnalyzeContext{
 			Plan: plan, Language: language, Catalog: agent.catalog,
 		}),
 		NativeExplain: pgexplain.Summarize(plan),
 	}
+	result.Recording = &analysis.Recording{NativeAccesses: recordNativeAccesses(plan, nil, nil)}
 	if result.NativeExplain != nil && len(result.NativeExplain.Limitations) > 0 {
 		result.Status = analysis.AnalysisStatusPartial
 		result.Unsupported = append(result.Unsupported, result.NativeExplain.Limitations...)
 	}
-	return agent.buildReport(result, "PROVIDED_RUNTIME_PLAN", analysis.ResolveRequestOptions(options...)), nil
+	return agent.buildReport(result, "PROVIDED_RUNTIME_PLAN", request), nil
 }
 
 func runtimePlanProfile(agent *AnalysisAgent, serverVersion string) analysis.VersionProfile {
-	if agent != nil && agent.profile.ID != "" && (serverVersion == "" || serverVersion == agent.server.Raw) {
+	if agent != nil && agent.VersionProfile().ID != "" && (serverVersion == "" || serverVersion == agent.ServerVersion().Raw) {
 		return agent.VersionProfile()
 	}
 	version := strings.TrimSpace(serverVersion)
@@ -310,115 +376,212 @@ func runtimePlanProfile(agent *AnalysisAgent, serverVersion string) analysis.Ver
 // Analyze performs the PostgreSQL connected parser, identity, metadata,
 // binding, native EXPLAIN, dynamic-rule, and index-recommendation pipeline.
 func (agent *AnalysisAgent) Analyze(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
-	if err := ctx.Err(); err != nil {
+	if err := agent.accept(ctx); err != nil {
 		return nil, err
 	}
-	statement, err := parser.Parse(sqlText)
+	defer agent.active.Done()
+	return agent.analyzeStages(ctx, sqlText, false, options)
+}
+
+func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, staticOnly bool, options []analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	request := freezePostgreSQLRequest(options)
+	defaultSchema, err := agent.staticDefaultSchema(request, staticOnly)
 	if err != nil {
-		return nil, mapParserError(err)
+		return nil, err
 	}
-	if agent == nil || agent.store == nil {
-		return nil, &analysis.AnalysisError{
-			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageMetadata,
-			Message: "PostgreSQL connected analysis requires a DSN",
+	registry, err := agent.requestRegistry(request)
+	if err != nil {
+		return nil, err
+	}
+	language, mode := agent.requestLanguage(request), "CONNECTED"
+	if staticOnly {
+		mode = "STATIC"
+	}
+	stages := newExecutionStages()
+	currentStage := 0
+	var facts *analysis.Result
+	finish := func(err error) (*analysis.AnalyzeResult, error) {
+		if err != nil {
+			stages.failed(currentStage, err, []string{"PARSE_FAILED", "STATIC_RULES_FAILED", "METADATA_UNAVAILABLE", "EXPLAIN_FAILED", "DYNAMIC_RULES_FAILED", "COST_FAILED"}[currentStage])
+			if currentStage == 1 && facts != nil && len(facts.Issues) > 0 {
+				stages.set(1, analysis.ExecutionStatusPartial, stages[1].ReasonCode)
+			}
 		}
+		return agent.finishExecution(facts, sqlText, mode, request, stages), err
 	}
-	language := agent.resolveLanguage(options...)
+	statement, ddl, err := parser.ParseAnalysis(sqlText)
+	if err != nil {
+		return finish(mapParserError(err))
+	}
+	stages.set(0, analysis.ExecutionStatusCompleted, "")
+	currentStage = 1
+	facts = &analysis.Result{SQL: sqlText, Engine: analysis.EnginePostgreSQL, DefaultSchema: defaultSchema, Language: language, Status: analysis.AnalysisStatusComplete}
+	if ddl != nil {
+		facts.Issues = pgoptimizer.AnalyzeCriticalDDLWithPolicies(ddl, nil, language, agent.catalog, agent.rulePolicy(), agent.diagnosticPolicy())
+		stages.set(1, analysis.ExecutionStatusCompleted, "")
+		for i := 2; i < len(stages); i++ {
+			stages.set(i, analysis.ExecutionStatusNotApplicable, "STATEMENT_NOT_APPLICABLE")
+		}
+		return finish(ctx.Err())
+	}
+	if staticOnly {
+		facts.TablesAnalyzed = staticRelationNames(statement, defaultSchema)
+	}
+	prepared, err := registry.PrepareAnalysis(ctx, &pgoptimizer.AnalyzeContext{DefaultSchema: defaultSchema, Statement: statement, Language: language, Catalog: agent.catalog})
+	if prepared != nil {
+		facts.Issues = prepared.StaticFacts()
+	}
+	if err != nil {
+		return finish(err)
+	}
+	stages.set(1, analysis.ExecutionStatusCompleted, "")
+	if staticOnly {
+		for i := 2; i < len(stages); i++ {
+			stages.set(i, analysis.ExecutionStatusSkipped, "NOT_REQUESTED")
+		}
+		return finish(nil)
+	}
+	currentStage = 2
+	if err := agent.ensureOnline(ctx); err != nil {
+		return finish(connectedStageError(analysis.StageMetadata, "PostgreSQL connected analysis requires an available connection", err))
+	}
 	planningBefore, err := agent.store.PlanningContext(ctx)
 	if err != nil {
-		return nil, connectedStageError(analysis.StageMetadata, "capture PostgreSQL planning context", err)
+		return finish(connectedStageError(analysis.StageMetadata, "capture PostgreSQL planning context", err))
 	}
 	beforeIdentity := planningBefore.Identity(agent.profile.ID, "")
 	if err := pgdb.ComparePlanningIdentities(agent.planningIdentity, beforeIdentity); err != nil {
-		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
+		return finish(connectedStageError(analysis.StageMetadata, err.Error(), err))
 	}
 
 	requests := relationRequests(statement)
 	resolved, err := pgdb.ResolveRelationOIDs(ctx, agent.store.SQLDB(), requests)
 	if err != nil {
-		return nil, connectedStageError(analysis.StageBind, "resolve PostgreSQL relation OIDs", err)
+		return finish(connectedStageError(analysis.StageBind, "resolve PostgreSQL relation OIDs", err))
 	}
-	oids := make([]uint32, 0, len(resolved))
-	catalog := make([]parser.RelationMetadata, 0, len(resolved))
-	for _, relation := range resolved {
-		oids = append(oids, relation.OID)
-		catalog = append(catalog, parser.RelationMetadata{
-			OID: relation.OID, NamespaceOID: relation.NamespaceOID, Schema: relation.Schema, Name: relation.Name,
+	catalog, oids := buildRelationCatalog(resolved)
+	collector := pgdb.NewCollector(agent.store.SQLDB())
+	var relations []*pgdb.Relation
+	if agent.options.metadataCache != nil {
+		relations, err = agent.metadataCache.LoadMany(ctx, beforeIdentity, pgdb.MetadataStats, oids, func(ctx context.Context, missing []uint32) ([]*pgdb.Relation, error) {
+			return collector.Collect(ctx, missing, pgdb.MetadataStats)
 		})
+	} else {
+		relations, err = collector.Collect(ctx, oids, pgdb.MetadataStats)
 	}
-	relations, err := pgdb.NewCollector(agent.store.SQLDB()).Collect(ctx, oids, pgdb.MetadataStats)
 	if err != nil {
-		return nil, connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", err)
+		return finish(connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", err))
 	}
 	searchPath := make([]string, 0, len(planningBefore.SearchPath))
+	// Column binding consumes the already collected catalog. It never issues
+	// additional requests or infers columns from projection spellings.
+	for i := range catalog {
+		for _, relation := range relations {
+			if relation.OID != catalog[i].OID {
+				continue
+			}
+			catalog[i].Columns = make([]parser.ColumnMetadata, 0, len(relation.Columns))
+			for _, column := range relation.Columns {
+				if column.AttributeNumber > 0 {
+					catalog[i].Columns = append(catalog[i].Columns, parser.ColumnMetadata{Name: column.Name, Number: column.AttributeNumber})
+				}
+			}
+		}
+	}
 	for _, namespace := range planningBefore.SearchPath {
 		searchPath = append(searchPath, namespace.Name)
 	}
 	bound, err := parser.Bind(statement, catalog, searchPath)
 	if err != nil {
-		return nil, connectedStageError(analysis.StageBind, "bind PostgreSQL statement", err)
+		return finish(connectedStageError(analysis.StageBind, "bind PostgreSQL statement", err))
 	}
-	plan, err := agent.NativeExplain(ctx, sqlText)
+	for _, relation := range relations {
+		facts.TablesAnalyzed = append(facts.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
+	}
+	facts.Recording = &analysis.Recording{Tables: buildPostgreSQLTableSnapshots(bound, relations)}
+	stages.set(2, analysis.ExecutionStatusCompleted, "")
+	currentStage = 3
+	plan, err := agent.nativeExplain(ctx, sqlText)
 	if err != nil {
-		return nil, err
+		return finish(err)
 	}
+	facts.NativeExplain = pgexplain.Summarize(plan)
+	facts.Recording.NativeAccesses = recordNativeAccesses(plan, bound, relations)
+	retainBoundNativeSummary(facts.NativeExplain, facts.Recording.NativeAccesses)
+	stages.set(3, analysis.ExecutionStatusCompleted, "")
+	currentStage = 2
 	var specialIndexes *pgdb.SpecialIndexCapabilities
 	if pgoptimizer.NeedsSpecialIndexCapabilities(statement) {
 		specialIndexes, err = pgdb.CollectSpecialIndexCapabilities(ctx, agent.store.SQLDB(), oids)
 		if err != nil {
-			return nil, connectedStageError(analysis.StageMetadata, "collect PostgreSQL special index evidence", err)
+			return finish(connectedStageError(analysis.StageMetadata, "collect PostgreSQL special index evidence", err))
 		}
 	}
 	planningAfter, err := agent.store.PlanningContext(ctx)
 	if err != nil {
-		return nil, connectedStageError(analysis.StageMetadata, "recapture PostgreSQL planning context", err)
+		return finish(connectedStageError(analysis.StageMetadata, "recapture PostgreSQL planning context", err))
 	}
 	snapshot := pgdb.SnapshotDigest(relations)
 	requestIdentity := planningBefore.Identity(agent.profile.ID, snapshot)
 	if err := pgdb.ComparePlanningIdentities(requestIdentity, planningAfter.Identity(agent.profile.ID, snapshot)); err != nil {
-		return nil, connectedStageError(analysis.StageMetadata, err.Error(), err)
+		return finish(connectedStageError(analysis.StageMetadata, err.Error(), err))
 	}
 
-	registry := agent.optimizerRegistry()
-	issues := registry.Analyze(&pgoptimizer.AnalyzeContext{
+	currentStage = 4
+	evidence := &pgoptimizer.AnalyzeContext{
 		Statement: statement, Bound: bound, Relations: relations, Plan: plan, Language: language, Catalog: agent.catalog, SpecialIndexes: specialIndexes,
 		BuiltinOperatorsVisible: builtinOperatorsVisible(planningBefore),
-	})
-	warnings := statisticsDiagnostics(statement, bound, relations, agent.catalog, language)
-	candidateGroups := pgoptimizer.GenerateStatementIndexCandidates(statement, bound, relations)
-	issues = attachIndexRecommendations(issues, &warnings, plan, candidateGroups, agent.catalog, language)
-	var whatIf *analysis.WhatIfEvaluation
-	if len(candidateGroups) > 0 {
-		whatIf, err = agent.evaluateWhatIf(ctx, sqlText, requestIdentity, candidateGroups)
-		if err != nil {
-			return nil, err
+	}
+	issues, continuationErr := prepared.Continue(evidence)
+	facts.Issues = issues
+	if continuationErr != nil {
+		return finish(continuationErr)
+	}
+	issues, warnings, candidateGroups := agent.analyzeConnectedEvidenceFromIssues(request, evidence, issues, facts.Recording.NativeAccesses)
+	facts.Issues, facts.Warnings = issues, warnings
+	stages.set(4, analysis.ExecutionStatusCompleted, "")
+	facts.Recording.IndexCandidates = recordPostgreSQLIndexCandidates(candidateGroups)
+	currentStage = 5
+	whatIf, err := agent.evaluateWhatIf(ctx, sqlText, requestIdentity, candidateGroups)
+	if err != nil {
+		return finish(err)
+	}
+	switch {
+	case len(candidateGroups) == 0:
+		stages.set(5, analysis.ExecutionStatusNotApplicable, "NO_CANDIDATES")
+	case whatIf == nil:
+		stages.set(5, analysis.ExecutionStatusNotApplicable, "HYPOPG_DISABLED")
+	case whatIf.Status != analysis.WhatIfComplete:
+		reason := string(whatIf.Status)
+		for _, warning := range whatIf.Warnings {
+			if warning.Code == analysis.DiagnosticSearchIncomplete {
+				reason = string(warning.Code)
+				break
+			}
 		}
+		for _, diagnostic := range whatIf.Unsupported {
+			if diagnostic.Code == analysis.DiagnosticHypoPGUnavailable {
+				reason = string(diagnostic.Code)
+				break
+			}
+		}
+		stages.set(5, analysis.ExecutionStatusPartial, reason)
+	default:
+		stages.set(5, analysis.ExecutionStatusCompleted, "")
 	}
-	summary := pgexplain.Summarize(plan)
-	result := &analysis.Result{
-		SQL: sqlText, Engine: analysis.EnginePostgreSQL, EngineVersion: agent.server.Raw,
-		Profile: agent.VersionProfile(), Capabilities: agent.Capabilities(), Status: analysis.AnalysisStatusComplete,
-		Language: language,
-		Issues:   issues, NativeExplain: summary, WhatIf: whatIf, Warnings: warnings,
-		Recording: &analysis.Recording{IndexCandidates: recordPostgreSQLIndexCandidates(candidateGroups)},
+	facts.WhatIf = whatIf
+	summary := facts.NativeExplain
+	if agent.options.metadataCache == nil {
+		agent.cacheRelations(requestIdentity, relations)
 	}
-	for _, relation := range relations {
-		result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
-	}
-	agent.cacheRelations(requestIdentity, relations)
 	if summary != nil && len(summary.Limitations) > 0 {
-		result.Unsupported = append(result.Unsupported, summary.Limitations...)
+		facts.Unsupported = append(facts.Unsupported, summary.Limitations...)
 	}
-	if whatIf != nil && whatIf.Status != analysis.WhatIfComplete {
-		result.Unsupported = append(result.Unsupported, whatIf.Unsupported...)
+	if len(facts.Warnings) > 0 || len(facts.Unsupported) > 0 {
+		facts.Status = analysis.AnalysisStatusPartial
 	}
-	if len(result.Warnings) > 0 || len(result.Unsupported) > 0 {
-		result.Status = analysis.AnalysisStatusPartial
-	}
-	return agent.buildReport(result, "CONNECTED", analysis.ResolveRequestOptions(options...)), nil
+	return finish(nil)
 }
-
-const hypoPGUnavailableText = "HypoPG was unavailable or failed. Index candidates could not be evaluated."
 
 func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, identity pgdb.PlanningIdentity, candidateGroups []pgoptimizer.RelationCandidates) (*analysis.WhatIfEvaluation, error) {
 	mode := agent.options.agentConfig.OptimizationConfig.HypoPGMode
@@ -466,7 +629,7 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 		Provider: analysis.CostProviderPostgreSQLNativeHypoPG,
 		Unsupported: []analysis.Diagnostic{{
 			Code: analysis.DiagnosticHypoPGUnavailable, Stage: analysis.StageProvider, Feature: "hypopg",
-			Message: hypoPGUnavailableText,
+			Message: "HypoPG was unavailable or failed. Index candidates could not be evaluated.",
 		}},
 	}, nil
 }
@@ -474,39 +637,38 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 // AnalyzeStatic parses one statement and runs PostgreSQL AST-only rules. It
 // never accesses connected services, metadata, or EXPLAIN.
 func (agent *AnalysisAgent) AnalyzeStatic(ctx context.Context, sql string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
-	if err := ctx.Err(); err != nil {
+	if err := agent.accept(ctx); err != nil {
 		return nil, err
 	}
-	language := agent.resolveLanguage(options...)
-	statement, err := parser.Parse(sql)
-	if err != nil {
-		return nil, mapParserError(err)
-	}
-	result := &analysis.Result{
-		SQL:           sql,
-		Engine:        analysis.EnginePostgreSQL,
-		EngineVersion: agent.server.Raw,
-		Profile:       agent.VersionProfile(),
-		Capabilities:  agent.Capabilities(),
-		Status:        analysis.AnalysisStatusComplete,
-		Language:      language,
-		Issues:        pgoptimizer.AnalyzeStaticWithCatalogAndPolicies(statement, language, agent.catalog, agent.rulePolicy(), agent.diagnosticPolicy()),
-	}
-	return agent.buildReport(result, "STATIC", analysis.ResolveRequestOptions(options...)), nil
+	defer agent.active.Done()
+	return agent.analyzeStages(ctx, sql, true, options)
 }
 
 // AnalyzeDDL parses and audits one supported destructive PostgreSQL DDL
 // statement. A connected agent augments the AST finding with read-only catalog
 // evidence; the statement is never executed or sent to EXPLAIN.
 func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := agent.accept(ctx); err != nil {
+		return nil, err
+	}
+	defer agent.active.Done()
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	request := freezePostgreSQLRequest(options)
+	if _, err := agent.staticDefaultSchema(request, false); err != nil {
 		return nil, err
 	}
 	statement, err := parser.ParseDDL(sqlText)
 	if err != nil {
 		return nil, mapParserError(err)
 	}
-	language := agent.resolveLanguage(options...)
+	if agent.dsn != "" {
+		if err := agent.ensureOnline(ctx); err != nil {
+			return nil, connectedStageError(analysis.StageMetadata, "initialize PostgreSQL DDL catalog", err)
+		}
+	}
+	language := agent.requestLanguage(request)
 	var messageCatalog *sqli18n.Catalog
 	if agent != nil {
 		messageCatalog = agent.catalog
@@ -514,10 +676,13 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 	var ddlCatalog *pgdb.DDLCatalog
 	var metadataDiagnostic *analysis.Diagnostic
 	if agent != nil && statement.Kind != parser.DDLDropDatabase {
+		agent.lifecycleMu.Lock()
 		collector := agent.collectDDLCatalog
-		if collector == nil && agent.store != nil {
+		store := agent.store
+		agent.lifecycleMu.Unlock()
+		if collector == nil && store != nil {
 			collector = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
-				return pgdb.CollectDDLCatalog(ctx, agent.store.SQLDB(), requests, targetTypes)
+				return pgdb.CollectDDLCatalog(ctx, store.SQLDB(), requests, targetTypes)
 			}
 		}
 		if collector != nil {
@@ -569,7 +734,7 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 		result.Status = analysis.AnalysisStatusPartial
 	}
 	if agent != nil {
-		result.EngineVersion = agent.server.Raw
+		result.EngineVersion = agent.ServerVersion().Raw
 		result.Profile = agent.VersionProfile()
 		result.Capabilities = agent.Capabilities()
 	}
@@ -578,20 +743,33 @@ func (agent *AnalysisAgent) AnalyzeDDL(ctx context.Context, sqlText string, opti
 			result.TablesAnalyzed = append(result.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
 		}
 	}
-	return agent.buildReport(result, "DDL", analysis.ResolveRequestOptions(options...)), nil
+	return agent.buildReport(result, "DDL", request), nil
 }
 
 // AnalyzeDDLBatch reviews an ordered migration script. Analyze, AnalyzeStatic,
 // and AnalyzeDDL remain one-statement. The script is never executed or EXPLAINed.
 func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, error) {
+	if err := agent.accept(ctx); err != nil {
+		return nil, err
+	}
+	defer agent.active.Done()
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	request := freezePostgreSQLRequest(options)
+	if _, err := agent.staticDefaultSchema(request, false); err != nil {
 		return nil, err
 	}
 	batch, err := parser.ParseDDLBatch(sqlText)
 	if err != nil {
 		return nil, mapParserError(err)
 	}
-	language := agent.resolveLanguage(options...)
+	if agent.dsn != "" {
+		if err := agent.ensureOnline(ctx); err != nil {
+			return nil, connectedStageError(analysis.StageMetadata, "initialize PostgreSQL DDL catalog", err)
+		}
+	}
+	language := agent.requestLanguage(request)
 	var messageCatalog *sqli18n.Catalog
 	if agent != nil {
 		messageCatalog = agent.catalog
@@ -610,10 +788,13 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 		}
 	}
 	if agent != nil && len(requests) > 0 {
+		agent.lifecycleMu.Lock()
 		collector := agent.collectDDLCatalog
-		if collector == nil && agent.store != nil {
+		store := agent.store
+		agent.lifecycleMu.Unlock()
+		if collector == nil && store != nil {
 			collector = func(ctx context.Context, requests []pgdb.DDLRelationRequest, targetTypes []string) (*pgdb.DDLCatalog, error) {
-				return pgdb.CollectDDLCatalog(ctx, agent.store.SQLDB(), requests, targetTypes)
+				return pgdb.CollectDDLCatalog(ctx, store.SQLDB(), requests, targetTypes)
 			}
 		}
 		if collector != nil {
@@ -655,11 +836,11 @@ func (agent *AnalysisAgent) AnalyzeDDLBatch(ctx context.Context, sqlText string,
 		result.Status = analysis.AnalysisStatusPartial
 	}
 	if agent != nil {
-		result.EngineVersion = agent.server.Raw
+		result.EngineVersion = agent.ServerVersion().Raw
 		result.Profile = agent.VersionProfile()
 		result.Capabilities = agent.Capabilities()
 	}
-	return agent.buildReport(result, "DDL_BATCH", analysis.ResolveRequestOptions(options...)), nil
+	return agent.buildReport(result, "DDL_BATCH", request), nil
 }
 
 func (agent *AnalysisAgent) resolveLanguage(options ...analysis.RequestOption) string {
@@ -688,6 +869,9 @@ func (agent *AnalysisAgent) diagnosticPolicy() analysis.DiagnosticPolicy {
 }
 
 func (agent *AnalysisAgent) optimizerRegistry() *pgoptimizer.Registry {
+	if agent != nil && agent.options.registry != nil {
+		return agent.options.registry
+	}
 	if agent == nil {
 		return pgoptimizer.NewDefaultRegistry()
 	}
@@ -719,6 +903,35 @@ func (agent *AnalysisAgent) RenderMessage(ref *analysis.MessageRef, lang string)
 	return pgoptimizer.RenderMessage(catalog, lang, ref)
 }
 
+func buildRelationCatalog(resolved []pgdb.ResolvedRelation) ([]parser.RelationMetadata, []uint32) {
+	catalog := make([]parser.RelationMetadata, 0, len(resolved))
+	oids := make([]uint32, 0, len(resolved))
+	type catalogKey struct {
+		oid, namespace uint32
+		schema, name   string
+	}
+	seen := make(map[catalogKey]struct{}, len(resolved))
+	seenOIDs := make(map[uint32]struct{}, len(resolved))
+	for _, relation := range resolved {
+		identity := parser.RelationMetadata{
+			OID: relation.OID, NamespaceOID: relation.NamespaceOID, Schema: relation.Schema, Name: relation.Name,
+		}
+		// The resolver returns one entry per SQL occurrence; Bind expects one
+		// entry per catalog identity. Only exact duplicates are interchangeable:
+		// conflicting OIDs/namespaces must remain visible to Bind's ambiguity check.
+		key := catalogKey{identity.OID, identity.NamespaceOID, identity.Schema, identity.Name}
+		if _, exists := seen[key]; !exists {
+			seen[key] = struct{}{}
+			catalog = append(catalog, identity)
+		}
+		if _, exists := seenOIDs[relation.OID]; !exists {
+			seenOIDs[relation.OID] = struct{}{}
+			oids = append(oids, relation.OID)
+		}
+	}
+	return catalog, oids
+}
+
 func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
 	if statement == nil {
 		return nil
@@ -736,7 +949,23 @@ func relationRequests(statement *parser.Statement) []pgdb.RelationRequest {
 	return requests
 }
 
-func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.Diagnostic, plan *pgexplain.NativePlan, groups []pgoptimizer.RelationCandidates, catalog *sqli18n.Catalog, language string) []*analysis.Issue {
+func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.Diagnostic, plan *pgexplain.NativePlan, groups []pgoptimizer.RelationCandidates, accesses []analysis.NativeAccess, catalog *sqli18n.Catalog, language string) []*analysis.Issue {
+	scanByReference := make(map[string]string)
+	for _, access := range accesses {
+		if access.Target.ReferenceID != "" && (access.NativeMethod == "Seq Scan" || access.NativeMethod == "Parallel Seq Scan") {
+			scanByReference[access.Target.ReferenceID] = access.PlanPath
+		}
+	}
+	issuesByPath := make(map[string]*analysis.Issue)
+	for _, issue := range issues {
+		if issue.Rule == "PG.SEQUENTIAL_SCAN" {
+			for _, target := range issue.Targets {
+				if target.PlanPath != "" {
+					issuesByPath[target.PlanPath] = issue
+				}
+			}
+		}
+	}
 	sequential := make(map[string]struct{})
 	var visit func(*pgexplain.PlanNode)
 	visit = func(node *pgexplain.PlanNode) {
@@ -760,22 +989,44 @@ func attachIndexRecommendations(issues []*analysis.Issue, warnings *[]analysis.D
 		if _, scanned := sequential[group.Relation.Schema+"\x00"+group.Relation.Name]; !scanned {
 			continue
 		}
-		var target *analysis.Issue
+		var firstTableScan, aggregate *analysis.Issue
 		for _, issue := range issues {
 			if issue.Rule == "PG.SEQUENTIAL_SCAN" && issue.Schema == group.Relation.Schema && issue.Table == group.Relation.Name {
-				target = issue
+				firstTableScan = issue
 				break
 			}
 		}
-		if target == nil {
-			target = pgoptimizer.DescribeIndexRecommendationIssue(&analysis.Issue{
-				Rule: "PG.INDEX_RECOMMENDATION", Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
-				Type: "INDEX_RECOMMENDATION", Severity: analysis.SeverityInfo, Clause: "WHERE",
-				Schema: group.Relation.Schema, Table: group.Relation.Name,
-			}, catalog, language)
-			issues = append(issues, target)
-		}
+		tableID := analysisreport.UncollectedTable(analysis.EnginePostgreSQL, group.Relation.Schema, group.Relation.Name).ID
 		for _, candidate := range group.Candidates {
+			target := firstTableScan
+			if sources := candidate.SourceReferences(); len(sources) > 0 {
+				target = nil
+				scanned := false
+				for _, source := range sources {
+					path := scanByReference[postgreSQLReferenceTarget(tableID, source).ReferenceID]
+					if path == "" {
+						continue
+					}
+					scanned = true
+					if target = issuesByPath[path]; target != nil {
+						break
+					}
+				}
+				if !scanned {
+					continue
+				}
+			}
+			if target == nil {
+				if aggregate == nil {
+					aggregate = pgoptimizer.DescribeIndexRecommendationIssue(&analysis.Issue{
+						Rule: "PG.INDEX_RECOMMENDATION", Source: analysis.IssueSourceCombined, Category: "PERFORMANCE",
+						Type: "INDEX_RECOMMENDATION", Severity: analysis.SeverityInfo, Clause: "WHERE",
+						Schema: group.Relation.Schema, Table: group.Relation.Name,
+					}, catalog, language)
+					issues = append(issues, aggregate)
+				}
+				target = aggregate
+			}
 			if candidate.Suggestion != nil {
 				candidate.SuggestionLanguage(catalog, language)
 				target.Suggestions = append(target.Suggestions, candidate.Suggestion)
@@ -833,23 +1084,34 @@ func (agent *AnalysisAgent) InvalidateTableCacheAll(schemaName, tableName string
 	agent.InvalidateTableInfoCache(schemaName, tableName)
 }
 
-// Close releases PostgreSQL-owned resources and drops cached metadata. In-flight
-// analyses cannot repopulate the cache after Close. It is safe to call repeatedly.
+// Close rejects new requests, waits for admitted work, then releases resources.
+// Concurrent and repeated callers wait for the same cleanup to finish.
 func (agent *AnalysisAgent) Close() {
 	if agent == nil {
 		return
 	}
-	agent.closeOnce.Do(func() {
-		agent.metadataMu.Lock()
-		agent.metadataClosed = true
-		if agent.metadataCache != nil {
-			agent.metadataCache.Clear()
-		}
-		agent.metadataMu.Unlock()
-		if agent.store != nil {
-			_ = agent.store.Close()
-		}
-	})
+	agent.lifecycleMu.Lock()
+	if done := agent.closeDone; done != nil {
+		agent.lifecycleMu.Unlock()
+		<-done
+		return
+	}
+	done := make(chan struct{})
+	agent.closeDone = done
+	agent.lifecycleMu.Unlock()
+	agent.active.Wait()
+	agent.metadataMu.Lock()
+	agent.metadataClosed = true
+	if agent.metadataCache != nil {
+		agent.metadataCache.Close()
+	}
+	agent.metadataMu.Unlock()
+	if agent.closePool != nil {
+		agent.closePool()
+	} else if agent.store != nil {
+		_ = agent.store.Close()
+	}
+	close(done)
 }
 
 func (agent *AnalysisAgent) unimplemented(ctx context.Context, stage analysis.AnalysisStage, message string) error {

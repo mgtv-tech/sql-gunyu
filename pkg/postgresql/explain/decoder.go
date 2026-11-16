@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -144,8 +145,14 @@ func decodeString(attributes map[string]json.RawMessage, key string, target *str
 		}
 		return nil
 	}
+	if bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
+		return fmt.Errorf("%s: null is not a string", key)
+	}
 	if err := json.Unmarshal(encoded, target); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
+	}
+	if required && *target == "" {
+		return fmt.Errorf("%s: empty required string", key)
 	}
 	return nil
 }
@@ -154,6 +161,9 @@ func decodeNumber(attributes map[string]json.RawMessage, key string, target *flo
 	encoded, ok := attributes[key]
 	if !ok {
 		return nil
+	}
+	if bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
+		return fmt.Errorf("%s: null is not a number", key)
 	}
 	if err := json.Unmarshal(encoded, target); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
@@ -166,6 +176,9 @@ func decodeInteger(attributes map[string]json.RawMessage, key string, target *in
 	if !ok {
 		return nil
 	}
+	if bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
+		return fmt.Errorf("%s: null is not an integer", key)
+	}
 	if err := json.Unmarshal(encoded, target); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
@@ -176,6 +189,9 @@ func decodeUint32(attributes map[string]json.RawMessage, key string, target *uin
 	encoded, ok := attributes[key]
 	if !ok {
 		return nil
+	}
+	if bytes.Equal(bytes.TrimSpace(encoded), []byte("null")) {
+		return fmt.Errorf("%s: null is not an OID", key)
 	}
 	if err := json.Unmarshal(encoded, target); err != nil {
 		return fmt.Errorf("%s: %w", key, err)

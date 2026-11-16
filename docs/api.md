@@ -196,9 +196,18 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string)
 func NewAnalysisAgent(ctx context.Context, dsn string, options ...Option) (*AnalysisAgent, error)
 ```
 
+- **Local constructor and lifecycle**: `NewAnalysisAgent` validates configuration and DSN syntax without network access. The first `Analyze`, `Explain`, or `NativeExplain` initializes the connection; `Connect(ctx)` explicitly initializes it when the caller needs version/capability information first. Concurrent initializers coalesce, cancelled waiters are independent, connection failures have bounded retry backoff, and `Close` rejects new work and waits for admitted requests.
 - **Version Validation**: During connected initialization, `server_version_num` is probed. Only PostgreSQL 16.x and 17.x are supported; other versions fail with `UnsupportedServerVersion`.
 - **CGO Requirement**: AST parsing relies on `github.com/pganalyze/pg_query_go/v6`, requiring CGO and a compatible C compiler at build time.
 - **Non-Parameterized SQL**: Input SQL statements must be raw, non-parameterized SQL. Statements containing `$n` parameter markers fail immediately with `UnsupportedParameterizedSQL`.
+
+`Analyze` and `AnalyzeStatic` return six-stage `Execution` records. Parse failures return a non-nil execution-only result with `ReportStatus=NOT_AVAILABLE`; online failures retain completed static findings, catalog snapshots and any collected native plan. Always inspect both the result and the error. Query AST checks run once and catalog-dependent checks continue with their declared evidence. DDL passed to these unified entry points is audited offline without acquiring a connection; the dedicated DDL methods below may augment it with read-only catalogs.
+
+`WithRuleRegistry` installs an immutable custom diagnostic registry; custom rule implementations must support concurrent requests. Agent policies still apply, and the prepared continuation executes completed syntax checks only once.
+
+PostgreSQL `WithBuiltinRuleSet` and `WithRequestBuiltinRuleSet` accept `all`, `static`, `dynamic`, and `plan` (an alias of `dynamic`). Metadata-dependent rules belong to `dynamic`. Explicit request selections override the Agent profile; disabled-rule policy still takes precedence.
+
+`WithMetadataCacheConfig(*db.MetadataCacheConfig)` opts into bounded TTL/LRU reuse of catalog snapshots, including batched miss collection and same-request coalescing. Without that option, connected analysis continues to collect fresh catalog data.
 
 ### PostgreSQL Governance Extensions (AnalyzeDDL, AnalyzeDDLBatch, AnalyzeRuntimePlan)
 
@@ -222,18 +231,25 @@ Pure offline diagnosis of raw JSON execution plans already collected via `EXPLAI
 
 ### HypoPG & Cost Space Isolation
 
-The PostgreSQL Agent uses HypoPG for what-if evaluation. It compares native
-`EXPLAIN` costs for the same SQL in a dedicated PostgreSQL session.
+The PostgreSQL Agent uses HypoPG as its sole what-if provider. It compares native `EXPLAIN` costs for the same SQL in one dedicated PostgreSQL session. `Plan Rows` on each side is a planner estimate.
 
 The evaluation scenario references the candidates and actions submitted together. Each candidate links back to its evaluations. The candidate plan's alternative records the adopted action IDs in `used_action_ids` alongside their display names in `used_indexes`. This identifies the adopted design when index names coincide across schemas. An index design's identifier is opaque and includes its target schema, table, and index definition. Existing consumers should use the report references for joins and the index definition's name for display.
 
+A completed scenario with one submitted index action sets `independent_evaluation` to true, including when the native plan keeps the baseline access path. A combined scenario keeps its own whole-query comparison and exact submitted and adopted action sets. PostgreSQL index recommendations remain advisory.
+
+With HypoPG enabled, the Agent generates ordinary B-tree designs per bound table reference, including aliases in joins, self-joins, and subqueries. Each reference can produce a preferred design, a key-only variant without INCLUDE, one alternative equality-key order, and one alternative leading range key. The preferred range order uses catalog statistics and a stable column-name fallback, with precedence for a leading explicit ORDER BY range key. The planner evaluates both range orders against the original SQL, with each key's direction and NULL ordering preserved.
+
+Identical physical designs share one candidate and one individual evaluation. The candidate's `targets` retain the source aliases and query blocks. Each index action targets the physical table. Ordinary B-tree layouts with the same set of key columns on that table are evaluated separately. CTEs, derived tables, and set operations use the existing candidate strategy.
+
+The default search budget is eight individual designs and two eligible pairs. When an individual design is outside the budget, its structured candidate remains in `assessment.candidates` with disposition `NOT_EVALUATED` and reason `SEARCH_INCOMPLETE`. It has no evaluation reference. Either budget can mark the COST stage `PARTIAL` with reason `SEARCH_INCOMPLETE`. Completed comparisons remain available.
+
 Set `AgentConfig.OptimizationConfig.HypoPGMode`:
 
-- `HypoPGDisabled` (default) skips what-if and preserves diagnostics, the native plan and advisory candidates.
-- `HypoPGPreferred` returns `NOT_EVALUABLE` with `HYPOPG_UNAVAILABLE` when HypoPG fails. The report keeps the analysis evidence already collected.
-- `HypoPGRequired` returns `PROVIDER_UNAVAILABLE` when HypoPG fails.
+- `HypoPGDisabled` (default) skips what-if evaluation and keeps diagnostics, the original native plan, and advisory candidates.
+- `HypoPGPreferred` evaluates through HypoPG when available. If evaluation cannot run, the report records `NOT_EVALUABLE` with `HYPOPG_UNAVAILABLE` and retains the existing evidence.
+- `HypoPGRequired` returns a typed `PROVIDER_UNAVAILABLE` error and retains the partial report when HypoPG fails at the evaluation stage.
 
-Evaluations use `POSTGRESQL_NATIVE_HYPOPG` with unit `POSTGRESQL_NATIVE_COST`.
+Agent evaluations use `POSTGRESQL_NATIVE_HYPOPG` with unit `POSTGRESQL_NATIVE_COST`.
 
 ### Security, Privileges, and Safety Boundaries
 
@@ -260,6 +276,26 @@ MySQL-specific aliases in `pkg/mysql`:
 - `mysql.WithRequestDatabase(database)`
 - `mysql.WithRequestBuiltinRuleSet(name)`
 - `mysql.WithRequestRuleSet(rs)`
+
+PostgreSQL `Analyze`, `AnalyzeStatic`, and `AnalyzeRuntimePlan` validate and
+freeze request rule selection once. Explicit selection can name a parent rule
+or its advice subrule; unknown or duplicate IDs fail. `DisabledRules` takes
+precedence, including when advice is merged later. An explicit connected
+selection must include `PG.INDEX_RECOMMENDATION` to run ordinary B-tree candidate
+design and what-if evaluation; a nil list retains the default stage. Empty
+selection or disabling that stage retains metadata/native evidence without
+adding index candidates. This stage does not execute in static or supplied
+runtime-plan analysis. PostgreSQL DDL entry points retain their separate DDL
+rule policy; this request-selection contract does not cover them.
+
+Set the existing `RequestOptions.RuleNames` field with a `RequestOption`:
+
+```go
+selectRules := func(request *analysis.RequestOptions) {
+	request.RuleNames = []string{"PG.SELECT_STAR", "PG.INDEX_RECOMMENDATION"}
+}
+result, err := agent.Analyze(ctx, sqlText, selectRules)
+```
 
 ---
 
@@ -429,3 +465,9 @@ if err != nil {
 ### Numeric Precision & Storage Roundoff Budget (ULP)
 
 Floating-point change validations (`absolute_change = candidate - baseline`) provide an IEEE 754 binary64 storage-roundoff budget of **four inward ULPs** at the larger operand magnitude. This prevents false validation rejections caused by floating-point JSON serialization in multi-language microservice environments.
+
+### PostgreSQL static namespaces and output binding
+
+`postgresql.WithDefaultSchema` and `WithRequestDefaultSchema` declare a static namespace assumption for `AnalyzeStatic`. The optional `context.default_schema` is distinct from the connected `database`, participates in report identity, and never proves catalog existence. Empty request values preserve the last nonempty override or Agent default. Unqualified table names remain `NOT_COLLECTED`; CTE names are excluded. Connected analysis uses its actual session search path, ignores the Agent's static default, and rejects explicit request schema overrides.
+
+`parser.RelationMetadata.Columns` supplies optional catalog column order to `Bind`. `BoundStatement.Outputs` preserves SELECT outputs by query block, including stars, nested derived sources, CTEs and explicit aggregate aliases. An aggregate output may be resolved without a physical-column identity. `Complete=false` preserves unknown/ambiguous output boundaries. `QueryBlockSQL` restores a complete SELECT from immutable native syntax with normalized formatting. Neither output lineage nor schema assumptions establish safe predicate pushdown.

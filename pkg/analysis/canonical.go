@@ -32,6 +32,8 @@ func canonicalWhatIf(evaluation *WhatIfEvaluation) {
 	}
 	for i := range evaluation.Candidates {
 		evaluation.Candidates[i].SuggestionIDs = canonicalStrings(evaluation.Candidates[i].SuggestionIDs)
+		evaluation.Candidates[i].UsedHypotheticalIndexes = canonicalStrings(evaluation.Candidates[i].UsedHypotheticalIndexes)
+		evaluation.Candidates[i].UsedHypotheticalSuggestionIDs = canonicalStrings(evaluation.Candidates[i].UsedHypotheticalSuggestionIDs)
 	}
 	sort.SliceStable(evaluation.Candidates, func(i, j int) bool {
 		left := evaluation.Candidates[i]

@@ -25,7 +25,7 @@ func (rule largeWindowSortRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.LARGE_WINDOW_SORT", Source: analysis.IssueSourceExplain,
 			Category: "PERFORMANCE", Type: "LARGE_WINDOW_SORT",
-			Severity: windowSortSeverity(ctx, sortNode.PlanRows), Clause: "WINDOW",
+			Severity: windowSortSeverity(ctx, sortNode.PlanRows), Clause: "WINDOW", Targets: nativeIssueTarget(sortNode, "WINDOW"),
 		}, ctx.Catalog, ctx.Language, largeWindowSortDescriptionMessage, map[string]any{"Rows": sortNode.PlanRows}))
 	})
 	return issues
@@ -68,7 +68,7 @@ func (rule hashJoinBuildSideLargeRule) Analyze(ctx *AnalyzeContext) []*analysis.
 		issues = append(issues, describe(&analysis.Issue{
 			Rule: "PG.HASH_JOIN_BUILD_SIDE_LARGE", Source: analysis.IssueSourceExplain,
 			Category: "PERFORMANCE", Type: "HASH_JOIN_BUILD_SIDE_LARGE",
-			Severity: analysis.SeverityWarning, Clause: "JOIN",
+			Severity: analysis.SeverityWarning, Clause: "JOIN", Targets: nativeIssueTarget(build, "JOIN"),
 			Schema: build.Schema, Table: build.Relation,
 		}, ctx.Catalog, ctx.Language, hashJoinBuildSideLargeDescriptionMessage, map[string]any{
 			"Rows": rows, "Bytes": bytes,

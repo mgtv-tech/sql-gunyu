@@ -329,6 +329,11 @@ func main() {
 
 ## 常用配置示例
 
+PostgreSQL 请求可通过 RequestOption 设置 `RequestOptions.RuleNames`：nil 使用默认规则，空列表不选择规则。
+connected 模式显式选择时，需要包含 `PG.INDEX_RECOMMENDATION` 才运行普通索引候选和 what-if；
+禁用规则或建议后，报告合并不会重新添加它们。static、runtime-plan 和 DDL 的适用边界见
+[请求选项](docs/api.md#request-options)。
+
 无需使用复杂的全局变量，所有规则策略、行数阈值与模型参数均通过 `mysql.DefaultAgentConfig()` 配置并冻结保护：
 
 ```go
@@ -378,10 +383,12 @@ func main() {
 
 除 MySQL 外，`sql-gunyu` 还通过 `postgresql.NewAnalysisAgent` 提供了对 **PostgreSQL 16 和 17** 的独立适配器：
 
-- 实现了统一的 `pkg/analysis.Agent` 接口规范。
+- 实现统一的 `pkg/analysis.Agent` 接口；阶段失败时保留已完成的诊断和原生计划证据。
+- 构造时只做本地校验，在线方法首次调用时连接，也可显式调用 `Connect(ctx)`；支持静态/动态规则 profiles，以及显式启用的元数据缓存，见 [API 说明](docs/api.md)。
 - 语法解析基于 `pg_query_go`，编译时需要 CGO 支持。
 - PostgreSQL 的 what-if 仅使用 HypoPG，通过当前数据库的专用会话评估。HypoPG 默认关闭，此时保留原生 EXPLAIN 和诊断并跳过 what-if。
 - HypoPG 报告关联提交的索引设计与评估，并标明原生计划实际采用的索引动作。
+- HypoPG 可以分别比较窄索引、覆盖索引和替代等值或范围键序。JOIN、自连接和子查询的候选保留来源别名和查询块，报告标明因搜索预算而未评估的设计。
 - 集成测试使用专用的可丢弃库连接串 `SQL_GUNYU_POSTGRES_TEST_DSN`。
 - 详细调用方式与专项扩展（`AnalyzeDDL`、`AnalyzeDDLBatch`、`AnalyzeRuntimePlan`）请查阅 [公共 API 规范文档](docs/zh-CN/api.md)。
 

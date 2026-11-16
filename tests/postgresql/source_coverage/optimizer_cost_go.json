@@ -1,0 +1,2071 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestActualORIndexesShareDiagnostic",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestCombinationLegalityAndBudget",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestMergedBeneficialCandidate",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护，尚不能替代缺失契约：WHERE与PLAN同设计需合并两条来源、保留单推荐且source ID引用有效；PG记录了单city设计，但跨来源合并完整归因尚无同等producer API。"
+      }
+    ],
+    "reason": "WHERE与PLAN同设计需合并两条来源、保留单推荐且source ID引用有效；PG记录了单city设计，但跨来源合并完整归因尚无同等producer API。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestMergedSourcesAndPublicRoundTrip",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestStatementCandidateOwnershipAndCrossBlockDeduplication",
+        "assertion": "部分保护，尚不能替代缺失契约：UNION不同query block的同物理设计需合并source、独立绑定表达式、clone隔离并JSON保留2 IssueID/2 target/1 recommendation。PG可跨block去重但未建立同设计多source的完整producer recording/成本归因。"
+      },
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "部分保护，尚不能替代缺失契约：UNION不同query block的同物理设计需合并source、独立绑定表达式、clone隔离并JSON保留2 IssueID/2 target/1 recommendation。PG可跨block去重但未建立同设计多source的完整producer recording/成本归因。"
+      }
+    ],
+    "reason": "UNION不同query block的同物理设计需合并source、独立绑定表达式、clone隔离并JSON保留2 IssueID/2 target/1 recommendation。PG可跨block去重但未建立同设计多source的完整producer recording/成本归因。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestMotivatingCandidateMatrix",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/sql_diversity_candidates_test.go",
+        "test": "TestStatementCandidateSQLLiteralAndPredicateOrderIndependence",
+        "assertion": "部分保护，尚不能替代缺失契约：源UNION要求sku、sku/price/qty、sku/qty/price、price/sku、qty/price/sku五种设计；PG没有这些互补pattern全量枚举和联合选择API。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/left_join_lookup_belongs_to_inner_table",
+        "assertion": "PG16/17 LEFT JOIN 的内表分别采用窄索引、覆盖索引和另一范围顺序，查找键保留前缀，保留侧保持原主键。换谓词顺序和值时设计保持一致。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_order_by_prefers_the_ordered_range",
+        "assertion": "PG16/17 对比两个范围首键，保留 DESC NULLS LAST。ORDER BY LIMIT 查询中，排序兼容设计的整句原生规划成本较低。"
+      }
+    ],
+    "reason": "PG 已在 JOIN 和相关子查询比较同表多个范围键序。源还要求 UNION 各分支的五种具体设计和互补设计联合选择，PG 的集合运算沿用现有候选策略。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestNarrowCandidateSurvivesExistingPrefix",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestExistingIndexSuppressionMatrix",
+        "assertion": "部分保护，尚不能替代缺失契约：源已有(a,b)仍保留更窄(a)候选用于独立成本比较；PG当前已有prefix会抑制候选，缺保留窄替代的候选生成能力。"
+      }
+    ],
+    "reason": "源已有(a,b)仍保留更窄(a)候选用于独立成本比较；PG当前已有prefix会抑制候选，缺保留窄替代的候选生成能力。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestPatternLiteralAndPredicateOrderIndependence",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_design_test.go",
+        "test": "TestSQLDiversityPatternLiteralAndPredicateOrderIndependence",
+        "assertion": "Both original JOIN+two-sided-range SQLs produce a nonempty <=22 design set with identical key order; exact PG lookup/equality/range key evidence remains order_id,a,b."
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_alternatives_test.go",
+        "test": "TestOccurrenceIndexAlternativesAndRangeOrder",
+        "assertion": "两个不同范围键和 BETWEEN 的设计对谓词排列与字面量稳定，JOIN、自连接和相关子查询按引用绑定。"
+      }
+    ],
+    "reason": "源只要求非空≤22候选及literal/predicate顺序不变，不要求多pattern枚举器；PG已有AST/binder候选入口可以完整证明本项，新增原SQL逐项合同。其他多设计组合/多pattern专项仍独立保留缺口。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestRetainsNarrowAndCoveringAlternatives",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
+        "test": "TestAgentHypoPGIndexAlternativesAndBudget/same_table_layouts_are_evaluated_independently",
+        "assertion": "PG16/17 各自保留窄索引、覆盖索引及不同键序，并以原生计划验证每个动作各自的采用和成本。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_alternatives_test.go",
+        "test": "TestIndexAlternativesPreserveNarrowCoveringAndKeyOrder",
+        "assertion": "验证已有窄索引时独立保留覆盖设计，覆盖列过宽时仍保留可评估的窄设计。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/left_join_lookup_belongs_to_inner_table",
+        "assertion": "PG16/17 LEFT JOIN 的内表分别采用窄索引、覆盖索引和另一范围顺序，查找键保留前缀，保留侧保持原主键。换谓词顺序和值时设计保持一致。"
+      }
+    ],
+    "reason": "单表 SELECT 和直接 JOIN 已有窄索引与 INCLUDE 覆盖索引的独立原生比较。同一物理定义可保留多个 SQL 引用。源要求合并三个 CNF 分支序号，PG 尚缺谓词分支级来源记录。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestSameIssueComplementaryDesign",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "预算8",
+      "预算1",
+      "单索引无益而双索引有益"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
+    "source_id": "TestUnknownKeyStopsFastSelectivity",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "源具名子场景：a",
+      "源具名子场景：c"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "source_id": "TestCombinationDoesNotDisproveIndependentBenefit",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "单项 A 的采用和收益不被组合覆盖。单项 B 保留基线，组合只采用 B 且使用自己的成本。JSON 保留场景与动作的双向引用。"
+      }
+    ],
+    "reason": "单项收益不会被未采用它的组合覆盖。MySQL 的 SUPERSEDED 拒绝原因和本地化策略尚无 PostgreSQL 等价契约。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "source_id": "TestRejectionCodesRemainInOpenAPI",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "源检查WhatIfSuggestionRejection私有producer的7种code在OpenAPI枚举；PG目前未生产同等候选rejection facts，通用analysis JSON roundtrip不覆盖这7code。待候选decision API补齐再建立其schema合同。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "source_id": "TestRejectionsSeparateInvalidAndUnusedEvidence",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "invalid",
+      "unused",
+      "NaN",
+      "nil",
+      "invalid plan",
+      "negative cost",
+      "negative rows",
+      "默认/en/zh-CN/unsupported"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_rejection_test.go",
+    "source_id": "TestScopedRejectionsSurviveRequestLanguageOverride",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：独立/组合的unused、below threshold、beneficial必须分别定位并保留5.26316vs10阈值及持久化后request中文；PG缺组合场景与阈值判定producer合同。"
+      }
+    ],
+    "reason": "独立/组合的unused、below threshold、beneficial必须分别定位并保留5.26316vs10阈值及持久化后request中文；PG缺组合场景与阈值判定producer合同。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_scenarios_public_test.go",
+    "source_id": "TestPublicIndependentAndSelectedDesigns",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "单项 A 的采用和收益不被组合覆盖。单项 B 保留基线，组合只采用 B 且使用自己的成本。JSON 保留场景与动作的双向引用。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
+        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
+        "test": "TestAgentHypoPGIndexAlternativesAndBudget/default_budget_names_the_unsearched_design",
+        "assertion": "截断原因及其中文模板经过 JSON 往返仍可呈现，已评估候选保持原证据。"
+      }
+    ],
+    "reason": "公开报告已分别记录单项与组合，以及预算耗尽时的 SEARCH_INCOMPLETE 决策。源还要求已评估候选的 SUPERSEDED 决策和本地化理由，PG 仍以咨询候选呈现这类设计。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/covering_index_projection_test.go",
+    "source_id": "TestGetCoveringColumnsUsesOnlyExplicitProjectionDependencies",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestProjectionDependencyCandidates",
+        "assertion": "4个源投影子场景 exact keys/INCLUDE；表达式price与quantity均覆盖。"
+      }
+    ],
+    "reason": "完整适配OR sibling不作projection、STAR不扩全表、显式列和price*quantity依赖；生成器只使用明确物理依赖。",
+    "subcases": [
+      "源具名子场景：or sibling predicate is not a covering column",
+      "源具名子场景：select star does not create a wide covering index",
+      "源具名子场景：explicit projection can be covered",
+      "源具名子场景：expression projection includes physical dependencies",
+      "最终适配范围：完整适配OR sibling不作projection、STAR不扩全表、显式列和price*quantity依赖；生成器只使用明确物理依赖。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/covering_index_projection_test.go",
+    "source_id": "TestORIndexSuggestionsDoNotAppendSiblingPredicateColumns",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/covering_index_projection_test.go",
+    "source_id": "TestWouldBeCoveringChecksProjectedColumnIdentity",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_completion_test.go",
+    "source_id": "TestInternalWhatIfRecursiveCTEPlansMultipleTablesNonEquiAndNonlinearBound",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "源要求递归 CTE 的非等值、多表与非线性边界估算。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_completion_test.go",
+    "source_id": "TestValidateDMLStatementShape",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_completion_test.go",
+    "source_id": "TestValidateStructuredBaselineCoversBlockingSubqueryAndSetTrees",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_completion_test.go",
+    "source_id": "TestValidateStructuredBaselineCoversMaterializedCTEProducer",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_completion_test.go",
+    "source_id": "TestValidateStructuredBaselineCoversMaterializedDerivedProducer",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfDeleteMaintainsAllSecondaryIndexes",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfInsertCandidateIndexAddsWriteAmplification",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfInsertSelectCombinesSourceAndTargetWrite",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfMultiTableDeleteTracksEachTarget",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL DELETE u,o多目标删除语法；PostgreSQL DELETE USING仅一个目标，源多目标写集合契约不适用。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfMultiTableUpdateDistributesWriteCost",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL同一UPDATE同时修改多个目标表的语法/多target维护分配，PostgreSQL UPDATE FROM只有单目标表；不能复制multi-target影响范围。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_dml_test.go",
+    "source_id": "TestInternalWhatIfUpdateBalancesLookupAndWriteCost",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestBuildWhatIfRejectedSuggestionsExplainsUnusedCandidateWithDifferentPlan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestBuildWhatIfRejectedSuggestionsExplainsUnusedCandidateWithSamePlan",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestBuildWhatIfRejectedSuggestionsKeepsLowCardinalityDescriptive",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestBuildWhatIfRejectedSuggestionsOrdersCandidates",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestCandidateEvaluationSummaryKeepsCombinationContext",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestCandidateOutcomeReportsGreedySearchCoverage",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestCandidateReasonFromIssuePreservesMessageRef",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护，尚不能替代缺失契约：源small table阻止候选原因继承Issue MessageRef并绑定context；PG缺Issue→CandidateOutcome terminal reason producer。"
+      }
+    ],
+    "reason": "源small table阻止候选原因继承Issue MessageRef并绑定context；PG缺Issue→CandidateOutcome terminal reason producer。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationEmitsOptionalOptimizationTrace",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationKeepsBeneficialForceIndexConstraint",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "保留有利FORCE INDEX约束的MySQL专属语法/计划空间。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationKeepsStatisticsDescriptiveWhenRuleThresholdIsDisabled",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationLocalizesCandidateReasonsInChineseAndEnglish",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源候选incomplete/table/dedup/hint unavailable所有terminal reason结构化中英文；PG部分诊断可本地化但成本terminal原因尚非相同MessageRef producer。"
+      }
+    ],
+    "reason": "源候选incomplete/table/dedup/hint unavailable所有terminal reason结构化中英文；PG部分诊断可本地化但成本terminal原因尚非相同MessageRef producer。",
+    "subcases": [
+      "源具名子场景：English default",
+      "源具名子场景：Chinese localization"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationLocalizesCandidateRejectionReason",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源未用/低于阈值rejection MessageRef中英文与无低NDV因果；PG成本目前裸reason，尚无同等候选decision localized refs。"
+      }
+    ],
+    "reason": "源未用/低于阈值rejection MessageRef中英文与无低NDV因果；PG成本目前裸reason，尚无同等候选decision localized refs。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationLocalizesRecommendedCandidateReason",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源选中候选benefit原因在producer通过MessageRef本地化；PG模型与公开projection独立存在，但缺对应成本decision MessageRef。"
+      }
+    ],
+    "reason": "源选中候选benefit原因在producer通过MessageRef本地化；PG模型与公开projection独立存在，但缺对应成本decision MessageRef。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationPreservesBaselineBestCandidateEvidence",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationRemovesForceIndexConstraint",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "FORCE INDEX移除及替代SQL是MySQL hint语法，PG没有原生FORCE INDEX。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationRemovesIgnoreIndexConstraint",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "IGNORE INDEX移除是MySQL hint语法，PG不存在此执行约束。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_cost_test.go",
+        "test": "TestAgentUsesHypoPGRequestIdentityForWholeQueryWhatIf",
+        "assertion": "同一原生 provider、请求规划身份和整条 SQL，保留两侧独立的原生估计行数、成本及公开比较。"
+      },
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/provider_test.go",
+        "test": "TestNativeProviderUsesOneSessionForBaselineSinglesAndCombination",
+        "assertion": "原生计划的临时索引名映射至提交的 design 和 suggestion ID。重复引用去重，真实索引名不进入假想设计，未被采用的候选不进入已选择建议。"
+      }
+    ],
+    "reason": "HypoPG 保留原生整查询比较和实际采用的索引。本条仍记录 MySQL 源要求的完整推荐漏斗和阈值接口差异。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestHintRemovalSuggestionCarriesStructuredMutation",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "结构化FORCE/IGNORE INDEX mutation与MySQL AST hint节点专属。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestInternalWhatIfReusesVersionedAccessPathAndCardinalityCaches",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求自建优化成本缓存的生命周期、复用或键隔离。PG 的 HypoPG what-if 不依赖这套缓存。目录缓存有独立的测试。",
+    "subcases": [
+      "two initial access misses",
+      "initial cardinality miss",
+      "unchanged relation access hit",
+      "changed design access miss",
+      "design-independent cardinality hit",
+      "uncached equality and row preservation",
+      "actual statistics invalidation"
+    ],
+    "scope_boundary": "optimization_cache"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestInternalWhatIfVersionedPlanCacheInvalidatesOnDesignStatsAndOptions",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求自建优化成本缓存的生命周期、复用或键隔离。PG 的 HypoPG what-if 不依赖这套缓存。目录缓存有独立的测试。",
+    "subcases": [
+      "first miss/entry",
+      "repeat hit and copy isolation",
+      "design invalidation",
+      "actual statistics invalidation",
+      "cost setting invalidation"
+    ],
+    "scope_boundary": "optimization_cache"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestRetainWhatIfSelectedIndexSuggestions",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_test.go",
+        "test": "TestReportAdapterRetainsFactsWithoutReleasingUnrecordedSQL",
+        "assertion": "部分保护，尚不能替代缺失契约：源选择成功后仅保留selected INDEX建议且保留rewrite；PG旧事实建议保留用于advisory，公开projection依recording，不具此optimizer destructive filter函数，需测试对应公开决策路径。"
+      }
+    ],
+    "reason": "源选择成功后仅保留selected INDEX建议且保留rewrite；PG旧事实建议保留用于advisory，公开projection依recording，不具此optimizer destructive filter函数，需测试对应公开决策路径。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestRetainWhatIfSelectedIndexSuggestionsRemovesUnevaluableIndexDDL",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_test.go",
+        "test": "TestReportAdapterRetainsFactsWithoutReleasingUnrecordedSQL",
+        "assertion": "PG公开projection不释放没有recorded evidence的执行SQL；已有未记录index facts保留为advisory、action不可执行的直接保护。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "PG公开projection不释放没有recorded evidence的执行SQL；已有未记录index facts保留为advisory、action不可执行的直接保护。"
+      }
+    ],
+    "reason": "PG公开projection不释放没有recorded evidence的执行SQL；已有未记录index facts保留为advisory、action不可执行的直接保护。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_evaluation_test.go",
+    "source_id": "TestRetainWhatIfSelectedIndexSuggestionsWithoutEvaluationIsNoOp",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/report_test.go",
+        "test": "TestReportAdapterRetainsFactsWithoutReleasingUnrecordedSQL",
+        "assertion": "PG保留未评估原facts为advisory，公开构建不修改producer facts且不发明执行权限；原建议无评估时不会被删除。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "PG保留未评估原facts为advisory，公开构建不修改producer facts且不发明执行权限；原建议无评估时不会被删除。"
+      }
+    ],
+    "reason": "PG保留未评估原facts为advisory，公开构建不修改producer facts且不发明执行权限；原建议无评估时不会被删除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_golden_test.go",
+    "source_id": "TestGlobalCostGoldenPlans",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestBaselineAlignmentRejectsJoinOrderAndAlgorithmMismatch",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestBaselineAlignmentStructurallyMatchesJoinPlan",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationExplainsExistingIndexCoveredCandidate",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestExistingIndexSuppressionMatrix",
+        "assertion": "部分保护，尚不能替代缺失契约：PG会抑制已覆盖设计，但源generated1/submitted0 funnel和EXISTING_INDEX_COVERS诊断归因未有等价producer。"
+      }
+    ],
+    "reason": "PG会抑制已覆盖设计，但源generated1/submitted0 funnel和EXISTING_INDEX_COVERS诊断归因未有等价producer。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationInnerJoinUsesParameterizedSuggestedIndexes",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationKeepsRawCostsWhenBaselineMatchesNative",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationLeftJoinUsesInnerLookupIndex",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationLocalizesNoCandidateReason",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationNoCandidateIsExplicit",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护，尚不能替代缺失契约：PG已有无候选NOT_EVALUABLE；源还要求NO_INDEXABLE_CANDIDATE disposition、完整relation DDL/statistics/column selectivity candidate-outcome证据，PG缺该outcome输出。"
+      }
+    ],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationOuterJoinUsingIsEvaluated",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestComputeWhatIfEvaluationRelationAmbiguityHasCandidateOutcome",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "保留已有候选或归属证据（若存在）。源的候选采用、访问层归属或拒绝原因仍需对应的 PG 原生计划或报告证据。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestHandleOptimizationScenarioRecordsExistingIndexCoverage",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestExistingIndexSuppressionMatrix",
+        "assertion": "部分保护，尚不能替代缺失契约：PG已有prefix/方向/NULL/collation有效性抑制；源还要记录terminal CandidateReasons而非只有不生成候选，PG缺相同原因recording。"
+      }
+    ],
+    "reason": "PG已有prefix/方向/NULL/collation有效性抑制；源还要记录terminal CandidateReasons而非只有不生成候选，PG缺相同原因recording。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfBKAIsOptionalAndKeepsNestedLoopFallback",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "BKA/MRR路径、batch设置和fallback是MySQL物理算法；PG有自己的NestedLoop/Bitmap路径而非BKA。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfCreateIndexPropertiesRandomized",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfInnerJoinChoosesHashWithoutLookupIndex",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfJoinCreateIndexPropertiesRandomized",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfLeftJoinOnResidualUsesCompositeLookup",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfNaturalOuterJoinIsEvaluated",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfNestedLeftJoinPreservesJoinTree",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfNonEquiInnerJoinIsEvaluatedWithWarning",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfNonEquiOuterJoinIsEvaluatedWithWarning",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfRightJoinPreservesRightSide",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_join_test.go",
+    "source_id": "TestInternalWhatIfSearchesMultiWayIndexMergeIntersection",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationCorrelatedExistsSuffixFilterUsesLooseScan",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源要求MySQL LooseScan策略名称、双驱动索引与按该策略计调用费用；PG不存在LooseScan semijoin物理策略，SQL相关EXISTS仍列于可适配缺口。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationCorrelatedExistsUsesLookupIndex",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationInSubquerySwitchesToLooseScan",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源DuplicateWeedout→LooseScan的MySQL semijoin算法选择，PG没有这两类MySQL物理策略。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationNonCorrelatedInSubquery",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationSharedCTEMaterialization",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestComputeWhatIfEvaluationSimpleCTEUsesSameDesign",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/sql_diversity_candidates_test.go",
+        "test": "TestStatementCandidateSQLLiteralAndPredicateOrderIndependence",
+        "assertion": "PG CTE物理关系候选与literal变化稳定，native Subquery Scan保留producer CPU且model候选整树替代；源MySQL物理费用不复制。"
+      }
+    ],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestInternalWhatIfCompareSubqueryUsesMaterialization",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestInternalWhatIfScalarSubqueryExecutesOnce",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestInternalWhatIfSharedCTEInDependentSelectListMatchesMySQLRootCost",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源MYSQL_ROOT_EXCLUDES_SELECT_SUBQUERY的MySQL EXPLAIN root计费范围专属；PG必须按其native auxiliary/initplan模型计费，不能继承排除标记。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestInternalWhatIfThreeTableJoinReordersAroundSelectiveDriver",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestInternalWhatIfWhereExistsRunsBeforeOrderAndLimit",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "tests/postgresql/exists_order_integration_test.go",
+        "test": "TestExistsOrderAndLimitNativeSemantics",
+        "assertion": "EXISTS 过滤后再 LIMIT 返回 IDs 10..19，错误的先 LIMIT 对照仅返回 10。验证原生 Limit/Sort/Semi、双表归属、实索引前后结果和清理。"
+      }
+    ],
+    "reason": "保留 EXISTS、排序、LIMIT 的真实结果与原生计划验证。源内部模型的 blocking Sort 计费合同超出 PG what-if 范围。",
+    "subcases": [
+      "exact SELECT oracle and incorrect-relocation counterexample",
+      "native Limit/Sort/Semi ordering",
+      "before/after real index result equivalence",
+      "owned committed schema cleanup plus independent audit"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
+    "source_id": "TestMySQL8026ReportCasesWithinThirtyPercent",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "这是MySQL8.0.26 query_cost数值校准13案例及30%门限，PG不能沿用MySQL原生成本系数/值；SQL形状另行登记。",
+    "subcases": [
+      "单表",
+      "JOIN",
+      "IN",
+      "scalar",
+      "CTE",
+      "UNION",
+      "window等源report案例的MySQL原生成本值仅限该引擎"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfExplicitPartitionScopesWholePlan",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL FROM orders PARTITION(p1)显式分区语法；PG直接子表或分区pruning表达不同，不复制该AST限定接口。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfInfersRangePartitionPruning",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfRecursiveCTECanUseParameterizedIndex",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfRecursiveCTEPlansLinearIterations",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfRecursiveCTESpillsToDisk",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfRecursiveCTEUsesDepthSafetyBoundary",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_partition_cte_test.go",
+    "source_id": "TestInternalWhatIfUnknownExplicitPartitionIsNotEvaluable",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL PARTITION(missing)显式表分区名语法/AST检查。PG无法解析该限定语法；PG普通relation/partition缺元数据另有安全边界。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_semantic_safety_test.go",
+    "source_id": "TestInternalWhatIfPreservesDistinctWithCandidateIndex",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_semantic_safety_test.go",
+    "source_id": "TestInternalWhatIfPreservesLimitRowsWithOrderingCandidate",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_semantic_safety_test.go",
+    "source_id": "TestInternalWhatIfPreservesSingleTableUpdateLimit",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "MySQL UPDATE ORDER BY LIMIT5语法及其影响范围；PG UPDATE不支持此原生子句，CTID子查询改写必须另证明语义，不能直接搬源计划。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestComputeWhatIfEvaluationUnionBranchesShareCandidateDesign",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestStatementCandidateOwnershipAndCrossBlockDeduplication",
+        "assertion": "同relation两UNION分支使用同replacement，两个producer都降本且logical output不变；结合候选生成跨block dedup已有保护。"
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestComputeWhatIfEvaluationWindowReusesSuggestedOrdering",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestInternalWhatIfIntersectAndExceptPlans",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestInternalWhatIfNotExistsUsesAntiJoinStrategy",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestInternalWhatIfNotInUsesNullAwareSemantics",
+    "classification": "out_of_scope",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/not_in_nullability_test.go",
+        "test": "TestNotInSubqueryCatalogNullability",
+        "assertion": "部分保护，尚不能替代缺失契约：源NOT IN含nullable inner显式NULL时独立估计输出0并选择null-aware physical策略；PG现有NULL安全诊断及nativeRows不能替代NULL-aware估计器。"
+      }
+    ],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestInternalWhatIfTopNUsesClassicMySQLSortCost",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源强制classic MySQL sort100000成本及TopN同值，PG采用PostgreSQL bounded heap公式，两者物理成本契约不同。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_subquery_set_window_test.go",
+    "source_id": "TestInternalWhatIfUnionAllAndDistinctHaveDifferentOperators",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_what_if_golden_test.go",
+    "source_id": "TestGlobalCostWhatIfGolden",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源断言依赖自建成本模型、内部计划搜索或模型与原生成本校准。PostgreSQL what-if 使用 HypoPG，独立成本模型已移除。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestAdmissionIgnoresDeprecatedDistinctness",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_design_test.go",
+        "test": "TestSQLDiversityAdmissionIgnoresDistinctness",
+        "assertion": "不同 NDV 和字面值不改变候选准入、键和 INCLUDE。"
+      }
+    ],
+    "reason": "保留候选准入与索引形状覆盖。源内置模型高 NDV 对照的完整判定未由 PG HypoPG 重放。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestBoundedSearchDecisions",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
+        "test": "TestAgentHypoPGIndexAlternativesAndBudget/default_budget_names_the_unsearched_design",
+        "assertion": "PG16/17 默认预算只运行八个单项和两个组合。第九个设计仍在公开 JSON 中，决策为 NOT_EVALUATED 和 SEARCH_INCOMPLETE，无评估引用。"
+      },
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/provider_test.go",
+        "test": "TestHypoPGCandidateBudgetRetainsSkippedDesign",
+        "assertion": "预算为一时只提交窄设计，保留同表未提交的覆盖设计 ID 及原因。"
+      },
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/provider_test.go",
+        "test": "TestHypoPGPairBudgetKeepsCompletedSingles",
+        "assertion": "组合预算耗尽时只声明组合搜索不完整，已完成的单项证据全部保留。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGUnsearchedDesignKeepsCandidateWithoutEvaluation",
+        "assertion": "有诊断来源的设计同样保留原因和结构化定义，省略未验证建议。"
+      }
+    ],
+    "reason": "PG 的单项和组合预算、逐候选未评估决策已验证。源还要求贪心路径和候选执行失败后仍能同时返回失败候选及未搜索候选，PG 当前将 HypoPG 执行错误作为本次评估失败处理。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestCancellationAndDeterminism",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestCombinationEligibilityAndExactActionSet",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/provider_test.go",
+        "test": "TestHypoPGCombinationEvaluatedWhenSinglesRetainBaseline",
+        "assertion": "两个单项均保持基线时仍执行组合，组合的成本和采用集合只出现在该方案中。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
+        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
+        "assertion": "PG16/17 验证自连接同表两个别名的候选来源和诊断引用互相独立，单项由各自别名采用，两种组合各采用一项外侧和一项内侧设计。"
+      }
+    ],
+    "reason": "HypoPG 保留两个无收益的单项并继续评估组合，提交和采用集合均精确对应动作。实库另验证有收益的组合与单项各自的成本。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestCompactUsagePreservesQueryBlocks",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "部分保护，尚不能替代缺失契约：源去除private Root后compact accesses仍保留两UNION occurrence queryblock/path；PG无相应private→compact usage snapshot转换及来源API。"
+      }
+    ],
+    "reason": "源去除private Root后compact accesses仍保留两UNION occurrence queryblock/path；PG无相应private→compact usage snapshot转换及来源API。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestDerivedProducerAccountingIsNotRecommendationEvidence",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源拒绝MYSQL_ROOT_EXCLUDES_DERIVED_PRODUCER marker的MySQL classic root计费范围；PG不存在该marker，PG subtree完整计费另有独立测试。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestIndependentEvidenceSurvivesUnusedCombination",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "单项 A 的采用和收益不被组合覆盖。单项 B 保留基线，组合只采用 B 且使用自己的成本。JSON 保留场景与动作的双向引用。"
+      }
+    ],
+    "reason": "PG 等价行为验证了单项采用和收益在该动作未被组合采用时仍单独保留。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
+    "source_id": "TestQualifiedUsageAndOccurrenceProvenance",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_scalar_adopts_only_at_inner_access",
+        "assertion": "PG16/17 同表相关标量子查询在 SELECT 与 WHERE 两种位置分别验证三种内层设计的索引采用、动作引用和整句成本，外层保持原主键。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
+        "assertion": "PG16/17 验证自连接同表两个别名的候选来源和诊断引用互相独立，单项由各自别名采用，两种组合各采用一项外侧和一项内侧设计。"
+      }
+    ],
+    "reason": "生成来源已在公开 JSON 中关联到物理表、别名、引用和查询块。实库验证实际采用位置，公开评估给出采用的动作 ID。候选计划的逐节点采用尚无公开字段。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/opportunity_usage_test.go",
+    "source_id": "TestOpportunityAccessUsesStructuredIndexNames",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/opportunity_usage_test.go",
+    "source_id": "TestOpportunityImprovementQuotedIdentifiers",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/special_index_test.go",
+        "test": "TestSpecialIndexRendererQuotesIdentifiers",
+        "assertion": "部分保护，尚不能替代缺失契约：源orders与orders,archive引号标识符经candidate whole-query评估后公开INDEX_DESIGN_IMPROVEMENT；PGrenderer支持quoted，但完整cost-used evidence→improvement issue producer尚缺。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护，尚不能替代缺失契约：源orders与orders,archive引号标识符经candidate whole-query评估后公开INDEX_DESIGN_IMPROVEMENT；PGrenderer支持quoted，但完整cost-used evidence→improvement issue producer尚缺。"
+      }
+    ],
+    "reason": "源orders与orders,archive引号标识符经candidate whole-query评估后公开INDEX_DESIGN_IMPROVEMENT；PGrenderer支持quoted，但完整cost-used evidence→improvement issue producer尚缺。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/opportunity_usage_test.go",
+    "source_id": "TestRecordOpportunityUsesOccurrenceIdentity",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "部分保护，尚不能替代缺失契约：源8项unique/slash alias/comma index/merge/fragment/ambiguous UNION/annotated/wrongblock归因；PGpublic targets可区分occurrence但缺cost used-index→opportunity证据关联。"
+      }
+    ],
+    "reason": "源8项unique/slash alias/comma index/merge/fragment/ambiguous UNION/annotated/wrongblock归因；PGpublic targets可区分occurrence但缺cost used-index→opportunity证据关联。",
+    "subcases": [
+      "源具名子场景：unique_unannotated",
+      "源具名子场景：slash_alias",
+      "源具名子场景：comma_index",
+      "源具名子场景：comma_index_in_merge",
+      "源具名子场景：index_name_fragment_is_not_usage",
+      "源具名子场景：ambiguous_unannotated",
+      "源具名子场景：annotated_occurrence",
+      "源具名子场景：wrong_query_block"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/or_index_merge_whatif_test.go",
+    "source_id": "TestConjunctiveIndexSuggestionsStayOneAlternativeGroup",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/sql_diversity_candidates_test.go",
+        "test": "TestStatementCandidateSQLLiteralAndPredicateOrderIndependence",
+        "assertion": "部分保护，尚不能替代缺失契约：AND两列候选同一个互斥alternative group；PG没有source alternative-group/OR可组合设计元数据，不能仅以有一个candidate替代。"
+      }
+    ],
+    "reason": "AND两列候选同一个互斥alternative group；PG没有source alternative-group/OR可组合设计元数据，不能仅以有一个candidate替代。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/or_index_merge_whatif_test.go",
+    "source_id": "TestORIndexSuggestionsStayCombinableAfterDedup",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_candidate_reason_test.go",
+    "source_id": "TestCandidateReasonsDoNotCrossOccurrencesOrDowngradeAdvice",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "部分保护，尚不能替代缺失契约：source rejected alternative不能降级同occurrence幸存推荐，也不能泄露到不同queryblock；PGscope身份已修，但terminal CandidateReason对推荐的优先级producer尚无。"
+      }
+    ],
+    "reason": "source rejected alternative不能降级同occurrence幸存推荐，也不能泄露到不同queryblock；PGscope身份已修，但terminal CandidateReason对推荐的优先级producer尚无。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_candidate_reason_test.go",
+    "source_id": "TestPublicReportExplainsNoCandidateWithoutDebugOptions",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源无需debug输出候选terminal code、next action、issue advice且en/zh/fallback区别title/detail；PG缺从终止候选原因到public advice的完整producer事实。"
+      }
+    ],
+    "reason": "源无需debug输出候选terminal code、next action、issue advice且en/zh/fallback区别title/detail；PG缺从终止候选原因到public advice的完整producer事实。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_covering_benefit_test.go",
+    "source_id": "TestCandidateScenarioCostDirectionAndReferences",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "单项 A 的采用和收益不被组合覆盖。单项 B 保留基线，组合只采用 B 且使用自己的成本。JSON 保留场景与动作的双向引用。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
+        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      }
+    ],
+    "reason": "已覆盖 PostgreSQL 原生收益、保持基线和场景引用。源的成本上升与无效比较决策、superseded 关系和推荐引用仍需分别核对。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_covering_benefit_test.go",
+    "source_id": "TestCoveringIndexBenefitUsesExactPhysicalKeys",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_covering_benefit_test.go",
+    "source_id": "TestCoveringIndexDDLRetainsTypeAndSchemaGuards",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestUnsupportedAndExcessivelyWideKeyTypesHaveNoAction",
+        "assertion": "部分保护，尚不能替代缺失契约：源decimal/varchar可执行与text/unknown advisory，同时benefit保留；PG类型与INCLUDE允许范围不同，现有type guard可保护DDL但没有benefit来源/覆盖proposal完整链路。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/special_index_test.go",
+        "test": "TestSpecialIndexRendererQuotesIdentifiers",
+        "assertion": "部分保护，尚不能替代缺失契约：源decimal/varchar可执行与text/unknown advisory，同时benefit保留；PG类型与INCLUDE允许范围不同，现有type guard可保护DDL但没有benefit来源/覆盖proposal完整链路。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/ordered_covering_design_is_value_independent",
+        "assertion": "公开 B-tree 定义保留等值键顺序、降序范围键、NULLS LAST 和去重后的 INCLUDE。更换谓词顺序和值仍产生同一索引形状。"
+      }
+    ],
+    "reason": "PG 已验证有效覆盖设计可以通过 HypoPG，并保留键和 INCLUDE。源的列类型及可执行 SQL 发布规则不同，PG 的公开动作仍为咨询性质。",
+    "subcases": [
+      "源具名子场景：covering_type_"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_covering_benefit_test.go",
+    "source_id": "TestCoveringProposalMessageLanguages",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源model qualified/unqualified covering proposal >=12 ref模板，en/zh/default/fr无未替换参数；PG没有同等covering proposal MessageRef producer，不能用一般i18n测试顶替。"
+      }
+    ],
+    "reason": "源model qualified/unqualified covering proposal >=12 ref模板，en/zh/default/fr无未替换参数；PG没有同等covering proposal MessageRef producer，不能用一般i18n测试顶替。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestCandidateExplorationPreservesLocalizedOutcome",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源exploratory无issue仍记录candidate、key顺序、raw .375596/display .4%、target5.26与四locale；PG缺exploratory below-threshold outcome producer。"
+      }
+    ],
+    "reason": "源exploratory无issue仍记录candidate、key顺序、raw .375596/display .4%、target5.26与四locale；PG缺exploratory below-threshold outcome producer。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestCandidateOpportunitiesPreserveDifferentKeyOrders",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGNativeOnlyCandidatesPreserveKeyOrder",
+        "assertion": "没有诊断或推荐时仍保留两种键序、独立候选和动作 ID，公开引用验证通过。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
+        "test": "TestAgentHypoPGIndexAlternativesAndBudget/same_table_layouts_are_evaluated_independently",
+        "assertion": "PG16/17 对不同键序各自取得 EXPLAIN，公开 JSON 保留键序和准确采用的动作 ID。"
+      }
+    ],
+    "reason": "同一物理表的两种等值键序在无诊断的报告中保持独立。真实 HypoPG 计划及公开 JSON 共同验证物理键及其顺序始终归属同一动作。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestEquivalentOpportunitiesRetainAllSourceLocations",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeIdentityAndPublicProjection",
+        "assertion": "共享报告契约验证作用域和证据引用，不虚构 issue 或表引用。"
+      },
+      {
+        "file": "internal/analysisreport/issue_scope_test.go",
+        "test": "TestIssueScopeEvidenceDoesNotInventUnrecordedObjects",
+        "assertion": "共享报告契约验证作用域和证据引用，不虚构 issue 或表引用。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/identical_design_retains_both_query_block_sources",
+        "assertion": "PG16/17 两个查询块的一样物理定义仅提交一次，两处均采用同一个假想索引，JSON 候选保留两个绑定后的来源引用。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_alternatives_test.go",
+        "test": "TestOccurrenceIndexAlternativesAndRangeOrder",
+        "assertion": "两个别名各自生成设计，相同设计合并并保留两个来源，不同 INCLUDE 定义和名字保持独立。"
+      }
+    ],
+    "reason": "已通过真实 HypoPG 和 JSON 验证相同物理设计仅评估一次并保留两个查询块来源。源还要求无诊断的可选机会自动生成一条推荐，PG 的该类候选留在评估区。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestSelectedDesignMissingMappingDoesNotInventCombinedBenefit",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestRecordedCityIndex",
+        "assertion": "部分保护，尚不能替代缺失契约：source applied design有未映射suffix时不得伪造combination benefit；PG尚无multi-design mapping producer与combinedbenefit，保持gap。"
+      }
+    ],
+    "reason": "source applied design有未映射suffix时不得伪造combination benefit；PG尚无multi-design mapping producer与combinedbenefit，保持gap。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestSelectedDesignRemainsPrimaryWithIndependentComparisons",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
+        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      }
+    ],
+    "reason": "组合与独立方案的成本均已保留。源还要求胜出方案提升为主推荐，PG 目前只公开咨询建议和整句评估。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/subquery_candidate_regression_test.go",
+    "source_id": "TestNestedJoinGeneratesPriceLookupCandidate",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_shape_test.go",
+        "test": "TestJoinLookupKeysPrecedeHigherNDVInnerFilters",
+        "assertion": "部分保护，尚不能替代缺失契约：source COUNT+LIKE+IN嵌套JOIN要求price,sku候选、whole-query有限成本下降、scalarrows1及public推荐；PG尚缺该完整SQL/候选/cost映射，不能用单JOIN测试替代。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/left_join_lookup_belongs_to_inner_table",
+        "assertion": "PG16/17 LEFT JOIN 的内表分别采用窄索引、覆盖索引和另一范围顺序，查找键保留前缀，保留侧保持原主键。换谓词顺序和值时设计保持一致。"
+      }
+    ],
+    "reason": "直接 LEFT JOIN 已验证查找键前缀、多范围键序和内表采用。源的 COUNT、LIKE、IN 与嵌套 JOIN 组合仍需专项验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/subquery_candidate_regression_test.go",
+    "source_id": "TestSubqueryMembershipDefersLocalCostRejection",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryCandidateBoundaries",
+        "assertion": "IN subquery/constant5/repeated correlated probe生成user_id,amount；59rows不改变shape，existing exact index抑制重复。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryLookupSafetyBoundaries",
+        "assertion": "NOT IN/NOT/function-LHS/inequality不能冒充等值lookup；existing membership key抑制。"
+      },
+      {
+        "file": "pkg/postgresql/parser/index_dependency_test.go",
+        "test": "TestSubqueryLookupFactsDoNotInventLiteralSelectivity",
+        "assertion": "15形状lookup与literal predicate分离。"
+      }
+    ],
+    "reason": "保留已有候选或归属证据（若存在）。源的候选采用、访问层归属或拒绝原因仍需对应的 PG 原生计划或报告证据。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。",
+      "最终适配范围：PG不按quick local cost淘汰持久化design；IN subquery保存lookup但不造literal5选择率，5literal保持native .001而无统计membership保持1；重复已有索引仍抑制。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/subquery_candidate_regression_test.go",
+    "source_id": "TestSubqueryProbeIsNotRejectedBySingleScanThreshold",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryCandidateBoundaries",
+        "assertion": "IN subquery/constant5/repeated correlated probe生成user_id,amount；59rows不改变shape，existing exact index抑制重复。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/candidate_boundary_test.go",
+        "test": "TestSubqueryLookupSafetyBoundaries",
+        "assertion": "NOT IN/NOT/function-LHS/inequality不能冒充等值lookup；existing membership key抑制。"
+      }
+    ],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/union_design_regression_test.go",
+    "source_id": "TestUnionPhysicalDesignsPreserveBaselineAndRows",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whatif_diagnostics_test.go",
+    "source_id": "TestNotEvaluableWhatIfReasonKeepsDiagnosticRef",
+    "classification": "mysql_only",
+    "pg_tests": [],
+    "reason": "源限定MySQL PARTITION(missing)专属syntax在CandidateOutcome保留OptWhatIfPartitionAbsent引用；PG无该语法/消息。普通terminal reason MessageRef缺口已单列。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whatif_diagnostics_test.go",
+    "source_id": "TestRenderResultLocalizesWhatIfWarnings",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源cardinality/table/partition/hash warnings中译且refs保留；PG成本warning无相同MessageRef输入，通用public语言projection只部分保护。"
+      }
+    ],
+    "reason": "源cardinality/table/partition/hash warnings中译且refs保留；PG成本warning无相同MessageRef输入，通用public语言projection只部分保护。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whatif_diagnostics_test.go",
+    "source_id": "TestWhatIfDiagnosticRefsRoundTripEnglish",
+    "classification": "capability_gap",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_locale_test.go",
+        "test": "TestProjectionLanguages",
+        "assertion": "部分保护，尚不能替代缺失契约：源20种模型warning/unsupported文本→稳定MessageRef英文roundtrip；PG成本目前Diagnostic.Message文本，无此模型warning ref family，不能复制MySQL warning IDs。"
+      }
+    ],
+    "reason": "源20种模型warning/unsupported文本→稳定MessageRef英文roundtrip；PG成本目前Diagnostic.Message文本，无此模型warning ref family，不能复制MySQL warning IDs。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whatif_diagnostics_test.go",
+    "source_id": "TestWhatIfEvaluationPublishesCardinalityWarningRef",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whole_query_work_test.go",
+    "source_id": "TestWholeQueryAccounting",
+    "classification": "out_of_scope",
+    "pg_tests": [],
+    "reason": "源用例要求独立成本估算、访问路径搜索或算子工作量断言。PG 的 Agent what-if 采用 HypoPG 原生计划，相关内部模型合同不在迁移范围内。",
+    "subcases": [
+      "单一顶层场景；所有断言的迁移范围见 reason。"
+    ],
+    "scope_boundary": "internal_cost_model"
+  }
+]

@@ -1,6 +1,15 @@
 package db
 
-import "sync"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+)
 
 // MetadataCacheKey prevents hits across PostgreSQL planning contexts.
 type MetadataCacheKey struct {
@@ -9,91 +18,274 @@ type MetadataCacheKey struct {
 	RelationOID uint32
 }
 
-// MetadataCache stores immutable relation snapshots and returns deep copies.
+// MetadataCacheConfig defines catalog retention.
+// Explicit nonpositive capacities disable storage; TTLs are never defaulted.
+type MetadataCacheConfig struct {
+	BaseTTL        time.Duration
+	MaxBaseEntries int
+	SweepInterval  time.Duration
+}
+
+// DefaultMetadataCacheConfig returns an independent bounded retention policy.
+func DefaultMetadataCacheConfig() *MetadataCacheConfig {
+	return &MetadataCacheConfig{BaseTTL: 30 * time.Minute, MaxBaseEntries: 128, SweepInterval: 30 * time.Second}
+}
+
+type metadataCacheEntry struct {
+	key      MetadataCacheKey
+	relation *Relation
+}
+type metadataLoadKey struct {
+	key        MetadataCacheKey
+	generation uint64
+}
+
+// ErrMetadataCacheClosed prevents reuse after the cache's lifecycle has ended.
+var ErrMetadataCacheClosed = errors.New("PostgreSQL metadata cache is closed")
+
+// MetadataCache stores immutable catalog snapshots with bounded LRU
+// retention and coalesces identical loader requests without sharing caller data.
 type MetadataCache struct {
-	mu     sync.RWMutex
-	values map[MetadataCacheKey]*Relation
+	mu         sync.Mutex
+	base       *cachecore.Cache[metadataCacheEntry]
+	loads      util.FlightGroup[metadataLoadKey, *Relation]
+	batchLoads util.FlightGroup[string, map[uint32]*Relation]
+	generation uint64
+	closed     bool
+	now        func() time.Time
+	stop       chan struct{}
+	stopped    chan struct{}
 }
 
-// NewMetadataCache constructs an empty PostgreSQL-only metadata cache.
+// NewMetadataCache constructs bounded storage without a background goroutine.
+// Use NewMetadataCacheWithConfig to opt into periodic expired-entry cleanup.
 func NewMetadataCache() *MetadataCache {
-	return &MetadataCache{values: make(map[MetadataCacheKey]*Relation)}
+	config := DefaultMetadataCacheConfig()
+	config.SweepInterval = 0
+	return NewMetadataCacheWithConfig(config)
 }
 
-// Put stores a deep copy of a fully constructed relation.
-func (cache *MetadataCache) Put(key MetadataCacheKey, relation *Relation) {
-	if cache == nil || relation == nil {
+// NewMetadataCacheWithConfig freezes the supplied policy; nil uses defaults.
+// Close stops its optional sweeper and prevents delayed loader publication.
+func NewMetadataCacheWithConfig(config *MetadataCacheConfig) *MetadataCache {
+	if config == nil {
+		config = DefaultMetadataCacheConfig()
+	}
+	c := &MetadataCache{now: time.Now, stop: make(chan struct{}), stopped: make(chan struct{})}
+	c.base = cachecore.New(cachecore.Config[metadataCacheEntry]{MaxEntries: config.MaxBaseEntries, TTL: config.BaseTTL, PruneOnSet: true})
+	if config.SweepInterval > 0 {
+		go c.sweep(config.SweepInterval)
+	} else {
+		close(c.stopped)
+	}
+	return c
+}
+
+func metadataCacheEncodedKey(key MetadataCacheKey) string {
+	raw, _ := json.Marshal(key)
+	return string(raw)
+}
+
+// Put stores a replacement catalog snapshot.
+func (c *MetadataCache) Put(key MetadataCacheKey, relation *Relation) {
+	if c == nil || relation == nil {
 		return
 	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	cache.values[key] = cloneRelation(relation)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.putLocked(key, relation)
 }
 
-// Get returns a deep copy so what-if analysis cannot mutate shared state.
-func (cache *MetadataCache) Get(key MetadataCacheKey) (*Relation, bool) {
-	if cache == nil {
+func (c *MetadataCache) putLocked(key MetadataCacheKey, relation *Relation) {
+	if c.closed || c.base == nil {
+		return
+	}
+	now := c.now()
+	encoded := metadataCacheEncodedKey(key)
+	c.base.Set(encoded, metadataCacheEntry{key, cloneRelation(relation)}, now)
+}
+
+// Get returns an isolated catalog snapshot.
+func (c *MetadataCache) Get(key MetadataCacheKey) (*Relation, bool) {
+	if c == nil {
 		return nil, false
 	}
-	cache.mu.RLock()
-	relation, ok := cache.values[key]
-	cache.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.getLocked(key)
+}
+
+func (c *MetadataCache) getLocked(key MetadataCacheKey) (*Relation, bool) {
+	if c.closed || c.base == nil {
+		return nil, false
+	}
+	encoded := metadataCacheEncodedKey(key)
+	now := c.now()
+	entry, ok := c.base.Get(encoded, now)
 	if !ok {
 		return nil, false
 	}
-	return cloneRelation(relation), true
+	return cloneRelation(entry.relation), true
 }
 
-// Invalidate removes every context/level entry for a relation OID and any
-// ancestor snapshot whose partition inventory contains that relation.
-func (cache *MetadataCache) Invalidate(relationOID uint32) {
-	if cache == nil {
+// Load coalesces same-key loads. Followers cancel independently; the leader
+// runs synchronously so its connection remains owned until its loader exits.
+// Errors and results invalidated during loading are never cached.
+func (c *MetadataCache) Load(ctx context.Context, key MetadataCacheKey, loader func(context.Context) (*Relation, error)) (*Relation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if loader == nil {
+		return nil, errors.New("PostgreSQL metadata loader is nil")
+	}
+	if c == nil {
+		result, err := loader(ctx)
+		return cloneRelation(result), err
+	}
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return nil, ErrMetadataCacheClosed
+		}
+		if got, ok := c.loadHitLocked(key); ok {
+			c.mu.Unlock()
+			return got, nil
+		}
+		flight := metadataLoadKey{key: key, generation: c.generation}
+		call, leader := c.loads.JoinOrStartLocked(flight)
+		c.mu.Unlock()
+		if !leader {
+			result, err, retry := call.Wait(ctx)
+			if retry {
+				continue
+			}
+			return cloneRelation(result), err
+		}
+
+		result, err := loader(ctx)
+		shared := cloneRelation(result)
+		c.mu.Lock()
+		if err == nil && result != nil && flight.generation == c.generation && !c.closed {
+			c.putLocked(key, result)
+		}
+		c.loads.FinishLocked(flight, call, shared, err)
+		c.mu.Unlock()
+		return cloneRelation(shared), err
+	}
+}
+
+func (c *MetadataCache) loadHitLocked(key MetadataCacheKey) (*Relation, bool) {
+	if key.Level == MetadataBase {
+		richer := key
+		richer.Level = MetadataStats
+		if result, ok := c.getLocked(richer); ok {
+			return result, true
+		}
+	}
+	return c.getLocked(key)
+}
+
+func (c *MetadataCache) invalidate(match func(MetadataCacheKey, string, string, []Partition) bool) {
+	if c == nil {
 		return
 	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	for key, relation := range cache.values {
-		if key.RelationOID == relationOID {
-			delete(cache.values, key)
-			continue
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	if c.base == nil {
+		return
+	}
+	now := c.now()
+	for _, entry := range c.base.Snapshot(now).Entries {
+		r := entry.Value.relation
+		if match(entry.Value.key, r.Schema, r.Name, r.PartitionInventory) {
+			c.base.Delete(entry.Key)
+
 		}
-		for _, partition := range relation.PartitionInventory {
-			if partition.RelationOID == relationOID {
-				delete(cache.values, key)
-				break
+	}
+
+}
+
+// Invalidate removes relation entries and ancestors containing that partition.
+func (c *MetadataCache) Invalidate(oid uint32) {
+	c.invalidate(func(key MetadataCacheKey, _, _ string, partitions []Partition) bool {
+		if key.RelationOID == oid {
+			return true
+		}
+		for _, p := range partitions {
+			if p.RelationOID == oid {
+				return true
 			}
 		}
-	}
+		return false
+	})
 }
 
-// Clear drops every cached relation snapshot.
-func (cache *MetadataCache) Clear() {
-	if cache == nil {
-		return
-	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	cache.values = make(map[MetadataCacheKey]*Relation)
-}
-
-// InvalidateName removes entries for a name and ancestor snapshots whose
-// partition inventory contains that name.
-func (cache *MetadataCache) InvalidateName(schema, table string) {
-	if cache == nil {
-		return
-	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	for key, relation := range cache.values {
-		if relation.Schema == schema && relation.Name == table {
-			delete(cache.values, key)
-			continue
+// InvalidateName removes all contexts/levels for a name and its ancestors.
+func (c *MetadataCache) InvalidateName(schema, table string) {
+	c.invalidate(func(_ MetadataCacheKey, s, n string, partitions []Partition) bool {
+		if s == schema && n == table {
+			return true
 		}
-		for _, partition := range relation.PartitionInventory {
-			if partition.Schema == schema && partition.Name == table {
-				delete(cache.values, key)
-				break
+		for _, p := range partitions {
+			if p.Schema == schema && p.Name == table {
+				return true
 			}
+		}
+		return false
+	})
+}
+
+// Clear removes entries and prevents in-flight loads from repopulating them.
+func (c *MetadataCache) Clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	c.base.Clear()
+
+}
+
+// Close releases retained data and stops the optional sweeper. It is idempotent.
+// Active caller-owned loaders may finish but cannot publish after Close.
+func (c *MetadataCache) Close() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		c.generation++
+		c.base.Clear()
+
+		if c.stop != nil {
+			close(c.stop)
+		}
+	}
+	stopped := c.stopped
+	c.mu.Unlock()
+	if stopped != nil {
+		<-stopped
+	}
+}
+
+func (c *MetadataCache) sweep(interval time.Duration) {
+	defer close(c.stopped)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.stop:
+			return
+		case <-ticker.C:
+			c.mu.Lock()
+			now := c.now()
+			c.base.PruneExpired(now)
+
+			c.mu.Unlock()
 		}
 	}
 }
@@ -130,5 +322,6 @@ func cloneRelation(relation *Relation) *Relation {
 	}
 	clone.Partitions = append([]Partition(nil), relation.Partitions...)
 	clone.PartitionInventory = append([]Partition(nil), relation.PartitionInventory...)
+	clone.Publications = append([]Publication(nil), relation.Publications...)
 	return &clone
 }

@@ -12,7 +12,7 @@ func (replicaIdentityMissingRule) Name() string { return "PG.REPLICA_IDENTITY_MI
 func (replicaIdentityMissingRule) SubRules() []string {
 	return []string{"PG.REPLICA_IDENTITY_MISSING.REVIEW"}
 }
-func (replicaIdentityMissingRule) Requirements() Requirement { return RequiresAST }
+func (replicaIdentityMissingRule) Requirements() Requirement { return RequiresMetadata }
 func (replicaIdentityMissingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || len(ctx.Relations) == 0 {
 		return nil

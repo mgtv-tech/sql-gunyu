@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
 )
 
@@ -74,6 +75,16 @@ func (session *sqlSession) Probe(ctx context.Context) (Extension, error) {
 func (session *sqlSession) Begin(ctx context.Context) error {
 	_, err := session.connection.ExecContext(ctx, "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ")
 	return err
+}
+
+func (session *sqlSession) ValidatePlanningIdentity(ctx context.Context, expected pgdb.PlanningIdentity) error {
+	current, err := pgdb.CapturePlanningContext(ctx, session.connection)
+	if err != nil {
+		return err
+	}
+	// The catalog digest describes the already-collected Agent evidence.
+	// Only the parts derived from the database session are recaptured here.
+	return pgdb.ComparePlanningIdentities(expected, current.Identity(expected.Profile, expected.SnapshotDigest))
 }
 
 func (session *sqlSession) Reset(ctx context.Context, extension Extension) error {

@@ -1,0 +1,905 @@
+[
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/等值查询-age(使用真实统计)",
+    "pg_case_id": "PG-MIG-REALSTATS-001",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-001",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-001",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/范围查询-大于(使用真实统计)",
+    "pg_case_id": "PG-MIG-REALSTATS-002",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-002",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-002",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/范围查询-BETWEEN(使用真实统计)",
+    "pg_case_id": "PG-MIG-REALSTATS-003",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-003",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-003",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-city+age等值查询",
+    "pg_case_id": "PG-MIG-REALSTATS-004",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-004",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-004",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-city等值+age范围",
+    "pg_case_id": "PG-MIG-REALSTATS-005",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-005",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-005",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-city等值+age BETWEEN",
+    "pg_case_id": "PG-MIG-REALSTATS-006",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-006",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-006",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-status+age等值查询",
+    "pg_case_id": "PG-MIG-REALSTATS-007",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-007",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-007",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-status等值+age范围",
+    "pg_case_id": "PG-MIG-REALSTATS-008",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-008",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-008",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引-三列(city+status+age)",
+    "pg_case_id": "PG-MIG-REALSTATS-009",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-009",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-009",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/IN条件-city多值",
+    "pg_case_id": "PG-MIG-REALSTATS-010",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-010",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-010",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/IN条件-status多值+age范围",
+    "pg_case_id": "PG-MIG-REALSTATS-011",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-011",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-011",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/多范围条件-age双边界",
+    "pg_case_id": "PG-MIG-REALSTATS-012",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-012",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-012",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/NOT等值条件",
+    "pg_case_id": "PG-MIG-REALSTATS-013",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-013",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-013",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合条件-等值+IN+范围",
+    "pg_case_id": "PG-MIG-REALSTATS-014",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-014",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-014",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/OR条件-同列",
+    "pg_case_id": "PG-MIG-REALSTATS-015",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-015",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-015",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/OR条件-不同列",
+    "pg_case_id": "PG-MIG-REALSTATS-016",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-016",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-016",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/高选择性-单行匹配",
+    "pg_case_id": "PG-MIG-REALSTATS-017",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-017",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-017",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/低选择性-大范围扫描",
+    "pg_case_id": "PG-MIG-REALSTATS-018",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-018",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-018",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引部分匹配-仅首列",
+    "pg_case_id": "PG-MIG-REALSTATS-019",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-019",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-019",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复合索引部分匹配-跳过中间列",
+    "pg_case_id": "PG-MIG-REALSTATS-020",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-020",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-020",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/多AND条件链",
+    "pg_case_id": "PG-MIG-REALSTATS-021",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-021",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-021",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/嵌套条件-(A AND B) OR C 形式",
+    "pg_case_id": "PG-MIG-REALSTATS-022",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-022",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-022",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/多IN条件组合",
+    "pg_case_id": "PG-MIG-REALSTATS-023",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-023",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-023",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY单列-city",
+    "pg_case_id": "PG-MIG-REALSTATS-024",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-024",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-024",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY单列-age",
+    "pg_case_id": "PG-MIG-REALSTATS-025",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-025",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-025",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY单列带WHERE",
+    "pg_case_id": "PG-MIG-REALSTATS-026",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-026",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-026",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY多列",
+    "pg_case_id": "PG-MIG-REALSTATS-027",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-027",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-027",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY带聚合函数",
+    "pg_case_id": "PG-MIG-REALSTATS-028",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-028",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-028",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY带HAVING",
+    "pg_case_id": "PG-MIG-REALSTATS-029",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-029",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-029",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY带WHERE和HAVING",
+    "pg_case_id": "PG-MIG-REALSTATS-030",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-030",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-030",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY单列-age升序",
+    "pg_case_id": "PG-MIG-REALSTATS-031",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-031",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-031",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY单列-age降序",
+    "pg_case_id": "PG-MIG-REALSTATS-032",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-032",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-032",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY带WHERE",
+    "pg_case_id": "PG-MIG-REALSTATS-033",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-033",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-033",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY带WHERE和LIMIT",
+    "pg_case_id": "PG-MIG-REALSTATS-034",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-034",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-034",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY多列",
+    "pg_case_id": "PG-MIG-REALSTATS-035",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-035",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-035",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY多列混合排序",
+    "pg_case_id": "PG-MIG-REALSTATS-036",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-036",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-036",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/ORDER BY带范围查询",
+    "pg_case_id": "PG-MIG-REALSTATS-037",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-037",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-037",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY和ORDER BY同列",
+    "pg_case_id": "PG-MIG-REALSTATS-038",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-038",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-038",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY和ORDER BY不同列-按聚合结果排序",
+    "pg_case_id": "PG-MIG-REALSTATS-039",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-039",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-039",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY带WHERE和ORDER BY",
+    "pg_case_id": "PG-MIG-REALSTATS-040",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-040",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-040",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY多列带ORDER BY",
+    "pg_case_id": "PG-MIG-REALSTATS-041",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-041",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-041",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/复杂聚合-GROUP BY带多聚合函数和ORDER BY",
+    "pg_case_id": "PG-MIG-REALSTATS-042",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-042",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-042",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  },
+  {
+    "source_kind": "sql_subcase",
+    "source_file": "pkg/mysql/cost/cost_realdb_integration_test.go",
+    "source_id": "TestEstimateCost_WithRealStats/GROUP BY带WHERE范围和ORDER BY",
+    "pg_case_id": "PG-MIG-REALSTATS-043",
+    "scope": "SQL_SEMANTICS_AND_NATIVE_STRUCTURE",
+    "classification": "ported",
+    "reason": "PostgreSQL SQL semantic and native plan evidence. Compare native plans and an independent result oracle before and after the reviewed index. The parent MySQL model calibration is outside PostgreSQL HypoPG migration scope.",
+    "pg_tests": [
+      {
+        "file": "internal/postgresqltestworkload/realstats_oracle_test.go",
+        "test": "TestRealStatsSourceAndAST/PG-MIG-REALSTATS-043",
+        "assertion": "Exact source SQL and index columns retained except declared HAVING alias/tie-breaker changes; one SELECT query block, exact physical relation binding, GROUP/ORDER terms and required native relational operators."
+      },
+      {
+        "file": "tests/postgresql/realstats_integration_test.go",
+        "test": "TestRealStatsNativeSemantics/PG-MIG-REALSTATS-043",
+        "assertion": "Nonempty independently computed full result oracle, NULL/duplicate/order semantics both before and after the source-shaped index; native relation/schema and Aggregate/Limit contracts; fixed seed count, ANALYZE, rollback and leftover audit."
+      }
+    ]
+  }
+]

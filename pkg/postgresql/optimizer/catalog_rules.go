@@ -12,17 +12,21 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
 
-// These rules deliberately use only direct physical references in a single
-// query block: the current bound statement does not bind expression columns or
-// map native plan nodes to query blocks.
+// Catalog columns retain physical binding identity. Nested SELECT references
+// require parser-proven projection lineage; native evidence additionally needs
+// an unambiguous physical relation and alias across all query blocks.
 type catalogColumn struct {
 	relation *pgdb.Relation
 	column   *pgdb.Column
 	binding  *parser.RelationBinding
 }
 
+func catalogScopedContextAvailable(ctx *AnalyzeContext) bool {
+	return ctx != nil && ctx.Statement != nil && ctx.Bound != nil && ctx.Bound.Statement == ctx.Statement && len(ctx.Relations) > 0
+}
+
 func catalogContextAvailable(ctx *AnalyzeContext) bool {
-	if ctx == nil || ctx.Statement == nil || ctx.Bound == nil || ctx.Bound.Statement != ctx.Statement || len(ctx.Relations) == 0 {
+	if !catalogScopedContextAvailable(ctx) {
 		return false
 	}
 	if len(ctx.Statement.QueryBlocks) > 1 || len(ctx.Statement.CTEs) > 0 || len(ctx.Statement.SetOperations) > 0 {
@@ -37,7 +41,7 @@ func catalogContextAvailable(ctx *AnalyzeContext) bool {
 }
 
 func catalogRelation(ctx *AnalyzeContext, binding *parser.RelationBinding) *pgdb.Relation {
-	if binding == nil || binding.IsCTE || binding.OID == 0 || binding.Reference.QueryBlockID != 0 {
+	if binding == nil || binding.IsCTE || binding.OID == 0 {
 		return nil
 	}
 	var found *pgdb.Relation
@@ -54,12 +58,22 @@ func catalogRelation(ctx *AnalyzeContext, binding *parser.RelationBinding) *pgdb
 }
 
 func resolveCatalogColumn(ctx *AnalyzeContext, ref parser.ColumnReference) (catalogColumn, bool) {
-	if !catalogContextAvailable(ctx) || ref.QueryBlockID != 0 || ref.Column.Value == "" {
+	if !catalogScopedContextAvailable(ctx) || ref.Column.Value == "" {
 		return catalogColumn{}, false
+	}
+	if len(ctx.Statement.QueryBlocks) > 1 {
+		// A direct reference in a nested SELECT and a derived output both
+		// require parser-owned scope proof. Hand-built/incomplete facts cannot
+		// acquire lineage merely by adding a query block number.
+		physical, ok := ctx.Statement.DirectColumnProvenance(ref)
+		if !ok {
+			return catalogColumn{}, false
+		}
+		ref = physical
 	}
 	if ref.Relation.Value == "" {
 		for _, join := range ctx.Statement.JoinClauses {
-			if join.Natural || join.HasUsing {
+			if join.QueryBlockID == ref.QueryBlockID && (join.Natural || join.HasUsing) {
 				return catalogColumn{}, false
 			}
 		}
@@ -68,6 +82,9 @@ func resolveCatalogColumn(ctx *AnalyzeContext, ref parser.ColumnReference) (cata
 	qualifiedMatches := 0
 	for i := range ctx.Bound.Relations {
 		binding := &ctx.Bound.Relations[i]
+		if binding.Reference.QueryBlockID != ref.QueryBlockID {
+			continue
+		}
 		alias := binding.Reference.Alias.Value
 		if alias == "" {
 			alias = binding.Reference.Name.Value
@@ -178,15 +195,30 @@ func catalogComparison(operator string) bool {
 	return false
 }
 
+func catalogJoinPredicates(statement *parser.Statement) []parser.Predicate {
+	using := statement.DirectUsingComparisons()
+	if len(using) == 0 {
+		return statement.Predicates
+	}
+	predicates := make([]parser.Predicate, 0, len(statement.Predicates)+len(using))
+	predicates = append(predicates, statement.Predicates...)
+	return append(predicates, using...)
+}
+
 func catalogJoinComparison(ctx *AnalyzeContext, predicate parser.Predicate, left, right catalogColumn) bool {
 	if !predicate.ColumnComparison || !catalogComparison(predicate.Operator) || left.binding == right.binding {
 		return false
+	}
+	for _, using := range ctx.Statement.DirectUsingComparisons() {
+		if predicate == using {
+			return true
+		}
 	}
 	// Unqualified ON references retain exact source locations. Qualified ones
 	// require an exact native join condition, not merely any A_Expr in the AST.
 	for _, join := range ctx.Statement.JoinClauses {
 		for _, ref := range join.UnqualifiedColumns {
-			if join.QueryBlockID == 0 && ref.Location.EndOffset > ref.Location.StartOffset &&
+			if join.QueryBlockID == predicate.Column.QueryBlockID && ref.Location.EndOffset > ref.Location.StartOffset &&
 				(ref == predicate.Column || ref == predicate.RightColumn) {
 				return true
 			}
@@ -257,12 +289,12 @@ func (orderByWideValueRule) Name() string              { return "PG.ORDER_BY_WID
 func (orderByWideValueRule) SubRules() []string        { return nil }
 func (orderByWideValueRule) Requirements() Requirement { return RequiresBoth }
 func (rule orderByWideValueRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	if !catalogContextAvailable(ctx) || ctx.Plan == nil || rule.minimumRows <= 0 || rule.minimumWidth <= 0 {
+	if !catalogScopedContextAvailable(ctx) || ctx.Plan == nil || rule.minimumRows <= 0 || rule.minimumWidth <= 0 {
 		return nil
 	}
 	var issues []*analysis.Issue
 	for _, term := range ctx.Statement.OrderByTerms {
-		if term.Kind != parser.ClauseTermColumn || term.QueryBlockID != 0 {
+		if term.Kind != parser.ClauseTermColumn {
 			continue
 		}
 		column, ok := resolveCatalogColumn(ctx, term.Column)
@@ -305,13 +337,13 @@ type joinColumnTypeMismatchRule struct{}
 
 func (joinColumnTypeMismatchRule) Name() string              { return "PG.JOIN_COLUMN_TYPE_MISMATCH" }
 func (joinColumnTypeMismatchRule) SubRules() []string        { return nil }
-func (joinColumnTypeMismatchRule) Requirements() Requirement { return RequiresAST }
+func (joinColumnTypeMismatchRule) Requirements() Requirement { return RequiresMetadata }
 func (rule joinColumnTypeMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	if !catalogContextAvailable(ctx) {
+	if !catalogScopedContextAvailable(ctx) {
 		return nil
 	}
 	var issues []*analysis.Issue
-	for _, predicate := range ctx.Statement.Predicates {
+	for _, predicate := range catalogJoinPredicates(ctx.Statement) {
 		left, lok := resolveCatalogColumn(ctx, predicate.Column)
 		right, rok := resolveCatalogColumn(ctx, predicate.RightColumn)
 		if !lok || !rok || !catalogJoinComparison(ctx, predicate, left, right) {
@@ -397,11 +429,11 @@ func (joinColumnWithoutIndexRule) Name() string              { return "PG.JOIN_C
 func (joinColumnWithoutIndexRule) SubRules() []string        { return nil }
 func (joinColumnWithoutIndexRule) Requirements() Requirement { return RequiresBoth }
 func (rule joinColumnWithoutIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	if !catalogContextAvailable(ctx) || ctx.Plan == nil || rule.minimumRows <= 0 || rule.minimumWork <= 0 {
+	if !catalogScopedContextAvailable(ctx) || ctx.Plan == nil || rule.minimumRows <= 0 || rule.minimumWork <= 0 {
 		return nil
 	}
 	var issues []*analysis.Issue
-	for _, predicate := range ctx.Statement.Predicates {
+	for _, predicate := range catalogJoinPredicates(ctx.Statement) {
 		if predicate.Operator != "=" || !predicate.ColumnComparison {
 			continue
 		}
@@ -434,7 +466,7 @@ func (rule joinColumnWithoutIndexRule) Analyze(ctx *AnalyzeContext) []*analysis.
 			}
 			for _, pair := range [][2]catalogColumn{{left, right}, {right, left}} {
 				column, other := pair[0], pair[1]
-				if !catalogPlanMatches(ctx, inner, column) || !catalogSubtreeMatches(ctx, outer, other) || !catalogLargeRelation(column.relation, rule.minimumRows) || catalogBTreeMayCover(column) {
+				if !relationSupportsIndexAdvice(column.relation) || !catalogPlanMatches(ctx, inner, column) || !catalogSubtreeMatches(ctx, outer, other) || !catalogLargeRelation(column.relation, rule.minimumRows) || catalogBTreeMayCover(column) {
 					continue
 				}
 				issues = append(issues, catalogIssue(ctx, rule.Name(), "JOIN", "PERFORMANCE", column, predicate.Location, joinColumnWithoutIndexDescriptionMessage, map[string]any{"Table": column.relation.Schema + "." + column.relation.Name, "Column": column.column.Name, "Work": work}))
@@ -547,7 +579,7 @@ type collationMismatchRule struct{}
 
 func (collationMismatchRule) Name() string              { return "PG.COLLATION_MISMATCH" }
 func (collationMismatchRule) SubRules() []string        { return nil }
-func (collationMismatchRule) Requirements() Requirement { return RequiresAST }
+func (collationMismatchRule) Requirements() Requirement { return RequiresMetadata }
 func (rule collationMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if !catalogContextAvailable(ctx) {
 		return nil

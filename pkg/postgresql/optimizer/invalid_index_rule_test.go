@@ -80,7 +80,7 @@ func TestInvalidIndexRuleRegistryRequirementAndLanguage(t *testing.T) {
 	if found == nil {
 		t.Fatal("PG.INVALID_INDEX missing from default registry")
 	}
-	if found.Requirements() != RequiresAST {
+	if found.Requirements() != RequiresMetadata {
 		t.Fatalf("requirements=%s", found.Requirements())
 	}
 

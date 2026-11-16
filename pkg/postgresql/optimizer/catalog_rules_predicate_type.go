@@ -11,9 +11,9 @@ type predicateTypeMismatchRule struct{}
 
 func (predicateTypeMismatchRule) Name() string              { return "PG.PREDICATE_TYPE_MISMATCH" }
 func (predicateTypeMismatchRule) SubRules() []string        { return nil }
-func (predicateTypeMismatchRule) Requirements() Requirement { return RequiresAST }
+func (predicateTypeMismatchRule) Requirements() Requirement { return RequiresMetadata }
 func (rule predicateTypeMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
-	if !catalogContextAvailable(ctx) {
+	if !catalogScopedContextAvailable(ctx) {
 		return nil
 	}
 	var issues []*analysis.Issue
@@ -33,6 +33,35 @@ func (rule predicateTypeMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.I
 		issues = append(issues, catalogIssue(ctx, rule.Name(), condition.Clause, "CORRECTNESS", column, condition.Location, predicateTypeMismatchDescriptionMessage, map[string]any{
 			"ColumnType": columnFamily, "ValueType": valueFamily,
 		}))
+	}
+
+	// Column comparisons retain clause ownership through the direct predicate
+	// facts. Projection expressions, JOIN predicates and unknown/domain types
+	// are not evidence for a WHERE value-type diagnosis.
+	for _, predicate := range ctx.Statement.Predicates {
+		if !predicate.ColumnComparison || !catalogComparison(predicate.Operator) {
+			continue
+		}
+		clause := ""
+		for _, fact := range ctx.Statement.Conditions {
+			if fact.Kind == parser.ConditionIndexPredicate && fact.Clause == "WHERE" && fact.Column == predicate.Column {
+				clause = fact.Clause
+				break
+			}
+		}
+		if clause == "" {
+			continue
+		}
+		left, lok := resolveCatalogColumn(ctx, predicate.Column)
+		right, rok := resolveCatalogColumn(ctx, predicate.RightColumn)
+		if !lok || !rok {
+			continue
+		}
+		lf, rf := catalogTypeFamily(left.column.TypeOID), catalogTypeFamily(right.column.TypeOID)
+		if lf == "" || rf == "" || lf == rf {
+			continue
+		}
+		issues = append(issues, catalogIssue(ctx, rule.Name(), clause, "CORRECTNESS", left, predicate.Location, predicateTypeMismatchDescriptionMessage, map[string]any{"ColumnType": lf, "ValueType": rf}))
 	}
 	return issues
 }

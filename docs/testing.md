@@ -225,7 +225,9 @@ Metadata/Statistics 测试应覆盖：
 
 ## Cost 和 What-if
 
-PostgreSQL 的 what-if 测试使用同一专用会话的原生 EXPLAIN 对比基线和 HypoPG 候选。自建模型、模型回放和相关校准在 `dev/pg_cost_model` 实验分支维护。
+MySQL 验证自身的成本模型。PostgreSQL 通过 HypoPG 对同一 SQL 使用同一专用会话的原生 EXPLAIN 做比较。两侧各自保留规划器估计行数。真实结果语义由独立的 SQL 测试验证。
+
+PostgreSQL 自建成本模型、模型回放和校准在 `dev/pg_cost_model` 实验分支维护。
 
 成本测试至少验证：
 
@@ -348,7 +350,7 @@ version、profile 和 model revision。fixture 目录版本与内容版本不一
 性能对比应尽量使用相同 host、Go 版本、数据库版本、数据集和参数。结果应记录时间、分配和测试范围，不得把数据库 cost 当成 latency。
 
 仓库通过 `make benchmark` 统一运行 MySQL parser、共享 metadata cache、
-PostgreSQL parser 和 whole-query cost 的离线 benchmark。定时 CI 运行该入口，
+PostgreSQL parser 的离线 benchmark。定时 CI 运行该入口，
 用于保留可复现的时间与分配证据；跨运行比较仍需固定 runner 后再设置独立阈值，
 不得直接把共享 runner 的抖动当成回归。
 

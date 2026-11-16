@@ -148,7 +148,7 @@ func (outerJoinFilterRejectsNullsRule) Name() string { return "PG.OUTER_JOIN_FIL
 func (outerJoinFilterRejectsNullsRule) SubRules() []string {
 	return []string{"PG.OUTER_JOIN_FILTER_REJECTS_NULLS.REVIEW"}
 }
-func (outerJoinFilterRejectsNullsRule) Requirements() Requirement { return RequiresAST }
+func (outerJoinFilterRejectsNullsRule) Requirements() Requirement { return RequiresMetadata }
 func (rule outerJoinFilterRejectsNullsRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil {
 		return nil
@@ -302,7 +302,7 @@ func (naturalJoinSchemaCouplingRule) Name() string { return "PG.NATURAL_JOIN_SCH
 func (naturalJoinSchemaCouplingRule) SubRules() []string {
 	return []string{"PG.NATURAL_JOIN_SCHEMA_COUPLING.REVIEW"}
 }
-func (naturalJoinSchemaCouplingRule) Requirements() Requirement { return RequiresAST }
+func (naturalJoinSchemaCouplingRule) Requirements() Requirement { return RequiresMetadata }
 func (rule naturalJoinSchemaCouplingRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil {
 		return nil
@@ -345,7 +345,7 @@ func (unusedOuterJoinRule) Name() string { return "PG.UNUSED_OUTER_JOIN" }
 func (unusedOuterJoinRule) SubRules() []string {
 	return []string{"PG.UNUSED_OUTER_JOIN.REVIEW"}
 }
-func (unusedOuterJoinRule) Requirements() Requirement { return RequiresAST }
+func (unusedOuterJoinRule) Requirements() Requirement { return RequiresMetadata }
 func (rule unusedOuterJoinRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil {
 		return nil
@@ -442,7 +442,7 @@ func (limitOrderNotUniqueRule) Name() string { return "PG.LIMIT_ORDER_NOT_UNIQUE
 func (limitOrderNotUniqueRule) SubRules() []string {
 	return []string{"PG.LIMIT_ORDER_NOT_UNIQUE.REVIEW"}
 }
-func (limitOrderNotUniqueRule) Requirements() Requirement { return RequiresAST }
+func (limitOrderNotUniqueRule) Requirements() Requirement { return RequiresMetadata }
 func (rule limitOrderNotUniqueRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil {
 		return nil
@@ -477,7 +477,7 @@ type redundantDistinctRule struct{}
 
 func (redundantDistinctRule) Name() string              { return "PG.REDUNDANT_DISTINCT" }
 func (redundantDistinctRule) SubRules() []string        { return []string{"PG.REDUNDANT_DISTINCT.REVIEW"} }
-func (redundantDistinctRule) Requirements() Requirement { return RequiresAST }
+func (redundantDistinctRule) Requirements() Requirement { return RequiresMetadata }
 func (rule redundantDistinctRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	if ctx == nil || ctx.Statement == nil {
 		return nil

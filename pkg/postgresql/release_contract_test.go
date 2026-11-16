@@ -18,18 +18,18 @@ func TestPostgreSQLReleaseDocumentationAndAutomationContract(t *testing.T) {
 		},
 		"README.zh-CN.md": {
 			"PostgreSQL 16 和 17", "postgresql.NewAnalysisAgent", "SQL_GUNYU_POSTGRES_TEST_DSN",
-			"what-if 仅使用 HypoPG", "HypoPG 默认关闭", "CGO",
+			"PostgreSQL 的 what-if 仅使用 HypoPG", "HypoPG 默认关闭", "CGO",
 		},
 		"docs/api.md": {
-			"pkg/analysis", "pkg/postgresql", "NewAnalysisAgent", "POSTGRESQL_NATIVE_HYPOPG", "POSTGRESQL_NATIVE_COST", "UnsupportedParameterizedSQL",
+			"pkg/analysis", "pkg/postgresql", "NewAnalysisAgent", "POSTGRESQL_NATIVE_HYPOPG", "HYPOPG_UNAVAILABLE", "POSTGRESQL_NATIVE_COST", "UnsupportedParameterizedSQL",
 		},
 		"docs/postgresql/postgresql_release.md": {
-			"SUPPORTED", "DEGRADED", "UNAVAILABLE", "PostgreSQL 16.14", "PostgreSQL 17.10", "CGO", "SELECT on pg_catalog", "EXPLAIN",
+			"SUPPORTED", "DEGRADED", "UNAVAILABLE", "PostgreSQL 16.14", "PostgreSQL 17.10", "POSTGRESQL_NATIVE_COST", "CGO", "SELECT on pg_catalog", "EXPLAIN",
 		},
 		"tests/postgresql/README.md": {
 			"sha256:92620daddcd947f8d5ab5ba66e848702fe443d87fed30c4cea8e389fd78dfc55",
 			"sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
-			"SQL_GUNYU_POSTGRES_TEST_DSN", "There is no dedicated HypoPG database or DSN", "disposable schema", "internal/postgresqltestenv",
+			"SQL_GUNYU_POSTGRES_TEST_DSN", "there is no separate HypoPG DSN", "disposable schema", "internal/postgresqltestenv",
 		},
 		"Makefile": {
 			"test-postgresql:", "test-postgresql-hypopg:", "benchmark-postgresql:", "test-race:",
@@ -37,7 +37,7 @@ func TestPostgreSQLReleaseDocumentationAndAutomationContract(t *testing.T) {
 		".github/workflows/postgresql-integration.yml": {
 			"postgres:16-bookworm@sha256:92620daddcd947f8d5ab5ba66e848702fe443d87fed30c4cea8e389fd78dfc55",
 			"postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
-			"POSTGRES_WITH_HYPOPG_DSN", "SQL_GUNYU_POSTGRES_TEST_DSN", "test-postgresql-hypopg",
+			"SQL_GUNYU_POSTGRES_TEST_DSN", "test-postgresql-hypopg-missing", "test-postgresql-source-coverage-live",
 		},
 	}
 	for name, required := range files {
@@ -55,9 +55,63 @@ func TestPostgreSQLReleaseDocumentationAndAutomationContract(t *testing.T) {
 			var document map[string]any
 			if err := yaml.Unmarshal(raw, &document); err != nil {
 				t.Errorf("parse %s as YAML: %v", name, err)
+			} else if name == ".github/workflows/postgresql-integration.yml" {
+				assertRequiredHypoPGMatrix(t, raw)
 			}
 		}
 	}
+}
+
+func assertRequiredHypoPGMatrix(t *testing.T, raw []byte) {
+	t.Helper()
+	var workflow struct {
+		Jobs map[string]struct {
+			Strategy struct {
+				Matrix struct {
+					Include []struct{ Major int }
+				}
+			}
+			Steps []struct {
+				Run             string
+				If              string
+				ContinueOnError bool `yaml:"continue-on-error"`
+				Env             map[string]string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	matrix := workflow.Jobs["fixed-release-matrix"]
+	majors := map[int]bool{}
+	for _, entry := range matrix.Strategy.Matrix.Include {
+		majors[entry.Major] = true
+	}
+	if !majors[16] || !majors[17] {
+		t.Fatalf("fixed HypoPG matrix is missing a supported major: %v", majors)
+	}
+	missingChecked, installed := false, false
+	for _, step := range matrix.Steps {
+		if step.If != "" || step.ContinueOnError {
+			continue
+		}
+		if strings.Contains(step.Run, "CREATE EXTENSION hypopg") {
+			if !missingChecked {
+				t.Fatal("fixed matrix must exercise missing-extension modes before installing HypoPG")
+			}
+			installed = true
+		}
+		if step.Env["SQL_GUNYU_POSTGRES_EXPECT_MAJOR"] != "${{ matrix.major }}" {
+			continue
+		}
+		if !installed && strings.Contains(step.Run, "make test-postgresql-hypopg-missing") {
+			missingChecked = true
+		}
+		if installed && strings.Contains(step.Run, "make test-postgresql-source-coverage-live") {
+			return
+		}
+	}
+	t.Fatal("fixed matrix must install HypoPG and run strict acceptance for each major")
 }
 
 func TestOpenAPIIncludesCommonPostgreSQLContractWithoutChangingMySQLSchemas(t *testing.T) {
