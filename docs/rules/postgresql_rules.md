@@ -157,7 +157,7 @@ This group detects pitfalls in `WHERE`, `HAVING`, and `JOIN ON` conditions.
 ### 8. `PG.PREDICATE_EXPRESSION`
 - **Default Severity**: `WARNING` (AST / Catalog)
 - **Trigger**: Functions or arithmetic operations applied to filtered columns (e.g. `WHERE lower(email) = '...'`).
-- **Guidance & Troubleshooting**: A column expression may prevent direct use of an ordinary B-tree key; expression indexes and planner transformations require separate evidence. For a single-relation, single-predicate function filter, exact catalog and native Filter evidence may combine the expression with its own sequential-scan diagnostic, retaining alias, plan path and estimated output rows. Boolean combinations, nested scopes and uncertain index alternatives keep independent diagnostics. No executable rewrite or index DDL is emitted by this rule.
+- **Guidance & Troubleshooting**: A column expression may prevent direct use of an ordinary B-tree key; expression indexes and planner transformations require separate evidence. Both wrapped operands retain separate findings. Exact catalog keys and SQL/native bindings for all operands can combine a WHERE or ON expression with its own sequential-scan diagnostic, inheriting its severity and retaining alias, plan path, estimated output rows and predicate sources. Partial OR explanations, preserved JOIN sides, served same-key predicates, ambiguous or shadowed aliases and uncertain index alternatives keep independent scan diagnostics. No executable rewrite or index DDL is emitted by this rule.
 
 ### 9. `PG.PREDICATE_TYPE_MISMATCH`
 - **Default Severity**: `WARNING` (AST + Catalog)

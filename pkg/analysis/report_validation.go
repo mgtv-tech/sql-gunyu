@@ -145,6 +145,9 @@ func (r *Report) validateReportSemantics(check func(string, string) error) error
 		if e.Decision.Subject != (SubjectRef{Kind: "EVALUATION", ObjectID: e.ID}) {
 			return fmt.Errorf("evaluation %s has foreign decision subject", e.ID)
 		}
+		if e.Kind == "PHYSICAL_DESIGN" && e.Status == string(WhatIfFailed) && (e.Candidate != nil || e.Comparison != nil) {
+			return fmt.Errorf("failed physical design %s has a candidate plan or comparison", e.ID)
+		}
 		members := map[string]bool{}
 		for _, id := range e.Scenario.CandidateIDs {
 			members[id] = true

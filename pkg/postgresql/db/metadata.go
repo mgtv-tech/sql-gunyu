@@ -382,25 +382,32 @@ func (collector *Collector) Collect(ctx context.Context, relationOIDs []uint32, 
 	if err := collector.collectIndexes(ctx, argument, relations); err != nil {
 		return nil, err
 	}
+	partial := func(err error) ([]*Relation, error) {
+		base := make([]*Relation, 0, len(order))
+		for _, oid := range order {
+			base = append(base, baseRelation(relations[oid]))
+		}
+		return nil, &CollectionError{cause: err, base: base}
+	}
 	if level == MetadataStats {
 		if err := collector.checkStatisticsPrivileges(ctx, argument, relations); err != nil {
-			return nil, err
+			return partial(err)
 		}
 		if err := collector.collectStatisticsMaintenance(ctx, argument, relations); err != nil {
-			return nil, err
+			return partial(err)
 		}
 		if err := collector.collectColumnStatistics(ctx, argument, relations); err != nil {
-			return nil, err
+			return partial(err)
 		}
 		if err := collector.collectExtendedStatistics(ctx, argument, relations); err != nil {
-			return nil, err
+			return partial(err)
 		}
 	}
 	if err := collector.collectPartitions(ctx, argument, relations); err != nil {
-		return nil, err
+		return partial(err)
 	}
 	if err := collector.collectPublications(ctx, argument, relations); err != nil {
-		return nil, err
+		return partial(err)
 	}
 	result := make([]*Relation, 0, len(order))
 	for _, oid := range order {

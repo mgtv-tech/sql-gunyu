@@ -246,6 +246,23 @@ func (r *Report) validateRecommendations(check func(string, string) error) error
 			if a.Basis != basis || a.Scope.Kind != string(e.Scenario.Scope) || a.Scope.Kind != "WHOLE_QUERY" || a.Scope.Target != nil || a.Scope.BaselineNodeID != "" || a.Scope.CandidateNodeID != "" || a.Scope.MatchBasis != "" || !reflect.DeepEqual(a.Metrics, e.Comparison.Metrics) || !reflect.DeepEqual(a.PlanChanges, e.Comparison.PlanChanges) {
 				return fmt.Errorf("benefit %s differs from authority", rec.ID)
 			}
+			if basis == "NATIVE_PLANNER" && len(recActions) > 1 {
+				if rec.Kind != "INDEX" || rec.Decision.Outcome != "ADVISE" || e.Scenario.IndependentEvaluation ||
+					!equalSet(rec.Provenance.CandidateIDs, e.Scenario.CandidateIDs) ||
+					!equalSet(e.Scenario.ActionIDs, e.Candidate.UsedActionIDs) || len(e.Candidate.NativeAccesses) == 0 ||
+					e.Candidate.Plan.Summary.TotalCost >= e.Baseline.Plan.Summary.TotalCost {
+					return fmt.Errorf("native combination %s lacks exact adopted scenario evidence", rec.ID)
+				}
+				for _, id := range recActions {
+					recorded := false
+					for _, change := range e.Scenario.Changes {
+						recorded = recorded || change.Kind == "ADD_INDEX" && change.ActionID == id
+					}
+					if !recorded || actions[id].Kind != "INDEX" || !member(candidates[owners[id]].EvaluationIDs, e.ID) {
+						return fmt.Errorf("native combination %s lacks submitted action evidence for %s", rec.ID, id)
+					}
+				}
+			}
 			for _, m := range a.Metrics {
 				quantified = quantified || m.Status == "COMPARABLE" && m.Baseline != nil && m.Candidate != nil
 			}

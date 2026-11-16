@@ -35,6 +35,7 @@ type fakeSession struct {
 	resetCount     int
 	explainCost    []float64
 	explainIndexes [][]string
+	explainSchemas [][]string
 	createCount    uint32
 	discarded      bool
 	released       bool
@@ -86,10 +87,17 @@ func (session *fakeSession) Explain(_ context.Context, sql, version string) (*pg
 	session.explainCost = session.explainCost[1:]
 	root := &pgexplain.PlanNode{NodeType: "Seq Scan", Known: true, TotalCost: cost, PlanRows: 1}
 	if len(session.explainIndexes) > 0 {
-		for _, index := range session.explainIndexes[0] {
-			root.Children = append(root.Children, &pgexplain.PlanNode{NodeType: "Bitmap Index Scan", Known: true, IndexName: index})
+		for i, index := range session.explainIndexes[0] {
+			schema := "public"
+			if len(session.explainSchemas) > 0 {
+				schema = session.explainSchemas[0][i]
+			}
+			root.Children = append(root.Children, &pgexplain.PlanNode{NodeType: "Index Scan", Known: true, IndexName: index, Schema: schema, Relation: "items"})
 		}
 		session.explainIndexes = session.explainIndexes[1:]
+		if len(session.explainSchemas) > 0 {
+			session.explainSchemas = session.explainSchemas[1:]
+		}
 	}
 	return &pgexplain.NativePlan{Version: version, Root: root}, nil
 }
@@ -163,10 +171,12 @@ func TestHypoPGDistinguishesSameNamedIndexesAcrossSchemas(t *testing.T) {
 	}
 	evaluate := func(candidates []pgoptimizer.IndexCandidate) *analysis.WhatIfEvaluation {
 		t.Helper()
+		ordered := canonicalCandidates(candidates)
 		session := &fakeSession{
 			extension:      Extension{Schema: "extensions", Version: "1.4.2"},
 			explainCost:    []float64{100, 70, 60, 20},
 			explainIndexes: [][]string{nil, {"<9001>btree_items"}, {"<9001>btree_items"}, {"<9002>btree_items"}},
+			explainSchemas: [][]string{nil, {ordered[0].Design.Schema}, {ordered[1].Design.Schema}, {ordered[1].Design.Schema}},
 		}
 		result, err := NewProvider(&fakeFactory{session: session}).Evaluate(context.Background(), Request{
 			SQL: "SELECT * FROM sales.items s JOIN archive.items a USING (id)", Profile: "postgresql/17/v1",

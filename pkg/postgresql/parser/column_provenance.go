@@ -26,9 +26,18 @@ type columnProvenanceOutput struct {
 type columnProvenanceSource struct {
 	alias, schema string
 	physical      *RelationRef
+	cte           *RelationRef
 	block         int
 	columns       []string
 	unknown       bool
+}
+
+// ColumnOrigin identifies a proven physical column and the CTE references
+// traversed to reach it, starting with the innermost reference.
+type ColumnOrigin struct {
+	Physical   ColumnReference
+	CTEPath    []RelationRef
+	Correlated bool
 }
 
 // DirectColumnProvenance proves a column's physical query-block origin through
@@ -40,10 +49,26 @@ func (statement *Statement) DirectColumnProvenance(ref ColumnReference) (ColumnR
 	if statement == nil || statement.columnProvenance == nil || ref.Column.Value == "" {
 		return ColumnReference{}, false
 	}
-	return statement.columnProvenance.resolve(ref, len(statement.columnProvenance.blocks)+1)
+	return statement.columnProvenance.resolve(ref, len(statement.columnProvenance.blocks)+1, nil)
 }
 
-func (facts *columnProvenanceFacts) resolve(ref ColumnReference, remaining int) (ColumnReference, bool) {
+// DirectColumnOrigin extends DirectColumnProvenance with the individual CTE
+// references and whether resolution entered an enclosing lexical namespace.
+func (statement *Statement) DirectColumnOrigin(ref ColumnReference) (ColumnOrigin, bool) {
+	if statement == nil || statement.columnProvenance == nil || ref.Column.Value == "" {
+		return ColumnOrigin{}, false
+	}
+	var origin ColumnOrigin
+	facts := statement.columnProvenance
+	physical, ok := facts.resolve(ref, len(facts.blocks)+1, &origin)
+	if !ok {
+		return ColumnOrigin{}, false
+	}
+	origin.Physical = physical
+	return origin, true
+}
+
+func (facts *columnProvenanceFacts) resolve(ref ColumnReference, remaining int, origin *ColumnOrigin) (ColumnReference, bool) {
 	if remaining <= 0 {
 		return ColumnReference{}, false
 	}
@@ -76,7 +101,10 @@ func (facts *columnProvenanceFacts) resolve(ref ColumnReference, remaining int) 
 		// Non-LATERAL derived and CTE bodies do not inherit FROM namespaces.
 		if parent, ok := facts.parents[ref.QueryBlockID]; ok && ref.Relation.Value != "" && parent.ParentID >= 0 && (parent.Origin == QueryBlockSubLink || facts.lateralAliases[ref.QueryBlockID][ref.Relation.Value]) {
 			ref.QueryBlockID = parent.ParentID
-			return facts.resolve(ref, remaining-1)
+			if origin != nil {
+				origin.Correlated = true
+			}
+			return facts.resolve(ref, remaining-1, origin)
 		}
 		return ColumnReference{}, false
 	}
@@ -115,7 +143,11 @@ func (facts *columnProvenanceFacts) resolve(ref ColumnReference, remaining int) 
 	if next == nil {
 		return ColumnReference{}, false
 	}
-	return facts.resolve(*next, remaining-1)
+	physical, ok := facts.resolve(*next, remaining-1, origin)
+	if ok && origin != nil && match.cte != nil {
+		origin.CTEPath = append(origin.CTEPath, *match.cte)
+	}
+	return physical, ok
 }
 
 // DirectUsingComparisons returns independent equality operands for INNER JOIN
@@ -157,6 +189,7 @@ func collectColumnProvenance(statement *Statement, selections map[*pgquery.Selec
 				if definition := cteRefs[i]; definition >= 0 {
 					cte := statement.CTEDefinitions[definition]
 					item.block = cte.DefinitionQueryBlockID
+					item.cte = &ref
 					item.unknown = cte.WithRecursive || cte.Kind != StatementSelect || cte.Materialization == "MATERIALIZED" || (cteCounts[definition] > 1 && cte.Materialization != "NOT MATERIALIZED")
 					item.columns = cteColumnAliases(cteNodes[definition], relation)
 					return []columnProvenanceSource{item}, !item.unknown

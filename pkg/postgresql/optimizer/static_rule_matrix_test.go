@@ -240,7 +240,7 @@ func TestStaticUnaryNotPositive(t *testing.T) {
 		if issue.Location == nil || issue.Location.StartOffset != start || issue.Location.EndOffset != start+2 || issue.Location.Line != 1 || issue.Location.Column != start+1 {
 			t.Fatalf("diagnosis must point to predicate id, not the SELECT id: %+v", issue.Location)
 		}
-		if issue.DescriptionRef == nil || issue.DescriptionRef.ID != "PGPredicateExpressionDescription" || len(issue.Targets) != 0 || len(issue.Evidence) != 0 {
+		if issue.DescriptionRef == nil || issue.DescriptionRef.ID != "PGPredicateExpressionDescription" || (len(issue.Targets) != 1 || issue.Targets[0].PlanPath != "" || issue.Targets[0].BindingStatus != analysis.BindingUnresolved || issue.Targets[0].QueryBlockID != "qb:0") || len(issue.Evidence) != 0 {
 			t.Fatal("AST advisory lost message identity or invented native access evidence")
 		}
 		want := "A predicate applies a function or expression to a column-bearing operand; an ordinary direct-column access path cannot be assumed."

@@ -139,6 +139,10 @@ const (
 	DiagnosticProviderFallback DiagnosticCode = "PROVIDER_FALLBACK"
 	// DiagnosticHypoPGUnavailable means an optional HypoPG evaluation could not run.
 	DiagnosticHypoPGUnavailable DiagnosticCode = "HYPOPG_UNAVAILABLE"
+	// DiagnosticHypoPGScenarioFailed means at least one native scenario failed.
+	DiagnosticHypoPGScenarioFailed DiagnosticCode = "HYPOPG_SCENARIO_FAILED"
+	// DiagnosticHypoPGCleanupFailed means the native results and session were discarded.
+	DiagnosticHypoPGCleanupFailed DiagnosticCode = "HYPOPG_CLEANUP_FAILED"
 	// DiagnosticSearchIncomplete means a configured search budget left alternatives untested.
 	DiagnosticSearchIncomplete DiagnosticCode = "SEARCH_INCOMPLETE"
 	// DiagnosticUnsafeRecommendation indicates that SQL action was withheld.
@@ -377,12 +381,14 @@ type WhatIfStatus string
 const (
 	// WhatIfComplete means all selected candidates were evaluated.
 	WhatIfComplete WhatIfStatus = "COMPLETE"
-	// WhatIfPartial means some candidates were skipped.
+	// WhatIfPartial means some candidates failed or were skipped.
 	WhatIfPartial WhatIfStatus = "PARTIAL"
 	// WhatIfNotEvaluable means no safe comparison was possible.
 	WhatIfNotEvaluable WhatIfStatus = "NOT_EVALUABLE"
 	// WhatIfNotEvaluated marks a candidate that was never submitted to the planner.
 	WhatIfNotEvaluated WhatIfStatus = "NOT_EVALUATED"
+	// WhatIfFailed marks an attempted scenario that did not yield a usable candidate plan.
+	WhatIfFailed WhatIfStatus = "FAILED"
 )
 
 // CostScope identifies the scope of comparable estimates.
@@ -616,6 +622,10 @@ type CandidateCost struct {
 	UsedHypotheticalIndexes []string `json:"used_hypothetical_indexes,omitempty"`
 	// UsedHypotheticalSuggestionIDs identifies only the designs used by the native plan.
 	UsedHypotheticalSuggestionIDs []string `json:"used_hypothetical_suggestion_ids,omitempty"`
+	// CreatedHypotheticalSuggestionIDs records successful submissions before an attempt failed.
+	CreatedHypotheticalSuggestionIDs []string `json:"-"`
+	// NativeAccesses supplies per-node evidence to the connected report projector.
+	NativeAccesses []RecordedNativeAccess `json:"-"`
 }
 
 // WhatIfEvaluation is a whole-query comparison within one provider identity.

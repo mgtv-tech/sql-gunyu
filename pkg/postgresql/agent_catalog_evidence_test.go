@@ -134,7 +134,7 @@ func TestPublicCatalogEvidence(t *testing.T) {
 	}
 }
 
-func sharedMigrationCatalog(t *testing.T, sqlText string) (*parser.Statement, *parser.BoundStatement, []*pgdb.Relation) {
+func sharedMigrationCatalog(t testing.TB, sqlText string) (*parser.Statement, *parser.BoundStatement, []*pgdb.Relation) {
 	t.Helper()
 	statement, err := parser.Parse(sqlText)
 	if err != nil {

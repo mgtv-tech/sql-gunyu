@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"strconv"
+	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -9,6 +10,87 @@ import (
 	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
+
+// bindHypoPGAccesses maps candidate EXPLAIN labels to the request's SQL sources.
+// Neither the baseline's plan order nor a design's generation sources establish
+// where an index was adopted in a different plan.
+func bindHypoPGAccesses(whatIf *analysis.WhatIfEvaluation, bound *parser.BoundStatement, relations []*pgdb.Relation) {
+	if whatIf == nil || bound == nil || whatIf.Provider != analysis.CostProviderPostgreSQLNativeHypoPG {
+		return
+	}
+	type sourceKey struct{ schema, relation, label string }
+	byOID := make(map[uint32]*pgdb.Relation, len(relations))
+	for _, relation := range relations {
+		if relation != nil {
+			byOID[relation.OID] = relation
+		}
+	}
+	sources := make(map[sourceKey][]parser.RelationBinding, len(bound.Relations))
+	for _, binding := range bound.Relations {
+		relation := byOID[binding.OID]
+		if relation == nil || binding.IsCTE {
+			continue
+		}
+		label := binding.Reference.Alias.Value
+		if label == "" {
+			label = binding.Reference.Name.Value
+		}
+		key := sourceKey{relation.Schema, relation.Name, label}
+		sources[key] = append(sources[key], binding)
+	}
+	branches := make(map[int]string)
+	if bound.Statement != nil {
+		// Query blocks are recorded in preorder, with parents before children.
+		for _, block := range bound.Statement.QueryBlocks {
+			if block.Origin == parser.QueryBlockSetBranch {
+				branches[block.ID] = "qb:" + strconv.Itoa(block.ID)
+			} else {
+				branches[block.ID] = branches[block.ParentID]
+			}
+		}
+	}
+	for i := range whatIf.Candidates {
+		for j := range whatIf.Candidates[i].NativeAccesses {
+			observed := &whatIf.Candidates[i].NativeAccesses[j]
+			access := &observed.Access
+			access.Target = analysis.SQLTarget{PlanPath: access.PlanPath, BindingStatus: "UNRESOLVED"}
+			access.BindingReason = "SOURCE_NOT_BOUND"
+			relation := access.PhysicalRelation
+			if relation == nil || relation.Schema == "" || access.RelationLabel == "" {
+				continue
+			}
+			matches := sources[sourceKey{relation.Schema, relation.Relation, access.RelationLabel}]
+			switch {
+			case len(matches) > 1:
+				access.BindingReason = "AMBIGUOUS_SOURCE"
+			case hasPlannerAliasSuffix(access.RelationLabel):
+				// EXPLAIN may append a numeric suffix, including one that
+				// coincides with an alias written in a different SQL branch.
+				access.BindingReason = "PLANNER_ALIAS_UNCERTAIN"
+			case len(matches) == 1 && (observed.RelationOID == 0 || matches[0].OID == observed.RelationOID):
+				tableID := analysisreport.UncollectedTable(analysis.EnginePostgreSQL, relation.Schema, relation.Relation).ID
+				ref := matches[0].Reference
+				access.Target = postgreSQLReferenceTarget(tableID, ref)
+				access.Target.PlanPath = access.PlanPath
+				access.SetBranchQueryBlockID = branches[ref.QueryBlockID]
+				access.BindingReason = ""
+			}
+		}
+	}
+}
+
+func hasPlannerAliasSuffix(label string) bool {
+	i := strings.LastIndexByte(label, '_')
+	if i < 0 || i == len(label)-1 {
+		return false
+	}
+	for _, c := range label[i+1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 // recordNativeAccesses retains each native relation occurrence. It never uses
 // a flattened table name to guess a self-join or nested-query source binding.

@@ -70,7 +70,7 @@
       {
         "file": "pkg/postgresql/optimizer/sql_diversity_candidates_test.go",
         "test": "TestStatementCandidateSQLLiteralAndPredicateOrderIndependence",
-        "assertion": "部分保护，尚不能替代缺失契约：源UNION要求sku、sku/price/qty、sku/qty/price、price/sku、qty/price/sku五种设计；PG没有这些互补pattern全量枚举和联合选择API。"
+        "assertion": "普通咨询模式验证等价字面量和谓词顺序保留相同的持久设计。"
       },
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
@@ -81,9 +81,19 @@
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_order_by_prefers_the_ordered_range",
         "assertion": "PG16/17 对比两个范围首键，保留 DESC NULLS LAST。ORDER BY LIMIT 查询中，排序兼容设计的整句原生规划成本较低。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/index_alternatives_test.go",
+        "test": "TestComplexQueryIndexAlternatives/union_separates_keys_and_covering",
+        "assertion": "同一物理表的 UNION ALL 分支生成各自的精确首键、替代等值键序与 INCLUDE。分支、等价谓词换序和换字面量时 DDL 和设计 ID 一致。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/same_table_union_branches_and_permutations",
+        "assertion": "不同首键的三个设计保留独立分支来源。真实 HypoPG 分别提交三个单项和两个组合，单项的原生计划采用对应动作。"
       }
     ],
-    "reason": "PG 已在 JOIN 和相关子查询比较同表多个范围键序。源还要求 UNION 各分支的五种具体设计和互补设计联合选择，PG 的集合运算沿用现有候选策略。",
+    "reason": "PG 已验证 UNION ALL 分支的独立设计、单项提交和预算内组合。源要求的 sku、sku/price/qty、sku/qty/price、price/sku、qty/price/sku 五种设计全量枚举与联合选择仍未覆盖。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -131,7 +141,7 @@
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/candidate_combinations_test.go",
     "source_id": "TestRetainsNarrowAndCoveringAlternatives",
-    "classification": "capability_gap",
+    "classification": "ported",
     "pg_tests": [
       {
         "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
@@ -147,9 +157,19 @@
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/left_join_lookup_belongs_to_inner_table",
         "assertion": "PG16/17 LEFT JOIN 的内表分别采用窄索引、覆盖索引和另一范围顺序，查找键保留前缀，保留侧保持原主键。换谓词顺序和值时设计保持一致。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/predicate_attribution_test.go",
+        "test": "TestIndexCandidatePredicateBranchSources",
+        "assertion": "三个 OR 分支合为一个候选并保留 0/1/2 分支与精确操作数位置；SourceOccurrences 返回副本。"
+      },
+      {
+        "file": "pkg/postgresql/agent_predicate_attribution_integration_test.go",
+        "test": "TestAgentHypoPGPredicateAttribution/candidate_three_predicate_branches",
+        "assertion": "PG16/17 公开 kind 设计保留三个来源分支及各自原 SQL 位置。"
       }
     ],
-    "reason": "单表 SELECT 和直接 JOIN 已有窄索引与 INCLUDE 覆盖索引的独立原生比较。同一物理定义可保留多个 SQL 引用。源要求合并三个 CNF 分支序号，PG 尚缺谓词分支级来源记录。",
+    "reason": "PG 窄索引、INCLUDE 覆盖设计与独立原生比较已有证据。本批补充同一设计的三个布尔分支来源，保留原始位置并去重；用 PostgreSQL 的有界析取范式分支表达源 CNF 来源集合，不声称整分支均被索引服务。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -257,15 +277,25 @@
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
-        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+        "assertion": "两个单项各自保留成本和决策，组合采用两者且成本最低。仅发布一条组合咨询建议，收益、提交动作和采用动作均指向同一场景。"
       },
       {
         "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
         "test": "TestAgentHypoPGIndexAlternativesAndBudget/default_budget_names_the_unsearched_design",
         "assertion": "截断原因及其中文模板经过 JSON 往返仍可呈现，已评估候选保持原证据。"
+      },
+      {
+        "file": "pkg/postgresql/agent_hypopg_integration_test.go",
+        "test": "TestAgentHypoPGRequiredOnRealServer/candidate_explain_failure_cleans_reused_backend",
+        "assertion": "独立成功、独立失败和恢复后的组合分别保留，候选和场景互相引用，中文请求可区分 EXPLAIN 失败。"
+      },
+      {
+        "file": "pkg/postgresql/agent_hypopg_combination_test.go",
+        "test": "TestHypoPGCombinationPublication",
+        "assertion": "在可比较的已评估范围内选较低成本组合，同成本稳定选取，替换入选成员的单独建议，保留其他设计的单项决策和建议。"
       }
     ],
-    "reason": "公开报告已分别记录单项与组合，以及预算耗尽时的 SEARCH_INCOMPLETE 决策。源还要求已评估候选的 SUPERSEDED 决策和本地化理由，PG 仍以咨询候选呈现这类设计。",
+    "reason": "已覆盖选中组合的咨询建议、独立决策以及预算未评估。PG 保留未选设计的比较和咨询建议，源用例要求的 SUPERSEDED 候选关系仍有差异。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1136,15 +1166,15 @@
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/global_cost_mysql8026_test.go",
     "source_id": "TestComputeWhatIfEvaluationSimpleCTEUsesSameDesign",
-    "classification": "capability_gap",
+    "classification": "ported",
     "pg_tests": [
       {
-        "file": "pkg/postgresql/optimizer/sql_diversity_candidates_test.go",
-        "test": "TestStatementCandidateSQLLiteralAndPredicateOrderIndependence",
-        "assertion": "PG CTE物理关系候选与literal变化稳定，native Subquery Scan保留producer CPU且model候选整树替代；源MySQL物理费用不复制。"
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/simple_cte_retains_the_direct_design",
+        "assertion": "PG16/17 的普通 SELECT 与仅引用一次的 CTE 保留相同物理设计。单项由原生规划器采用并降低整句成本，假想索引出现在基表访问节点，公开来源保留 CTE 引用位置。"
       }
     ],
-    "reason": "移除本地成本模型的旧测试链接。源的公开行为、选中或拒绝证据仍需按原生 HypoPG 契约验证。",
+    "reason": "PostgreSQL 原生计划验证 CTE 内联后仍使用同一物理设计，且整句原生规划成本降低。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1479,12 +1509,17 @@
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
     "source_id": "TestBoundedSearchDecisions",
-    "classification": "capability_gap",
+    "classification": "ported",
     "pg_tests": [
       {
         "file": "pkg/postgresql/agent_index_alternatives_integration_test.go",
         "test": "TestAgentHypoPGIndexAlternativesAndBudget/default_budget_names_the_unsearched_design",
         "assertion": "PG16/17 默认预算只运行八个单项和两个组合。第九个设计仍在公开 JSON 中，决策为 NOT_EVALUATED 和 SEARCH_INCOMPLETE，无评估引用。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/same_table_branch_budget",
+        "assertion": "同一表的九个 UNION ALL 分支保留各自的首键和来源。实际执行一次基线、八个单项和两个组合，第九个候选保留 NOT_EVALUATED、SEARCH_INCOMPLETE 和分支引用。"
       },
       {
         "file": "pkg/postgresql/cost/native_hypopg/provider_test.go",
@@ -1500,9 +1535,19 @@
         "file": "pkg/postgresql/agent_index_recording_test.go",
         "test": "TestHypoPGUnsearchedDesignKeepsCandidateWithoutEvaluation",
         "assertion": "有诊断来源的设计同样保留原因和结构化定义，省略未验证建议。"
+      },
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/partial_failure_test.go",
+        "test": "TestHypoPGPartialScenarioFailure",
+        "assertion": "同一预算内同时保留成功比较、已尝试失败及因预算未尝试的候选；失败占用本次尝试额度且不产生估计。"
+      },
+      {
+        "file": "pkg/postgresql/agent_hypopg_decisions_test.go",
+        "test": "TestHypoPGCandidateDecisionReasons",
+        "assertion": "公开 JSON 保留尝试失败的原因、动作引用和基线；失败不产生比较，中断前尚未尝试的设计没有评估引用。"
       }
     ],
-    "reason": "PG 的单项和组合预算、逐候选未评估决策已验证。源还要求贪心路径和候选执行失败后仍能同时返回失败候选及未搜索候选，PG 当前将 HypoPG 执行错误作为本次评估失败处理。",
+    "reason": "PG 的单项及组合预算与公开决策已验收，失败尝试计入预算，并与未评估候选同时保留。MySQL 穷举与贪心路径是其内部搜索实现，PG 通过原生 HypoPG 路径验证对应可观察行为。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1554,10 +1599,20 @@
       {
         "file": "internal/analysisreport/issue_scope_test.go",
         "test": "TestIssueScopeIdentityAndPublicProjection",
-        "assertion": "部分保护，尚不能替代缺失契约：源去除private Root后compact accesses仍保留两UNION occurrence queryblock/path；PG无相应private→compact usage snapshot转换及来源API。"
+        "assertion": "共享报告保留 SQL 目标、场景路径与查询块身份。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/identical_design_retains_both_query_block_sources",
+        "assertion": "PG16/17 在两个不同 SQL 查询块采用同一个假想索引，两个原生路径和各 SQL 引用都进入公开候选评估。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/pruned_union_branch_does_not_resolve_duplicate_alias",
+        "assertion": "PG16/17 在分支裁剪后保留原生路径和动作，重复别名的查询块留空并标记 AMBIGUOUS_SOURCE。"
       }
     ],
-    "reason": "源去除private Root后compact accesses仍保留两UNION occurrence queryblock/path；PG无相应private→compact usage snapshot转换及来源API。",
+    "reason": "PG 的公开候选评估已保留紧凑的节点路径和可绑定的 SQL 查询块。源用例还要求同表同别名的两个分支均有精确查询块归属。PG 在 EXPLAIN 无法证明此归属时给出未绑定原因。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1583,6 +1638,11 @@
         "file": "pkg/postgresql/agent_index_recording_test.go",
         "test": "TestHypoPGScenarioBenefitAttribution",
         "assertion": "单项 A 的采用和收益不被组合覆盖。单项 B 保留基线，组合只采用 B 且使用自己的成本。JSON 保留场景与动作的双向引用。"
+      },
+      {
+        "file": "pkg/postgresql/agent_hypopg_integration_test.go",
+        "test": "TestAgentHypoPGRequiredOnRealServer/combination_with_same_named_indexes",
+        "assertion": "不同 schema 同名索引的组合只采用一项，保留三个原生比较，不发布量化组合建议。"
       }
     ],
     "reason": "PG 等价行为验证了单项采用和收益在该动作未被组合采用时仍单独保留。",
@@ -1594,20 +1654,25 @@
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/global_search_decisions_test.go",
     "source_id": "TestQualifiedUsageAndOccurrenceProvenance",
-    "classification": "capability_gap",
+    "classification": "ported",
     "pg_tests": [
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/correlated_scalar_adopts_only_at_inner_access",
-        "assertion": "PG16/17 同表相关标量子查询在 SELECT 与 WHERE 两种位置分别验证三种内层设计的索引采用、动作引用和整句成本，外层保持原主键。"
+        "assertion": "同表相关标量子查询在 SELECT 与 WHERE 位置分别验证内层假想索引和外层物理主键的节点路径、物理表、查询块、动作引用和整句成本。"
       },
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
-        "assertion": "PG16/17 验证自连接同表两个别名的候选来源和诊断引用互相独立，单项由各自别名采用，两种组合各采用一项外侧和一项内侧设计。"
+        "assertion": "自连接的每个候选评估与对应原生 EXPLAIN 比较路径、索引身份和 SQL 引用。两个别名的生成来源和规划器采用位置各自保留。"
+      },
+      {
+        "file": "pkg/postgresql/cost/native_hypopg/accesses_test.go",
+        "test": "TestNativeCandidateAccessEvidence",
+        "assertion": "同一假想索引在多个节点使用时保留各自路径。异 schema 同名索引和未提交索引无采用动作，缺物理表的位图节点不猜测归属。"
       }
     ],
-    "reason": "生成来源已在公开 JSON 中关联到物理表、别名、引用和查询块。实库验证实际采用位置，公开评估给出采用的动作 ID。候选计划的逐节点采用尚无公开字段。",
+    "reason": "PG16.14 和 17.10 在 HypoPG 1.4.2 上验证生成来源和候选计划的逐节点采用。离线回归和公开 JSON 往返验证限定表身份、引用、查询块、节点路径和已提交动作；异 schema 同名索引与缺少物理表证据均无法取得动作归属。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1747,10 +1812,15 @@
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
-        "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+        "assertion": "对选中的组合发布一项 WHOLE_QUERY 量化咨询建议，引用原生基线、组合成本和准确的动作集合，独立比较分别保留成本。"
+      },
+      {
+        "file": "pkg/postgresql/agent_hypopg_decisions_test.go",
+        "test": "TestHypoPGCandidateDecisionReasons",
+        "assertion": "离线证据区分采用且降成本、未采用、采用但成本持平或上升、非法估计及执行失败；JSON 往返仍能定位原因和候选，支持中英文重渲染。"
       }
     ],
-    "reason": "已覆盖 PostgreSQL 原生收益、保持基线和场景引用。源的成本上升与无效比较决策、superseded 关系和推荐引用仍需分别核对。",
+    "reason": "成本方向、无效比较、单项证据与量化建议对选中组合的引用均已验收。源用例的 SUPERSEDED 候选关系仍有差异。",
     "subcases": [
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ]
@@ -1875,6 +1945,11 @@
         "file": "pkg/postgresql/optimizer/index_alternatives_test.go",
         "test": "TestOccurrenceIndexAlternativesAndRangeOrder",
         "assertion": "两个别名各自生成设计，相同设计合并并保留两个来源，不同 INCLUDE 定义和名字保持独立。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/duplicate_cte_design_submitted_once",
+        "assertion": "两个内联 CTE 引用产生同一物理设计。公开 JSON 往返后仍有两个引用路径，实际只提交一个单项并由 PostgreSQL 采用。"
       }
     ],
     "reason": "已通过真实 HypoPG 和 JSON 验证相同物理设计仅评估一次并保留两个查询块来源。源还要求无诊断的可选机会自动生成一条推荐，PG 的该类候选留在评估区。",

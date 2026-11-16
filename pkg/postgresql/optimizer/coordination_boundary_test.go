@@ -129,7 +129,7 @@ func TestStaticCoordinationEvidence(t *testing.T) {
 			if fact == nil {
 				t.Fatalf("missing %s", tc.rule)
 			}
-			if fact.Source != analysis.IssueSourceAST || len(fact.Targets) != 0 || fact.DescriptionRef == nil || fact.DescriptionRef.ID == predicateObservedScanMessage.ID {
+			if fact.Source != analysis.IssueSourceAST || !predicateTargetsAreSyntaxOnly(fact) || fact.DescriptionRef == nil || fact.DescriptionRef.ID == predicateObservedScanMessage.ID {
 				t.Fatalf("static evidence acquired a plan claim: %+v", fact)
 			}
 			for _, issue := range issues {

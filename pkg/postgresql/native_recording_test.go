@@ -112,6 +112,51 @@ func TestNativeAccessBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestHypoPGAccessBindingUsesSQLProvenance(t *testing.T) {
+	const sql = "SELECT a.id FROM public.users a WHERE false UNION ALL " +
+		"SELECT a.id FROM public.users a UNION ALL " +
+		"SELECT a_1.id FROM public.users a_1 UNION ALL " +
+		"SELECT b.id FROM other.users b"
+	statement, err := parser.Parse(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relations := []*pgdb.Relation{{OID: 1, Schema: "public", Name: "users"}, {OID: 2, Schema: "other", Name: "users"}}
+	bound, err := parser.Bind(statement, []parser.RelationMetadata{{OID: 1, Schema: "public", Name: "users"}, {OID: 2, Schema: "other", Name: "users"}}, []string{"public"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	whatIf := &analysis.WhatIfEvaluation{Provider: analysis.CostProviderPostgreSQLNativeHypoPG, Candidates: []analysis.CandidateCost{{}}}
+	want := []struct{ schema, label, path, reason string }{
+		{"other", "b", "0/0", ""},
+		{"public", "a", "0/1", "AMBIGUOUS_SOURCE"},
+		{"public", "a_1", "0/2", "PLANNER_ALIAS_UNCERTAIN"},
+		{"", "b", "0/3", "SOURCE_NOT_BOUND"},
+		{"other", "", "0/4", "SOURCE_NOT_BOUND"},
+	}
+	for _, node := range want {
+		whatIf.Candidates[0].NativeAccesses = append(whatIf.Candidates[0].NativeAccesses, analysis.RecordedNativeAccess{Access: analysis.NativeAccess{
+			PlanPath: node.path, RelationLabel: node.label, PhysicalRelation: &analysis.RelationRef{Schema: node.schema, Relation: "users"},
+		}})
+	}
+	bindHypoPGAccesses(whatIf, bound, relations)
+	for i, node := range whatIf.Candidates[0].NativeAccesses {
+		a := node.Access
+		if a.BindingReason != want[i].reason || a.Target.PlanPath != want[i].path {
+			t.Fatalf("node %d: %+v", i, a)
+		}
+		if i == 0 {
+			if a.Target.BindingStatus != "BOUND" || a.Target.Alias != "b" || a.Target.ReferenceID == "" ||
+				a.Target.QueryBlockID == "" || a.SetBranchQueryBlockID != a.Target.QueryBlockID {
+				t.Fatalf("reordered plan lost unique set branch: %+v", a)
+			}
+		} else if a.Target.BindingStatus != "UNRESOLVED" || a.Target.Alias != "" ||
+			a.Target.ReferenceID != "" || a.Target.QueryBlockID != "" || a.SetBranchQueryBlockID != "" {
+			t.Fatalf("unproved branch received a binding: %+v", a)
+		}
+	}
+}
 func TestNativeFieldSeverityAndLanguage(t *testing.T) {
 	agent, err := NewAnalysisAgent(context.Background(), "")
 	if err != nil {

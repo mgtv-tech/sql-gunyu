@@ -149,13 +149,38 @@ type IndexCandidate struct {
 	Reason     string
 	Suggestion *analysis.Suggestion
 	Diagnostic analysis.Diagnostic
-	sources    []parser.RelationRef
+	sources    []IndexCandidateSource
+}
+
+// IndexCandidateSource relates a candidate to a physical SQL reference.
+// OccurrencePath distinguishes inline CTE consumers. Its segments are
+// /<query block ID>@<byte offset of the CTE reference>, innermost first.
+type IndexCandidateSource struct {
+	Reference      parser.RelationRef
+	OccurrencePath string
+	// PredicateSources records only proven input operands, not native adoption.
+	PredicateSources []analysis.PredicateSource
+}
+
+// SourceOccurrences returns the physical references and their CTE paths.
+func (c IndexCandidate) SourceOccurrences() []IndexCandidateSource {
+	result := append([]IndexCandidateSource(nil), c.sources...)
+	for i := range result {
+		result[i].PredicateSources = append([]analysis.PredicateSource(nil), result[i].PredicateSources...)
+	}
+	return result
 }
 
 // SourceReferences returns the physical SQL occurrences used to generate this
 // candidate. Actual use is determined separately by the PostgreSQL planner.
 func (c IndexCandidate) SourceReferences() []parser.RelationRef {
-	return append([]parser.RelationRef(nil), c.sources...)
+	var references []parser.RelationRef
+	for _, source := range c.sources {
+		if len(references) == 0 || references[len(references)-1] != source.Reference {
+			references = append(references, source.Reference)
+		}
+	}
+	return references
 }
 
 // GenerateIndexCandidates produces at most one deterministic B-tree design for

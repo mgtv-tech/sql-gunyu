@@ -140,6 +140,18 @@ func TestCollectorReturnsTypedErrorWhenStatisticsAreNotVisible(t *testing.T) {
 	if !errors.As(err, &permissionErr) || permissionErr.Schema != "private" || permissionErr.Relation != "orders" {
 		t.Fatalf("permission error=%#v", err)
 	}
+	var partial interface{ BaseRelations() []*Relation }
+	if !errors.As(err, &partial) {
+		t.Fatal("statistics denial discarded completed structure")
+	}
+	base := partial.BaseRelations()
+	if len(base) != 1 || base[0].OID != 42 || base[0].Schema != "private" || len(base[0].Statistics) != 0 {
+		t.Fatalf("partial=%+v", base)
+	}
+	base[0].Name = "mutated"
+	if partial.BaseRelations()[0].Name != "orders" {
+		t.Fatal("partial evidence aliases mutable caller")
+	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,11 @@ type HypoPGMode string
 const (
 	// HypoPGDisabled skips what-if evaluation. This is the default.
 	HypoPGDisabled HypoPGMode = "DISABLED"
-	// HypoPGPreferred keeps advisory findings if HypoPG evaluation is unavailable.
+	// HypoPGPreferred keeps advisory findings when evaluation is unavailable and
+	// keeps trusted comparisons after a scenario failure. Cleanup failures are fatal.
 	HypoPGPreferred HypoPGMode = "PREFERRED"
-	// HypoPGRequired treats an unavailable HypoPG provider as fatal.
+	// HypoPGRequired returns a provider error on unavailability or scenario failure,
+	// alongside the report and any comparisons that passed cleanup.
 	HypoPGRequired HypoPGMode = "REQUIRED"
 )
 

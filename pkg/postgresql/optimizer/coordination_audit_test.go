@@ -382,7 +382,7 @@ func TestChosenJoinIndexIsNotBlockedProof(t *testing.T) {
 		t.Fatalf("chosen path changed unrelated symptoms: %v", rules(got))
 	}
 	for _, issue := range got {
-		if issue.Rule == "PG.PREDICATE_EXPRESSION" && (issue.Column != "user_id" || issue.Clause != "JOIN_ON" || issue.Severity != analysis.SeverityWarning || issue.DescriptionRef.ID == predicateObservedScanMessage.ID || len(issue.Targets) != 0) {
+		if issue.Rule == "PG.PREDICATE_EXPRESSION" && (issue.Column != "user_id" || issue.Clause != "JOIN_ON" || issue.Severity != analysis.SeverityWarning || issue.DescriptionRef.ID == predicateObservedScanMessage.ID || !predicateTargetsAreSyntaxOnly(issue)) {
 			t.Fatalf("chosen index became blocked-index proof: %+v", issue)
 		}
 		if issue.Rule == "PG.SEQUENTIAL_SCAN" && issue.Table != "users" {
@@ -476,7 +476,7 @@ func TestWhereResidualOwnership(t *testing.T) {
 				t.Fatalf("residual/independent ownership: %v", counts)
 			}
 			for _, issue := range got {
-				if issue.Rule == "PG.PREDICATE_EXPRESSION" && (issue.Column != "age" || issue.Severity != analysis.SeverityWarning || issue.Location == nil || issue.DescriptionRef.ID == predicateObservedScanMessage.ID || len(issue.Targets) != 0) {
+				if issue.Rule == "PG.PREDICATE_EXPRESSION" && (issue.Column != "age" || issue.Severity != analysis.SeverityWarning || issue.Location == nil || issue.DescriptionRef.ID == predicateObservedScanMessage.ID || !predicateTargetsAreSyntaxOnly(issue)) {
 					t.Fatalf("residual borrowed native scan evidence: %+v", issue)
 				}
 				if issue.Rule == "PG.WHERE_COLUMN_WITHOUT_INDEX" && issue.Column != "status" {
@@ -518,7 +518,7 @@ func TestUnknownChosenIndexPreservesStaticFact(t *testing.T) {
 		t.Fatalf("static fact missing: %+v", before)
 	}
 	got := NewRegistry(predicateExpressionRule{}, sequentialScanRule{minimumRows: 1000}).Analyze(ctx)
-	if len(got) != 1 || got[0].DescriptionRef.ID != before[0].DescriptionRef.ID || got[0].Severity != before[0].Severity || got[0].Source != before[0].Source || len(got[0].Targets) != 0 {
+	if len(got) != 1 || got[0].DescriptionRef.ID != before[0].DescriptionRef.ID || got[0].Severity != before[0].Severity || got[0].Source != before[0].Source || !predicateTargetsAreSyntaxOnly(got[0]) {
 		t.Fatalf("unknown native index fabricated blocked-index/scan evidence: %+v", got)
 	}
 }

@@ -265,6 +265,14 @@ func TestHypoPGCombinationLinksAdoptedActionAcrossSchemas(t *testing.T) {
 	second.Target.TableID = table.ID
 	facts.Recording.Tables = append(facts.Recording.Tables, table)
 	facts.Recording.IndexCandidates = append(facts.Recording.IndexCandidates, second)
+	hypothetical := func(path string) analysis.RecordedNativeAccess {
+		return analysis.RecordedNativeAccess{SuggestionID: second.SuggestionID, Access: analysis.NativeAccess{
+			PlanPath: path, NativeMethod: "Index Scan", IndexUsed: "<9002>btree_users", IndexKind: "HYPOTHETICAL",
+			PhysicalRelation: &analysis.RelationRef{Schema: "archive", Relation: "users"},
+			Target:           analysis.SQLTarget{PlanPath: path, BindingStatus: "UNRESOLVED"},
+			BindingReason:    "AMBIGUOUS_SOURCE",
+		}}
+	}
 	facts.WhatIf = &analysis.WhatIfEvaluation{
 		Status: analysis.WhatIfComplete, Scope: analysis.CostScopeWholeQuery,
 		Provider:      analysis.CostProviderPostgreSQLNativeHypoPG,
@@ -276,6 +284,7 @@ func TestHypoPGCombinationLinksAdoptedActionAcrossSchemas(t *testing.T) {
 			Estimate:                      &analysis.CostEstimate{Cost: 20, OutputRows: 5},
 			UsedHypotheticalIndexes:       []string{second.Design.Name},
 			UsedHypotheticalSuggestionIDs: []string{second.SuggestionID},
+			NativeAccesses:                []analysis.RecordedNativeAccess{hypothetical("0/4"), hypothetical("0/1")},
 		}},
 	}
 	report := (&AnalysisAgent{}).buildReport(facts, "CONNECTED", analysis.RequestOptions{})
@@ -313,9 +322,47 @@ func TestHypoPGCombinationLinksAdoptedActionAcrossSchemas(t *testing.T) {
 	if !slices.Equal(decoded.Assessment.Evaluations[0].Candidate.UsedActionIDs, eval.Candidate.UsedActionIDs) {
 		t.Fatal("adopted action identity did not survive serialization")
 	}
-	decoded.Assessment.Evaluations[0].Candidate.UsedActionIDs = []string{"action-from-another-scenario"}
-	if err := decoded.ValidateReferences(); err == nil {
-		t.Fatal("accepted an adopted action outside the submitted scenario")
+	accesses := decoded.Assessment.Evaluations[0].Candidate.NativeAccesses
+	if len(accesses) != 2 || accesses[0].PlanPath != "0/1" || accesses[1].PlanPath != "0/4" ||
+		accesses[0].ID == accesses[1].ID || accesses[0].ActionID != eval.Candidate.UsedActionIDs[0] ||
+		accesses[0].ActionID != accesses[1].ActionID || accesses[0].PhysicalRelation.Schema != "archive" {
+		t.Fatalf("JSON lost distinct node evidence for the adopted action: %+v", accesses)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*analysis.EvaluationReport)
+	}{
+		{"unknown summary action", func(e *analysis.EvaluationReport) { e.Candidate.UsedActionIDs = []string{"outside"} }},
+		{"summary missing adoption", func(e *analysis.EvaluationReport) { e.Candidate.UsedActionIDs = nil }},
+		{"outside scenario", func(e *analysis.EvaluationReport) {
+			for _, id := range e.Scenario.ActionIDs {
+				if id != e.Candidate.UsedActionIDs[0] {
+					e.Candidate.NativeAccesses[0].ActionID = id
+					break
+				}
+			}
+			e.Scenario.ActionIDs = slices.Clone(e.Candidate.UsedActionIDs)
+		}},
+		{"same-named index from other schema", func(e *analysis.EvaluationReport) { e.Candidate.NativeAccesses[0].PhysicalRelation.Schema = "public" }},
+		{"swapped plan path", func(e *analysis.EvaluationReport) {
+			e.Candidate.NativeAccesses[0].Target.PlanPath = "0/2"
+			e.Candidate.NativeAccesses[0].PlanPath = "0/2"
+		}},
+		{"different scenario plan", func(e *analysis.EvaluationReport) {
+			a := &e.Candidate.NativeAccesses[0]
+			a.ID = analysis.SemanticID("native_access", "another plan", a.PlanPath)
+		}},
+		{"branch claimed without SQL binding", func(e *analysis.EvaluationReport) {
+			e.Candidate.NativeAccesses[0].SetBranchQueryBlockID = "qb:2"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mutated := decoded.Clone()
+			tc.change(&mutated.Assessment.Evaluations[0])
+			if err := mutated.ValidateReferences(); err == nil {
+				t.Fatal("accepted inconsistent candidate plan evidence")
+			}
+		})
 	}
 }
 
@@ -375,8 +422,16 @@ func TestHypoPGScenarioBenefitAttribution(t *testing.T) {
 		switch action.Target.TableID {
 		case first.Target.TableID:
 			firstAction = action.ID
+			if candidate.FinalDecision.ReasonCode != "HYPOPG_COST_REDUCED" ||
+				candidate.FinalDecision.EvaluationID != analysisreport.WhatIfEvaluationID(decoded.Context.Identity, "first", "") {
+				t.Fatalf("first decision lost its independent evidence: %+v", candidate.FinalDecision)
+			}
 		case second.Target.TableID:
 			secondAction = action.ID
+			if candidate.FinalDecision.ReasonCode != "HYPOPG_INDEX_NOT_ADOPTED" ||
+				candidate.FinalDecision.EvaluationID != analysisreport.WhatIfEvaluationID(decoded.Context.Identity, "second", "") {
+				t.Fatalf("combination overwrote second design's independent decision: %+v", candidate.FinalDecision)
+			}
 		}
 	}
 	if firstAction == "" || secondAction == "" || firstAction == secondAction || len(decoded.Assessment.Evaluations) != 3 {
@@ -394,11 +449,13 @@ func TestHypoPGScenarioBenefitAttribution(t *testing.T) {
 		}
 		seen[cost] = true
 		var submitted, used []string
+		reason := "HYPOPG_COST_REDUCED"
 		switch cost {
 		case 80:
 			submitted, used = []string{firstAction}, []string{firstAction}
 		case 100:
 			submitted = []string{secondAction}
+			reason = "HYPOPG_INDEX_NOT_ADOPTED"
 		case 40:
 			submitted, used = []string{firstAction, secondAction}, []string{secondAction}
 		default:
@@ -406,7 +463,7 @@ func TestHypoPGScenarioBenefitAttribution(t *testing.T) {
 		}
 		slices.Sort(submitted)
 		if !slices.Equal(eval.Scenario.ActionIDs, submitted) || !slices.Equal(eval.Candidate.UsedActionIDs, used) ||
-			eval.Scenario.IndependentEvaluation != (len(submitted) == 1) {
+			eval.Scenario.IndependentEvaluation != (len(submitted) == 1) || eval.Decision.ReasonCode != reason {
 			t.Fatalf("cost %g lost the exact submitted or adopted action set: %+v", cost, eval)
 		}
 	}
@@ -507,7 +564,7 @@ func TestRecordedIndexKeyProperties(t *testing.T) {
 	}
 }
 
-func sharedRecordedCandidateFacts(t *testing.T) *analysis.Result {
+func sharedRecordedCandidateFacts(t testing.TB) *analysis.Result {
 	t.Helper()
 	statement, bound, relations := sharedMigrationCatalog(t, `SELECT * FROM fixture.users WHERE city='North'`)
 	groups := pgoptimizer.GenerateStatementIndexCandidates(statement, bound, relations)

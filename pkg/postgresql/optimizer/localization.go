@@ -302,9 +302,15 @@ func RenderMessage(catalog *sqli18n.Catalog, lang string, ref *analysis.MessageR
 	if ref == nil {
 		return ""
 	}
-	message, ok := messageByID[strings.TrimSpace(ref.ID)]
-	if !ok || message == nil {
-		return ref.Default
+	id := strings.TrimSpace(ref.ID)
+	message := messageByID[id]
+	if message == nil {
+		// HypoPG scenario templates belong to the report projector. Resolve
+		// persisted references against the same catalog used at projection.
+		if !strings.HasPrefix(id, "report.hypopg.") && id != "report.notice.HYPOPG_SCENARIO_FAILED" {
+			return ref.Default
+		}
+		message = &goi18n.Message{ID: id, Other: ref.Default}
 	}
 	data := ref.Args
 	if len(data) == 0 {

@@ -73,8 +73,21 @@ type DispositionCount struct {
 	Count       int    `json:"count"`
 }
 
+// PredicateSource identifies a column operand in an original SQL Boolean branch.
+// ClauseOrdinal and BranchOrdinal are zero-based within the parser's clause
+// list and bounded disjunction of conjunctions. They do not identify plan
+// branches, imply pushdown, or claim that an index serves the entire branch.
+type PredicateSource struct {
+	QueryBlockID  string   `json:"query_block_id"`
+	Clause        string   `json:"clause"`
+	ClauseOrdinal int      `json:"clause_ordinal"`
+	BranchOrdinal int      `json:"branch_ordinal"`
+	Location      Location `json:"location"`
+}
+
 // SQLTarget locates only proven physical bindings or explicit unresolved syntax.
 type SQLTarget struct {
+	PredicateSources []PredicateSource `json:"predicate_sources,omitempty"`
 	// Structural paths are retained for decoding; current MySQL producers omit them.
 	QueryBlockPath string `json:"query_block_path,omitempty"`
 	OccurrencePath string `json:"occurrence_path,omitempty"`

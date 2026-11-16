@@ -1,6 +1,10 @@
 package parser
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestDirectColumnProvenance(t *testing.T) {
 	cases := []struct {
@@ -96,5 +100,42 @@ func TestUsingComparisons(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDirectColumnOriginRetainsNestedCTEReferences(t *testing.T) {
+	const sql = `WITH base AS (SELECT p.id FROM items p),
+		wrapped AS NOT MATERIALIZED (SELECT b.id FROM base b)
+		SELECT (SELECT l.id),r.id FROM wrapped l JOIN wrapped r ON l.id=r.id`
+	statement, err := Parse(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	for _, projection := range statement.ProjectionColumns {
+		alias := projection.Relation.Value
+		if alias != "l" && alias != "r" {
+			continue
+		}
+		seen = append(seen, alias)
+		origin, ok := statement.DirectColumnOrigin(projection)
+		if !ok || origin.Physical.Relation.Value != "p" ||
+			origin.Correlated != (alias == "l") || len(origin.CTEPath) != 2 {
+			t.Fatalf("unexpected origin for %s: %+v", alias, origin)
+		}
+		var aliases []string
+		for _, ref := range origin.CTEPath {
+			aliases = append(aliases, ref.Alias.Value)
+			if ref.Location.StartOffset != strings.Index(sql, ref.Name.Value+" "+ref.Alias.Value) {
+				t.Fatalf("CTE reference lost its source location: %+v", ref)
+			}
+		}
+		if !slices.Equal(aliases, []string{"b", alias}) {
+			t.Fatalf("got CTE path %v, want [b %s]", aliases, alias)
+		}
+	}
+	slices.Sort(seen)
+	if !slices.Equal(seen, []string{"l", "r"}) {
+		t.Fatalf("expected projections for both CTE references, found %v", seen)
 	}
 }

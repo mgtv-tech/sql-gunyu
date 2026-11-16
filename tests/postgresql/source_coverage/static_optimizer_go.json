@@ -238,7 +238,7 @@
     "source_id": "TestJoinCoordinationLeftJoinUpgradesOnlyExplainedSide",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: LEFT JOIN blocked ON fact = %+v, want one Warning; LEFT JOIN fact relation = %s/%s, want orders/o; LEFT JOIN detail = %+v, want %s"
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: LEFT JOIN blocked ON fact = %+v, want one Warning; LEFT JOIN fact relation = %s/%s, want orders/o; LEFT JOIN detail = %+v, want %s"
   },
   {
     "source_kind": "go_test",
@@ -246,7 +246,7 @@
     "source_id": "TestJoinCoordinationRightJoinUpgradesOnlyExplainedSide",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: RIGHT JOIN blocked ON fact = %+v, want one Warning; RIGHT JOIN fact relation = %s/%s, want orders/o; RIGHT JOIN detail = %+v, want blocked idx_create_time"
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: RIGHT JOIN blocked ON fact = %+v, want one Warning; RIGHT JOIN fact relation = %s/%s, want orders/o; RIGHT JOIN detail = %+v, want blocked idx_create_time"
   },
   {
     "source_kind": "go_test",
@@ -254,7 +254,7 @@
     "source_id": "TestJoinCoordinationArithmeticOnFactUpgrades",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: arithmetic ON fact = %+v, want one Warning; arithmetic ON fact relation = %s/%s, want users/u; arithmetic ON detail = %+v, want blocked idx_users_create_time Source SQL shape: SELECT * FROM users u JOIN orders o ON u.create_time + 1 = o.create_time."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: arithmetic ON fact = %+v, want one Warning; arithmetic ON fact relation = %s/%s, want users/u; arithmetic ON detail = %+v, want blocked idx_users_create_time Source SQL shape: SELECT * FROM users u JOIN orders o ON u.create_time + 1 = o.create_time."
   },
   {
     "source_kind": "go_test",
@@ -274,15 +274,30 @@
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_extra_test.go",
     "source_id": "TestJoinCoordinationSelfJoinBindsByAlias",
-    "classification": "capability_gap",
+    "classification": "ported",
     "pg_tests": [
       {
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
         "assertion": "PG16/17 验证自连接同表两个别名的候选来源和诊断引用互相独立，单项由各自别名采用，两种组合各采用一项外侧和一项内侧设计。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/predicate_attribution_test.go",
+        "test": "TestPredicateSelfJoinOperandIdentity",
+        "assertion": "同一自连接表达式的两个包装操作数各自保留别名、阻塞键和扫描路径，分别吸收自己的扫描。"
+      },
+      {
+        "file": "pkg/postgresql/optimizer/predicate_attribution_test.go",
+        "test": "TestPredicateAttributionBoundaries",
+        "assertion": "正反例覆盖单侧、保留侧、OR、已服务同键、同名歧义、别名遮蔽；规则换序和重复生产不改变诊断，分阶段与直接分析一致。"
+      },
+      {
+        "file": "pkg/postgresql/agent_predicate_attribution_integration_test.go",
+        "test": "TestAgentHypoPGPredicateAttribution",
+        "assertion": "PG16/17 实库核对单侧/双侧自连接表达式与 idx_users_age、原生扫描路径，保留 OR 扫描和无法证明来源的集合/遮蔽分支；JSON 和请求级中英文一致。"
       }
     ],
-    "reason": "同表不同别名各自生成设计并与对应的顺序扫描诊断关联，原生计划验证不同别名的索引采用。源的 ON 表达式警告升级、阻塞索引归因和遮盖去重仍是独立诊断行为。"
+    "reason": "PG 按原生计划和自身阈值升级表达式诊断，只吸收同一别名的顺序扫描。两个包装操作数、同名列、原生索引键归因、JSON 和中英文请求均已验证；不迁移 MySQL 的访问类型或 join-buffer 规则。"
   },
   {
     "source_kind": "go_test",
@@ -290,7 +305,7 @@
     "source_id": "TestJoinCoordinationNullCurrentKeyStillUpgrades",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: NULL key ON fact = %+v, want one Warning; NULL key detail = %+v, want blocked idx_create_time; NULL key side kept JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: NULL key ON fact = %+v, want one Warning; NULL key detail = %+v, want blocked idx_create_time; NULL key side kept JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
   },
   {
     "source_kind": "go_test",
@@ -298,7 +313,7 @@
     "source_id": "TestJoinCoordinationOtherServingColumnDoesNotSuppressSymptoms",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked ON fact = %+v, want one Warning; JOIN_NO_INDEX = %+v, want both sides preserved; partially served side lost JOIN_NO_INDEX: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time AND o.id = u.id."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: blocked ON fact = %+v, want one Warning; JOIN_NO_INDEX = %+v, want both sides preserved; partially served side lost JOIN_NO_INDEX: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time AND o.id = u.id."
   },
   {
     "source_kind": "go_test",
@@ -310,6 +325,11 @@
         "file": "pkg/postgresql/optimizer/coordination_audit_test.go",
         "test": "TestTwoJoinExpressionFactsKeepOwnSides",
         "assertion": "Both actual ON expressions produce separate Warning facts with parser-located u.age and o.id ownership."
+      },
+      {
+        "file": "pkg/postgresql/agent_predicate_attribution_integration_test.go",
+        "test": "TestAgentHypoPGPredicateAttribution/self_join_both_operands",
+        "assertion": "PG16/17 同一物理表两个别名的包装列均关联自己的扫描并吸收重复扫描诊断。"
       }
     ],
     "reason": "Source body asserts two Warning facts and distinct u/o aliases; it does not assert before/after escalation or blocked-index message/evidence transfer. PG existing severity is preserved, not a fabricated upgrade."
@@ -320,7 +340,7 @@
     "source_id": "TestJoinCoordinationSameSideBufferAndScanBothSuppressed",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked ON fact = %+v, want one Warning; suppressed scan evidence was not transferred: %+v; JOIN_FULL_SCAN was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: blocked ON fact = %+v, want one Warning; suppressed scan evidence was not transferred: %+v; JOIN_FULL_SCAN was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
   },
   {
     "source_kind": "go_test",
@@ -328,7 +348,7 @@
     "source_id": "TestJoinCoordinationSameSideSuppressorIsIndependentOfOnFacts",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: plain equality ON produced a causal fact: %+v; unindexed side lost JOIN_NO_INDEX: %+v; same-side JOIN_NO_INDEX did not suppress JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON u.id = o.user_id."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: plain equality ON produced a causal fact: %+v; unindexed side lost JOIN_NO_INDEX: %+v; same-side JOIN_NO_INDEX did not suppress JOIN_FULL_SCAN: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON u.id = o.user_id."
   },
   {
     "source_kind": "go_test",
@@ -336,7 +356,7 @@
     "source_id": "TestJoinCoordinationScenarioBlockedOnOpSuppressesScan",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: blocked JOIN ON fact = %+v, want one Warning; blocked JOIN detail ref = %+v, want expression and index; duplicate JOIN scan was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: blocked JOIN ON fact = %+v, want one Warning; blocked JOIN detail ref = %+v, want expression and index; duplicate JOIN scan was not suppressed: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
   },
   {
     "source_kind": "go_test",
@@ -344,7 +364,7 @@
     "source_id": "TestJoinCoordinationMissingIndexKeepsSuggestion",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: JOIN ON function fact missing: %+v; missing-index JOIN ON fact was treated as blocked existing index: %+v; JOIN_NO_INDEX was dropped: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: JOIN ON function fact missing: %+v; missing-index JOIN ON fact was treated as blocked existing index: %+v; JOIN_NO_INDEX was dropped: %+v Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
   },
   {
     "source_kind": "go_test",
@@ -394,7 +414,7 @@
     "source_id": "TestJoinCoordinationDriverTableStaysIndependent",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: expected same-side JOIN_FULL_SCAN suppression: %+v; driver table issue was changed"
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: expected same-side JOIN_FULL_SCAN suppression: %+v; driver table issue was changed"
   },
   {
     "source_kind": "go_test",
@@ -458,15 +478,21 @@
     "source_id": "TestJoinCoordinationBlockedOnOpUpgradesOnlyItsOwnSide",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: JOIN_FULL_SCAN before coordination = %d, want both sides (issues=%+v); blocked JOIN ON fact = %+v, want one Warning; blocked JOIN ON relation = %s/%s qb=%d, want t2/t2 qb=1 Source SQL shape: SELECT * FROM t1 JOIN t2 ON DATE(t2.ref_id) = t1.id."
+    "reason": "PG now coordinates proven WHERE/ON expression leaves with their own native sequential scans, including self-joins. This source-specific contract is still not fully established; MySQL join-buffer/missing-index suppression is not implied by that PG evidence. Required source checks: JOIN_FULL_SCAN before coordination = %d, want both sides (issues=%+v); blocked JOIN ON fact = %+v, want one Warning; blocked JOIN ON relation = %s/%s qb=%d, want t2/t2 qb=1 Source SQL shape: SELECT * FROM t1 JOIN t2 ON DATE(t2.ref_id) = t1.id."
   },
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/diagnostic_coordinator_join_test.go",
     "source_id": "TestJoinCoordinationLanguageOverrideKeepsRefs",
-    "classification": "capability_gap",
-    "pg_tests": [],
-    "reason": "PG does not yet have a complete JOIN-side expression/missing-index coordination contract for this source scenario; current simple coordinator intentionally declines joins. Required source checks: language refs missing: %+v; Chinese render did not use the translated detail: %q; request override lost the blocked index: %q Source SQL shape: SELECT * FROM users u JOIN orders o ON DATE(o.create_time) = u.create_time."
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_predicate_attribution_integration_test.go",
+        "test": "TestAgentHypoPGPredicateAttribution/self_join_one_expression",
+        "assertion": "英文与中文请求均追溯 idx_users_age、b 别名及其原生扫描，JSON 往返后中文使用表达式翻译。"
+      }
+    ],
+    "reason": "以 PostgreSQL abs 整数表达式和原生 EXPLAIN 适配函数阻塞普通键场景；中英文请求及 JSON 往返保留同一 Index、别名、路径和谓词来源，不改变规则名。"
   },
   {
     "source_kind": "go_test",

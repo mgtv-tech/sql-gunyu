@@ -5,6 +5,7 @@ package postgresql
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -45,10 +46,10 @@ func TestAgentHypoPGIndexCandidateAttribution(t *testing.T) {
 		}
 	})
 
-	analyze := func(t *testing.T, sql string) *analysis.AnalyzeResult {
+	analyze := func(t *testing.T, sql string, options ...analysis.RequestOption) *analysis.AnalyzeResult {
 		t.Helper()
 		pid := agentHypoPGLivePID(t, ctx, pool)
-		report, err := agent.Analyze(ctx, sql)
+		report, err := agent.Analyze(ctx, sql, options...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,13 +70,15 @@ func TestAgentHypoPGIndexCandidateAttribution(t *testing.T) {
 		}
 		return &decoded
 	}
-	observe := func(t *testing.T, sql string) (*analysis.AnalyzeResult, *pgCandidatePlanObserver) {
+	observe := func(t *testing.T, sql string, options ...analysis.RequestOption) (*analysis.AnalyzeResult, *pgCandidatePlanObserver) {
 		t.Helper()
 		factory := &pgCandidatePlanObserver{Factory: pgnative.NewSQLFactory(pool)}
 		original := agent.hypoPGProvider
 		agent.hypoPGProvider = pgnative.NewProvider(factory)
 		defer func() { agent.hypoPGProvider = original }()
-		return analyze(t, sql), factory
+		report := analyze(t, sql, options...)
+		requirePgObservedCandidatePlans(t, report, factory)
+		return report, factory
 	}
 	t.Run("ordered_covering_design_is_value_independent", func(t *testing.T) {
 		const selectEvents = "SELECT e.tenant_id, e.payload, e.event_key, e.payload FROM " + schema + ".events e WHERE "
@@ -284,14 +287,16 @@ func TestAgentHypoPGIndexCandidateAttribution(t *testing.T) {
 	})
 
 	t.Run("two_improvements_keep_distinct_single_and_combined_costs", func(t *testing.T) {
-		query := "SELECT a.payload FROM " + schema + ".items a WHERE a.id=4242 UNION ALL SELECT e.payload FROM " + schema + ".events e WHERE e.tenant_id=42 AND e.kind=1"
-		report := analyze(t, query)
-		left := requirePgIndexAction(t, report, schema, "items", pgAscendingKeys("id"), []string{"payload"})
-		right := requirePgIndexAction(t, report, schema, "events", pgAscendingKeys("tenant_id", "kind"), []string{"payload"})
-		if len(report.Assessment.Evaluations) != 3 {
+		query := "SELECT a.id FROM " + schema + ".items a WHERE a.id=4242 UNION ALL " +
+			"(SELECT e.tenant_id FROM " + schema + ".events e WHERE e.tenant_id=42 AND e.kind=1 ORDER BY e.tenant_id)"
+		report, observed := observe(t, query, analysis.WithLanguage("zh-CN"))
+		left := requirePgIndexAction(t, report, schema, "items", pgAscendingKeys("id"), nil)
+		right := requirePgIndexAction(t, report, schema, "events", pgAscendingKeys("tenant_id", "kind"), nil)
+		if len(report.Assessment.Evaluations) != 3 || len(observed.plans) != 4 || len(observed.indexDDL) != 4 {
 			t.Fatalf("expected both independent costs and their combination: %+v", report.Assessment.Evaluations)
 		}
 		var leftCost, rightCost, combinedCost, baselineCost float64
+		var combined analysis.EvaluationReport
 		for _, e := range report.Assessment.Evaluations {
 			switch {
 			case slices.Equal(e.Scenario.ActionIDs, []string{left.ID}):
@@ -300,24 +305,39 @@ func TestAgentHypoPGIndexCandidateAttribution(t *testing.T) {
 				rightCost = checkPgScenario(t, e, []string{right.ID}, []string{right.ID})
 			default:
 				combinedCost = checkPgScenario(t, e, []string{left.ID, right.ID}, []string{left.ID, right.ID})
+				combined = e
 			}
 			if baselineCost == 0 {
 				baselineCost = e.Baseline.Plan.Summary.TotalCost
 			} else if baselineCost != e.Baseline.Plan.Summary.TotalCost {
 				t.Fatal("candidate evaluations did not share the whole-query baseline")
 			}
+			if !e.Comparable() || len(e.Comparison.Metrics) != 1 || e.Comparison.Metrics[0].Metric != "NATIVE_PLANNER_COST" {
+				t.Fatalf("missing comparison identity or native cost metric: %+v", e)
+			}
 		}
 		if combinedCost <= 0 || combinedCost >= leftCost || combinedCost >= rightCost || leftCost == rightCost {
 			t.Fatalf("costs must remain distinct by action set: left=%g right=%g combined=%g", leftCost, rightCost, combinedCost)
 		}
-		if len(report.Recommendations) != 2 {
-			t.Fatalf("expected separate advisory recommendations: %+v", report.Recommendations)
+		baseline := observed.plans[0].Root
+		if baselineCost != baseline.TotalCost || *combined.Baseline.Plan.Summary.OutputRows != float64(baseline.PlanRows) {
+			t.Fatal("selected recommendation did not retain the observed native baseline")
 		}
-		for _, rec := range report.Recommendations {
-			if len(rec.Actions) != 1 || len(rec.Benefit.Assessments) != 0 || rec.Actions[0].Execution.Availability != "ADVISORY_ONLY" {
-				t.Fatalf("combined cost leaked into an individual advisory recommendation: %+v", rec)
+		if len(report.Recommendations) != 1 {
+			t.Fatalf("expected one advisory recommendation for the exact pair: %+v", report.Recommendations)
+		}
+		assertHypoPGCombinationBenefit(t, report.Recommendations[0], combined)
+		if !strings.Contains(report.Recommendations[0].Summary.Text, "整句规划成本") {
+			t.Fatal("request language override did not render the whole-query benefit")
+		}
+		for _, c := range report.Assessment.Candidates {
+			if c.FinalDecision.EvaluationID == combined.ID || !slices.Contains(c.EvaluationIDs, combined.ID) ||
+				c.FinalDecision.ReasonCode != "HYPOPG_COST_REDUCED" {
+				t.Fatalf("combined recommendation overwrote independent evidence: %+v", c)
 			}
 		}
+		t.Logf("native planner cost baseline=%g left=%g right=%g pair=%g; EXPLAINs=%d hypothetical creations=%d",
+			baselineCost, leftCost, rightCost, combinedCost, len(observed.plans), len(observed.indexDDL))
 	})
 }
 
@@ -447,6 +467,7 @@ type pgCandidatePlanObserver struct {
 	indexNames []string
 	indexDDL   []string
 	plans      []*pgexplain.NativePlan
+	submitted  []int
 }
 
 func (f *pgCandidatePlanObserver) Acquire(ctx context.Context) (pgnative.Session, error) {
@@ -552,8 +573,110 @@ func (s *pgObservedSession) Explain(ctx context.Context, sql, version string) (*
 	plan, err := s.Session.Explain(ctx, sql, version)
 	if err == nil {
 		s.observer.plans = append(s.observer.plans, plan)
+		s.observer.submitted = append(s.observer.submitted, len(s.observer.indexNames))
 	}
 	return plan, err
+}
+
+func requirePgObservedCandidatePlans(t *testing.T, report *analysis.AnalyzeResult, observer *pgCandidatePlanObserver) {
+	t.Helper()
+	tables := make(map[string]analysis.TableSnapshot)
+	for _, table := range report.Tables {
+		tables[table.ID] = table
+	}
+	actions := map[string]string{}
+	for _, candidate := range report.Assessment.Candidates {
+		for _, action := range candidate.Actions {
+			if action.Index != nil {
+				table := tables[action.Target.TableID].Identity
+				key := fmt.Sprintf(`CREATE INDEX "%s" ON "%s"."%s"`, action.Index.Name, table.Schema, table.Name)
+				actions[key] = action.ID
+			}
+		}
+	}
+	if len(observer.plans) > 0 && len(report.Assessment.Evaluations) != len(observer.plans)-1 {
+		t.Fatalf("public evaluations=%d, candidate EXPLAINs=%d", len(report.Assessment.Evaluations), len(observer.plans)-1)
+	}
+	for i, plan := range observer.plans {
+		if i == 0 {
+			continue
+		}
+		var actionIDs []string
+		byNativeName := map[string]string{}
+		for j := observer.submitted[i-1]; j < observer.submitted[i]; j++ {
+			key, _, _ := strings.Cut(observer.indexDDL[j], " USING ")
+			id := actions[key]
+			if id == "" {
+				t.Fatalf("no public action for submitted design %s", key)
+			}
+			actionIDs = append(actionIDs, id)
+			byNativeName[observer.indexNames[j]] = id
+		}
+		slices.Sort(actionIDs)
+		n := slices.IndexFunc(report.Assessment.Evaluations, func(e analysis.EvaluationReport) bool {
+			return slices.Equal(e.Scenario.ActionIDs, actionIDs)
+		})
+		if n < 0 {
+			t.Fatalf("no evaluation for submitted set %v", actionIDs)
+		}
+		e := report.Assessment.Evaluations[n]
+		accesses := make(map[string]analysis.NativeAccess)
+		for _, a := range e.Candidate.NativeAccesses {
+			accesses[a.PlanPath] = a
+		}
+		var check func(*pgexplain.PlanNode, *pgexplain.PlanNode)
+		check = func(node, owner *pgexplain.PlanNode) {
+			if node.Relation != "" {
+				owner = node
+			}
+			if node.Relation != "" || node.IndexName != "" {
+				a := accesses[node.Path]
+				wantKind := ""
+				wantAction := byNativeName[node.IndexName]
+				if node.IndexName != "" {
+					wantKind = "PHYSICAL"
+					if wantAction != "" {
+						wantKind = "HYPOTHETICAL"
+					}
+				}
+				if owner == nil || a.PhysicalRelation == nil || a.PhysicalRelation.Schema != owner.Schema ||
+					a.PhysicalRelation.Relation != owner.Relation || a.RelationLabel != owner.Alias ||
+					a.NativeMethod != node.NodeType || a.IndexUsed != node.IndexName ||
+					a.IndexKind != wantKind || a.ActionID != wantAction {
+					t.Fatalf("evaluation %s path %s: access=%+v, want %s %q action %q", e.ID, node.Path, a, node.NodeType, node.IndexName, wantAction)
+				}
+				var refs []analysis.TableReference
+				for _, table := range tables {
+					if table.Identity.Schema != owner.Schema || table.Identity.Name != owner.Relation {
+						continue
+					}
+					for _, ref := range table.References {
+						if ref.Alias == owner.Alias || (ref.Alias == "" && owner.Relation == owner.Alias) {
+							refs = append(refs, ref)
+						}
+					}
+				}
+				if len(refs) == 1 {
+					ref := refs[0]
+					if a.Target.BindingStatus != "BOUND" || ref.ID != a.Target.ReferenceID ||
+						ref.QueryBlockID != a.Target.QueryBlockID || a.Target.Location == nil || *ref.Location != *a.Target.Location {
+						t.Fatalf("evaluation %s path %s: wrong SQL occurrence %+v, expected %+v", e.ID, node.Path, a.Target, ref)
+					}
+				} else if a.Target.BindingStatus != "UNRESOLVED" || a.BindingReason == "" {
+					t.Fatalf("evaluation %s path %s: unproved SQL occurrence %+v", e.ID, node.Path, a)
+				}
+				delete(accesses, node.Path)
+			}
+			for _, child := range node.Children {
+				check(child, owner)
+			}
+		}
+		check(plan.Root, nil)
+		if len(accesses) != 0 || e.Candidate.Plan.Summary.TotalCost != plan.Root.TotalCost ||
+			e.Candidate.Plan.Summary.OutputRows == nil || *e.Candidate.Plan.Summary.OutputRows != float64(plan.Root.PlanRows) {
+			t.Fatalf("evaluation %s diverges from its EXPLAIN: unmatched accesses=%v", e.ID, accesses)
+		}
+	}
 }
 
 func pgAccessByAlias(node *pgexplain.PlanNode, alias string) *pgexplain.PlanNode {

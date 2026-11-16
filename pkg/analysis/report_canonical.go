@@ -123,6 +123,9 @@ func (r *Report) Canonicalize() {
 		for _, alternative := range []*EvaluationAlternative{e.Baseline, e.Candidate} {
 			if alternative != nil {
 				alternative.UsedActionIDs = canonicalStrings(alternative.UsedActionIDs)
+				sort.Slice(alternative.NativeAccesses, func(i, j int) bool {
+					return alternative.NativeAccesses[i].PlanPath < alternative.NativeAccesses[j].PlanPath
+				})
 			}
 		}
 		sort.Slice(e.Scenario.Changes, func(i, j int) bool {
@@ -189,6 +192,13 @@ func (r *Report) ValidateReferences() error {
 	}
 	objects := map[string]string{}
 	referenceOwners := map[string]string{}
+	tableIdentities := map[string]RelationIdentity{}
+	tableReferences := map[string]TableReference{}
+	type ownedAction struct {
+		action    ActionDefinition
+		candidate string
+	}
+	actions := map[string]ownedAction{}
 	add := func(kind, id string) error {
 		if id == "" {
 			return fmt.Errorf("empty %s identity", kind)
@@ -218,11 +228,13 @@ func (r *Report) ValidateReferences() error {
 		if err := add("TABLE", t.ID); err != nil {
 			return err
 		}
+		tableIdentities[t.ID] = t.Identity
 		for _, ref := range t.References {
 			if err := add("TABLE_REFERENCE", ref.ID); err != nil {
 				return err
 			}
 			referenceOwners[ref.ID] = t.ID
+			tableReferences[ref.ID] = ref
 		}
 	}
 	if r.Assessment.NativePlan != nil {
@@ -251,6 +263,7 @@ func (r *Report) ValidateReferences() error {
 			if err := add("ACTION", a.ID); err != nil {
 				return err
 			}
+			actions[a.ID] = ownedAction{action: a, candidate: c.ID}
 			if (a.Kind == "INDEX" && a.Index == nil) || (a.Kind == "REWRITE" && a.Rewrite == nil) || (a.Kind == "OPERATIONAL" && a.Operational == nil) {
 				return fmt.Errorf("action %s has mismatched payload", a.ID)
 			}
@@ -264,7 +277,15 @@ func (r *Report) ValidateReferences() error {
 			return err
 		}
 		for _, a := range []*EvaluationAlternative{e.Baseline, e.Candidate} {
-			if a != nil && a.Plan != nil {
+			if a == nil {
+				continue
+			}
+			for _, access := range a.NativeAccesses {
+				if err := add("NATIVE_ACCESS", access.ID); err != nil {
+					return err
+				}
+			}
+			if a.Plan != nil {
 				if err := add("PLAN", a.Plan.ID); err != nil {
 					return err
 				}
@@ -355,6 +376,13 @@ func (r *Report) ValidateReferences() error {
 		}
 		if v.Type() == reflect.TypeOf(SQLTarget{}) {
 			t := v.Interface().(SQLTarget)
+			seenPredicates := map[PredicateSource]bool{}
+			for _, source := range t.PredicateSources {
+				if source.QueryBlockID == "" || (source.Clause != "WHERE" && source.Clause != "JOIN_ON") || source.ClauseOrdinal < 0 || source.BranchOrdinal < 0 || source.Location.StartOffset < 0 || source.Location.EndOffset <= source.Location.StartOffset || seenPredicates[source] {
+					return fmt.Errorf("invalid or duplicate predicate source")
+				}
+				seenPredicates[source] = true
+			}
 			if t.TableID != "" {
 				if err := check("TABLE", t.TableID); err != nil {
 					return err
@@ -445,6 +473,53 @@ func (r *Report) ValidateReferences() error {
 			for _, id := range alternative.UsedActionIDs {
 				if !slices.Contains(e.Scenario.ActionIDs, id) {
 					return fmt.Errorf("evaluation %s references adopted action %s outside its scenario", e.ID, id)
+				}
+			}
+			if len(alternative.NativeAccesses) == 0 {
+				continue
+			}
+			if alternative.Plan == nil {
+				return fmt.Errorf("evaluation %s has native access evidence without a plan", e.ID)
+			}
+			used := map[string]bool{}
+			for _, access := range alternative.NativeAccesses {
+				if access.PlanPath == "" || access.Target.PlanPath != access.PlanPath ||
+					access.ID != SemanticID("native_access", alternative.Plan.ID, access.PlanPath) {
+					return fmt.Errorf("native access %s is outside evaluation %s's plan", access.ID, e.ID)
+				}
+				relation, target := access.PhysicalRelation, access.Target
+				if target.BindingStatus == "BOUND" {
+					table, ref := tableIdentities[target.TableID], tableReferences[target.ReferenceID]
+					if target.TableID == "" || target.ReferenceID == "" || target.QueryBlockID == "" ||
+						table.Schema == "" || relation == nil || relation.Schema != table.Schema || relation.Relation != table.Name ||
+						target.QueryBlockID != ref.QueryBlockID || target.Alias != ref.Alias || access.BindingReason != "" {
+						return fmt.Errorf("native access %s has an invalid SQL source binding", access.ID)
+					}
+				} else if target.BindingStatus != "UNRESOLVED" || access.BindingReason == "" || target.Alias != "" ||
+					target.TableID != "" || target.ReferenceID != "" || target.QueryBlockID != "" || access.SetBranchQueryBlockID != "" {
+					return fmt.Errorf("native access %s has invalid unresolved source evidence", access.ID)
+				}
+				if access.IndexKind == "HYPOTHETICAL" {
+					owner := actions[access.ActionID]
+					table := tableIdentities[owner.action.Target.TableID]
+					if alternative != e.Candidate || access.IndexUsed == "" || access.ActionID == "" || owner.action.Kind != "INDEX" ||
+						!slices.Contains(e.Scenario.ActionIDs, access.ActionID) || !slices.Contains(e.Scenario.CandidateIDs, owner.candidate) ||
+						table.Schema == "" || relation == nil || relation.Schema != table.Schema || relation.Relation != table.Name {
+						return fmt.Errorf("native access %s has an invalid hypothetical action %s", access.ID, access.ActionID)
+					}
+					used[access.ActionID] = true
+				} else if access.ActionID != "" ||
+					(access.IndexUsed == "" && access.IndexKind != "") ||
+					(access.IndexUsed != "" && access.IndexKind != "PHYSICAL" && access.IndexKind != "UNRESOLVED") {
+					return fmt.Errorf("native access %s has invalid index evidence", access.ID)
+				}
+			}
+			if len(used) != len(alternative.UsedActionIDs) {
+				return fmt.Errorf("evaluation %s's adopted actions disagree with native accesses", e.ID)
+			}
+			for _, id := range alternative.UsedActionIDs {
+				if !used[id] {
+					return fmt.Errorf("evaluation %s's adopted action %s has no native access", e.ID, id)
 				}
 			}
 		}

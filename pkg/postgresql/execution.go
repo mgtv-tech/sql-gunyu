@@ -23,10 +23,7 @@ func (stages executionStages) set(index int, status, reason string) {
 }
 
 func (stages executionStages) failed(index int, err error, reason string) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		reason = "CANCELLED"
-	}
-	stages.set(index, analysis.ExecutionStatusFailed, reason)
+	stages.set(index, analysis.ExecutionStatusFailed, executionFailureReason(err, reason))
 }
 
 func (agent *AnalysisAgent) finishExecution(facts *analysis.Result, sql, mode string, request analysis.RequestOptions, stages executionStages) *analysis.AnalyzeResult {
@@ -65,4 +62,30 @@ func (agent *AnalysisAgent) finishExecution(facts *analysis.Result, sql, mode st
 		report.Explain.Canonicalize()
 	}
 	return report
+}
+
+func postgresSQLState(err error) string {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		return state.SQLState()
+	}
+	return ""
+}
+
+func executionFailureReason(err error, fallback string) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "DEADLINE_EXCEEDED"
+	case errors.Is(err, context.Canceled):
+		return "CANCELLED"
+	case postgresSQLState(err) == "57014":
+		return "QUERY_CANCELLED"
+	case postgresSQLState(err) == "42501":
+		return "INSUFFICIENT_PRIVILEGES"
+	}
+	var typed *analysis.AnalysisError
+	if errors.As(err, &typed) && typed.Code == analysis.ErrInsufficientPrivileges {
+		return "INSUFFICIENT_PRIVILEGES"
+	}
+	return fallback
 }

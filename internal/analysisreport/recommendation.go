@@ -99,6 +99,34 @@ func isolatedProposal(rec analysis.Recommendation) analysis.Recommendation {
 	return (&analysis.AnalyzeResult{Recommendations: []analysis.Recommendation{rec}}).Clone().Recommendations[0]
 }
 
+// ScenarioIndexProposal builds one advisory proposal from the exact index
+// actions and provenance of a comparable physical-design scenario.
+func ScenarioIndexProposal(r *analysis.AnalyzeResult, e *analysis.EvaluationReport, actions []analysis.ActionDefinition,
+	issueIDs, rules []string, score int, title, reason analysis.Message, catalog *sqli18n.Catalog) analysis.Recommendation {
+	candidate := analysis.CandidateReport{
+		ID: analysis.SemanticID("scenario_index_proposal", e.ID), Kind: "INDEX",
+		IssueIDs: issueIDs, Actions: actions, EvaluationIDs: []string{e.ID}, Disposition: "ADVISORY_ONLY",
+		GenerationReasons: []analysis.RationaleClaim{{
+			Code: "NATIVE_COMBINATION_COST_REDUCED", Message: reason, Basis: "NATIVE_PLANNER",
+			ClaimStrength: "ESTIMATE", EvidenceRefs: []analysis.EvidenceRef{{Kind: "EVALUATION", ObjectID: e.ID}},
+		}},
+	}
+	for _, action := range actions {
+		candidate.Targets = append(candidate.Targets, action.Target)
+	}
+	rec := Proposal(candidate, score, title, nil, r.Context.Language, catalog)
+	rec.Provenance.CandidateIDs = sortedSet(e.Scenario.CandidateIDs)
+	rec.Provenance.RuleCodes = sortedSet(rules)
+	if rec.Validation.SemanticSafety.Status == "PASSED" {
+		rec.Validation.SemanticSafety.EvidenceRefs = nil
+		for _, id := range rec.Provenance.CandidateIDs {
+			rec.Validation.SemanticSafety.EvidenceRefs = append(rec.Validation.SemanticSafety.EvidenceRefs, analysis.EvidenceRef{Kind: "CANDIDATE", ObjectID: id})
+		}
+	}
+	projectBenefit(&rec, e, r, catalog)
+	return isolatedProposal(rec)
+}
+
 // ProjectProposalBenefits groups only recorded exact scenarios, then copies comparisons.
 // It never searches for combinations or executes an estimator or database operation.
 func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog, selectedEvaluationID string) {

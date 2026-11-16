@@ -266,10 +266,7 @@ func (agent *AnalysisAgent) NativeExplain(ctx context.Context, sqlText string) (
 func (agent *AnalysisAgent) nativeExplain(ctx context.Context, sqlText string) (*pgexplain.NativePlan, error) {
 	planning, err := agent.store.PlanningContext(ctx)
 	if err != nil {
-		return nil, &analysis.AnalysisError{
-			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
-			Message: "capture PostgreSQL planning context before EXPLAIN", Cause: err,
-		}
+		return nil, connectedStageError(analysis.StageExplain, "capture PostgreSQL planning context before EXPLAIN", err)
 	}
 	currentIdentity := planning.Identity(agent.profile.ID, agent.planningIdentity.SnapshotDigest)
 	if err := pgdb.ComparePlanningIdentities(agent.planningIdentity, currentIdentity); err != nil {
@@ -283,10 +280,7 @@ func (agent *AnalysisAgent) nativeExplain(ctx context.Context, sqlText string) (
 		if mapped := parserErrorOrNil(err); mapped != nil {
 			return nil, mapped
 		}
-		return nil, &analysis.AnalysisError{
-			Code: analysis.ErrExplain, Engine: analysis.EnginePostgreSQL, Stage: analysis.StageExplain,
-			Message: "execute PostgreSQL JSON EXPLAIN", Cause: err,
-		}
+		return nil, connectedStageError(analysis.StageExplain, "execute PostgreSQL JSON EXPLAIN", err)
 	}
 	return plan, nil
 }
@@ -401,8 +395,15 @@ func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, s
 	currentStage := 0
 	var facts *analysis.Result
 	finish := func(err error) (*analysis.AnalyzeResult, error) {
+		if err != nil && ctx.Err() != nil {
+			err = errors.Join(err, ctx.Err())
+		}
 		if err != nil {
 			stages.failed(currentStage, err, []string{"PARSE_FAILED", "STATIC_RULES_FAILED", "METADATA_UNAVAILABLE", "EXPLAIN_FAILED", "DYNAMIC_RULES_FAILED", "COST_FAILED"}[currentStage])
+			var cleanupErr *pgnative.CleanupError
+			if currentStage == 5 && errors.As(err, &cleanupErr) {
+				stages.set(5, analysis.ExecutionStatusFailed, string(analysis.DiagnosticHypoPGCleanupFailed))
+			}
 			if currentStage == 1 && facts != nil && len(facts.Issues) > 0 {
 				stages.set(1, analysis.ExecutionStatusPartial, stages[1].ReasonCode)
 			}
@@ -469,8 +470,13 @@ func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, s
 	} else {
 		relations, err = collector.Collect(ctx, oids, pgdb.MetadataStats)
 	}
-	if err != nil {
-		return finish(connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", err))
+	metadataErr := err
+	if metadataErr != nil {
+		var partial *pgdb.CollectionError
+		if !errors.As(metadataErr, &partial) {
+			return finish(connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", metadataErr))
+		}
+		relations = partial.BaseRelations()
 	}
 	searchPath := make([]string, 0, len(planningBefore.SearchPath))
 	// Column binding consumes the already collected catalog. It never issues
@@ -499,6 +505,17 @@ func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, s
 		facts.TablesAnalyzed = append(facts.TablesAnalyzed, analysis.RelationRef{Schema: relation.Schema, Relation: relation.Name})
 	}
 	facts.Recording = &analysis.Recording{Tables: buildPostgreSQLTableSnapshots(bound, relations)}
+	if metadataErr != nil {
+		for i := range facts.Recording.Tables {
+			table := &facts.Recording.Tables[i]
+			table.Statistics.Scope = []string{"ROW_ESTIMATE"}
+			table.Statistics.Columns = nil
+			table.Statistics.Freshness = "UNKNOWN"
+		}
+		facts.Unsupported = append(facts.Unsupported, analysis.Diagnostic{Code: analysis.DiagnosticMetadataUnavailable, Stage: analysis.StageMetadata, Feature: "statistics_catalog", Message: "Catalog collection did not complete; only completed relation, column and index facts are retained."})
+		return finish(connectedStageError(analysis.StageMetadata, "collect PostgreSQL metadata/statistics", metadataErr))
+	}
+	facts.Warnings = statisticsDiagnostics(statement, bound, relations, agent.catalog, language)
 	stages.set(2, analysis.ExecutionStatusCompleted, "")
 	currentStage = 3
 	plan, err := agent.nativeExplain(ctx, sqlText)
@@ -537,27 +554,35 @@ func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, s
 	if continuationErr != nil {
 		return finish(continuationErr)
 	}
-	issues, warnings, candidateGroups := agent.analyzeConnectedEvidenceFromIssues(request, evidence, issues, facts.Recording.NativeAccesses)
+	issues, warnings, candidateGroups := agent.analyzeConnectedEvidenceFromIssues(request, evidence, issues, facts.Recording.NativeAccesses, facts.Warnings)
 	facts.Issues, facts.Warnings = issues, warnings
 	stages.set(4, analysis.ExecutionStatusCompleted, "")
 	facts.Recording.IndexCandidates = recordPostgreSQLIndexCandidates(candidateGroups)
 	currentStage = 5
 	whatIf, err := agent.evaluateWhatIf(ctx, sqlText, requestIdentity, candidateGroups)
-	if err != nil {
+	if err != nil && whatIf == nil {
 		return finish(err)
 	}
+	bindHypoPGAccesses(whatIf, bound, relations)
+	facts.WhatIf = whatIf
 	switch {
 	case len(candidateGroups) == 0:
 		stages.set(5, analysis.ExecutionStatusNotApplicable, "NO_CANDIDATES")
 	case whatIf == nil:
 		stages.set(5, analysis.ExecutionStatusNotApplicable, "HYPOPG_DISABLED")
-	case whatIf.Status != analysis.WhatIfComplete:
+	case whatIf.Status != analysis.WhatIfComplete || err != nil:
 		reason := string(whatIf.Status)
 		for _, warning := range whatIf.Warnings {
-			if warning.Code == analysis.DiagnosticSearchIncomplete {
+			if warning.Code == analysis.DiagnosticHypoPGScenarioFailed {
 				reason = string(warning.Code)
 				break
 			}
+			if warning.Code == analysis.DiagnosticSearchIncomplete {
+				reason = string(warning.Code)
+			}
+		}
+		if ctx.Err() != nil {
+			reason = executionFailureReason(ctx.Err(), "CANCELLED")
 		}
 		for _, diagnostic := range whatIf.Unsupported {
 			if diagnostic.Code == analysis.DiagnosticHypoPGUnavailable {
@@ -569,7 +594,10 @@ func (agent *AnalysisAgent) analyzeStages(ctx context.Context, sqlText string, s
 	default:
 		stages.set(5, analysis.ExecutionStatusCompleted, "")
 	}
-	facts.WhatIf = whatIf
+	if err != nil {
+		// The provider verified cleanup and returned trustworthy partial facts.
+		return agent.finishExecution(facts, sqlText, mode, request, stages), err
+	}
 	summary := facts.NativeExplain
 	if agent.options.metadataCache == nil {
 		agent.cacheRelations(requestIdentity, relations)
@@ -589,8 +617,10 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 		return nil, ctx.Err()
 	}
 	candidates := make([]pgoptimizer.IndexCandidate, 0)
+	relations := make([]*pgdb.Relation, 0, len(candidateGroups))
 	for _, group := range candidateGroups {
 		candidates = append(candidates, group.Candidates...)
+		relations = append(relations, group.Relation)
 	}
 	var nativeResult *analysis.WhatIfEvaluation
 	var nativeErr error
@@ -599,17 +629,40 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 	} else {
 		nativeResult, nativeErr = agent.hypoPGProvider.Evaluate(ctx, pgnative.Request{
 			SQL: sqlText, Profile: agent.profile.ID, ServerVersion: agent.ServerVersion().Raw,
-			Identity: identity, Candidates: candidates,
+			Identity: identity, Candidates: candidates, Relations: relations,
 		})
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	providerError := func(cause error) error {
+		return &analysis.AnalysisError{
+			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
+			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
+			Message: "required HypoPG provider is unavailable or failed", Cause: cause,
+		}
 	}
-	if nativeErr == nil && nativeResult != nil && nativeResult.Scope == analysis.CostScopeWholeQuery &&
+	var cleanupErr *pgnative.CleanupError
+	if errors.As(nativeErr, &cleanupErr) {
+		return nil, &analysis.AnalysisError{
+			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
+			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
+			Message: "HypoPG session cleanup failed", Cause: errors.Join(nativeErr, ctx.Err()),
+		}
+	}
+	if nativeResult != nil && nativeResult.Scope == analysis.CostScopeWholeQuery &&
 		nativeResult.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
 		nativeResult.ModelIdentity.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
-		nativeResult.ModelIdentity.Unit == "POSTGRESQL_NATIVE_COST" {
+		nativeResult.ModelIdentity.Unit == "POSTGRESQL_NATIVE_COST" &&
+		(nativeErr == nil || nativeResult.Status == analysis.WhatIfPartial ||
+			ctx.Err() != nil && errors.Is(nativeErr, ctx.Err())) {
+		if err := ctx.Err(); err != nil {
+			return nativeResult, errors.Join(err, nativeErr)
+		}
+		if nativeErr != nil && mode == HypoPGRequired {
+			return nativeResult, providerError(nativeErr)
+		}
 		return nativeResult, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(err, nativeErr)
 	}
 	if errors.Is(nativeErr, context.Canceled) || errors.Is(nativeErr, context.DeadlineExceeded) {
 		return nil, nativeErr
@@ -618,11 +671,7 @@ func (agent *AnalysisAgent) evaluateWhatIf(ctx context.Context, sqlText string, 
 		nativeErr = fmt.Errorf("HypoPG returned an invalid provider identity")
 	}
 	if mode == HypoPGRequired {
-		return nil, &analysis.AnalysisError{
-			Code: analysis.ErrProviderUnavailable, Engine: analysis.EnginePostgreSQL,
-			Stage: analysis.StageProvider, Capability: analysis.CapabilityHypoPG,
-			Message: "required HypoPG provider is unavailable or failed", Cause: nativeErr,
-		}
+		return nil, providerError(nativeErr)
 	}
 	return &analysis.WhatIfEvaluation{
 		Status: analysis.WhatIfNotEvaluable, Scope: analysis.CostScopeWholeQuery,
@@ -1053,6 +1102,9 @@ func connectedStageError(stage analysis.AnalysisStage, message string, cause err
 	}
 	if stage == analysis.StageBind || stage == analysis.StageMetadata {
 		code = analysis.ErrPlanningContextMismatch
+	}
+	if postgresSQLState(cause) == "42501" {
+		code = analysis.ErrInsufficientPrivileges
 	}
 	return &analysis.AnalysisError{
 		Code: code, Engine: analysis.EnginePostgreSQL, Stage: stage, Capability: capability, Message: message, Cause: cause,

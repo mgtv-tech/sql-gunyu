@@ -15,6 +15,7 @@ func TestIssueScopeIdentityAndPublicProjection(t *testing.T) {
 	}
 	a, b := makeIssue("a", "0.0"), makeIssue("b", "0.1")
 	a.Targets[0].Columns = []string{"id"}
+	a.Targets[0].PredicateSources = []analysis.PredicateSource{{QueryBlockID: "qb:0", Clause: "WHERE", Location: analysis.Location{StartOffset: 7, EndOffset: 11}}}
 	a.Targets[0].Location = &analysis.Location{StartOffset: 7, EndOffset: 11}
 	wantTargets := analysisinput.CopyIssueTargets(a.Targets)
 	if IssueID(a) == IssueID(b) {
@@ -58,6 +59,7 @@ func TestIssueScopeIdentityAndPublicProjection(t *testing.T) {
 	for _, issue := range report.Issues {
 		if issue.Targets[0].Alias == "a" {
 			issue.Targets[0].Columns[0] = "consumer mutation"
+			issue.Targets[0].PredicateSources[0].BranchOrdinal = 9
 			issue.Targets[0].Location.StartOffset = 0
 		}
 	}

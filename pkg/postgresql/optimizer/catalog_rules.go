@@ -120,7 +120,7 @@ func resolveCatalogColumn(ctx *AnalyzeContext, ref parser.ColumnReference) (cata
 }
 
 func catalogPlanMatches(ctx *AnalyzeContext, node *explain.PlanNode, column catalogColumn) bool {
-	if node == nil || column.relation == nil || column.binding == nil ||
+	if node == nil || column.relation == nil || column.binding == nil || catalogPlannerAliasUncertain(node.Alias) ||
 		(node.RelationOID != 0 && node.RelationOID != column.relation.OID) ||
 		(node.Schema != "" && node.Schema != column.relation.Schema) || node.Relation != column.relation.Name {
 		return false
@@ -597,4 +597,19 @@ func (rule collationMismatchRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue
 		issues = append(issues, catalogIssue(ctx, rule.Name(), "EXPRESSION", "CORRECTNESS", left, predicate.Location, collationMismatchDescriptionMessage, nil))
 	}
 	return issues
+}
+
+// PostgreSQL may suffix duplicate aliases. A textual collision with a SQL
+// alias ending in digits cannot prove which occurrence produced this node.
+func catalogPlannerAliasUncertain(alias string) bool {
+	at := strings.LastIndexByte(alias, '_')
+	if at < 0 || at == len(alias)-1 {
+		return false
+	}
+	for _, ch := range alias[at+1:] {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -1165,8 +1165,19 @@
     "source_file": "pkg/mysql/analysis_bundle_test.go",
     "source_id": "TestStagedAnalyzeChecksAndNativeFormatsRunOnce",
     "classification": "capability_gap",
-    "pg_tests": [],
-    "reason": "源验证统一Analyze按阶段先静态后连接、失败/取消仍保留已完成报告并记录Execution；PG现有pipeline尚未实现该continuation契约，静态独立入口不能替代此回归。"
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_pipeline_trace_test.go",
+        "test": "TestConnectedPipelineExplainsOnce",
+        "assertion": "PG16/17 trace checks one JSON EXPLAIN per request, cache hit/miss catalog counts and unchanged planning-identity request budget."
+      },
+      {
+        "file": "pkg/postgresql/agent_request_boundary_integration_test.go",
+        "test": "TestAgentHypoPGRequestBoundaries",
+        "assertion": "Real permissions, missing statistics, native interruption and cost cancellation preserve completed report evidence and stop later work. Dual MySQL native formats remain outside the PG contract."
+      }
+    ],
+    "reason": "PG 已有六阶段 continuation、静态检查保留及单 JSON EXPLAIN 次数门禁；本来源另要求 MySQL traditional/JSON 两种原生格式互补保留，PG 单 JSON 契约不提供该双格式行为，不能以单格式成功冒充完整迁移。"
   },
   {
     "source_kind": "go_test",

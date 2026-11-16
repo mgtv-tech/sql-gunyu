@@ -103,6 +103,19 @@ func (c *MetadataCache) LoadMany(ctx context.Context, identity PlanningIdentity,
 			}
 		}
 		if err != nil {
+			var partial *CollectionError
+			if errors.As(err, &partial) {
+				completed, validationErr := validateMetadataBatch(missing, partial.BaseRelations())
+				if validationErr != nil {
+					return nil, errors.Join(err, validationErr)
+				}
+				for oid, value := range completed {
+					values[oid] = value
+				}
+				// Each caller gets its own union of hits and completed misses;
+				// partial catalog evidence is never published into the cache.
+				return nil, &CollectionError{cause: err, base: orderedMetadataBatch(order, values)}
+			}
 			return nil, err
 		}
 		for oid, value := range batch {

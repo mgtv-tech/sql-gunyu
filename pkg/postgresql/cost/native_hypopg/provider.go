@@ -5,6 +5,8 @@ package native_hypopg
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"math"
@@ -20,10 +22,11 @@ import (
 )
 
 const (
-	defaultCandidateLimit   = 8
-	absoluteCandidateLimit  = 32
-	defaultCombinationLimit = 2
-	cleanupTimeout          = 3 * time.Second
+	defaultCandidateLimit    = 8
+	absoluteCandidateLimit   = 32
+	defaultCombinationLimit  = 2
+	cleanupTimeout           = 3 * time.Second
+	nativeComparisonRevision = "hypopg-native/v1"
 )
 
 // Extension is a verified installed HypoPG extension identity.
@@ -45,6 +48,23 @@ type Session interface {
 	Discard() error
 }
 
+// candidateScope is optional. A session without it stops after the first failed
+// candidate, but can still retain prior comparisons after successful cleanup.
+type candidateScope interface {
+	SaveCandidateScope(context.Context) error
+	RestoreCandidateScope(context.Context) error
+}
+
+// CleanupError means the session could not be safely restored or returned.
+// No native comparisons from that session may be published.
+type CleanupError struct{ Cause error }
+
+// Error describes the failed session cleanup.
+func (err *CleanupError) Error() string { return err.Cause.Error() }
+
+// Unwrap exposes the operation and cleanup errors.
+func (err *CleanupError) Unwrap() error { return err.Cause }
+
 // planningIdentityValidator is implemented by the SQL session so its own
 // planning settings are checked before using catalog evidence from the agent.
 type planningIdentityValidator interface {
@@ -59,11 +79,14 @@ type Factory interface {
 // Request contains a complete native-provider identity and safe structured
 // candidates. Costs are never combined with internal estimates.
 type Request struct {
-	SQL             string
-	Profile         string
-	ServerVersion   string
-	Identity        pgdb.PlanningIdentity
-	Candidates      []pgoptimizer.IndexCandidate
+	SQL           string
+	Profile       string
+	ServerVersion string
+	Identity      pgdb.PlanningIdentity
+	Candidates    []pgoptimizer.IndexCandidate
+	// Relations supplies existing index names on candidate tables for ambiguous
+	// cases where a physical index has the same name as a virtual one.
+	Relations       []*pgdb.Relation
 	MaxCandidates   int
 	MaxCombinations int
 }
@@ -79,7 +102,8 @@ func NewProvider(factory Factory) *Provider {
 }
 
 // Evaluate obtains baseline and candidate native planner costs on one
-// dedicated session. Any operational failure invalidates all native results.
+// dedicated session. A result returned alongside an error contains only
+// comparisons from the original snapshot, after successful cleanup.
 func (provider *Provider) Evaluate(ctx context.Context, request Request) (result *analysis.WhatIfEvaluation, returnErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -94,66 +118,70 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 	if err != nil {
 		return nil, fmt.Errorf("acquire dedicated HypoPG session: %w", err)
 	}
-	extension, err := session.Probe(ctx)
-	if err != nil {
-		_ = session.Release()
-		return nil, fmt.Errorf("probe installed HypoPG extension: %w", err)
+	extension, probeErr := session.Probe(ctx)
+	if probeErr == nil && (extension.Schema == "" || extension.Version == "") {
+		probeErr = fmt.Errorf("incomplete extension identity")
 	}
-	if extension.Schema == "" || extension.Version == "" {
-		_ = session.Release()
-		return nil, fmt.Errorf("probe installed HypoPG extension: incomplete extension identity")
+	if probeErr != nil {
+		return nil, releaseSession(session, fmt.Errorf("probe installed HypoPG extension: %w", probeErr))
 	}
-	begun := false
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 		defer cancel()
-		var cleanupErrors []error
-		if begun {
-			if rollbackErr := session.Rollback(cleanupCtx); rollbackErr != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("rollback HypoPG snapshot: %w", rollbackErr))
-			}
+		var rollbackErr, resetErr error
+		if err := session.Rollback(cleanupCtx); err != nil {
+			rollbackErr = fmt.Errorf("rollback HypoPG snapshot: %w", err)
 		}
-		if resetErr := session.Reset(cleanupCtx, extension); resetErr != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("reset HypoPG session: %w", resetErr))
+		if err := session.Reset(cleanupCtx, extension); err != nil {
+			resetErr = fmt.Errorf("reset HypoPG session: %w", err)
 		}
-		if len(cleanupErrors) > 0 {
-			_ = session.Discard()
+		var invalid *CleanupError
+		if rollbackErr != nil || resetErr != nil || errors.As(returnErr, &invalid) {
+			discardErr := session.Discard()
 			result = nil
-			returnErr = errors.Join(append([]error{returnErr}, cleanupErrors...)...)
+			returnErr = &CleanupError{Cause: errors.Join(returnErr, rollbackErr, resetErr, discardErr)}
 			return
 		}
-		if releaseErr := session.Release(); releaseErr != nil {
+		returnErr = releaseSession(session, returnErr)
+		var releaseFailure *CleanupError
+		if errors.As(returnErr, &releaseFailure) {
 			result = nil
-			returnErr = errors.Join(returnErr, fmt.Errorf("release HypoPG session: %w", releaseErr))
 		}
 	}()
 
 	if err := session.Begin(ctx); err != nil {
 		return nil, fmt.Errorf("begin HypoPG repeatable-read snapshot: %w", err)
 	}
-	begun = true
 	if validator, ok := session.(planningIdentityValidator); ok {
 		if err := validator.ValidatePlanningIdentity(ctx, request.Identity); err != nil {
 			return nil, fmt.Errorf("validate dedicated HypoPG planning context: %w", err)
 		}
 	}
 	if err := session.Reset(ctx, extension); err != nil {
-		return nil, fmt.Errorf("initialize HypoPG session: %w", err)
+		return nil, &CleanupError{Cause: fmt.Errorf("initialize HypoPG session: %w", err)}
 	}
 	baselinePlan, err := session.Explain(ctx, request.SQL, request.ServerVersion)
 	if err != nil {
 		return nil, fmt.Errorf("obtain HypoPG native baseline: %w", err)
 	}
-	if baselinePlan == nil || baselinePlan.Root == nil || !validCost(baselinePlan.Root.TotalCost) || baselinePlan.Root.TotalCost == 0 {
+	if !validPlan(baselinePlan) || baselinePlan.Root.TotalCost == 0 {
 		return nil, fmt.Errorf("obtain HypoPG native baseline: invalid root cost")
 	}
 
+	identity := request.Identity
+	queryFingerprint := analysis.SemanticID("postgresql_hypopg_sql", request.SQL)
+	analysisIdentity := analysis.SemanticID("postgresql_hypopg_comparison", queryFingerprint,
+		nativeComparisonRevision, request.Profile, request.ServerVersion, extension.Version,
+		fmt.Sprint(identity.DatabaseOID), fmt.Sprint(identity.EffectiveRoleOID),
+		identity.SearchPathDigest, identity.RLSContextDigest, identity.PlannerSettingsDigest, identity.SnapshotDigest)
 	result = &analysis.WhatIfEvaluation{
 		Status: analysis.WhatIfComplete, Scope: analysis.CostScopeWholeQuery,
-		Provider: analysis.CostProviderPostgreSQLNativeHypoPG,
+		Provider:         analysis.CostProviderPostgreSQLNativeHypoPG,
+		AnalysisIdentity: analysisIdentity, LogicalQueryFingerprint: queryFingerprint,
+		CatalogIdentity: identity.SnapshotDigest, StatisticsIdentity: identity.SnapshotDigest,
 		ModelIdentity: analysis.CostModelIdentity{
 			Engine: analysis.EnginePostgreSQL, Provider: analysis.CostProviderPostgreSQLNativeHypoPG,
-			Profile: request.Profile, ServerVersion: request.ServerVersion,
+			Profile: request.Profile, ServerVersion: request.ServerVersion, Revision: nativeComparisonRevision,
 			ExtensionVersion: extension.Version, DatabaseOID: request.Identity.DatabaseOID,
 			EffectiveRoleOID: request.Identity.EffectiveRoleOID,
 			SearchPathDigest: request.Identity.SearchPathDigest, RLSContextDigest: request.Identity.RLSContextDigest,
@@ -177,6 +205,7 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		limit = absoluteCandidateLimit
 	}
 	safe := make([]pgoptimizer.IndexCandidate, 0, min(len(candidates), limit))
+	search := scenarioSearch{session: session, extension: extension, request: request, result: result}
 	candidateLimitReached := false
 	for _, candidate := range candidates {
 		if !candidate.Safe || candidate.Suggestion == nil || candidate.Suggestion.Action == nil {
@@ -186,18 +215,19 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		}
 		if len(safe) == limit {
 			candidateLimitReached = true
-			result.Candidates = append(result.Candidates, analysis.CandidateCost{
-				ID: analysis.SemanticID("hypopg_design_set", candidate.Design.Identity()), Status: analysis.WhatIfNotEvaluated,
-				Reason: string(analysis.DiagnosticSearchIncomplete), SuggestionIDs: []string{candidate.Suggestion.ID},
-			})
+			search.skip(candidate, string(analysis.DiagnosticSearchIncomplete))
 			continue
 		}
-		evaluated, err := provider.evaluateSet(ctx, session, extension, request, baselinePlan.Root.TotalCost, []pgoptimizer.IndexCandidate{candidate})
-		if err != nil {
+		safe = append(safe, candidate)
+		if search.stopped || ctx.Err() != nil {
+			search.stopped = true
+			result.Status = analysis.WhatIfPartial
+			search.skip(candidate, "HYPOPG_EVALUATION_INTERRUPTED")
+			continue
+		}
+		if err := search.evaluate(ctx, []pgoptimizer.IndexCandidate{candidate}); err != nil {
 			return nil, err
 		}
-		result.Candidates = append(result.Candidates, evaluated)
-		safe = append(safe, candidate)
 	}
 	if candidateLimitReached {
 		markSearchIncomplete(result, "candidate_limit", limit)
@@ -206,8 +236,8 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 	if combinationLimit == 0 {
 		combinationLimit = defaultCombinationLimit
 	}
-	if combinationLimit > 0 {
-		if err := provider.evaluatePairs(ctx, session, extension, request, result, safe, combinationLimit); err != nil {
+	if combinationLimit > 0 && !search.stopped {
+		if err := search.evaluatePairs(ctx, safe, combinationLimit); err != nil {
 			return nil, err
 		}
 	}
@@ -215,7 +245,7 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 		result.Status = analysis.WhatIfNotEvaluable
 		result.Confidence = analysis.ConfidenceLow
 		result.Unsupported = append(result.Unsupported, analysis.Diagnostic{Code: analysis.DiagnosticNotEvaluablePlan, Stage: analysis.StageProvider, Feature: "hypopg_candidate", Message: "No HypoPG-compatible candidate was available."})
-		return result, nil
+		return result, ctx.Err()
 	}
 	sort.SliceStable(result.Candidates, func(i, j int) bool {
 		left, right := result.Candidates[i], result.Candidates[j]
@@ -238,7 +268,14 @@ func (provider *Provider) Evaluate(ctx context.Context, request Request) (result
 			break
 		}
 	}
-	return result, nil
+	return result, errors.Join(search.err, ctx.Err())
+}
+
+func releaseSession(session Session, priorErr error) error {
+	if err := session.Release(); err != nil {
+		return &CleanupError{Cause: errors.Join(priorErr, fmt.Errorf("release HypoPG session: %w", err), session.Discard())}
+	}
+	return priorErr
 }
 
 func markSearchIncomplete(result *analysis.WhatIfEvaluation, feature string, limit int) {
@@ -249,7 +286,96 @@ func markSearchIncomplete(result *analysis.WhatIfEvaluation, feature string, lim
 	})
 }
 
-func (provider *Provider) evaluatePairs(ctx context.Context, session Session, extension Extension, request Request, result *analysis.WhatIfEvaluation, safe []pgoptimizer.IndexCandidate, limit int) error {
+type scenarioSearch struct {
+	session   Session
+	extension Extension
+	request   Request
+	result    *analysis.WhatIfEvaluation
+	saved     bool
+	stopped   bool
+	err       error
+}
+
+func (search *scenarioSearch) skip(candidate pgoptimizer.IndexCandidate, reason string) {
+	value := scenarioIdentity([]pgoptimizer.IndexCandidate{candidate})
+	value.Status, value.Reason = analysis.WhatIfNotEvaluated, reason
+	search.result.Candidates = append(search.result.Candidates, value)
+}
+
+func (search *scenarioSearch) evaluate(ctx context.Context, candidates []pgoptimizer.IndexCandidate) error {
+	scope, canRestore := search.session.(candidateScope)
+	if canRestore && !search.saved {
+		// All candidate sets share this savepoint. HypoPG state is backend-local
+		// and is reset separately; the outer transaction and snapshot stay open.
+		if err := scope.SaveCandidateScope(ctx); err != nil {
+			if ctx.Err() != nil {
+				search.interruptBeforeAttempt(candidates)
+				return nil
+			}
+			return fmt.Errorf("save HypoPG candidate scope: %w", err)
+		}
+		search.saved = true
+	}
+	if err := search.session.Reset(ctx, search.extension); err != nil {
+		if ctx.Err() != nil && isQueryInterrupted(err) {
+			search.interruptBeforeAttempt(candidates)
+			return nil
+		}
+		return &CleanupError{Cause: errors.Join(search.err, fmt.Errorf("reset HypoPG before candidate set: %w", err))}
+	}
+	value, err := evaluateSet(ctx, search.session, search.extension, search.request, search.result.Baseline.Cost, candidates)
+	if err != nil {
+		if unsafeSessionError(err) {
+			return errors.Join(search.err, err)
+		}
+		if search.err == nil {
+			search.result.Warnings = append(search.result.Warnings, analysis.Diagnostic{
+				Code: analysis.DiagnosticHypoPGScenarioFailed, Stage: analysis.StageProvider, Feature: "hypopg_candidate",
+			})
+		}
+		search.err = errors.Join(search.err, err)
+		search.result.Status = analysis.WhatIfPartial
+		if ctx.Err() != nil || isQueryInterrupted(err) {
+			value.Reason = "HYPOPG_CANDIDATE_TIMEOUT_OR_CANCELLED"
+			search.stopped = true
+		} else if !canRestore {
+			search.stopped = true
+		} else if err := scope.RestoreCandidateScope(ctx); err != nil {
+			return &CleanupError{Cause: errors.Join(search.err, fmt.Errorf("restore HypoPG candidate scope: %w", err))}
+		}
+	}
+	search.result.Candidates = append(search.result.Candidates, value)
+	return nil
+}
+
+func (search *scenarioSearch) interruptBeforeAttempt(candidates []pgoptimizer.IndexCandidate) {
+	search.stopped = true
+	search.result.Status = analysis.WhatIfPartial
+	if len(candidates) == 1 {
+		search.skip(candidates[0], "HYPOPG_EVALUATION_INTERRUPTED")
+	}
+}
+
+func sqlState(err error) string {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		return state.SQLState()
+	}
+	return ""
+}
+
+func unsafeSessionError(err error) bool {
+	state := sqlState(err)
+	return errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrConnDone) ||
+		strings.HasPrefix(state, "08") || strings.HasPrefix(state, "25") && state != "25P02" ||
+		strings.HasPrefix(state, "40") || state == "57P01" || state == "57P02" || state == "57P03"
+}
+
+func isQueryInterrupted(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || sqlState(err) == "57014"
+}
+
+func (search *scenarioSearch) evaluatePairs(ctx context.Context, safe []pgoptimizer.IndexCandidate, limit int) error {
 	combinations := 0
 	for i, first := range safe {
 		for _, second := range safe[i+1:] {
@@ -257,14 +383,19 @@ func (provider *Provider) evaluatePairs(ctx context.Context, session Session, ex
 				continue
 			}
 			if combinations == limit {
-				markSearchIncomplete(result, "combination_limit", limit)
+				markSearchIncomplete(search.result, "combination_limit", limit)
 				return nil
 			}
-			evaluation, err := provider.evaluateSet(ctx, session, extension, request, result.Baseline.Cost, []pgoptimizer.IndexCandidate{first, second})
-			if err != nil {
+			if ctx.Err() != nil {
+				search.result.Status = analysis.WhatIfPartial
+				return nil
+			}
+			if err := search.evaluate(ctx, []pgoptimizer.IndexCandidate{first, second}); err != nil {
 				return err
 			}
-			result.Candidates = append(result.Candidates, evaluation)
+			if search.stopped {
+				return nil
+			}
 			combinations++
 		}
 	}
@@ -287,78 +418,70 @@ func competingLayouts(a, b pgoptimizer.CandidateDesign) bool {
 	return true
 }
 
-func (provider *Provider) evaluateSet(ctx context.Context, session Session, extension Extension, request Request, baseline float64, candidates []pgoptimizer.IndexCandidate) (analysis.CandidateCost, error) {
-	if err := session.Reset(ctx, extension); err != nil {
-		return analysis.CandidateCost{}, fmt.Errorf("reset HypoPG before candidate set: %w", err)
-	}
+func scenarioIdentity(candidates []pgoptimizer.IndexCandidate) analysis.CandidateCost {
 	ids := make([]string, 0, len(candidates))
-	designs := make([]string, 0, len(candidates))
 	suggestionIDs := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		ids = append(ids, candidate.Design.Identity())
+		suggestionIDs = append(suggestionIDs, candidate.Suggestion.ID)
+	}
+	sort.Strings(ids)
+	sort.Strings(suggestionIDs)
+	return analysis.CandidateCost{ID: analysis.SemanticID("hypopg_design_set", ids...), SuggestionIDs: suggestionIDs}
+}
+
+func evaluateSet(ctx context.Context, session Session, extension Extension, request Request, baseline float64, candidates []pgoptimizer.IndexCandidate) (analysis.CandidateCost, error) {
+	result := scenarioIdentity(candidates)
+	result.Status = analysis.WhatIfFailed
+	designs := make([]string, 0, len(candidates))
 	created := make(map[string]pgoptimizer.IndexCandidate, len(candidates))
+	ambiguous := make(map[string]bool)
 	for _, candidate := range candidates {
 		rendered, err := pgoptimizer.RenderCreateIndex(candidate.Design)
 		if err != nil {
-			return analysis.CandidateCost{}, fmt.Errorf("render HypoPG candidate %s: %w", candidate.Design.Name, err)
+			result.Reason = "HYPOPG_RENDER_FAILED"
+			return result, fmt.Errorf("render HypoPG candidate %s: %w", candidate.Design.Name, err)
 		}
 		_, name, err := session.CreateIndex(ctx, extension, rendered)
 		if err != nil {
-			return analysis.CandidateCost{}, fmt.Errorf("create HypoPG candidate %s: %w", candidate.Design.Name, err)
+			result.Reason = "HYPOPG_CREATE_INDEX_FAILED"
+			return result, fmt.Errorf("create HypoPG candidate %s: %w", candidate.Design.Name, err)
 		}
 		if _, exists := created[name]; name == "" || exists {
-			return analysis.CandidateCost{}, fmt.Errorf("hypothetical index for %s has an empty or duplicate native name", candidate.Design.Name)
+			result.Reason = "HYPOPG_CREATE_INDEX_FAILED"
+			return result, fmt.Errorf("hypothetical index for %s has an empty or duplicate native name", candidate.Design.Name)
 		}
 		created[name] = candidate
-		ids = append(ids, candidate.Design.Identity())
-		designs = append(designs, rendered)
-		if candidate.Suggestion != nil {
-			suggestionIDs = append(suggestionIDs, candidate.Suggestion.ID)
+		result.CreatedHypotheticalSuggestionIDs = append(result.CreatedHypotheticalSuggestionIDs, candidate.Suggestion.ID)
+		for _, relation := range request.Relations {
+			if relation != nil && relation.Schema == candidate.Design.Schema && relation.Name == candidate.Design.Table {
+				ambiguous[name] = slices.ContainsFunc(relation.Indexes, func(index pgdb.Index) bool { return index.Name == name })
+				break
+			}
 		}
+		designs = append(designs, rendered)
 	}
+	result.Reason = "HYPOPG_CANDIDATE_EXPLAIN_FAILED"
 	plan, err := session.Explain(ctx, request.SQL, request.ServerVersion)
 	if err != nil {
-		return analysis.CandidateCost{}, fmt.Errorf("obtain HypoPG candidate EXPLAIN: %w", err)
+		return result, fmt.Errorf("obtain HypoPG candidate EXPLAIN: %w", err)
 	}
-	if plan == nil || plan.Root == nil || !validCost(plan.Root.TotalCost) {
-		return analysis.CandidateCost{}, fmt.Errorf("obtain HypoPG candidate EXPLAIN: invalid root cost")
+	if !validPlan(plan) {
+		return result, fmt.Errorf("obtain HypoPG candidate EXPLAIN: invalid root estimate")
 	}
 	ratio, reduction, ok := nativeRatio(baseline, plan.Root.TotalCost)
 	if !ok {
-		return analysis.CandidateCost{}, fmt.Errorf("compare HypoPG candidate with native baseline")
+		return result, fmt.Errorf("compare HypoPG candidate with native baseline")
 	}
-	sort.Strings(ids)
 	sort.Strings(designs)
-	sort.Strings(suggestionIDs)
-	usedIndexes, usedSuggestions := observedHypotheticalIndexes(plan.Root, created)
-	return analysis.CandidateCost{
-		ID: analysis.SemanticID("hypopg_design_set", ids...), Design: strings.Join(designs, " + "),
-		Estimate:  &analysis.CostEstimate{Cost: plan.Root.TotalCost, OutputRows: float64(plan.Root.PlanRows), Confidence: analysis.ConfidenceHigh},
-		CostRatio: ratio, CostReductionPercent: reduction, Status: analysis.WhatIfComplete, SuggestionIDs: suggestionIDs,
-		ModelCostRatio: &ratio, ModelCostReductionPercent: &reduction, Interpretation: analysis.CostInterpretationRelativeNativePlannerCostOnly,
-		UsedHypotheticalIndexes: usedIndexes, UsedHypotheticalSuggestionIDs: usedSuggestions,
-	}, nil
-}
-
-func observedHypotheticalIndexes(root *pgexplain.PlanNode, created map[string]pgoptimizer.IndexCandidate) (indexes, suggestions []string) {
-	var walk func(*pgexplain.PlanNode)
-	walk = func(node *pgexplain.PlanNode) {
-		if node == nil {
-			return
-		}
-		if candidate, ok := created[node.IndexName]; ok {
-			indexes = append(indexes, candidate.Design.Name)
-			if candidate.Suggestion != nil && candidate.Suggestion.ID != "" {
-				suggestions = append(suggestions, candidate.Suggestion.ID)
-			}
-			delete(created, node.IndexName)
-		}
-		for _, child := range node.Children {
-			walk(child)
-		}
-	}
-	walk(root)
-	sort.Strings(indexes)
-	sort.Strings(suggestions)
-	return indexes, suggestions
+	result.Status, result.Reason = analysis.WhatIfComplete, ""
+	result.Design = strings.Join(designs, " + ")
+	result.CostRatio, result.CostReductionPercent = ratio, reduction
+	result.ModelCostRatio, result.ModelCostReductionPercent = &ratio, &reduction
+	result.Interpretation = analysis.CostInterpretationRelativeNativePlannerCostOnly
+	result.Estimate = &analysis.CostEstimate{Cost: plan.Root.TotalCost, OutputRows: float64(plan.Root.PlanRows), Confidence: analysis.ConfidenceHigh}
+	result.NativeAccesses, result.UsedHypotheticalIndexes, result.UsedHypotheticalSuggestionIDs = observeCandidateAccesses(plan.Root, created, ambiguous)
+	return result, nil
 }
 
 func canonicalCandidates(values []pgoptimizer.IndexCandidate) []pgoptimizer.IndexCandidate {
@@ -390,9 +513,14 @@ func nativeRatio(baseline, candidate float64) (float64, float64, bool) {
 		return 0, 0, false
 	}
 	ratio := candidate / baseline
-	return ratio, (1 - ratio) * 100, validCost(ratio)
+	reduction := (1 - ratio) * 100
+	return ratio, reduction, validCost(ratio) && !math.IsInf(reduction, 0)
 }
 
 func validCost(value float64) bool {
 	return value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func validPlan(plan *pgexplain.NativePlan) bool {
+	return plan != nil && plan.Root != nil && validCost(plan.Root.TotalCost) && plan.Root.PlanRows >= 0
 }

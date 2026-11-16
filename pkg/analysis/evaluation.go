@@ -69,7 +69,9 @@ type EvaluationAlternative struct {
 	UsedIndexes []string          `json:"used_indexes"`
 	// UsedActionIDs links adopted hypothetical indexes to submitted scenario actions.
 	UsedActionIDs []string `json:"used_action_ids,omitempty"`
-	Limitations   []Notice `json:"limitations"`
+	// NativeAccesses records the observed access nodes of this alternative.
+	NativeAccesses []NativeAccess `json:"native_accesses,omitempty"`
+	Limitations    []Notice       `json:"limitations"`
 }
 
 // EvaluationContext records each side's cost space and evidence identities.

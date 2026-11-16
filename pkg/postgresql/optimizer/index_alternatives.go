@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
-
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
 
 // generateIndexAlternatives keeps the original design first and considers one
@@ -106,8 +104,11 @@ func mergeIndexAlternatives(candidates []IndexCandidate) []IndexCandidate {
 	renamed := false
 	for i := range unique {
 		candidate := &unique[i]
-		slices.SortFunc(candidate.sources, func(a, b parser.RelationRef) int {
-			return cmp.Compare(a.Location.StartOffset, b.Location.StartOffset)
+		slices.SortFunc(candidate.sources, func(a, b IndexCandidateSource) int {
+			if order := cmp.Compare(a.Reference.Location.StartOffset, b.Reference.Location.StartOffset); order != 0 {
+				return order
+			}
+			return cmp.Compare(a.OccurrencePath, b.OccurrencePath)
 		})
 		if !candidate.Safe || names[candidate.Design.Name] < 2 {
 			continue

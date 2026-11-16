@@ -15,7 +15,7 @@ import (
 var (
 	statisticsMissingMessage = &goi18n.Message{
 		ID:    "PGStatisticsMissing",
-		Other: "Planner statistics are missing for {{.Relation}}; the analysis used conservative fallbacks. Ask a DBA to run ANALYZE on the relation.",
+		Other: "Planner statistics are missing for {{.Relation}}; native planner estimates may rely on default assumptions. Ask a DBA to run ANALYZE on the relation.",
 	}
 	statisticsTargetDisabledMessage = &goi18n.Message{
 		ID:    "PGStatisticsTargetDisabled",

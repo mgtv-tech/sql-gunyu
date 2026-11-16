@@ -90,8 +90,31 @@ func (agent *AnalysisAgent) buildReport(facts *analysis.Result, mode string, opt
 		diagnostics = append(diagnostics, facts.WhatIf.Warnings...)
 		diagnostics = append(diagnostics, facts.WhatIf.Unsupported...)
 	}
+	// Preserve each missing-statistics relation with a controlled template;
+	// raw diagnostic messages may contain private driver details.
+	notices := report.Assessment.Limitations[:0]
+	for _, notice := range report.Assessment.Limitations {
+		if notice.Code != string(analysis.DiagnosticStatisticsMissing) {
+			notices = append(notices, notice)
+		}
+	}
+	report.Assessment.Limitations = notices
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code != analysis.DiagnosticStatisticsMissing {
+			continue
+		}
+		ref := analysis.MessageRef{ID: statisticsMissingMessage.ID, Default: statisticsMissingMessage.Other,
+			Args: map[string]any{"Relation": diagnostic.Feature, "stage": string(diagnostic.Stage), "feature": diagnostic.Feature}}
+		report.Assessment.Limitations = append(report.Assessment.Limitations, analysis.Notice{
+			ID: analysis.SemanticID("notice", string(diagnostic.Code), diagnostic.Feature), Code: string(diagnostic.Code),
+			Message: analysis.Message{Ref: ref, Text: analysisreport.Render(catalog, input.Language, ref)},
+		})
+	}
 	for i := range report.Assessment.Limitations {
 		notice := &report.Assessment.Limitations[i]
+		if notice.Code == string(analysis.DiagnosticStatisticsMissing) {
+			continue
+		}
 		for _, diagnostic := range diagnostics {
 			if notice.Code == string(diagnostic.Code) {
 				notice.Message.Ref.Args = map[string]any{"stage": string(diagnostic.Stage), "feature": diagnostic.Feature}

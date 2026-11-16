@@ -30,7 +30,6 @@ func TestAgentHypoPGRequiredOnRealServer(t *testing.T) {
 	ctx, dsn, extension := setupAgentHypoPGLive(t, true, primary, other)
 	agent := connectAgentHypoPGLive(t, ctx, dsn, HypoPGRequired)
 	pool := agent.store.SQLDB()
-	factory := pgnative.NewSQLFactory(pool)
 
 	usedSQL := "SELECT payload FROM " + primary + ".items WHERE id = 4242"
 	unusedSQL := "SELECT payload FROM " + other + ".items WHERE id = 3"
@@ -98,7 +97,7 @@ func TestAgentHypoPGRequiredOnRealServer(t *testing.T) {
 	})
 
 	t.Run("combination_with_same_named_indexes", func(t *testing.T) {
-		result := check(t, usedSQL+" UNION ALL "+unusedSQL)
+		result := check(t, "SELECT id FROM "+primary+".items WHERE id=4242 UNION ALL SELECT id FROM "+other+".items WHERE id=3")
 		actions := agentHypoPGIndexActions(t, result)
 		large, small := actions[primary], actions[other]
 		if len(actions) != 2 || large.Index.Name != small.Index.Name || large.ID == small.ID || len(result.Assessment.Evaluations) != 3 {
@@ -125,28 +124,81 @@ func TestAgentHypoPGRequiredOnRealServer(t *testing.T) {
 		if combined.Candidate.Plan.Summary.TotalCost != largeOnly.Candidate.Plan.Summary.TotalCost {
 			t.Fatal("an unused member changed the independent candidate cost")
 		}
+		for _, rec := range result.Recommendations {
+			if len(rec.Actions) > 1 || rec.Benefit.Status == "QUANTIFIED" {
+				t.Fatalf("a pair with an unused member became a quantified proposal: %+v", rec)
+			}
+		}
 	})
 
-	t.Run("candidate_explain_failure_cleans_reused_backend", func(t *testing.T) {
-		fault := &agentHypoPGFailCandidateExplain{Factory: factory}
-		original := agent.hypoPGProvider
-		t.Cleanup(func() { agent.hypoPGProvider = original })
-		agent.hypoPGProvider = pgnative.NewProvider(fault)
-		pid := agentHypoPGLivePID(t, ctx, pool)
-		result, err := agent.Analyze(ctx, usedSQL)
-		if !fault.triggered {
-			t.Fatal("EXPLAIN fault did not follow successful creation of a real hypothetical index")
-		}
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
-			t.Fatalf("expected a PostgreSQL undefined-column error from the candidate EXPLAIN, got %v", err)
-		}
-		assertAgentHypoPGRequiredFailure(t, result, err)
-		assertAgentHypoPGLiveClean(t, ctx, pool, extension.Schema, pid)
-		agent.hypoPGProvider = original
-		result = check(t, usedSQL)
-		checkStandaloneLayouts(t, result, primary, true)
-	})
+	for _, tc := range []struct {
+		name string
+		mode HypoPGMode
+	}{{"required", HypoPGRequired}, {"preferred", HypoPGPreferred}} {
+		t.Run("candidate_explain_failure_cleans_reused_backend/"+tc.name, func(t *testing.T) {
+			faultAgent := connectAgentHypoPGLive(t, ctx, dsn, tc.mode)
+			faultPool := faultAgent.store.SQLDB()
+			fault := &agentHypoPGFailCandidateExplain{Factory: pgnative.NewSQLFactory(faultPool)}
+			original := faultAgent.hypoPGProvider
+			faultAgent.hypoPGProvider = pgnative.NewProvider(fault)
+			pid := agentHypoPGLivePID(t, ctx, faultPool)
+			query := "SELECT id FROM " + primary + ".items WHERE id=4242 UNION ALL SELECT id FROM " + other + ".items WHERE id=3"
+			result, err := faultAgent.Analyze(ctx, query, analysis.WithLanguage("zh-CN"))
+			if !fault.triggered || fault.explains != 4 || fault.creates != 4 || fault.saves != 1 || fault.restores != 1 {
+				t.Fatalf("expected one baseline, two singles and a pair after the fault: %+v", fault)
+			}
+			if tc.mode == HypoPGRequired {
+				var typed *analysis.AnalysisError
+				var pgErr *pgconn.PgError
+				if !errors.As(err, &typed) || typed.Code != analysis.ErrProviderUnavailable || typed.Stage != analysis.StageProvider ||
+					!errors.As(err, &pgErr) || pgErr.Code != "42703" {
+					t.Fatalf("expected a typed provider error wrapping PostgreSQL undefined-column, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("preferred mode did not degrade to a partial report: %v", err)
+			}
+			if result == nil || result.Execution.Stages[5].Status != analysis.ExecutionStatusPartial ||
+				result.Execution.Stages[5].ReasonCode != "HYPOPG_SCENARIO_FAILED" ||
+				result.Assessment.NativePlan == nil || len(result.Assessment.Evaluations) != 3 {
+				t.Fatalf("missing partial native evaluations: %+v", result)
+			}
+			requireAgentHypoPGValidReport(t, result)
+			actions := agentHypoPGIndexActions(t, result)
+			var completedSingle, failedSingle, pair bool
+			for _, e := range result.Assessment.Evaluations {
+				switch {
+				case len(e.Scenario.ActionIDs) == 2:
+					pair = true
+					assertAgentHypoPGLiveEvaluation(t, e, extension.Version, faultAgent.VersionProfile().ID, 2, []analysis.ActionDefinition{actions[primary]}, 2)
+				case e.Status == "FAILED":
+					failedSingle = true
+					if e.Decision.ReasonCode != "HYPOPG_CANDIDATE_EXPLAIN_FAILED" || e.Decision.Message.Text != "PostgreSQL 未返回此场景可用的候选 EXPLAIN。" ||
+						e.Baseline == nil || *e.Baseline.Plan.Summary.OutputRows != 2 || e.Candidate != nil || e.Comparison != nil ||
+						len(e.Scenario.ActionIDs) != 1 || len(e.Scenario.Changes) != 1 {
+						t.Fatalf("failed attempt lost real baseline or leaked a comparison: %+v", e)
+					}
+				default:
+					completedSingle = true
+					var adopted []analysis.ActionDefinition
+					if slices.Equal(e.Scenario.ActionIDs, []string{actions[primary].ID}) {
+						adopted = []analysis.ActionDefinition{actions[primary]}
+					}
+					assertAgentHypoPGLiveEvaluation(t, e, extension.Version, faultAgent.VersionProfile().ID, 1, adopted, 2)
+				}
+			}
+			if !completedSingle || !failedSingle || !pair {
+				t.Fatal("did not retain the successful single, failed single, and recovered pair")
+			}
+			assertAgentHypoPGLiveClean(t, ctx, faultPool, extension.Schema, pid)
+			faultAgent.hypoPGProvider = original
+			reused, err := faultAgent.Analyze(ctx, usedSQL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkStandaloneLayouts(t, reused, primary, true)
+			assertAgentHypoPGLiveClean(t, ctx, faultPool, extension.Schema, pid)
+		})
+	}
 
 	for _, drift := range []struct{ name, parameter, value string }{
 		{name: "search_path", parameter: "search_path", value: primary},
@@ -309,6 +361,13 @@ func assertAgentHypoPGLiveEvaluation(t *testing.T, e analysis.EvaluationReport, 
 	if len(adopted) == 0 && before.TotalCost != after.TotalCost || len(adopted) > 0 && after.TotalCost >= before.TotalCost {
 		t.Fatalf("unexpected cost direction: %.2f -> %.2f for adopted actions %v", before.TotalCost, after.TotalCost, used)
 	}
+	reason := "HYPOPG_INDEX_NOT_ADOPTED"
+	if len(adopted) > 0 {
+		reason = "HYPOPG_COST_REDUCED"
+	}
+	if e.Decision.ReasonCode != reason {
+		t.Fatalf("unexpected disposition for adoption %v: %+v", used, e.Decision)
+	}
 }
 
 func connectAgentHypoPGLive(t *testing.T, ctx context.Context, dsn string, mode HypoPGMode) *AnalysisAgent {
@@ -445,6 +504,10 @@ func assertAgentHypoPGLiveClean(t *testing.T, ctx context.Context, pool *sql.DB,
 type agentHypoPGFailCandidateExplain struct {
 	pgnative.Factory
 	triggered bool
+	explains  int
+	creates   int
+	saves     int
+	restores  int
 }
 
 func (factory *agentHypoPGFailCandidateExplain) Acquire(ctx context.Context) (pgnative.Session, error) {
@@ -467,14 +530,26 @@ func (s *agentHypoPGFailingSession) ValidatePlanningIdentity(ctx context.Context
 	}).ValidatePlanningIdentity(ctx, expected)
 }
 
+func (s *agentHypoPGFailingSession) SaveCandidateScope(ctx context.Context) error {
+	s.fault.saves++
+	return s.Session.(interface{ SaveCandidateScope(context.Context) error }).SaveCandidateScope(ctx)
+}
+
+func (s *agentHypoPGFailingSession) RestoreCandidateScope(ctx context.Context) error {
+	s.fault.restores++
+	return s.Session.(interface{ RestoreCandidateScope(context.Context) error }).RestoreCandidateScope(ctx)
+}
+
 func (s *agentHypoPGFailingSession) CreateIndex(ctx context.Context, extension pgnative.Extension, ddl string) (uint32, string, error) {
+	s.fault.creates++
 	oid, name, err := s.Session.CreateIndex(ctx, extension, ddl)
 	s.created = err == nil && oid != 0 && name != ""
 	return oid, name, err
 }
 
 func (s *agentHypoPGFailingSession) Explain(ctx context.Context, query, version string) (*pgexplain.NativePlan, error) {
-	if s.created {
+	s.fault.explains++
+	if s.created && s.fault.explains == 3 {
 		s.fault.triggered = true
 		query = "SELECT missing_hypopg_test_column"
 	}

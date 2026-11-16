@@ -2,7 +2,7 @@
 other = "仅需要部分列时应避免选择所有列。"
 
 [PGStatisticsMissing]
-other = "{{.Relation}} 缺少规划器统计信息；本次分析已使用保守降级估算。请让 DBA 对该关系执行 ANALYZE。"
+other = "{{.Relation}} 缺少规划器统计信息；原生规划器估算可能依赖默认假设。请让 DBA 对该关系执行 ANALYZE。"
 
 [PGStatisticsTargetDisabled]
 other = "{{.Column}} 已禁用规划器统计信息收集。如果该列参与过滤、分组或排序，请让 DBA 恢复非零 statistics target。"
@@ -1328,3 +1328,45 @@ other = "HypoPG 搜索预算已用完，部分索引设计或组合尚未评估�
 
 ["report.hypopg.search_incomplete"]
 other = "HypoPG 搜索预算已用完，尚未评估此索引设计。"
+
+["report.notice.HYPOPG_SCENARIO_FAILED"]
+other = "部分 HypoPG 场景评估失败，详情见对应的场景决策。"
+
+["report.hypopg.HYPOPG_EVALUATION_INTERRUPTED"]
+other = "HypoPG 在评估此索引设计前已停止。"
+
+["report.hypopg.HYPOPG_INDEX_NOT_ADOPTED"]
+other = "PostgreSQL 未采用此场景中的任何假想索引。"
+
+["report.hypopg.HYPOPG_COST_REDUCED"]
+other = "PostgreSQL 采用了假想索引，估算的整句规划成本下降。"
+
+["report.hypopg.HYPOPG_COST_UNCHANGED"]
+other = "PostgreSQL 采用了假想索引，估算的整句规划成本持平。"
+
+["report.hypopg.HYPOPG_COST_INCREASED"]
+other = "PostgreSQL 采用了假想索引，估算的整句规划成本上升。"
+
+["report.hypopg.HYPOPG_RENDER_FAILED"]
+other = "HypoPG 无法为此场景生成索引定义。"
+
+["report.hypopg.HYPOPG_CREATE_INDEX_FAILED"]
+other = "HypoPG 无法创建此场景中的某个假想索引。"
+
+["report.hypopg.HYPOPG_CANDIDATE_EXPLAIN_FAILED"]
+other = "PostgreSQL 未返回此场景可用的候选 EXPLAIN。"
+
+["report.hypopg.HYPOPG_CANDIDATE_TIMEOUT_OR_CANCELLED"]
+other = "此 HypoPG 场景超时或已取消。"
+
+["report.hypopg.combination_title"]
+other = "一并审查这组索引"
+
+["report.hypopg.combination_summary"]
+other = "使用这两个假想索引时，PostgreSQL 估算的整句规划成本降低 {{formatPercent .Percent}}%。"
+
+["report.hypopg.combination_decision"]
+other = "PostgreSQL 采用了这两个假想索引，组合的规划成本低于基线和可比较的单项设计。"
+
+["report.hypopg.combination_limit"]
+other = "该比较是当前 SQL 的规划器估算。请另行验证物理索引和运行影响。"

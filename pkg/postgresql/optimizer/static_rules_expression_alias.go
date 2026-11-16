@@ -16,6 +16,7 @@ func (predicateExpressionRule) SubRules() []string {
 func (predicateExpressionRule) Requirements() Requirement { return RequiresAST }
 func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 	issues := make([]*analysis.Issue, 0)
+	clauses := ctx.Statement.PredicateClauses()
 	for _, condition := range ctx.Statement.Conditions {
 		if condition.Kind != parser.ConditionPredicateExpression {
 			continue
@@ -25,6 +26,7 @@ func (predicateExpressionRule) Analyze(ctx *AnalyzeContext) []*analysis.Issue {
 			Rule: "PG.PREDICATE_EXPRESSION", Source: analysis.IssueSourceAST, Category: "PERFORMANCE",
 			Type: "PREDICATE_EXPRESSION", Severity: analysis.SeverityWarning, Clause: condition.Clause,
 			Schema: schema, Table: table, Column: condition.Column.Column.Value, Location: analysisLocation(condition.Location),
+			Targets: predicateOperandTargets(ctx.Statement, clauses, condition),
 
 			Suggestions: []*analysis.Suggestion{localizedSuggestion(
 				"PG.PREDICATE_EXPRESSION.REVIEW_ACCESS_PATH", analysis.SuggestionConfiguration, ctx.Catalog, ctx.Language,

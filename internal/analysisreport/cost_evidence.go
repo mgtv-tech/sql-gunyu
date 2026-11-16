@@ -17,15 +17,11 @@ func recordedComparisonFailure(evaluation *analysis.WhatIfEvaluation, candidate 
 	if baseline == nil || candidate.Estimate == nil {
 		return "MODEL_ESTIMATE_MISSING"
 	}
-	if evaluation.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
-		(evaluation.Scope != analysis.CostScopeWholeQuery ||
-			evaluation.ModelIdentity.Provider != evaluation.Provider ||
-			evaluation.ModelIdentity.Unit != "POSTGRESQL_NATIVE_COST") {
+	if evaluation.Provider == analysis.CostProviderPostgreSQLNativeHypoPG && !nativeHypoPGCostSpace(evaluation) {
 		return "INVALID_MODEL_COMPARISON"
 	}
-	validNumber := func(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
 	for _, estimate := range []*analysis.CostEstimate{baseline, candidate.Estimate} {
-		if estimate != nil && (!validNumber(estimate.Cost) || estimate.Cost < 0 || !validNumber(estimate.OutputRows) || estimate.OutputRows < 0) {
+		if !validRecordedEstimate(estimate) {
 			return "INVALID_MODEL_ESTIMATE"
 		}
 	}
@@ -40,4 +36,18 @@ func recordedComparisonFailure(evaluation *analysis.WhatIfEvaluation, candidate 
 		return "MODEL_OUTPUT_ROWS_MISMATCH"
 	}
 	return ""
+}
+
+func nativeHypoPGCostSpace(evaluation *analysis.WhatIfEvaluation) bool {
+	return evaluation.Provider == analysis.CostProviderPostgreSQLNativeHypoPG &&
+		evaluation.Scope == analysis.CostScopeWholeQuery &&
+		evaluation.ModelIdentity.Provider == evaluation.Provider &&
+		evaluation.ModelIdentity.Unit == "POSTGRESQL_NATIVE_COST"
+}
+
+func validNumber(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
+
+func validRecordedEstimate(estimate *analysis.CostEstimate) bool {
+	return estimate != nil && validNumber(estimate.Cost) && estimate.Cost >= 0 &&
+		validNumber(estimate.OutputRows) && estimate.OutputRows >= 0
 }

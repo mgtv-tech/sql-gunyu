@@ -248,3 +248,44 @@ func TestMetadataCacheLoadManyRechecksMissesAfterLeaderCancellation(t *testing.T
 		t.Fatal(err)
 	}
 }
+
+func TestMetadataCachePartialCollectionKeepsHitStructureAndRetries(t *testing.T) {
+	c := NewMetadataCache()
+	t.Cleanup(c.Close)
+	identity := PlanningIdentity{DatabaseOID: 5}
+	c.Put(MetadataCacheKey{Identity: identity, Level: MetadataStats, RelationOID: 42}, catalogCacheRelation(42, "cached"))
+	denied := &StatisticsPermissionError{OID: 43, Schema: "public", Relation: "fresh"}
+	loads := 0
+	loader := func(_ context.Context, missing []uint32) ([]*Relation, error) {
+		loads++
+		if !reflect.DeepEqual(missing, []uint32{43}) {
+			t.Fatalf("misses=%v", missing)
+		}
+		if loads == 1 {
+			return nil, &CollectionError{cause: denied, base: []*Relation{catalogCacheRelation(43, "fresh")}}
+		}
+		return []*Relation{catalogCacheRelation(43, "fresh")}, nil
+	}
+	got, err := c.LoadMany(context.Background(), identity, MetadataStats, []uint32{43, 42}, loader)
+	var partial *CollectionError
+	if got != nil || !errors.As(err, &partial) || !errors.Is(err, denied) {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
+	base := partial.BaseRelations()
+	if len(base) != 2 || base[0].OID != 43 || base[1].OID != 42 {
+		t.Fatalf("lost completed structure: %+v", base)
+	}
+	for _, r := range base {
+		if len(r.Statistics) != 0 {
+			t.Fatal("partial error carries statistics")
+		}
+	}
+	base[0].Statistics = []ColumnStatistics{{Column: "mutated"}}
+	if len(partial.BaseRelations()[0].Statistics) != 0 {
+		t.Fatal("shared partial snapshot")
+	}
+	got, err = c.LoadMany(context.Background(), identity, MetadataStats, []uint32{43, 42}, loader)
+	if err != nil || loads != 2 || len(got) != 2 || got[1].Statistics[0].NDistinct != 1000 {
+		t.Fatalf("retry got=%v loads=%d err=%v", got, loads, err)
+	}
+}

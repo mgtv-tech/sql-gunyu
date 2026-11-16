@@ -2351,9 +2351,19 @@
         "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
         "test": "TestAgentHypoPGIndexCandidateAttribution/two_improvements_keep_distinct_single_and_combined_costs",
         "assertion": "两个单项均采用自己的索引，组合采用两者并保留精确动作集合和独立的整句成本。单项咨询建议不承接组合收益。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/same_table_union_branches_and_permutations",
+        "assertion": "换序的同表 UNION ALL 分别将候选采用节点关联到同场景动作和已绑定的 SQL 分支，并逐个对照原生 EXPLAIN。"
+      },
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/pruned_union_branch_does_not_resolve_duplicate_alias",
+        "assertion": "计划裁剪分支后仍保留假想索引采用路径和动作，对重复别名记录 AMBIGUOUS_SOURCE。"
       }
     ],
-    "reason": "原生访问归属与计划子树顺序已有覆盖，真实 UNION 组合保留精确索引动作。候选计划分支级采用和 qualification 决策尚缺公开映射。",
+    "reason": "PG16.14 和 17.10 在 HypoPG 1.4.2 上验证公开候选评估的分支级采用和对应动作。独立的 qualification 计划比对与错分支拒绝决策仍缺 PostgreSQL 证据。",
     "subcases": [
       "源场景见对应 MySQL 测试。保留的 PG 验证由 pg_tests 描述。"
     ]

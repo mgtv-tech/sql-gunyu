@@ -446,6 +446,9 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 		if d.Code == analysis.DiagnosticSearchIncomplete {
 			message = "The HypoPG search budget was reached. Some index designs or combinations were not evaluated."
 		}
+		if d.Code == analysis.DiagnosticHypoPGScenarioFailed {
+			message = "One or more HypoPG scenarios failed. See their decisions for details."
+		}
 		r.Assessment.Limitations = append(r.Assessment.Limitations, Notice(catalog, r.Context.Language, string(d.Code), message))
 	}
 	ctx := analysis.EvaluationContext{Provider: w.Provider, ModelIdentity: w.ModelIdentity, Scope: w.Scope, AnalysisIdentity: w.AnalysisIdentity, LogicalQueryFingerprint: w.LogicalQueryFingerprint, CatalogIdentity: w.CatalogIdentity, StatisticsIdentity: w.StatisticsIdentity}
@@ -456,6 +459,19 @@ func projectWhatIf(r *analysis.AnalyzeResult, w *analysis.WhatIfEvaluation, cata
 		id := WhatIfEvaluationID(r.Context.Identity, c.ID, w.AnalysisIdentity)
 		msg := Message(catalog, r.Context.Language, "report.model_comparison", "Comparison within one declared model; not a runtime prediction.", nil)
 		e := analysis.EvaluationReport{ID: id, Kind: "PHYSICAL_DESIGN", Status: string(c.Status), Title: msg, Scenario: analysis.EvaluationScenario{Scope: w.Scope, CandidateIDs: []string{}, ActionIDs: []string{}, Changes: []analysis.ScenarioChange{}, SearchMode: "ENGINE_RECORDED"}, Limitations: []analysis.Notice{Notice(catalog, r.Context.Language, "MODEL_PLAN_TREE_NOT_RECORDED", "The engine has not recorded a complete physical plan tree.")}}
+		if c.Status == analysis.WhatIfFailed && w.Provider == analysis.CostProviderPostgreSQLNativeHypoPG {
+			// Cleanup confirmed the baseline was collected in a trustworthy
+			// snapshot. The failed attempt has no candidate plan or comparison.
+			if nativeHypoPGCostSpace(w) && validRecordedEstimate(w.Baseline) && w.Baseline.Cost > 0 {
+				e.Baseline = alternative(*w.Baseline, ctx, id, "baseline")
+				e.Baseline.Plan.Origin = "POSTGRESQL_NATIVE_HYPOPG"
+			}
+			msg := Message(catalog, r.Context.Language, "report.not_evaluable", "The requested model comparison could not be evaluated.", nil)
+			e.Decision = Decision(id, "EVALUATION", "COST", e.Status, c.Reason, msg)
+			r.Summary.Status = analysis.AnalysisStatusPartial
+			r.Assessment.Evaluations = append(r.Assessment.Evaluations, e)
+			continue
+		}
 		failure := recordedComparisonFailure(w, c)
 		if failure == "" && w.Baseline != nil {
 			e.Baseline = alternative(*w.Baseline, ctx, id, "baseline")

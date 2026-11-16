@@ -51,11 +51,10 @@ func (agent *AnalysisAgent) requestLanguage(request analysis.RequestOptions) str
 
 func (agent *AnalysisAgent) analyzeConnectedEvidence(request analysis.RequestOptions, registry *optimizer.Registry, evidence *optimizer.AnalyzeContext) ([]*analysis.Issue, []analysis.Diagnostic, []optimizer.RelationCandidates) {
 	accesses := recordNativeAccesses(evidence.Plan, evidence.Bound, evidence.Relations)
-	return agent.analyzeConnectedEvidenceFromIssues(request, evidence, registry.Analyze(evidence), accesses)
+	return agent.analyzeConnectedEvidenceFromIssues(request, evidence, registry.Analyze(evidence), accesses, statisticsDiagnostics(evidence.Statement, evidence.Bound, evidence.Relations, evidence.Catalog, evidence.Language))
 }
 
-func (agent *AnalysisAgent) analyzeConnectedEvidenceFromIssues(request analysis.RequestOptions, evidence *optimizer.AnalyzeContext, issues []*analysis.Issue, accesses []analysis.NativeAccess) ([]*analysis.Issue, []analysis.Diagnostic, []optimizer.RelationCandidates) {
-	warnings := statisticsDiagnostics(evidence.Statement, evidence.Bound, evidence.Relations, evidence.Catalog, evidence.Language)
+func (agent *AnalysisAgent) analyzeConnectedEvidenceFromIssues(request analysis.RequestOptions, evidence *optimizer.AnalyzeContext, issues []*analysis.Issue, accesses []analysis.NativeAccess, warnings []analysis.Diagnostic) ([]*analysis.Issue, []analysis.Diagnostic, []optimizer.RelationCandidates) {
 	if !agent.requestIndexRecommendationsEnabled(request) {
 		// Native EXPLAIN, metadata and selected diagnostic facts remain intact.
 		// No candidates means no subsequent what-if evaluation or index record.

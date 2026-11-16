@@ -3500,6 +3500,11 @@
         "file": "pkg/postgresql/explain/query_safety_test.go",
         "test": "TestExplainFaults/matrix.fault.explain_canceled",
         "assertion": "Exact safe EXPLAIN-only query fails with canceled/deadline/permission/malformed evidence; no partial NativePlan escapes, wrapped driver/context causes survive, returned rows are closed and SQL expectations are exhausted."
+      },
+      {
+        "file": "pkg/postgresql/agent_request_boundary_integration_test.go",
+        "test": "TestAgentHypoPGRequestBoundaries/cancel",
+        "assertion": "PG16/17 cancellation interrupts an observed native EXPLAIN lock wait, preserves static/catalog/statistics evidence, skips later stages and permits the next request."
       }
     ],
     "reason": "Native JSON and SQLSTATE differ by engine; absence of a valid plan, safe query shape, cleanup and failure identity are portable."
@@ -3514,6 +3519,11 @@
         "file": "pkg/postgresql/explain/query_safety_test.go",
         "test": "TestExplainFaults/matrix.fault.explain_deadline",
         "assertion": "Exact safe EXPLAIN-only query fails with canceled/deadline/permission/malformed evidence; no partial NativePlan escapes, wrapped driver/context causes survive, returned rows are closed and SQL expectations are exhausted."
+      },
+      {
+        "file": "pkg/postgresql/agent_request_boundary_integration_test.go",
+        "test": "TestAgentHypoPGRequestBoundaries/deadline",
+        "assertion": "PG16/17 caller deadline interrupts an observed EXPLAIN lock wait; report reason DEADLINE_EXCEEDED and errors.Is deadline cause survive with completed evidence."
       }
     ],
     "reason": "Native JSON and SQLSTATE differ by engine; absence of a valid plan, safe query shape, cleanup and failure identity are portable."
@@ -3542,6 +3552,11 @@
         "file": "pkg/postgresql/explain/query_safety_test.go",
         "test": "TestExplainFaults/matrix.fault.explain_permission",
         "assertion": "Exact safe EXPLAIN-only query fails with canceled/deadline/permission/malformed evidence; no partial NativePlan escapes, wrapped driver/context causes survive, returned rows are closed and SQL expectations are exhausted."
+      },
+      {
+        "file": "pkg/postgresql/agent_request_boundary_integration_test.go",
+        "test": "TestAgentHypoPGRequestBoundaries/dml_denied_keeps_static_and_statistics",
+        "assertion": "PG16/17 real UPDATE privilege denial reports INSUFFICIENT_PRIVILEGES, preserves DML diagnostic, WRITE ownership and missing-statistics notice, and skips later stages."
       }
     ],
     "reason": "Native JSON and SQLSTATE differ by engine; absence of a valid plan, safe query shape, cleanup and failure identity are portable."
@@ -3561,9 +3576,14 @@
         "file": "pkg/postgresql/agent_plan_evidence_test.go",
         "test": "TestMetadataPermissionPublicError",
         "assertion": "Public error preserves metadata stage, INSUFFICIENT_PRIVILEGES, statistics capability and wrapped cause."
+      },
+      {
+        "file": "pkg/postgresql/agent_request_boundary_integration_test.go",
+        "test": "TestAgentHypoPGRequestBoundaries/statistics_permission_keeps_structure",
+        "assertion": "PG16/17 statistics denial retains completed structure with ROW_ESTIMATE-only scope, no fabricated statistics or later EXPLAIN; a repaired grant permits retry through the cache."
       }
     ],
-    "reason": "PostgreSQL intentionally returns a typed fatal permission error rather than MySQL's partial report. Both prevent fabricated empty-table/index advice; the stricter PG error boundary and cause preservation are asserted."
+    "reason": "PostgreSQL returns a typed permission error alongside a partial report. Completed relation/column/index evidence is retained without unreadable statistics; later native and cost work is skipped, and failed collections are not cached."
   },
   {
     "source_kind": "scenario",

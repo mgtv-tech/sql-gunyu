@@ -3,7 +3,10 @@ package optimizer
 import (
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 
+	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 )
@@ -21,8 +24,8 @@ func GenerateStatementIndexCandidates(statement *parser.Statement, bound *parser
 }
 
 // GenerateStatementIndexAlternatives explores B-tree designs separately for
-// each proven relation occurrence in SELECT, JOIN and scalar or predicate
-// subqueries. Identical physical designs are merged before evaluation.
+// each proven SELECT relation occurrence, including paths through inline CTEs.
+// Identical physical designs are merged before evaluation.
 func GenerateStatementIndexAlternatives(statement *parser.Statement, bound *parser.BoundStatement, relations []*pgdb.Relation) []RelationCandidates {
 	return statementIndexCandidates(statement, bound, relations, true)
 }
@@ -35,15 +38,51 @@ type recommendationReference struct {
 type recommendationSource struct {
 	oid        uint32
 	occurrence parser.RelationRef
+	path       string
+}
+
+type predicateDesignSource struct {
+	column string
+	source analysis.PredicateSource
+}
+
+type recommendationEvidence struct {
+	predicates []predicateDesignSource
+	RecommendationInput
+	producer    *recommendationEvidence
+	hasConsumer bool
+	orderBlock  int
+}
+
+func (e *recommendationEvidence) designInput() RecommendationInput {
+	input := e.RecommendationInput
+	if e.producer == nil {
+		return input
+	}
+	// A consumer inherits predicates from its producer. Explicit projection
+	// and ordering evidence comes from the closest scope that supplies it.
+	input.LookupEqualityColumns = nil
+	input.EqualityColumns = nil
+	input.RangeColumns = nil
+	for parent := e; parent != nil; parent = parent.producer {
+		input.LookupEqualityColumns = append(input.LookupEqualityColumns, parent.LookupEqualityColumns...)
+		input.EqualityColumns = append(input.EqualityColumns, parent.EqualityColumns...)
+		input.RangeColumns = append(input.RangeColumns, parent.RangeColumns...)
+		if len(input.ProjectionColumns) == 0 {
+			input.ProjectionColumns = parent.ProjectionColumns
+		}
+		if len(input.OrderColumns) == 0 {
+			input.OrderColumns = parent.OrderColumns
+		}
+	}
+	return input
 }
 
 func statementIndexCandidates(statement *parser.Statement, bound *parser.BoundStatement, relations []*pgdb.Relation, explore bool) []RelationCandidates {
 	if statement == nil || bound == nil {
 		return nil
 	}
-	explore = explore && statement.Kind == parser.StatementSelect && !slices.ContainsFunc(statement.QueryBlocks, func(block parser.QueryBlock) bool {
-		return block.Origin != parser.QueryBlockRoot && block.Origin != parser.QueryBlockSubLink
-	})
+	explore = explore && statement.Kind == parser.StatementSelect
 	relationByOID := make(map[uint32]*pgdb.Relation, len(relations))
 	for _, relation := range relations {
 		if relation != nil {
@@ -85,9 +124,10 @@ func statementIndexCandidates(statement *parser.Statement, bound *parser.BoundSt
 	if len(parents) == 0 {
 		parents[0] = -1
 	}
-	inputs := make(map[recommendationSource]*RecommendationInput)
+	inputs := make(map[recommendationSource]*recommendationEvidence)
 	catalogInputs := make(map[uint32]RecommendationInput)
-	inputFor := func(source recommendationSource) *RecommendationInput {
+	var inputFor func(recommendationSource) *recommendationEvidence
+	inputFor = func(source recommendationSource) *recommendationEvidence {
 		if source.oid == 0 {
 			return nil
 		}
@@ -106,8 +146,14 @@ func statementIndexCandidates(statement *parser.Statement, bound *parser.BoundSt
 			input = recommendationInputForRelation(relation)
 			catalogInputs[source.oid] = input
 		}
-		inputs[source] = &input
-		return &input
+		evidence := &recommendationEvidence{RecommendationInput: input}
+		inputs[source] = evidence
+		if source.path != "" {
+			source.path = source.path[:strings.LastIndexByte(source.path, '/')]
+			evidence.producer = inputFor(source)
+			evidence.producer.hasConsumer = true
+		}
+		return evidence
 	}
 	resolveDirectColumn := func(column parser.ColumnReference) uint32 {
 		for block := column.QueryBlockID; block >= 0; {
@@ -133,26 +179,41 @@ func statementIndexCandidates(statement *parser.Statement, bound *parser.BoundSt
 		}
 		return 0
 	}
-	resolveColumn := func(column parser.ColumnReference) (recommendationSource, string) {
+	resolveColumn := func(column parser.ColumnReference) (recommendationSource, string, bool) {
 		if useProvenance {
-			physical, proven := statement.DirectColumnProvenance(column)
-			if !proven {
-				return recommendationSource{}, ""
+			var origin parser.ColumnOrigin
+			var proven bool
+			if explore {
+				origin, proven = statement.DirectColumnOrigin(column)
+			} else {
+				origin.Physical, proven = statement.DirectColumnProvenance(column)
 			}
-			// The proof already resolves lexical correlation and every derived
-			// alias. Do not fall back to a parent after a local barrier failed.
-			ref := recommendationReference{physical.QueryBlockID, physical.Schema.Value, physical.Relation.Value}
-			return references[ref], physical.Column.Value
+			if !proven {
+				return recommendationSource{}, "", false
+			}
+			physical := origin.Physical
+			source := references[recommendationReference{physical.QueryBlockID, physical.Schema.Value, physical.Relation.Value}]
+			var path []byte
+			for _, ref := range origin.CTEPath {
+				path = append(path, '/')
+				path = strconv.AppendInt(path, int64(ref.QueryBlockID), 10)
+				path = append(path, '@')
+				path = strconv.AppendInt(path, int64(ref.Location.StartOffset), 10)
+			}
+			source.path = string(path)
+			return source, physical.Column.Value, origin.Correlated
 		}
-		return recommendationSource{oid: resolveDirectColumn(column)}, column.Column.Value
+		return recommendationSource{oid: resolveDirectColumn(column)}, column.Column.Value, false
 	}
-	localInput := func(source recommendationSource, useBlock int) *RecommendationInput {
+	localInput := func(source recommendationSource, correlated bool) *RecommendationInput {
 		// A correlated outer value supplies a parameter to the inner lookup.
 		// The inner predicate does not set a search key for the outer access.
-		if explore && source.occurrence.QueryBlockID != useBlock {
-			return nil
+		if !correlated {
+			if evidence := inputFor(source); evidence != nil {
+				return &evidence.RecommendationInput
+			}
 		}
-		return inputFor(source)
+		return nil
 	}
 	indexable := make(map[int]string)
 	if explore {
@@ -173,59 +234,111 @@ func statementIndexCandidates(statement *parser.Statement, bound *parser.BoundSt
 				predicate.Kind = parser.PredicateRange
 			}
 		}
-		leftSource, leftColumn := resolveColumn(predicate.Column)
-		rightSource, rightColumn := resolveColumn(predicate.RightColumn)
+		leftSource, leftColumn, leftCorrelated := resolveColumn(predicate.Column)
+		rightSource, rightColumn, rightCorrelated := resolveColumn(predicate.RightColumn)
 		if explore && predicate.ColumnComparison &&
 			(leftSource.oid == 0 || rightSource.oid == 0 || leftSource == rightSource) {
 			continue
 		}
-		left := localInput(leftSource, predicate.Column.QueryBlockID)
+		left := localInput(leftSource, leftCorrelated)
 		if predicate.ColumnComparison && predicate.Kind == parser.PredicateEquality {
 			appendLookupEqualityColumn(left, leftColumn)
-			appendLookupEqualityColumn(localInput(rightSource, predicate.RightColumn.QueryBlockID), rightColumn)
+			appendLookupEqualityColumn(localInput(rightSource, rightCorrelated), rightColumn)
 			continue
 		}
 		appendPredicateColumn(left, leftColumn, predicate.Kind)
 		if predicate.ColumnComparison {
-			appendPredicateColumn(localInput(rightSource, predicate.RightColumn.QueryBlockID), rightColumn, predicate.Kind)
+			appendPredicateColumn(localInput(rightSource, rightCorrelated), rightColumn, predicate.Kind)
 		}
 	}
 	// Positive subquery membership is a lookup opportunity, with no literal
 	// value/count evidence. Cost evaluation owns the RHS cardinality.
 	for _, condition := range statement.Conditions {
 		if condition.Kind == parser.ConditionSubqueryLookup {
-			source, column := resolveColumn(condition.Column)
-			appendLookupEqualityColumn(localInput(source, condition.QueryBlockID), column)
+			source, column, correlated := resolveColumn(condition.Column)
+			appendLookupEqualityColumn(localInput(source, correlated), column)
 		}
 	}
 	for _, order := range statement.OrderBy {
-		source, column := resolveColumn(order.Column)
-		input := localInput(source, order.Column.QueryBlockID)
+		source, column, correlated := resolveColumn(order.Column)
+		if correlated {
+			continue
+		}
+		input := inputFor(source)
 		if input == nil {
 			continue
+		}
+		if explore && input.orderBlock != order.Column.QueryBlockID {
+			// Only one ORDER BY applies to the access pattern. When a
+			// projection is flattened, prefer the outermost clause.
+			if len(input.OrderColumns) != 0 && input.orderBlock < order.Column.QueryBlockID {
+				continue
+			}
+			input.OrderColumns = nil
+			input.orderBlock = order.Column.QueryBlockID
 		}
 		input.OrderColumns = append(input.OrderColumns, IndexColumn{
 			Name: column, Direction: SortDirection(order.Direction), Nulls: NullOrdering(order.Nulls),
 		})
 	}
 	for _, projection := range statement.ProjectionColumns {
-		source, column := resolveColumn(projection)
+		source, column, _ := resolveColumn(projection)
 		input := inputFor(source)
 		if input != nil {
 			input.ProjectionColumns = append(input.ProjectionColumns, column)
 		}
 	}
 
+	// Record original Boolean branch membership once. Only direct search-key
+	// conditions already admitted by the generator can become design sources.
+	if explore {
+		for ci, clause := range statement.PredicateClauses() {
+			if !clause.Complete {
+				continue
+			}
+			for bi, branch := range clause.Branches {
+				for _, atom := range branch {
+					for _, ref := range atom.Columns {
+						if _, ok := indexable[ref.Location.StartOffset]; !ok {
+							continue
+						}
+						source, column, correlated := resolveColumn(ref)
+						if correlated {
+							continue
+						}
+						evidence := inputs[source]
+						if evidence == nil {
+							continue
+						}
+						evidence.predicates = append(evidence.predicates, predicateDesignSource{column, analysis.PredicateSource{
+							QueryBlockID: "qb:" + strconv.Itoa(ref.QueryBlockID), Clause: clause.Clause, ClauseOrdinal: ci, BranchOrdinal: bi, Location: *analysisLocation(ref.Location),
+						}})
+					}
+				}
+			}
+		}
+	}
 	candidatesByOID := make(map[uint32][]IndexCandidate)
-	for source, input := range inputs {
+	for source, evidence := range inputs {
 		if explore {
-			candidates := generateIndexAlternatives(*input)
+			if evidence.hasConsumer {
+				continue
+			}
+			candidates := generateIndexAlternatives(evidence.designInput())
 			for i := range candidates {
-				candidates[i].sources = []parser.RelationRef{source.occurrence}
+				var predicates []analysis.PredicateSource
+				for parent := evidence; parent != nil; parent = parent.producer {
+					for _, predicate := range parent.predicates {
+						if slices.ContainsFunc(candidates[i].Design.Keys, func(key IndexColumn) bool { return key.Name == predicate.column }) && !slices.Contains(predicates, predicate.source) {
+							predicates = append(predicates, predicate.source)
+						}
+					}
+				}
+				candidates[i].sources = []IndexCandidateSource{{Reference: source.occurrence, OccurrencePath: source.path, PredicateSources: predicates}}
 			}
 			candidatesByOID[source.oid] = append(candidatesByOID[source.oid], candidates...)
 		} else {
-			candidatesByOID[source.oid] = GenerateIndexCandidates(*input)
+			candidatesByOID[source.oid] = GenerateIndexCandidates(evidence.RecommendationInput)
 		}
 	}
 	oids := make([]uint32, 0, len(candidatesByOID))

@@ -214,6 +214,19 @@ JSON. It checks independent self-join layouts, lookup and two range-key orders
 on the inner side of a LEFT JOIN, and inner-only hypothetical adoption in
 correlated scalar subqueries. Identical physical designs originating in two
 query blocks retain both sources and share one individual evaluation.
+The suite compares each public native access path, physical relation, and
+index identity against the observed EXPLAIN and submissions for that scenario.
+
+The complex-query suite checks inline CTE consumers, direct derived
+projections, same-table UNION ALL branches, and same-named tables in distinct
+schemas. It asserts exact keys, INCLUDE columns, source references after a
+JSON round trip, and the executed HypoPG submissions. Materialization, grouping,
+LIMIT, expression projections and ambiguous references preserve the original
+native plan. A UNION ALL over nine layouts of the same table exercises the
+default budget of eight singles and two pairs.
+The candidate records distinguish SQL branches after branch reordering and
+preserve the reason when a pruned branch leaves a duplicate alias unresolved.
+The cross-schema pair asserts two submissions and one adopted action.
 
 `make test-postgresql-hypopg-missing` uses a disposable database where the
 extension is absent. It checks the typed Required error and Preferred
@@ -223,3 +236,25 @@ CI jobs run this target before installing the extension, then run
 acceptance. These targets reject skipped tests and missing test executions.
 The workflow runs on the schedule, on manual dispatch, and for pull requests
 that touch PostgreSQL analysis, test infrastructure, or shared report code.
+
+`TestAgentHypoPGPredicateAttribution` is required by the strict HypoPG gate.
+It checks one- and two-sided self-join expressions, partial OR explanations,
+served residual predicates, set-branch ambiguity and alias shadowing. JSON
+round trips retain predicate source branches and operand positions, and
+English/Chinese requests retain the same native scan and ordinary-key facts.
+A three-branch index candidate retains all source operands. The fixture audits
+its physical indexes and the reused backend before dropping its schema.
+
+`TestAgentHypoPGRequestBoundaries` is also mandatory. It uses a new NOLOGIN role
+(with schema/column/table grants), an unanalyzed table, and real EXPLAIN lock
+waits to distinguish namespace denial, statistics denial, DML denial, caller
+cancellation, request deadline and server statement timeout. The harness requires
+permission to create/drop its disposable role as well as its schema, verifies the
+effective role, and audits role removal. Permission repair retries the failed
+metadata read. Missing-statistics notices survive native failures in English and
+Chinese. A distinct DML assignment verifies that analysis never executes DML;
+UPDATE FROM retains WRITE/READ ownership. Required and Preferred modes retain
+one successful native comparison after cancellation, with one unattempted design,
+exactly two HypoPG EXPLAINs and one hypothetical creation. Cleanup and subsequent
+requests are checked. Server `57014` is classified as query cancellation, without
+claiming that every occurrence was caused by statement timeout.

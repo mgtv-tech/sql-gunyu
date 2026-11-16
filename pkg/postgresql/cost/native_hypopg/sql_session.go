@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -77,6 +78,16 @@ func (session *sqlSession) Begin(ctx context.Context) error {
 	return err
 }
 
+func (session *sqlSession) SaveCandidateScope(ctx context.Context) error {
+	_, err := session.connection.ExecContext(ctx, "SAVEPOINT sql_gunyu_hypopg_candidates")
+	return err
+}
+
+func (session *sqlSession) RestoreCandidateScope(ctx context.Context) error {
+	_, err := session.connection.ExecContext(ctx, "ROLLBACK TO SAVEPOINT sql_gunyu_hypopg_candidates")
+	return err
+}
+
 func (session *sqlSession) ValidatePlanningIdentity(ctx context.Context, expected pgdb.PlanningIdentity) error {
 	current, err := pgdb.CapturePlanningContext(ctx, session.connection)
 	if err != nil {
@@ -127,22 +138,15 @@ func (session *sqlSession) Discard() error {
 	}
 	rawErr := session.connection.Raw(func(any) error { return driver.ErrBadConn })
 	closeErr := session.connection.Close()
-	if rawErr != nil && !strings.Contains(rawErr.Error(), driver.ErrBadConn.Error()) {
-		return errorsJoin(rawErr, closeErr)
+	if errors.Is(rawErr, driver.ErrBadConn) || errors.Is(rawErr, sql.ErrConnDone) {
+		rawErr = nil
 	}
-	return closeErr
+	if errors.Is(closeErr, sql.ErrConnDone) {
+		closeErr = nil
+	}
+	return errors.Join(rawErr, closeErr)
 }
 
 func quoteIdentifier(identifier string) string {
 	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
-}
-
-func errorsJoin(left, right error) error {
-	if left == nil {
-		return right
-	}
-	if right == nil {
-		return left
-	}
-	return fmt.Errorf("%v; %w", left, right)
 }

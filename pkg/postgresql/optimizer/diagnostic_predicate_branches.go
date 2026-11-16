@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
@@ -67,7 +68,7 @@ func coordinatePredicateBranches(ctx *AnalyzeContext, issues []*analysis.Issue, 
 						continue
 					}
 					for _, native := range parseNative(condition.Expression) {
-						if qualified != "" && qualified == native.qualified {
+						if qualified != "" && qualified == native.qualified && predicateNativeScopeMatches(ctx, atom, owner) {
 							matches = true
 							continue
 						}
@@ -125,6 +126,9 @@ func coordinatePredicateBranches(ctx *AnalyzeContext, issues []*analysis.Issue, 
 		cause.Targets = analysisinput.CopyIssueTargets(scan.Targets)
 		cause.Targets[0].Clause = cause.Clause
 		cause.Targets[0].Location = cause.Location
+		cause.Targets[0].QueryBlockID = "qb:" + strconv.Itoa(fact.QueryBlockID)
+		cause.Targets[0].Columns = []string{fact.Column.Column.Value}
+		cause.Targets[0].PredicateSources = predicateSources(clauses, fact.Column)
 		cause.Evidence = append(append([]analysis.EvidenceRef(nil), cause.Evidence...), scan.Evidence...)
 		cause.Suggestions = append(append([]*analysis.Suggestion(nil), cause.Suggestions...), scan.Suggestions...)
 		allBranches := predicateInEveryBranch(fact, clauses)
@@ -162,6 +166,15 @@ func blockedPredicateLeaf(ctx *AnalyzeContext, issue *analysis.Issue, clauses []
 				for _, fact := range atom.Conditions {
 					if fact.Location.StartOffset != issue.Location.StartOffset || fact.Location.EndOffset != issue.Location.EndOffset || fact.Column.Column.Value != issue.Column || (issue.Rule == "PG.PREDICATE_EXPRESSION" && fact.Kind != parser.ConditionPredicateExpression) || (issue.Rule == "PG.LEADING_WILDCARD_LIKE" && fact.Kind != parser.ConditionLikePattern) {
 						continue
+					}
+					if len(issue.Targets) == 1 {
+						target := issue.Targets[0]
+						if target.QueryBlockID != "" && target.QueryBlockID != "qb:"+strconv.Itoa(fact.QueryBlockID) {
+							continue
+						}
+						if target.Alias != "" && target.Alias != fact.Column.Relation.Value {
+							continue
+						}
 					}
 					column, ok := resolveCatalogColumn(ctx, fact.Column)
 					if !ok || fact.QueryBlockID != column.binding.Reference.QueryBlockID || !relationSupportsIndexAdvice(column.relation) {

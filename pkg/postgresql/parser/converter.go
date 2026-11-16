@@ -778,7 +778,8 @@ func conditionsFromExpression(sql string, expression *pgquery.A_Expr, clause str
 			condition.Column = complexColumn
 			condition.Location = complexColumn.Location
 			result = append(result, condition)
-		} else if complexColumn, ok := complexOperandColumn(sql, expression.GetRexpr(), queryBlockID); ok {
+		}
+		if complexColumn, ok := complexOperandColumn(sql, expression.GetRexpr(), queryBlockID); ok {
 			condition := base
 			condition.Kind = ConditionPredicateExpression
 			condition.Column = complexColumn

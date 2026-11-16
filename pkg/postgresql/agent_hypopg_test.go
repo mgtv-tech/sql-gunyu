@@ -109,6 +109,23 @@ func TestHypoPGSuccessIsNotMixedWithInternalCosts(t *testing.T) {
 	}
 }
 
+func TestHypoPGCleanupFailureIsFatalInBothModes(t *testing.T) {
+	operational := errors.New("candidate EXPLAIN failed")
+	reset := errors.New("session reset failed")
+	for _, mode := range []HypoPGMode{HypoPGPreferred, HypoPGRequired} {
+		t.Run(string(mode), func(t *testing.T) {
+			agent, identity, candidates := agentWhatIfFixture(t, mode)
+			agent.hypoPGProvider = &fakeHypoPGProvider{err: &pgnative.CleanupError{Cause: errors.Join(operational, reset)}}
+			got, err := agent.evaluateWhatIf(context.Background(), "SELECT payload FROM public.items WHERE id=1", identity, candidates)
+			var typed *analysis.AnalysisError
+			if got != nil || !errors.As(err, &typed) || typed.Code != analysis.ErrProviderUnavailable || typed.Capability != analysis.CapabilityHypoPG ||
+				!errors.Is(err, operational) || !errors.Is(err, reset) {
+				t.Fatalf("cleanup failure swallowed or exposed untrusted facts: result=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
 func TestHypoPGDisabledNeverCallsProvider(t *testing.T) {
 	agent, identity, candidates := agentWhatIfFixture(t, HypoPGDisabled)
 	fake := &fakeHypoPGProvider{err: errors.New("must not be called")}

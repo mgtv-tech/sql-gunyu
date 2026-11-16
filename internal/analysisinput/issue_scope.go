@@ -39,6 +39,7 @@ func IssueScopeIdentity(targets []analysis.SQLTarget) string {
 func CopyIssueTargets(targets []analysis.SQLTarget) []analysis.SQLTarget {
 	copied := append([]analysis.SQLTarget(nil), targets...)
 	for i := range copied {
+		copied[i].PredicateSources = append([]analysis.PredicateSource(nil), copied[i].PredicateSources...)
 		copied[i].Columns = append([]string(nil), copied[i].Columns...)
 		if copied[i].Location != nil {
 			location := *copied[i].Location

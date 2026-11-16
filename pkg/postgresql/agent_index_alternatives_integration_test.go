@@ -134,7 +134,9 @@ func TestAgentHypoPGIndexAlternativesAndBudget(t *testing.T) {
 			exec(t, "CREATE TABLE "+table+" ("+columns+")")
 			exec(t, "INSERT INTO "+table+" SELECT g,g%37 FROM generate_series(1,2000) g")
 			exec(t, "ANALYZE "+table)
-			branches = append(branches, "SELECT id FROM "+table+" WHERE id=42 AND tag=5")
+			// An explicit leading order key keeps this budget fixture at one
+			// design per branch, including the branch with an existing PK.
+			branches = append(branches, "(SELECT id FROM "+table+" WHERE id=42 AND tag=5 ORDER BY id)")
 		}
 		report, native := analyze(t, strings.Join(branches, " UNION ALL "))
 		stage := report.Execution.Stages[5]
