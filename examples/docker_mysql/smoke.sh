@@ -51,7 +51,8 @@ jq -e '
   | select(($plan | length) == 1 and any($plan[];
       .relation_label == "orders" and .native_method == "ALL" and
       .rows_examined > 0 and ((.index_used // "") | . == "" or . == "NULL")))
-  | select(($indexes | length) > 0 and all($indexes[]; sort == ["status", "tenant_id"]))
+  | select(($indexes | length) > 0 and all($indexes[];
+      length == 3 and .[2] == "created_at" and (.[0:2] | sort) == ["status", "tenant_id"]))
   | select(any(.recommendations[].benefit.assessments[].metrics[];
       .metric == "MODEL_COST" and .status == "COMPARABLE" and .candidate < .baseline))
   | {mysql: .context.engine_version, status: .execution.status,

@@ -124,8 +124,9 @@ type PlanNode struct {
 	Pipeline bool
 }
 
-// CostForRows applies early-stop semantics only to pipeline operators. A
-// blocking operator has already paid its startup cost before producing rows.
+// CostForRows estimates the work to produce requiredRows, using the same
+// output cardinality as the node's full run cost. A pipeline can save a
+// fraction of its run cost after paying startup; a blocking node cannot.
 func (p *PlanNode) CostForRows(requiredRows int64) float64 {
 	if p == nil || p.TotalCost <= 0 || requiredRows <= 0 {
 		return 0

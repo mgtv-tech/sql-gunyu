@@ -2,6 +2,7 @@ package cost
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -133,9 +134,13 @@ func (d *PhysicalDesign) tableDesign(key relation.Key) (relation.Key, *TablePhys
 	return matchedKey, match
 }
 
-// Fingerprint is stable across map iteration order and is suitable for memo
-// keys used during candidate search.
+// Fingerprint is the reported physical-design identity, stable across map
+// iteration order. Internal plan-cache keys also distinguish index origin.
 func (d *PhysicalDesign) Fingerprint() string {
+	return d.fingerprint(false)
+}
+
+func (d *PhysicalDesign) fingerprint(includeIndexOrigin bool) string {
 	if d == nil {
 		return ""
 	}
@@ -149,7 +154,14 @@ func (d *PhysicalDesign) Fingerprint() string {
 		indexes := d.AvailableIndexes(key)
 		fingerprints := make([]string, 0, len(indexes))
 		for _, index := range indexes {
-			fingerprints = append(fingerprints, indexFingerprint(key, index))
+			fingerprint := indexFingerprint(key, index)
+			if includeIndexOrigin {
+				// Hypothetical keys have known ordering; existing metadata can
+				// lack directions or prefix lengths. Keep that cache distinction
+				// separate from the externally reported design identity.
+				fingerprint += ":existing=" + strconv.FormatBool(index.Exist)
+			}
+			fingerprints = append(fingerprints, fingerprint)
 		}
 		sort.Strings(fingerprints)
 		parts = append(parts, key.Encode()+":"+strings.Join(fingerprints, ","))

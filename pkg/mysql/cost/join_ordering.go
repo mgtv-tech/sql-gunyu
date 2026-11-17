@@ -2,6 +2,7 @@ package cost
 
 import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
 
@@ -25,19 +26,7 @@ func joinAccessOrdering(table *LogicalTable, path *AccessPathEstimate, info *db.
 	if !knownAscending {
 		return nil
 	}
-	constants := map[string]bool{}
-	if dnf := table.Node.GetWhereDNF(); dnf != nil && !dnf.Overflow && len(dnf.Conjuncts) == 1 && dnf.Conjuncts[0] != nil {
-		for _, condition := range dnf.Conjuncts[0].OpConditions.Data() {
-			if condition == nil {
-				continue
-			}
-			if expr, ok := condition.Expr.(*parser.BinaryOperationExpr); ok && expr.Op == parser.OpEQ {
-				if column, value, ok := extractColumnAndValue(expr); ok && fixedOrderKeyValue(info, column, value) {
-					constants[column] = true
-				}
-			}
-		}
-	}
+	constants := fixedOrderColumns(table.Node, info)
 	var ordering []OrderKey
 	for _, key := range path.Properties.Ordering {
 		if !constants[key.Column] {
@@ -46,6 +35,26 @@ func joinAccessOrdering(table *LogicalTable, path *AccessPathEstimate, info *db.
 		}
 	}
 	return ordering
+}
+
+func fixedOrderColumns(table *explain.VirtualTable, info *db.TableInfo) map[string]bool {
+	var constants map[string]bool
+	if dnf := table.GetWhereDNF(); dnf != nil && !dnf.Overflow && len(dnf.Conjuncts) == 1 && dnf.Conjuncts[0] != nil {
+		for _, condition := range dnf.Conjuncts[0].OpConditions.Data() {
+			if condition == nil {
+				continue
+			}
+			if expr, ok := condition.Expr.(*parser.BinaryOperationExpr); ok && expr.Op == parser.OpEQ {
+				if column, value, ok := extractColumnAndValue(expr); ok && fixedOrderKeyValue(info, column, value) {
+					if constants == nil {
+						constants = make(map[string]bool)
+					}
+					constants[column] = true
+				}
+			}
+		}
+	}
+	return constants
 }
 
 // Cross-type equality can match multiple distinct keys (for example a string

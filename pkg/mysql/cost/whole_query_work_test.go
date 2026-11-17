@@ -4,11 +4,39 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWholeQueryFoundRowsConsumesCompleteInput(t *testing.T) {
+	for _, sql := range []string{
+		strings.TrimSuffix(correlatedAggregateLimitSQL, " LIMIT 20"),
+		"SELECT e.id FROM employees e JOIN employees e2 ON e.department = e2.department",
+		"SELECT id FROM (SELECT id FROM employees) e",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			estimate := func(text string) *QueryPlanEstimate {
+				stmt, root := buildCorrelatedSubqueryTestQuery(t, text)
+				query, err := BuildLogicalQuery(stmt, root)
+				require.NoError(t, err)
+				infos := keyedTableInfos(map[string]*db.TableInfo{"employees": createTestTableInfo("employees", 1000)})
+				plan, err := NewInternalWhatIfBackend(nil, infos).Optimize(context.Background(), query, NewPhysicalDesign(infos), RecommendationOptimizeOptions())
+				require.NoError(t, err)
+				require.True(t, plan.Valid, "%+v", plan)
+				return plan
+			}
+			full := estimate(sql)
+			limited := estimate(strings.Replace(sql, "SELECT ", "SELECT SQL_CALC_FOUND_ROWS ", 1) + " LIMIT 20")
+			require.Equal(t, int64(20), limited.OutputRows)
+			require.Equal(t, full.RowsExamined, limited.RowsExamined, "FOUND_ROWS requires all input, including correlated probes")
+			require.Equal(t, full.TotalCost, limited.TotalCost)
+			require.Equal(t, limited.TotalCost, limited.Root.CostForRows(1), "an upper consumer must not discount FOUND_ROWS work")
+		})
+	}
+}
 
 func TestDerivedWorkRowsSaturate(t *testing.T) {
 	stmt, root := buildCorrelatedSubqueryTestQuery(t, "SELECT x FROM (SELECT x FROM (SELECT 1 AS x) d) e")

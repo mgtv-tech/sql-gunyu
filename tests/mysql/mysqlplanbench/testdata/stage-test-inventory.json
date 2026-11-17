@@ -88,6 +88,14 @@
     "disposition": "benchmark"
   },
   {
+    "id": "cost.found_rows_consumes_complete_input",
+    "source": "pkg/mysql/cost/whole_query_work_test.go",
+    "test": "TestWholeQueryFoundRowsConsumesCompleteInput",
+    "previous_source": "pkg/mysql/cost/whole_query_work_test.go",
+    "previous_test": "TestWholeQueryFoundRowsConsumesCompleteInput",
+    "disposition": "root_cause_unit"
+  },
+  {
     "id": "cost.derived_work_rows_saturate",
     "source": "pkg/mysql/cost/whole_query_work_test.go",
     "test": "TestDerivedWorkRowsSaturate",

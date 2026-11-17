@@ -1155,6 +1155,9 @@ func (b *InternalWhatIfBackend) applyJoinRootOperatorsWithOptions(query *Logical
 	if !countOK || !offsetOK || count < 0 || offset < 0 {
 		return root
 	}
+	if options.WholeQueryCost && queryCalculatesFoundRows(query) {
+		return buildLimitPlanWithFullInput(root, count, offset)
+	}
 	return buildLimitPlan(root, count, offset)
 }
 

@@ -367,7 +367,7 @@ func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design
 		"access-semantics-v4-join-input-rows",
 		RecommendationModelVersion,
 		logicalQueryFingerprint(query),
-		design.Fingerprint(),
+		design.fingerprint(true),
 		tableStatsFingerprint(b.TableInfos),
 		costModelFingerprint(NewCostContext(b.DBCtx).Cost),
 		optimizeOptionsFingerprint(options),

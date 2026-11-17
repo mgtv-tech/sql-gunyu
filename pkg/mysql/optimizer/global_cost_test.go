@@ -44,7 +44,7 @@ func keyedTableInfos(infos map[string]*db.TableInfo) map[relation.Key]*db.TableI
 	return out
 }
 
-func buildGlobalCostContext(t *testing.T, sql string, tableInfos map[string]*db.TableInfo) *AnalyzeContext {
+func buildGlobalCostContext(t testing.TB, sql string, tableInfos map[string]*db.TableInfo) *AnalyzeContext {
 	t.Helper()
 	tidbStmt, err := parser.ParseOneStmt(sql)
 	if err != nil {

@@ -293,10 +293,40 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 	// candidate has been chosen. Comparing fully wrapped plans here can therefore
 	// incorrectly reject the same ref/range path that MySQL uses merely because
 	// its larger prefix row count produces a larger displayed window cost.
-	selectedPath := selectClassicSingleTableAccessPathWithConstraints(paths, query.Table, info, design, options.PlanConstraints)
-	root := b.buildSingleTablePlan(query, design, selectedPath, info, pruning, options)
+	paths = singleTableAccessPathsWithConstraints(paths, query, info, design, options)
+	var orderings map[*AccessPathEstimate][]OrderKey
+	if workOrderedQuery(query, options) && len(pruning.Selected) <= 1 {
+		orderings = make(map[*AccessPathEstimate][]OrderKey)
+		for _, path := range paths {
+			ordering, support := singleTableOrder(path, query.Table, info, design, options.PlanConstraints)
+			if support == orderUnknown {
+				return &QueryPlanEstimate{Valid: false, UnsupportedScope: true,
+					Unsupported: []string{"whole-query ORDER BY comparison requires existing index key directions or prefix lengths"}}, nil
+			}
+			if support == orderSupported {
+				orderings[path] = ordering
+			}
+		}
+	}
+	selectedPath := selectClassicSingleTableAccessPath(paths)
+	root := b.buildSingleTablePlan(query, design, selectedPath, info, pruning, options, orderings[selectedPath])
 	if root == nil {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not build a complete table plan"}}, nil
+	}
+	if len(orderings) > 0 {
+		// The cheapest complete scan can lose to an index that produces the
+		// requested order, with or without LIMIT. Retain the leaf winner on
+		// ties and compare only complete plans in the work model.
+		for _, path := range paths {
+			if path == selectedPath || len(orderings[path]) == 0 {
+				continue
+			}
+			candidate := b.buildSingleTablePlan(query, design, path, info, pruning, options, orderings[path])
+			if candidate != nil && candidate.TotalCost < root.TotalCost {
+				root = candidate
+				selectedPath = path
+			}
+		}
 	}
 
 	confidence := 0.65
@@ -323,8 +353,9 @@ func selectClassicSingleTableAccessPath(paths []*AccessPathEstimate) *AccessPath
 	return BestAccessPath(paths)
 }
 
-func selectClassicSingleTableAccessPathWithConstraints(paths []*AccessPathEstimate, table *explain.VirtualTable,
-	info *db.TableInfo, design *PhysicalDesign, constraints *PlanConstraints) *AccessPathEstimate {
+func singleTableAccessPathsWithConstraints(paths []*AccessPathEstimate, query *LogicalQuery,
+	info *db.TableInfo, design *PhysicalDesign, options OptimizeOptions) []*AccessPathEstimate {
+	table, constraints := query.Table, options.PlanConstraints
 	candidates := paths
 	forceScopes := []struct {
 		scope  IndexUseScope
@@ -344,6 +375,12 @@ func selectClassicSingleTableAccessPathWithConstraints(paths []*AccessPathEstima
 		}
 		var forced []*AccessPathEstimate
 		for _, path := range candidates {
+			if forceScope.scope == IndexScopeOrderBy && workOrderedQuery(query, options) {
+				if _, support := singleTableOrder(path, table, info, design, constraints); support != orderUnsupported {
+					forced = append(forced, path)
+				}
+				continue
+			}
 			if accessPathSupportsOrderGroup(path, table, forceScope.items, info,
 				design, constraints, forceScope.scope) {
 				forced = append(forced, path)
@@ -353,24 +390,45 @@ func selectClassicSingleTableAccessPathWithConstraints(paths []*AccessPathEstima
 			candidates = forced
 		}
 	}
-	return BestAccessPath(candidates)
+	return candidates
+}
+
+// Only simple ordered SELECTs can use the access path's post-filter
+// cardinality directly. Subquery filters and blocking query-block operators
+// need their own ordering and work estimates before LIMIT can stop them.
+func workOrderedQuery(query *LogicalQuery, options OptimizeOptions) bool {
+	return options.WholeQueryCost && query.Table.HasOrderBy() && !query.Table.HasGroupBy() &&
+		!query.Table.Distinct && len(query.Windows) == 0 && len(query.Subqueries) == 0 &&
+		queryAggregateCount(query) == 0
 }
 
 func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design *PhysicalDesign,
-	path *AccessPathEstimate, info *db.TableInfo, pruning partitionPruningResult, options OptimizeOptions) *PlanNode {
+	path *AccessPathEstimate, info *db.TableInfo, pruning partitionPruningResult, options OptimizeOptions,
+	ordering []OrderKey) *PlanNode {
 	if query == nil || query.Table == nil || path == nil || info == nil {
 		return nil
 	}
-	root := path.PlanNode(physicalRelationKey(query.Table), query.Table.GetRealNameL(), query.Table.GetNameL())
-	if root == nil {
-		return nil
+	var count, offset int64
+	hasLimit := false
+	if limit := logicalQueryLimit(query.Statement); limit != nil {
+		var countOK, offsetOK bool
+		count, countOK = integerExprValue(limit.Count)
+		offset, offsetOK = integerExprValue(limit.Offset)
+		hasLimit = countOK && offsetOK && count >= 0 && offset >= 0
 	}
+	workOrdered := workOrderedQuery(query, options)
+	orderOrdered := len(ordering) > 0
+	if !workOrdered {
+		orderOrdered = accessPathSupportsOrderGroup(path, query.Table, query.Table.OrderFields, info,
+			design, options.PlanConstraints, IndexScopeOrderBy)
+	}
+	root := path.PlanNode(physicalRelationKey(query.Table), query.Table.GetRealNameL(), query.Table.GetNameL())
 	addPartitionDetails(root.Details, pruning)
-
+	if workOrdered {
+		root.Properties.Ordering = ordering
+	}
 	groupOrdered := accessPathSupportsOrderGroup(path, query.Table, query.Table.GroupFields, info,
 		design, options.PlanConstraints, IndexScopeGroupBy)
-	orderOrdered := accessPathSupportsOrderGroup(path, query.Table, query.Table.OrderFields, info,
-		design, options.PlanConstraints, IndexScopeOrderBy)
 	hasGroup := query.Table.HasGroupBy()
 	if options.WholeQueryCost {
 		groupedRows := estimateGroupedRows(query.Table, info, root.OutputRows)
@@ -408,63 +466,95 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 		}
 	}
 	if needsSort {
+		costCtx := NewCostContext(b.DBCtx)
 		sortBufferRows := calcSortBufferRows(getSortBufferSize(b.DBCtx), int64(info.GetRowsPerPage()))
-		sortCost := estimateSortCost80(NewCostContext(b.DBCtx), planCostRows(root), sortBufferRows)
-		if selectStmt, ok := query.Statement.(*parser.SelectStmt); ok && selectStmt.Limit != nil {
-			count, countOK := integerExprValue(selectStmt.Limit.Count)
-			offset, offsetOK := integerExprValue(selectStmt.Limit.Offset)
-			if countOK && offsetOK && count >= 0 && offset >= 0 && offset+count < planCostRows(root) {
-				sortCost = 0
-			}
+		sortRows := planCostRows(root)
+		sortCost := estimateSortCost80(costCtx, sortRows, sortBufferRows)
+		if !options.WholeQueryCost && hasLimit && offset < sortRows && count < sortRows-offset {
+			sortCost = 0 // Preserve the legacy display-cost convention.
 		}
 		root = wrapPlanNode(root, PlanSort, sortCost, root.OutputRows, true)
 	}
 
-	if selectStmt, ok := query.Statement.(*parser.SelectStmt); ok && selectStmt.Limit != nil {
-		count, countOK := integerExprValue(selectStmt.Limit.Count)
-		offset, offsetOK := integerExprValue(selectStmt.Limit.Offset)
-		if countOK && offsetOK && count >= 0 && offset >= 0 {
-			root = buildLimitPlan(root, count, offset)
+	if hasLimit {
+		if options.WholeQueryCost && queryCalculatesFoundRows(query) {
+			return buildLimitPlanWithFullInput(root, count, offset)
 		}
+		if workOrdered && count > 0 && orderOrdered && root.Pipeline {
+			return buildLimitPlanWithCostEarlyStop(root, count, offset)
+		}
+		return buildLimitPlan(root, count, offset)
 	}
 	return root
 }
 
 func buildLimitPlan(root *PlanNode, count, offset int64) *PlanNode {
-	return buildLimitPlanWithCostPolicy(root, count, offset, false)
+	return buildLimitPlanWithCostPolicy(root, count, offset, false, true)
 }
 
 func buildLimitPlanWithCostEarlyStop(root *PlanNode, count, offset int64) *PlanNode {
-	return buildLimitPlanWithCostPolicy(root, count, offset, true)
+	return buildLimitPlanWithCostPolicy(root, count, offset, true, true)
 }
 
-func buildLimitPlanWithCostPolicy(root *PlanNode, count, offset int64, reduceTotalCost bool) *PlanNode {
+func queryCalculatesFoundRows(query *LogicalQuery) bool {
+	stmt, ok := query.Statement.(*parser.SelectStmt)
+	return ok && stmt.SelectStmtOpts != nil && stmt.CalcFoundRows
+}
+
+func buildLimitPlanWithFullInput(root *PlanNode, count, offset int64) *PlanNode {
+	limited := buildLimitPlanWithCostPolicy(root, count, offset, false, false)
+	if limited != root {
+		limited.Details["calc_found_rows"] = true
+		// Rows may be emitted incrementally, but an upper consumer cannot
+		// cancel the remaining work required to calculate the full count.
+		limited.Pipeline = false
+	}
+	return limited
+}
+
+func limitRequiredRows(count, offset int64) int64 {
+	if count > math.MaxInt64-offset {
+		return math.MaxInt64
+	}
+	return offset + count
+}
+
+func buildLimitPlanWithCostPolicy(root *PlanNode, count, offset int64, reduceTotalCost, allowEarlyStop bool) *PlanNode {
 	if root == nil || count < 0 || offset < 0 {
 		return root
 	}
-	required := int64(math.MaxInt64)
-	if count <= math.MaxInt64-offset {
-		required = offset + count
-	}
+	required := limitRequiredRows(count, offset)
 	outputRows := int64(0)
 	if offset < root.OutputRows {
 		outputRows = minInt64(count, root.OutputRows-offset)
 	}
 	costRows := planCostRows(root)
+	adjustAccess := reduceTotalCost && root.Operator == PlanIndexScan && len(root.Children) == 0
 	costOutputRows := int64(0)
 	if offset < costRows {
 		costOutputRows = minInt64(count, costRows-offset)
 	}
 	total := root.TotalCost
 	rowsExamined := root.RowsExamined
-	if root.Pipeline && costRows > 0 && required < costRows {
+	// If the estimated output exceeds the available input, it cannot be
+	// used as a residual pass rate. Keep the full work estimate in that case.
+	if allowEarlyStop && root.Pipeline && costRows > 0 && required < costRows && (!adjustAccess || costRows <= root.RowsExamined) {
 		if reduceTotalCost {
 			total = root.CostForRows(required)
 		}
 		if required <= 0 {
 			rowsExamined = 0
-		} else {
-			rowsExamined = int64(math.Ceil(float64(root.RowsExamined) * float64(required) / float64(costRows)))
+		} else if root.RowsExamined > 0 {
+			rowsExamined = minInt64(root.RowsExamined, clampRows(float64(root.RowsExamined)*float64(required)/float64(costRows)))
+		}
+		if adjustAccess {
+			// Report the consumed prefix on the access itself as well as on
+			// LIMIT. Work-mode CostRows counts rows that pass residual filters.
+			prefix := *root
+			prefix.TotalCost, prefix.RunCost = total, math.Max(total-root.StartupCost, 0)
+			prefix.RowsExamined, prefix.CostRows = rowsExamined, required
+			prefix.OutputRows = minInt64(root.OutputRows, required)
+			root = &prefix
 		}
 	}
 	startup := root.StartupCost

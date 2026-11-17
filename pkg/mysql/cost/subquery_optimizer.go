@@ -335,7 +335,9 @@ func reapplyPostFilterRootOperators(root *PlanNode, operators []*PlanNode, exclu
 			count, countOK := planDetailInt64(original.Details, "count")
 			offset, offsetOK := planDetailInt64(original.Details, "offset")
 			if countOK && offsetOK {
-				if correlatedProbeCostCanStopEarly(root) {
+				if foundRows, _ := original.Details["calc_found_rows"].(bool); foundRows {
+					root = buildLimitPlanWithFullInput(root, count, offset)
+				} else if correlatedProbeCostCanStopEarly(root) {
 					root = buildLimitPlanWithCostEarlyStop(root, count, offset)
 				} else {
 					root = buildLimitPlan(root, count, offset)

@@ -6,6 +6,10 @@ Build the image from the repository root:
 docker build -f examples/docker_mysql/Dockerfile -t sql-gunyu-demo:local .
 ```
 
+After changing the source, rebuild the image and recreate the container.
+Restarting an existing container keeps its original image; it does not compile
+the current working tree or use a newly rebuilt image with the same tag.
+
 With the image available locally, run:
 
 ```bash
