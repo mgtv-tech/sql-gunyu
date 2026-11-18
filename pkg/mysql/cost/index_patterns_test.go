@@ -3,9 +3,58 @@ package cost
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
+
+func TestTopNIndexPatternKeepsFilterAndOrderAlternatives(t *testing.T) {
+	pattern := IndexPattern{
+		Equality:  []string{"tenant_id"},
+		In:        []string{"status"},
+		TopNOrder: []string{"created_at"},
+		Required:  []string{"tenant_id", "created_at", "status"},
+	}
+	filterFirst := []string{"tenant_id", "status", "created_at"}
+	orderFirst := []string{"tenant_id", "created_at", "status"}
+	shapes := PatternIndexAlternatives(pattern, 3)
+	for _, want := range [][]string{filterFirst, orderFirst} {
+		if !slices.ContainsFunc(shapes, func(cols []string) bool { return slices.Equal(cols, want) }) {
+			t.Errorf("missing shape %v in %v", want, shapes)
+		}
+	}
+	withoutLimit := pattern
+	withoutLimit.TopNOrder = nil
+	for _, shapes := range [][][]string{PatternIndexAlternatives(withoutLimit, 3), PatternIndexAlternatives(pattern, 2)} {
+		if slices.ContainsFunc(shapes, func(cols []string) bool { return slices.Equal(cols, orderFirst) }) {
+			t.Errorf("ineligible or over-wide order-first key appeared in %v", shapes)
+		}
+	}
+}
+
+func TestFixedInOrderEvidenceDistinguishesNullAndParameters(t *testing.T) {
+	info := &db.TableInfo{Meta: &db.TableMeta{Columns: []*db.TableColumnMeta{{Name: "age", NameL: "age", DataType: "int"}}}}
+	for _, tc := range []struct {
+		list  string
+		fixed bool
+	}{
+		{"25, NULL", true},
+		{"25, ?", false},
+		{"25, (?)", false},
+	} {
+		t.Run(tc.list, func(t *testing.T) {
+			stmt := testParseSQLToNode(t, "SELECT age FROM users WHERE age IN ("+tc.list+")").(*parser.SelectStmt)
+			table := &explain.VirtualTable{WhereDNF: explain.ConvertToDNF(stmt.Where)}
+			if got := fixedOrderColumns(table, info)["age"]; got != tc.fixed {
+				t.Errorf("fixed order = %t, want %t", got, tc.fixed)
+			}
+		})
+	}
+}
 
 func TestPatternBoundsAndInputIsolation(t *testing.T) {
 	p := IndexPattern{Join: []string{"sku_id"}, Equality: []string{"qty"}, Range: []string{"price"}, Required: []string{"qty", "price", "sku_id"}}

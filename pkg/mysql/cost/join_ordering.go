@@ -1,6 +1,8 @@
 package cost
 
 import (
+	"reflect"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -44,13 +46,34 @@ func fixedOrderColumns(table *explain.VirtualTable, info *db.TableInfo) map[stri
 			if condition == nil {
 				continue
 			}
-			if expr, ok := condition.Expr.(*parser.BinaryOperationExpr); ok && expr.Op == parser.OpEQ {
-				if column, value, ok := extractColumnAndValue(expr); ok && fixedOrderKeyValue(info, column, value) {
-					if constants == nil {
-						constants = make(map[string]bool)
-					}
-					constants[column] = true
+			var column string
+			var value any
+			switch expr := condition.Expr.(type) {
+			case *parser.BinaryOperationExpr:
+				if expr.Op == parser.OpEQ {
+					column, value, _ = extractColumnAndValue(expr)
 				}
+			case *parser.PatternInExpr:
+				if !expr.Not && expr.Sel == nil {
+					for _, item := range expr.List {
+						if isNullValue(item) {
+							continue
+						}
+						literal := extractValueFromExpr(item)
+						if literal == nil || (value != nil && !reflect.DeepEqual(value, literal)) {
+							value = nil
+							break
+						}
+						value = literal
+					}
+					column = condition.ColumnL
+				}
+			}
+			if column != "" && fixedOrderKeyValue(info, column, value) {
+				if constants == nil {
+					constants = make(map[string]bool)
+				}
+				constants[column] = true
 			}
 		}
 	}

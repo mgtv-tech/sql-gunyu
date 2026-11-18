@@ -27,7 +27,21 @@ func indexPatternForTable(pt *explain.VirtualTable, info *db.TableInfo, cc *clas
 	}
 	for _, c := range cc.inCols {
 		if eligible(c.name) {
-			pattern.Equality = append(pattern.Equality, c.name)
+			pattern.In = append(pattern.In, c.name)
+		}
+	}
+	if len(pattern.In) > 0 &&
+		pt.CoveringIndexEligible && pt.Limit != nil && len(cc.sortCols) > 0 &&
+		pt.WhereDNF != nil && !pt.WhereDNF.Overflow && len(pt.WhereDNF.Conjuncts) == 1 &&
+		pt.BlockPushdown&(explain.VBlockDistinct|explain.VBlockGroupBy|explain.VBlockHaving|explain.VBlockAggregate|explain.VBlockWindow) == 0 &&
+		len(pt.SelectSubs) == 0 && len(pt.WhereSubs) == 0 && len(cc.sortCols) == pt.OrderFields.Len() {
+		for i, field := range pt.OrderFields.All() {
+			column := cc.sortCols[i]
+			if field.IsExpr || column.colType != cc.sortCols[0].colType || !eligible(column.name) {
+				pattern.TopNOrder = nil
+				break
+			}
+			pattern.TopNOrder = append(pattern.TopNOrder, column.name)
 		}
 	}
 	for _, c := range cc.rangeCols {

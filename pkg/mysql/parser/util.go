@@ -87,7 +87,7 @@ func ExtractValueFromExpr(expr ExprNode) any {
 func IsNullValue(expr ExprNode) bool {
 	switch e := expr.(type) {
 	case *ValueExpr:
-		return e.Datum.IsNull()
+		return e.GetFlag()&FlagHasParamMarker == 0 && e.Datum.IsNull()
 	case *ParenthesesExpr:
 		return IsNullValue(e.Expr)
 	default:

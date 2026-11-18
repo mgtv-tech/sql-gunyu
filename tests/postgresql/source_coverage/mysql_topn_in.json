@@ -1,0 +1,29 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_patterns_test.go",
+    "source_id": "TestTopNIndexPatternKeepsFilterAndOrderAlternatives",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Covers the MySQL internal candidate enumeration and its key limits.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_patterns_test.go",
+    "source_id": "TestFixedInOrderEvidenceDistinguishesNullAndParameters",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal fixed key proof for NULL and unbound IN members.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/topn_in_recommendation_test.go",
+    "source_id": "TestTopNInRecommendationChoosesFilterOrOrderFirst",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Covers MySQL internal what-if adoption and early-stop costing for IN lists.",
+    "pg_tests": []
+  }
+]

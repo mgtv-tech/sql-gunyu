@@ -177,7 +177,11 @@ func convertColumnNameExpr(tidbExpr *ast.ColumnNameExpr) *ColumnNameExpr {
 }
 
 func convertValueExpr(tidbExpr ast.ValueExpr) *ValueExpr {
-	return NewValueExpr(tidbExpr.GetValue())
+	value := NewValueExpr(tidbExpr.GetValue())
+	if _, parameter := tidbExpr.(ast.ParamMarkerExpr); parameter {
+		value.SetFlag(FlagHasParamMarker)
+	}
+	return value
 }
 
 func convertFuncCallExpr(tidbExpr *ast.FuncCallExpr) *FuncCallExpr {
