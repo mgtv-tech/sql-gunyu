@@ -447,6 +447,11 @@ pattern shapes per conjunct, using at most three range leaders and the configure
 column limit. Existing ESR/ERS families contribute at most six additional shapes;
 exact duplicates merge. Wildcard projections do not trigger covering expansion.
 
+For simple `ORDER BY ... LIMIT` with a positive `IN` list, the rule also
+considers placing the ordering columns after the equality prefix and before
+the `IN` columns. Whole-query evaluation compares filtering, sorting, and
+early termination for both column orders.
+
 The active generation pipeline no longer uses local prefix pruning, common-prefix
 replacement, or greedy set cover to choose the physical design. Generated shapes
 defer cost admission to whole-query evaluation. A trailing range/payload key after

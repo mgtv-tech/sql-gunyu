@@ -219,16 +219,26 @@ func (c *PushdownChecker) fieldBelongsToTable(field *VirtualField, table *Virtua
 // ComputePushdown distributes predicates within each query block. Expression
 // subqueries are visited independently, never as destinations for outer filters.
 func (c *PushdownChecker) ComputePushdown(vt *VirtualTable) {
+	c.computePushdown(vt, false)
+}
+
+func (c *PushdownChecker) computePushdown(vt *VirtualTable, withinJoin bool) {
 	if vt == nil {
 		return
 	}
 
 	c.pushdownWhereFields(vt)
+	if !withinJoin {
+		c.pushdownInnerJoinLocalComparisons(vt)
+	}
 	for _, definition := range vt.CTEDefs {
 		c.ComputePushdown(definition)
 	}
 	for _, child := range vt.Children {
-		c.ComputePushdown(child)
+		// Synthetic nodes inside a FROM join tree have no block ID.
+		sameBlock := child.QueryBlockID == 0 || child.QueryBlockID == vt.QueryBlockID
+		sameJoinTree := sameBlock && (vt.IsJoin() || withinJoin)
+		c.computePushdown(child, sameJoinTree)
 	}
 	for _, subquery := range vt.SelectSubs {
 		c.ComputePushdown(subquery)
@@ -236,6 +246,85 @@ func (c *PushdownChecker) ComputePushdown(vt *VirtualTable) {
 	for _, subquery := range vt.WhereSubs {
 		c.ComputePushdown(subquery)
 	}
+}
+
+// A standalone INNER JOIN can use its scan-local ON comparisons just like
+// WHERE conjuncts. Nested join trees may already rate ON residuals at the
+// join operator, so leave those trees to their own predicate accounting.
+func (c *PushdownChecker) pushdownInnerJoinLocalComparisons(vt *VirtualTable) {
+	if !vt.IsInnerJoin() || vt.JoinInfo.IsStraight || vt.JoinInfo.OnCondition == nil || len(vt.Children) != 2 {
+		return
+	}
+	left, right := vt.Children[0], vt.Children[1]
+	if !left.IsPhysical() || !right.IsPhysical() || left.TableName == nil || right.TableName == nil ||
+		left.BlockPushdown != VBlockNone || right.BlockPushdown != VBlockNone {
+		return
+	}
+	var local [2]*Conjunct
+	collectLocalJoinComparisons(vt.JoinInfo.OnCondition.Expr, left, right, &local, 0)
+	for i, conjunct := range local {
+		if conjunct != nil {
+			child := vt.Children[i]
+			pushed := &DNFResult{Conjuncts: []*Conjunct{conjunct}, IsSimpleAnd: true}
+			child.WhereDNF = c.mergeDNFWithAnd(child.WhereDNF, pushed)
+		}
+	}
+}
+
+func collectLocalJoinComparisons(expr parser.ExprNode, left, right *VirtualTable, local *[2]*Conjunct, depth int) {
+	if depth > MaxDNFDepth {
+		return
+	}
+	if paren, ok := expr.(*parser.ParenthesesExpr); ok {
+		collectLocalJoinComparisons(paren.Expr, left, right, local, depth+1)
+		return
+	}
+	binary, ok := expr.(*parser.BinaryOperationExpr)
+	if !ok {
+		return
+	}
+	switch binary.Op {
+	case parser.OpLogicAnd:
+		collectLocalJoinComparisons(binary.L, left, right, local, depth+1)
+		collectLocalJoinComparisons(binary.R, left, right, local, depth+1)
+		return
+	case parser.OpEQ, parser.OpGT, parser.OpGE, parser.OpLT, parser.OpLE:
+	default:
+		return
+	}
+	column, operand := parser.ExtractColumn(binary.L), binary.R
+	if column == nil {
+		column, operand = parser.ExtractColumn(binary.R), binary.L
+	}
+	if column == nil || parser.ExtractValueFromExpr(operand) == nil {
+		return
+	}
+	onLeft := ownsLocalJoinColumn(left, column)
+	onRight := ownsLocalJoinColumn(right, column)
+	if onLeft == onRight {
+		return
+	}
+	side := 0
+	if onRight {
+		side = 1
+	}
+	if local[side] == nil {
+		local[side] = NewConjunct()
+	}
+	classifyCondition(binary, local[side])
+}
+
+func ownsLocalJoinColumn(table *VirtualTable, column *parser.ColumnName) bool {
+	if column.CachedTableRef != nil {
+		return column.CachedTableRef == table.tableSource
+	}
+	// ON does not generally carry a bound table reference. For two direct
+	// physical sources, a qualified column can be proven by its exact FROM
+	// name and catalog column. A hidden physical name or ambiguous alias
+	// does not establish ownership.
+	return column.Table.L != "" && column.Table.L == table.GetNameL() &&
+		(column.Schema.L == "" || column.Schema.L == table.TableName.Schema.L) &&
+		table.AvailableColumns.ContainsColumn(column.Name.L)
 }
 
 // pushdownWhereFields 下推 WHERE 条件字段
@@ -274,17 +363,6 @@ func (c *PushdownChecker) pushdownWhereDNF(vt *VirtualTable) {
 			}
 		}
 	}
-
-	// @TODO refer to pushdownJoinFields
-	// join on, using
-	// for _, joinOn := range vt.JoinFields.All() {
-	// 	vt.WhereDNF.AppendCondition(&OpCondition{
-	// 		SchemaL: joinOn.Schema(),
-	// 		TableL: joinOn.Table(),
-	// 		ColumnL: joinOn.Name(),
-	// 		Op: ,
-	// 	})
-	// }
 
 	// 为每个子表收集可下推的条件
 	for _, child := range vt.Children {
@@ -386,35 +464,35 @@ func (c *PushdownChecker) buildPushedConjunctForChild(conj *Conjunct, child *Vir
 	pushed := NewConjunct()
 
 	for _, cond := range conj.OpConditions.Data() {
+		if cond.Expr != nil && !c.allColumnsInExprBelongToChild(cond.Expr, child, true) {
+			continue
+		}
+		if cond.Expr == nil && !c.columnBelongsToChild(cond.TableL, cond.ColumnL, child) {
+			continue
+		}
 		switch cond.Code {
 		// 下推等值条件（等值条件天然是 NULL-rejected）
 		// 下推范围条件（比较操作是 NULL-rejected）
 		case OpConditionCodeEq, OpConditionCodeRange:
-			if c.columnBelongsToChild(cond.TableL, cond.ColumnL, child) {
-				pushed.OpConditions.Append(cond)
-			}
+			pushed.OpConditions.Append(cond)
 		case OpConditionCodeIn: // 下推 IN 条件
-			if c.columnBelongsToChild(cond.TableL, cond.ColumnL, child) {
-				// IN 是 NULL-rejected，NOT IN 不是
-				if needNullRejectedCheck && cond.Expr.(*parser.PatternInExpr).Not {
-					continue
-				}
-				pushed.OpConditions.Append(cond)
+			// IN 是 NULL-rejected，NOT IN 不是
+			if expr, ok := cond.Expr.(*parser.PatternInExpr); needNullRejectedCheck && ok && expr.Not {
+				continue
 			}
+			pushed.OpConditions.Append(cond)
 		case OpConditionCodeLike: // 下推 LIKE 条件
-			if c.columnBelongsToChild(cond.TableL, cond.ColumnL, child) {
-				// LIKE 是 NULL-rejected，NOT LIKE 不是
-				if needNullRejectedCheck && cond.Value.(*parser.PatternLikeOrIlikeExpr).Not {
-					continue
-				}
-				pushed.OpConditions.Append(cond)
+			// LIKE 是 NULL-rejected，NOT LIKE 不是
+			if expr, ok := cond.Value.(*parser.PatternLikeOrIlikeExpr); needNullRejectedCheck && ok && expr.Not {
+				continue
 			}
+			pushed.OpConditions.Append(cond)
 		}
 	}
 
 	// 下推其他条件（检查所有涉及的列是否都属于子表）
 	for _, expr := range conj.OtherConditions.Data() {
-		if c.allColumnsInExprBelongToChild(expr, child) {
+		if c.allColumnsInExprBelongToChild(expr, child, false) {
 			// 需要检查 NULL-rejected 时，检查表达式
 			if needNullRejectedCheck && !c.isExprNullRejected(expr) {
 				continue
@@ -425,7 +503,7 @@ func (c *PushdownChecker) buildPushedConjunctForChild(conj *Conjunct, child *Vir
 
 	// 下推原始条件表达式（用于完整性）
 	for _, expr := range conj.Conditions {
-		if c.allColumnsInExprBelongToChild(expr, child) {
+		if c.allColumnsInExprBelongToChild(expr, child, false) {
 			// 需要检查 NULL-rejected 时，检查表达式
 			if needNullRejectedCheck && !c.isExprNullRejected(expr) {
 				continue
@@ -457,21 +535,41 @@ func (c *PushdownChecker) columnBelongsToChild(tableL, colL string, child *Virtu
 	return false
 }
 
-// allColumnsInExprBelongToChild 检查表达式中的所有列是否都属于子表
-func (c *PushdownChecker) allColumnsInExprBelongToChild(expr parser.ExprNode, child *VirtualTable) bool {
+// allColumnsInExprBelongToChild checks the bound occurrence of each column.
+// Only mapped index conditions follow a derived projection to its source.
+func (c *PushdownChecker) allColumnsInExprBelongToChild(expr parser.ExprNode, child *VirtualTable, followProjection bool) bool {
 	cols := extractColumnsFromExprCustom(expr)
 	if len(cols) == 0 {
 		return false
 	}
 
 	for _, col := range cols {
-		tableL := col.ActualTable().L
-		colL := col.ActualName().L
-		if !c.columnBelongsToChild(tableL, colL, child) {
+		if followProjection {
+			col = col.RealItem()
+		}
+		if col.CachedTableRef != nil {
+			if !containsTableSource(child, col.CachedTableRef) {
+				return false
+			}
+		} else if !c.columnBelongsToChild(col.OriginalTable().L, col.ActualName().L, child) {
 			return false
 		}
 	}
 	return true
+}
+
+// containsTableSource searches the FROM tree, excluding independent expression
+// subqueries and CTE definitions.
+func containsTableSource(table *VirtualTable, source *parser.TableSource) bool {
+	if table.tableSource == source {
+		return true
+	}
+	for _, child := range table.Children {
+		if containsTableSource(child, source) {
+			return true
+		}
+	}
+	return false
 }
 
 // isEmptyConjunct 检查 Conjunct 是否为空

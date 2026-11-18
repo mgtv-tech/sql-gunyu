@@ -295,6 +295,7 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 		return nil, nil
 	}
 	plan := path.PlanNode(tableKey, table.RealName, table.Alias)
+	boundAccessDetails(plan.Details, table.Node)
 	plan.Properties.Ordering = joinAccessOrdering(table, path, info)
 	addPartitionDetails(plan.Details, pruning)
 	var scanAlternative *PlanNode
@@ -308,6 +309,7 @@ func (b *InternalWhatIfBackend) estimateJoinBaseTable(ctx context.Context, table
 			}
 			if scanAlternative == nil || alternative.TotalCost < scanAlternative.TotalCost {
 				scanAlternative = alternative.PlanNode(tableKey, table.RealName, table.Alias)
+				boundAccessDetails(scanAlternative.Details, table.Node)
 				scanAlternative.Properties.Ordering = joinAccessOrdering(table, alternative, info)
 				addPartitionDetails(scanAlternative.Details, pruning)
 			}
@@ -500,7 +502,7 @@ func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, base
 		rows := float64(1)
 		for tableID, base := range baseRows {
 			if mask&(1<<tableID) != 0 {
-				rows *= math.Max(float64(base), 1)
+				rows *= float64(base)
 			}
 		}
 		for _, estimate := range predicates {
@@ -510,7 +512,11 @@ func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, base
 				rows *= estimate.selectivity
 			}
 		}
-		rowsByMask[mask] = clampRows(rows)
+		if rows == 0 {
+			rowsByMask[mask] = 0
+		} else {
+			rowsByMask[mask] = clampRows(rows)
+		}
 	}
 	return rowsByMask, confidence, uniqueCostStrings(warnings)
 }
@@ -583,6 +589,14 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlan(table *LogicalTable, pre
 func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *LogicalTable, predicates []LogicalJoinPredicate,
 	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode,
 	options OptimizeOptions) (*PlanNode, float64, []string) {
+	return b.chooseParameterizedLookup(table, predicates, residuals, design, base, options, nil)
+}
+
+// finish rates a scalar lookup after composing its query-block operators. JOIN
+// lookups keep the historical fanout-based selection when finish is absent.
+func (b *InternalWhatIfBackend) chooseParameterizedLookup(table *LogicalTable, predicates []LogicalJoinPredicate,
+	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode, options OptimizeOptions,
+	finish func(*PlanNode, *db.VirtualIndex, map[string]bool) *PlanNode) (*PlanNode, float64, []string) {
 	tableKey := logicalRelationKey(table)
 	info := b.tableInfoForLogical(table)
 	joinColumns := make(map[string]bool)
@@ -619,12 +633,15 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 				}
 				column := strings.ToLower(condition.ColumnL)
 				localColumns[column] = true
-				constantColumns[column] = true
+				if !numericComparisonOnStringKey(info, column, condition.Value) {
+					constantColumns[column] = true
+				}
 			}
 		}
 	}
 
 	var bestIndex *db.VirtualIndex
+	var bestPlan *PlanNode
 	bestRows := int64(math.MaxInt64)
 	bestPrefix := 0
 	resolved, resolveErr := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
@@ -649,9 +666,32 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 			}
 		}
 		rows := estimateRowsPerLookup(info, index, fanoutPrefix, base.OutputRows)
+		if finish != nil {
+			lookup := b.buildParameterizedIndexLookup(table, info, index, rows, prefix, parameterizedBy, constantColumns, localColumns)
+			fixed := fixedOrderColumns(table.Node, info)
+			if fixed == nil {
+				fixed = make(map[string]bool)
+			}
+			for column := range joinColumns {
+				fixed[column] = true
+			}
+			candidate := finish(lookup, index, fixed)
+			if bestPlan == nil || candidate.TotalCost < bestPlan.TotalCost ||
+				(candidate.TotalCost == bestPlan.TotalCost && preferEqualCostLookup(index, bestIndex)) {
+				bestPlan, bestIndex = candidate, index
+			}
+			continue
+		}
 		if rows < bestRows {
 			bestIndex, bestRows, bestPrefix = index, rows, prefix
 		}
+	}
+
+	if finish != nil {
+		if bestPlan != nil && (resolved.Force || bestPlan.TotalCost < base.TotalCost) {
+			return bestPlan, 0.75, nil
+		}
+		return base, 0.55, nil
 	}
 
 	if bestIndex == nil {
@@ -670,13 +710,28 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 			RowsExamined: base.RowsExamined,
 			Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
 			UsedIndexes:  append([]IndexRef(nil), base.UsedIndexes...),
-			Details: map[string]any{
+			Details: boundAccessDetails(map[string]any{
 				"database": tableKey.Database, "table": table.RealName, "alias": table.Alias,
 				"access_method": string(AccessMethodTableScan),
-			},
+			}, table.Node),
 			Pipeline: true,
 		}, 0.55, []string{warning}
 	}
+	return b.buildParameterizedIndexLookup(table, info, bestIndex, bestRows, bestPrefix,
+		parameterizedBy, constantColumns, localColumns), 0.75, nil
+}
+
+func preferEqualCostLookup(index, current *db.VirtualIndex) bool {
+	if index.Exist != current.Exist {
+		return index.Exist
+	}
+	return index.Name < current.Name
+}
+
+func (b *InternalWhatIfBackend) buildParameterizedIndexLookup(table *LogicalTable, info *db.TableInfo,
+	bestIndex *db.VirtualIndex, bestRows int64, bestPrefix int, parameterizedBy []string,
+	constantColumns, localColumns map[string]bool) *PlanNode {
+	tableKey := logicalRelationKey(table)
 	if rangeSelectivity, ok := parameterizedRangeSuffixSelectivity(table, bestIndex, bestPrefix, info); ok {
 		bestRows = clampRows(float64(bestRows) * rangeSelectivity)
 		bestPrefix++
@@ -715,7 +770,7 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 		RowsExamined: bestRows,
 		Properties:   PhysicalProperties{ParameterizedBy: parameterizedBy},
 		UsedIndexes:  []IndexRef{{Relation: tableKey, Table: table.RealName, Name: bestIndex.Name}},
-		Details: map[string]any{
+		Details: boundAccessDetails(map[string]any{
 			"database":                 tableKey.Database,
 			"table":                    table.RealName,
 			"alias":                    table.Alias,
@@ -724,9 +779,9 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *Logi
 			"matched_prefix":           bestPrefix,
 			"constant_keys":            sortedStringKeys(constantColumns),
 			"local_predicates_covered": localPredicatesCovered,
-		},
+		}, table.Node),
 		Pipeline: true,
-	}, 0.75, nil
+	}
 }
 
 func parameterizedRangeSuffixSelectivity(table *LogicalTable, index *db.VirtualIndex, prefix int,
@@ -752,10 +807,10 @@ func parameterizedRangeSuffixSelectivity(table *LogicalTable, index *db.VirtualI
 				continue
 			}
 			lower, upper, _, _ := rangeBoundsForOpCondition(condition, column)
-			if lower != nil || upper != nil {
-				hasConstantBound = true
-				break
+			if numericComparisonOnStringKey(info, column, lower) || numericComparisonOnStringKey(info, column, upper) {
+				return 0, false
 			}
+			hasConstantBound = hasConstantBound || lower != nil || upper != nil
 		}
 		if !hasConstantBound {
 			continue
@@ -994,7 +1049,7 @@ func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNod
 		RowsExamined: fetchedRows,
 		Properties:   lookup.Properties,
 		UsedIndexes:  append([]IndexRef(nil), lookup.UsedIndexes...),
-		Details: map[string]any{
+		Details: boundAccessDetails(map[string]any{
 			"database": innerTable.Relation.Database,
 			"table":    innerTable.RealName, "alias": innerTable.Alias,
 			"index_used": indexName, "batch_count": batchCount,
@@ -1003,7 +1058,7 @@ func (b *InternalWhatIfBackend) buildBatchedKeyAccessPlan(outer, lookup *PlanNod
 			"rows_per_lookup":      lookup.RowsExamined,
 			"matched_prefix":       lookup.Details["matched_prefix"],
 			"constant_keys":        lookup.Details["constant_keys"],
-		},
+		}, innerTable.Node),
 		Pipeline: true,
 	}
 	total := outer.TotalCost + batchBuildCost + inner.TotalCost

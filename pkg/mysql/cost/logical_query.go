@@ -220,12 +220,8 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 			for _, cte := range cteByDef {
 				ctes = append(ctes, cte)
 			}
-			if root.IsOuterJoin() {
-				joinTree, err := buildLogicalJoinTree(root, nameToIDs, nodeToID)
-				if err != nil {
-					return nil, err
-				}
-				outerJoin, err := logicalOuterJoinFromTree(joinTree)
+			if containsOuterJoin(root) {
+				joinTree, outerJoin, err := buildMixedLogicalJoin(root, nameToIDs, nodeToID)
 				if err != nil {
 					return nil, err
 				}
@@ -335,12 +331,8 @@ func buildLogicalQueryWithDerivedRelations(stmt parser.StmtNode,
 	if !root.IsJoin() || len(tables) > 5 {
 		return nil, true, fmt.Errorf("derived JOIN phase supports two to five relations, got %d", len(tables))
 	}
-	if root.IsOuterJoin() {
-		joinTree, err := buildLogicalJoinTree(root, nameToIDs, nodeToID)
-		if err != nil {
-			return nil, true, err
-		}
-		outerJoin, err := logicalOuterJoinFromTree(joinTree)
+	if containsOuterJoin(root) {
+		joinTree, outerJoin, err := buildMixedLogicalJoin(root, nameToIDs, nodeToID)
 		if err != nil {
 			return nil, true, err
 		}
@@ -459,6 +451,31 @@ func columnMatchesLogicalTable(column *parser.ColumnName, table *LogicalTable) b
 		}
 	}
 	return false
+}
+
+func containsOuterJoin(node *explain.VirtualTable) bool {
+	if node == nil || !node.IsJoin() {
+		return false
+	}
+	if node.IsOuterJoin() {
+		return true
+	}
+	for _, child := range node.Children {
+		if containsOuterJoin(child) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildMixedLogicalJoin(root *explain.VirtualTable, names map[string][]int,
+	nodes map[*explain.VirtualTable]int) (*LogicalJoinTree, *LogicalOuterJoin, error) {
+	tree, err := buildLogicalJoinTree(root, names, nodes)
+	if err != nil || !root.IsOuterJoin() {
+		return tree, nil, err
+	}
+	outer, err := logicalOuterJoinFromTree(tree)
+	return tree, outer, err
 }
 
 func buildLogicalJoinTree(node *explain.VirtualTable, nameToIDs map[string][]int,

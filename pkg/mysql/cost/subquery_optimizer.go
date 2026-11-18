@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -79,6 +80,9 @@ func subqueryAttachmentRank(subquery *LogicalSubquery) int {
 func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query *LogicalQuery,
 	design *PhysicalDesign, root *PlanNode, subquery *LogicalSubquery,
 	options OptimizeOptions) (*PlanNode, float64, []string, error) {
+	if options.WholeQueryCost && subquery.Correlated && subquery.Location == "SELECT" {
+		return b.attachSelectListSubqueryWork(ctx, root, subquery, design, options)
+	}
 	inner, err := b.Optimize(ctx, subquery.Query, design, options)
 	if err != nil {
 		return root, 0, nil, err
@@ -178,6 +182,130 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query
 		return buildScalarSubqueryOncePlan(root, inner.Root, subquery), confidence, warnings, nil
 	default:
 		return b.buildMaterializedSubqueryPlan(root, inner.Root, subquery), confidence, warnings, nil
+	}
+}
+
+func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context, outer *PlanNode,
+	subquery *LogicalSubquery, design *PhysicalDesign, options OptimizeOptions) (*PlanNode, float64, []string, error) {
+	query := subquery.Query
+	table := query.Tables[0]
+	info := b.tableInfoForLogical(table)
+	limit := logicalQueryLimit(query.Statement)
+	var count, offset int64
+	if limit != nil {
+		count, _ = integerExprValue(limit.Count)
+		offset, _ = integerExprValue(limit.Offset)
+	}
+
+	// The standalone scan cannot use LIMIT to stop before applying the
+	// correlation. Cost its complete input, then apply the per-probe limit.
+	scanQuery := *query
+	scanStatement := *query.Statement.(*parser.SelectStmt)
+	scanStatement.Limit = nil
+	scanQuery.Statement = &scanStatement
+	inner, err := b.optimizeSingleTable(ctx, &scanQuery, design, options)
+	if err != nil {
+		return outer, 0, nil, err
+	}
+	if inner == nil || !inner.Valid || inner.Root == nil {
+		return outer, 0, nil, fmt.Errorf("SELECT subquery could not be optimized")
+	}
+	costCtx := NewCostContext(b.DBCtx)
+	bufferRows := calcSortBufferRows(getSortBufferSize(b.DBCtx), int64(info.GetRowsPerPage()))
+	finishProbe := func(access *PlanNode, sortNeeded, earlyStop bool) *PlanNode {
+		root := b.applyWorkAggregation(query, access, false, 0)
+		if sortNeeded {
+			root = wrapPlanNode(root, PlanSort, estimateSortCost80(costCtx, root.OutputRows, bufferRows), root.OutputRows, true)
+		}
+		if limit != nil {
+			root = buildLimitPlanWithCostPolicy(root, count, offset, earlyStop, earlyStop)
+		}
+		return root
+	}
+
+	access, operators := detachPostFilterRootOperators(inner.Root)
+	var sortNeeded bool
+	for _, operator := range operators {
+		sortNeeded = sortNeeded || operator.Operator == PlanSort
+	}
+	// An unindexed probe reads the access path in full, but only rows
+	// matching the bound value reach the inner aggregate or sort.
+	ndv := float64(1)
+	for _, predicate := range subquery.Correlations {
+		distinct, _, _ := b.columnNDV(table, predicate.Left.Column)
+		ndv = math.Max(ndv, distinct)
+	}
+	rows := minInt64(access.OutputRows, clampRows(float64(access.OutputRows)/ndv))
+	filtered := wrapPlanNode(access, PlanFilter, 0, rows, false)
+	filtered.CostRows = rows
+	scan := finishProbe(filtered, sortNeeded, false)
+
+	finish := func(lookup *PlanNode, index *db.VirtualIndex, fixed map[string]bool) *PlanNode {
+		if isCoveringIndex(table.Node, index, info) {
+			lookup.TotalCost = lookup.StartupCost + float64(lookup.RowsExamined)*(costCtx.Cost.RowEvaluateCost+costCtx.Cost.KeyCompareCost)
+			lookup.RunCost = lookup.TotalCost - lookup.StartupCost
+		}
+		sortNeeded := table.Node.HasOrderBy()
+		if sortNeeded {
+			ordering, support := indexOrder(index, table.Node, info, design, options.PlanConstraints, fixed)
+			if support == orderSupported && queryAggregateCount(query) == 0 {
+				lookup.Properties.Ordering = ordering
+				for _, key := range ordering {
+					if !fixed[key.Column] {
+						if key.Direction == "DESC" {
+							lookup.Details["scan_direction"] = "BACKWARD"
+						}
+						break
+					}
+				}
+				sortNeeded = false
+			}
+		}
+		// A lookup can stop after LIMIT only if its key binds the entire
+		// filter. SORT and SUM remain blocking even on a complete lookup.
+		prefix, _ := lookup.Details["matched_prefix"].(int)
+		bound := countConjuncts(subquery.CorrelationExpr) == len(subquery.Correlations)
+		for _, predicate := range subquery.Correlations {
+			bound = bound && slices.Contains(index.ColumnsL[:prefix], predicate.Left.Column)
+		}
+		return finishProbe(lookup, sortNeeded, bound)
+	}
+	probe, confidence, warnings := b.chooseParameterizedLookup(table, subquery.Correlations, nil, design, scan, options, finish)
+	root := buildSelectListSubqueryWork(outer, probe)
+	return root, minFloat(inner.Confidence, confidence), append(inner.Warnings, warnings...), nil
+}
+
+func countConjuncts(expr parser.ExprNode) int {
+	switch item := expr.(type) {
+	case *parser.ParenthesesExpr:
+		return countConjuncts(item.Expr)
+	case *parser.BinaryOperationExpr:
+		if item.Op == parser.OpLogicAnd {
+			return countConjuncts(item.L) + countConjuncts(item.R)
+		}
+	}
+	return 1
+}
+
+func buildSelectListSubqueryWork(outer, inner *PlanNode) *PlanNode {
+	executions := outer.OutputRows
+	total := outer.TotalCost + float64(executions)*inner.TotalCost
+	startup := outer.StartupCost
+	examined := outer.RowsExamined
+	indexes := outer.UsedIndexes
+	if executions > 0 {
+		startup += inner.TotalCost
+		indexes = mergeIndexRefs(indexes, inner.UsedIndexes)
+		if inner.RowsExamined > 0 {
+			examined = clampRows(float64(examined) + float64(executions)*float64(inner.RowsExamined))
+		}
+	}
+	return &PlanNode{
+		Operator: PlanCorrelatedSubquery, Children: []*PlanNode{outer, inner},
+		StartupCost: startup, RunCost: math.Max(total-startup, 0), TotalCost: total,
+		OutputRows: outer.OutputRows, CostRows: planCostRows(outer), RowsExamined: examined,
+		Properties: outer.Properties, UsedIndexes: indexes, Pipeline: outer.Pipeline,
+		Details: map[string]any{"location": "SELECT", "strategy": "DEPENDENT_SELECT_LIST", "executions": executions},
 	}
 }
 
@@ -301,10 +429,10 @@ func (b *InternalWhatIfBackend) correlatedExistsCoveringScan(table *LogicalTable
 		Operator: PlanIndexScan, RunCost: best.TotalCost, TotalCost: best.TotalCost,
 		OutputRows: rows, CostRows: rows, RowsExamined: best.RowsExaminedPerScan,
 		UsedIndexes: []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: bestIndex.Name}},
-		Details: map[string]any{
+		Details: boundAccessDetails(map[string]any{
 			"database": table.Relation.Database, "table": table.RealName, "alias": table.Alias, "access_method": "index",
 			"index_used": bestIndex.Name, "nested_exists_driving_scan": true,
-		},
+		}, table.Node),
 		Pipeline: true,
 	}, 0.75, nil
 }
@@ -402,7 +530,7 @@ func orderByUsesSelectSubqueryAlias(stmt parser.StmtNode) bool {
 	}
 	for _, item := range selectStmt.OrderBy.Items {
 		column, ok := item.Expr.(*parser.ColumnNameExpr)
-		if ok && aliases[strings.ToLower(column.Name.GetColumnNameL())] {
+		if ok && column.Name.Table.L == "" && aliases[strings.ToLower(column.Name.GetColumnNameL())] {
 			return true
 		}
 	}
@@ -701,8 +829,11 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 				Operator: PlanIndexScan, TotalCost: looseScanCost, RunCost: looseScanCost,
 				OutputRows: distinctRows, CostRows: distinctRows, RowsExamined: tableRows,
 				UsedIndexes: []IndexRef{{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name}},
-				Details: map[string]any{"database": innerTable.Relation.Database, "table": innerTable.RealName, "alias": innerTable.Alias,
-					"index_used": innerIndex.Name, "access_method": "index", "loosescan": true}, Pipeline: true,
+				Details: boundAccessDetails(map[string]any{
+					"database": innerTable.Relation.Database, "table": innerTable.RealName, "alias": innerTable.Alias,
+					"index_used": innerIndex.Name, "access_method": "index", "loosescan": true,
+				}, innerTable.Node),
+				Pipeline: true,
 			},
 			// Record one probe; the parent already charges it once per distinct key.
 			{
@@ -711,10 +842,10 @@ func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *Logi
 				OutputRows: 1, CostRows: 1, RowsExamined: 1,
 				Properties:  PhysicalProperties{ParameterizedBy: []string{correlation.Left.Table + "." + correlation.Left.Column}},
 				UsedIndexes: []IndexRef{{Relation: outerTable.Relation, Table: outerTable.RealName, Name: outerIndex.Name}},
-				Details: map[string]any{
+				Details: boundAccessDetails(map[string]any{
 					"database": outerTable.Relation.Database, "table": outerTable.RealName, "alias": outerTable.Alias,
 					"index_used": outerIndex.Name, "access_method": string(lookupMethod), "rows_per_lookup": int64(1),
-				},
+				}, outerTable.Node),
 				Pipeline: true,
 			},
 		},
@@ -1049,10 +1180,10 @@ func (b *InternalWhatIfBackend) buildLooseScanSubqueryPlan(outer *PlanNode,
 		OutputRows:   clampRows(ndv),
 		RowsExamined: clampRows(ndv),
 		UsedIndexes:  []IndexRef{{Relation: table.Relation, Table: table.RealName, Name: selected.Name}},
-		Details: map[string]any{
+		Details: boundAccessDetails(map[string]any{
 			"database": table.Relation.Database, "table": table.RealName, "alias": table.Alias,
 			"index_used": selected.Name, "strategy": "LOOSE_SCAN",
-		},
+		}, table.Node),
 		Pipeline: true,
 	}
 	probeCost := float64(outer.OutputRows) * model.KeyCompareCost

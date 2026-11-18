@@ -49,6 +49,7 @@
             "alias": "o",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "orders"
           }
         },
@@ -69,6 +70,7 @@
             "alias": "u",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "users"
           }
         }
@@ -131,6 +133,7 @@
             "alias": "u",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "users"
           }
         },
@@ -162,6 +165,7 @@
             "matched_prefix": 1,
             "mrr_page_cost_source": "engine_cost+buffer_pool",
             "mrr_pages": 18,
+            "query_block_id": 1,
             "rows_per_lookup": 10,
             "table": "orders"
           }

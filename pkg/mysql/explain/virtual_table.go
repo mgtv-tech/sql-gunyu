@@ -111,9 +111,10 @@ type VirtualTable struct {
 	Type VirtualTableType // 虚拟表类型
 
 	// AST 引用
-	StmtNode   parser.StmtNode     // 原始语句节点
-	TableName  *parser.TableName   // 原始表名节点（如有）
-	IndexHints []*parser.IndexHint // 索引提示（物理表在 build 时从 TableName 提取）
+	StmtNode    parser.StmtNode     // 原始语句节点
+	TableName   *parser.TableName   // 原始表名节点（如有）
+	IndexHints  []*parser.IndexHint // 索引提示（物理表在 build 时从 TableName 提取）
+	tableSource *parser.TableSource // FROM 中的这次表引用，由 Binder 绑定
 
 	// 子虚拟表（树形结构）
 	Children   []*VirtualTable // 子表（FROM 中的表、JOIN 两侧、UNION 各分支）

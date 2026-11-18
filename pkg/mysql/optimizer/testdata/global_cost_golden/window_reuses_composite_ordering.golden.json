@@ -52,6 +52,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "orders"
           }
         }
@@ -128,6 +129,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "idx_orders_customer_id_created_at",
+            "query_block_id": 1,
             "table": "orders"
           }
         }

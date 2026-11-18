@@ -60,6 +60,15 @@ func TestRecordedSelfJoinUsesProvenOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, before.OutputRows, after.OutputRows)
 	require.Equal(t, int64(1), after.OutputRows)
+	// The siblings receive different predicates. The display-cost model
+	// assigns one equality to previous and equality plus a range to recent.
+	baseScanRows := make(map[string]int64)
+	visitReplayPlan(before.Root, func(node *cost.PlanNode) {
+		if node.Operator == cost.PlanTableScan {
+			baseScanRows[node.Details["alias"].(string)] = node.CostRows
+		}
+	})
+	require.Equal(t, map[string]int64{"previous": 19_924, "recent": 6_640}, baseScanRows)
 	require.Equal(t, cost.PlanLimit, after.Root.Operator)
 	join := after.Root.Children[0]
 	require.Equal(t, cost.PlanOperator(cost.PlanNestedLoopJoin), join.Operator)
@@ -67,8 +76,20 @@ func TestRecordedSelfJoinUsesProvenOrder(t *testing.T) {
 	require.Equal(t, "recent", driver.Details["alias"])
 	require.Equal(t, "BACKWARD", driver.Details["scan_direction"])
 	require.InDelta(t, 1.2, driver.TotalCost, 1e-12)
-	require.InDelta(t, 0.35, join.Children[1].TotalCost, 1e-12)
-	require.InDelta(t, 1.55, after.TotalCost, 1e-12)
+	require.Len(t, driver.UsedIndexes, 1)
+	require.Equal(t, "idx_gc_x_self_01_status_created_user", driver.UsedIndexes[0].Name)
+	lookup := join.Children[1]
+	require.Equal(t, cost.PlanOperator(cost.PlanParameterizedLookup), lookup.Operator)
+	require.Equal(t, "previous", lookup.Details["alias"])
+	require.Equal(t, []string{"status"}, lookup.Details["constant_keys"])
+	// previous.created_at < recent.created_at is a join residual, not a
+	// constant range on the third key part. The probe reads four rows.
+	require.Equal(t, 2, lookup.Details["matched_prefix"])
+	require.Equal(t, int64(4), lookup.RowsExamined)
+	require.Len(t, lookup.UsedIndexes, 1)
+	require.Equal(t, "idx_gc_x_self_01_user_status_created", lookup.UsedIndexes[0].Name)
+	require.InDelta(t, 1.4, lookup.TotalCost, 1e-12)
+	require.InDelta(t, driver.TotalCost+lookup.TotalCost, after.TotalCost, 1e-12)
 	visitReplayPlan(after.Root, func(node *cost.PlanNode) {
 		require.NotEqual(t, cost.PlanSort, node.Operator)
 	})

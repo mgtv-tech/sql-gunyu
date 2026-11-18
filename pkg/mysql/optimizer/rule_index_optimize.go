@@ -240,7 +240,7 @@ func collectSelectCols(cc *classifiedColumns, pt *explain.VirtualTable,
 
 // getCoveringColumns 获取原始 SELECT 投影依赖中尚未包含的列，使索引成为覆盖索引。
 // InnoDB 二级索引叶子节点隐式包含主键列，因此跳过 PK 列以节省索引列名额
-func getCoveringColumns(cols []string, table *explain.VirtualTable, maxCols int) []string {
+func getCoveringColumns(cols []string, table *explain.VirtualTable, info *db.TableInfo, maxCols int) []string {
 	if table == nil || !table.CoveringIndexEligible || table.HasWildcardProjection || table.ProjectedColumns == nil {
 		return nil
 	}
@@ -255,6 +255,10 @@ func getCoveringColumns(cols []string, table *explain.VirtualTable, maxCols int)
 			continue
 		}
 		if !seen.Contains(val) {
+			// A prefix of TEXT/BLOB does not cover the original value.
+			if isUnsupportedIndexColumnType(getColumnDataType(info, val)) {
+				return nil
+			}
 			seen.Add(val)
 			unseen = append(unseen, val)
 		}
@@ -303,7 +307,7 @@ func allColumnsPK(table *explain.VirtualTable, cc *classifiedColumns) bool {
 }
 
 // generateESRCandidate ESR: [等值列] + [排序列] + [范围列]
-func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, info *db.TableInfo, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
 	cols := generateESRCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
 
 	// 尝试追加覆盖索引列
@@ -311,7 +315,7 @@ func generateESRCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 	if config != nil && config.MaxIndexColumns > 0 {
 		maxCols = config.MaxIndexColumns
 	}
-	return cols, getCoveringColumns(cols, table, maxCols)
+	return cols, getCoveringColumns(cols, table, info, maxCols)
 }
 
 // generateESRCandidateWithoutRecovering EISR: [等值列] + [IN列] + [排序列] + [范围列]
@@ -411,7 +415,7 @@ func generateESRCandidateWithoutRecovering(table *explain.VirtualTable, cc *clas
 }
 
 // generateERSCandidate ERS: [等值列] + [范围列(最多1个)] + [排序列]
-func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
+func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, info *db.TableInfo, config *OptimizationConfig, supportsDescIdx bool, tableRows int64) ([]string, []string) {
 	cols := generateERSCandidateWithoutRecovering(table, cc, config, supportsDescIdx, tableRows)
 
 	// 尝试追加覆盖索引列
@@ -419,7 +423,7 @@ func generateERSCandidate(table *explain.VirtualTable, cc *classifiedColumns, co
 	if config != nil && config.MaxIndexColumns > 0 {
 		maxCols = config.MaxIndexColumns
 	}
-	return cols, getCoveringColumns(cols, table, maxCols)
+	return cols, getCoveringColumns(cols, table, info, maxCols)
 }
 
 // generateERSCandidateWithoutRecovering EIRS: [等值列] + [IN列] + [范围访问首列] + [其余范围过滤列] + [排序列]
@@ -1074,6 +1078,11 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 	}
 	if !indexColumnsExist(tableInfo, indexCols) {
 		return nil
+	}
+	for _, column := range indexCols {
+		if isUnsupportedIndexColumnType(getColumnDataType(tableInfo, column)) {
+			return nil
+		}
 	}
 
 	key, ok := ctx.relationKeyForTableInfo(tableInfo)

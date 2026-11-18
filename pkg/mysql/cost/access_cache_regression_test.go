@@ -11,6 +11,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks(t *testing.T) {
+	const branchSQL = "SELECT u.id FROM users AS u"
+	query := buildDerivedTestLogicalQuery(t, branchSQL+" UNION ALL "+branchSQL)
+	left, right := query.SetOp.Branches[0], query.SetOp.Branches[1]
+	require.Positive(t, left.Table.QueryBlockID)
+	require.Positive(t, right.Table.QueryBlockID)
+	require.NotEqual(t, left.Table.QueryBlockID, right.Table.QueryBlockID)
+	// Give both branches the same nonempty text so each takes the cached path.
+	left.Statement.SetText(branchSQL)
+	right.Statement.SetText(branchSQL)
+
+	info := createTestTableInfo("users", 10000)
+	infos := keyedTableInfos(map[string]*db.TableInfo{"users": info})
+	backend := NewInternalWhatIfBackend(nil, infos)
+	design := NewPhysicalDesign(infos)
+	options := DefaultGlobalOptimizeOptions()
+	for _, branch := range []*LogicalQuery{left, right, left, right} {
+		plan, err := backend.Optimize(context.Background(), branch, design, options)
+		require.NoError(t, err)
+		require.True(t, plan.Valid)
+		require.Equal(t, branch.Table.QueryBlockID, plan.Root.Details["query_block_id"])
+	}
+	require.Equal(t, int64(2), backend.CacheStats().PlanHits)
+}
+
 func TestCacheSeparatesAccessInputsAndCopiesPlans(t *testing.T) {
 	info := createTestTableInfo("users", 10000)
 	infos := keyedTableInfos(map[string]*db.TableInfo{"users": info})

@@ -55,8 +55,10 @@ separate test layer or a database schema migration directory. The
 HypoPG scope. Experimental model tests are maintained on `dev/pg_cost_model`.
 
 The source coverage inventory covers all 483 MySQL scenario IDs, all 51 MySQL
-canonical workload IDs, and all 1,033 top-level Go tests under `pkg/mysql` and
-`tests/mysql`. Each entry in `tests/postgresql/source_coverage/*.json` records its
+canonical workload IDs, and all top-level Go tests under `pkg/mysql` and
+`tests/mysql`. Each new source test needs a reviewed entry, including a reason
+for any open gap or scope boundary. Each entry in
+`tests/postgresql/source_coverage/*.json` records its
 source identity, disposition, PostgreSQL evidence and the assertions that the
 evidence establishes. `capability_gap` remains open and is counted separately
 from covered cases. `out_of_scope` records a reviewed boundary for internal

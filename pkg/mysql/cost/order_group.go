@@ -83,12 +83,16 @@ func singleTableOrder(path *AccessPathEstimate, table *explain.VirtualTable, inf
 		return nil, orderUnsupported
 	}
 	index := path.indexes[0]
+	return indexOrder(index, table, info, design, constraints, fixedOrderColumns(table, info))
+}
+
+func indexOrder(index *db.VirtualIndex, table *explain.VirtualTable, info *db.TableInfo,
+	design *PhysicalDesign, constraints *PlanConstraints, constants map[string]bool) ([]OrderKey, orderSupport) {
 	if constraints != nil && len(constraints.IndexHints) > 0 &&
 		!indexAllowedForScope(design, table, IndexScopeOrderBy, constraints, index.Name) {
 		return nil, orderUnsupported
 	}
 
-	constants := fixedOrderColumns(table, info)
 	fields := table.OrderFields.All()
 	var ordering []OrderKey
 	var scanDirection string

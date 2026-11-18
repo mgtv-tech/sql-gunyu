@@ -54,6 +54,9 @@ func unsupportedWholeQueryWork(query *LogicalQuery) string {
 
 func unsupportedWholeQueryBlock(query *LogicalQuery) string {
 	if stmt, ok := query.Statement.(*parser.SelectStmt); ok {
+		if reason := unsupportedSelectListSubqueryWork(query, stmt); reason != "" {
+			return reason
+		}
 		if stmt.Having != nil {
 			return "whole-query work does not yet model HAVING cardinality"
 		}
@@ -90,6 +93,76 @@ func unsupportedWholeQueryBlock(query *LogicalQuery) string {
 		for _, table := range query.Tables {
 			if table.DerivedName != "" {
 				return "whole-query work does not yet model repeated derived JOIN materialization"
+			}
+		}
+	}
+	return ""
+}
+
+func unsupportedSelectListSubqueryWork(query *LogicalQuery, stmt *parser.SelectStmt) string {
+	projections, dependent := 0, false
+	for _, subquery := range query.Subqueries {
+		if subquery.Location != "SELECT" {
+			continue
+		}
+		projections++
+		if !subquery.Correlated {
+			continue
+		}
+		dependent = true
+		inner := subquery.Query
+		if inner == nil || inner.Table == nil || !inner.Table.IsPhysical() || len(inner.Tables) != 1 ||
+			inner.Tables[0].Node == nil || len(inner.Subqueries) != 0 ||
+			len(subquery.Correlations) == 0 || subquery.HasResidualCorrelation {
+			return "whole-query SELECT-list probes require one physical inner table and equality correlation"
+		}
+		selectStmt, ok := inner.Statement.(*parser.SelectStmt)
+		if !ok || selectStmt.GroupBy != nil || inner.Table.Distinct || len(inner.Windows) != 0 || queryCalculatesFoundRows(inner) {
+			return "whole-query SELECT-list probes do not yet model grouped, distinct, window or found-rows inner queries"
+		}
+		if limit := selectStmt.Limit; limit != nil {
+			count, countOK := integerExprValue(limit.Count)
+			offset, offsetOK := integerExprValue(limit.Offset)
+			if !countOK || !offsetOK || count < 0 || offset < 0 {
+				return "whole-query SELECT-list probes require a known inner LIMIT and OFFSET"
+			}
+		}
+	}
+	if !dependent {
+		return ""
+	}
+	direct := 0
+	aliases := make(map[string]bool)
+	if stmt.Fields != nil {
+		for _, field := range stmt.Fields.Fields {
+			if field == nil {
+				continue
+			}
+			expr := field.Expr
+			for {
+				group, ok := expr.(*parser.ParenthesesExpr)
+				if !ok {
+					break
+				}
+				expr = group.Expr
+			}
+			if _, ok := expr.(*parser.SubqueryExpr); ok {
+				direct++
+				aliases[field.AsName.L] = field.AsName.L != ""
+			}
+		}
+	}
+	if direct != projections {
+		return "whole-query SELECT-list probes require direct scalar projections"
+	}
+	if stmt.Distinct || stmt.GroupBy != nil || len(query.Windows) != 0 || queryAggregateCount(query) != 0 {
+		return "whole-query work does not yet model SELECT-list probes with outer grouping, deduplication or windows"
+	}
+	if stmt.OrderBy != nil {
+		for _, item := range stmt.OrderBy.Items {
+			column, ok := item.Expr.(*parser.ColumnNameExpr)
+			if !ok || (column.Name.Table.L == "" && aliases[column.Name.Name.L]) {
+				return "whole-query SELECT-list probes require outer ORDER BY on input columns"
 			}
 		}
 	}

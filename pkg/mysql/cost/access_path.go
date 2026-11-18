@@ -43,8 +43,9 @@ type AccessPathEstimate struct {
 	Details     map[string]any
 	Warnings    []string
 
-	indexes   []*db.VirtualIndex
-	queryCost *QueryCost
+	indexes    []*db.VirtualIndex
+	queryCost  *QueryCost
+	impossible bool
 }
 
 // EnumerateAccessPaths returns all materially distinct table access paths that
@@ -70,15 +71,21 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	costCtx := NewCostContext(dbCtx)
 	costCtx.wholeQueryCost = options.WholeQueryCost
 	whereDNF, excludedSubqueryPredicates := accessPathDNFWithoutSubqueryComparisons(table.GetWhereDNF())
-	logicalRows := estimateVirtualTableOutputRows(table, info)
-	if excludedSubqueryPredicates {
+	var logicalRows int64
+	if options.WholeQueryCost {
+		expr := table.GetWhereExpr()
+		if excludedSubqueryPredicates {
+			expr = nil
+		}
+		if workFilterImpossible(whereDNF) {
+			return []*AccessPathEstimate{{TotalCost: costCtx.Cost.RowEvaluateCost,
+				StartupCost: costCtx.Cost.RowEvaluateCost, impossible: true}}
+		}
+		logicalRows = workLogicalRows(expr, whereDNF, info)
+	} else if excludedSubqueryPredicates {
 		logicalRows = clampRows(float64(info.GetTableRows()) * estimateDNFLogicalSelectivity(whereDNF, info))
-	}
-	if options.WholeQueryCost && whereDNF != nil && !whereDNF.Overflow && len(whereDNF.Conjuncts) > 0 {
-		logicalRows = workLogicalRows(whereDNF, info, logicalRows)
-	}
-	if logicalRows < 1 {
-		logicalRows = 1
+	} else {
+		logicalRows = maxInt64(estimateVirtualTableOutputRows(table, info), 1)
 	}
 
 	paths := make([]*AccessPathEstimate, 0, len(indexes)+2)
@@ -142,7 +149,13 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 			if !enumerateFullIndexScans && !covering {
 				continue
 			}
-			qc := estimateIndexScanCost80(costCtx, index, info, scanSelectivity, filteredRows, covering)
+			scanRows := filteredRows
+			if options.WholeQueryCost && !covering {
+				// Full scans have no modeled index condition pushdown. A
+				// residual predicate can require fetching every table row.
+				scanRows = info.GetTableRows()
+			}
+			qc := estimateIndexScanCost80(costCtx, index, info, scanSelectivity, scanRows, covering)
 			addCost(qc, []*db.VirtualIndex{index}, warnings...)
 		}
 	}
@@ -246,6 +259,10 @@ func (p *AccessPathEstimate) PlanNode(relation explain.RelationKey, table, alias
 	if p == nil {
 		return nil
 	}
+	if p.impossible {
+		return &PlanNode{Operator: PlanValues, TotalCost: p.TotalCost, StartupCost: p.StartupCost,
+			Details: map[string]any{"reason": "predicate cannot be true"}}
+	}
 	details := cloneAccessPathDetails(p.Details)
 	details["table"] = table
 	details["database"] = relation.Database
@@ -269,6 +286,15 @@ func (p *AccessPathEstimate) PlanNode(relation explain.RelationKey, table, alias
 		Details:      details,
 		Pipeline:     true,
 	}
+}
+
+// boundAccessDetails annotates a new access node with the SQL block of the
+// relation it reads. Some callers build plans without a bound SQL relation.
+func boundAccessDetails(details map[string]any, table *explain.VirtualTable) map[string]any {
+	if table != nil && table.QueryBlockID > 0 {
+		details["query_block_id"] = table.QueryBlockID
+	}
+	return details
 }
 
 // QueryCost returns a defensive compatibility copy.

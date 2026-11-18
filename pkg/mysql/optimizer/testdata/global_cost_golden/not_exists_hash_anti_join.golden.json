@@ -48,6 +48,7 @@
             "alias": "u",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "users"
           }
         },
@@ -68,6 +69,7 @@
             "alias": "o",
             "database": "test",
             "index_used": "",
+            "query_block_id": 2,
             "table": "orders"
           }
         }
@@ -121,6 +123,7 @@
             "alias": "u",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "users"
           }
         },
@@ -141,6 +144,7 @@
             "alias": "o",
             "database": "test",
             "index_used": "",
+            "query_block_id": 2,
             "table": "orders"
           }
         }

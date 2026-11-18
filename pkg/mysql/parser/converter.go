@@ -180,6 +180,13 @@ func convertValueExpr(tidbExpr ast.ValueExpr) *ValueExpr {
 	value := NewValueExpr(tidbExpr.GetValue())
 	if _, parameter := tidbExpr.(ast.ParamMarkerExpr); parameter {
 		value.SetFlag(FlagHasParamMarker)
+		return value
+	}
+	if tp := tidbExpr.GetType(); tp != nil {
+		value.SetType(&FieldType{
+			Tp: tp.GetType(), Flag: tp.GetFlag(), Flen: tp.GetFlen(), Decimal: tp.GetDecimal(),
+			Charset: tp.GetCharset(), Collate: tp.GetCollate(),
+		})
 	}
 	return value
 }

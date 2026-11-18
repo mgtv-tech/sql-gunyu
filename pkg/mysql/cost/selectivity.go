@@ -620,12 +620,7 @@ func estimateInSelectivityInternal(expr *parser.PatternInExpr, tableInfo *db.Tab
 		return math.Min(selectivity, IN_MAX_FILTER)
 	}
 
-	values := make([]any, 0, len(expr.List))
-	for _, item := range expr.List {
-		if val := extractValueFromExpr(item); val != nil {
-			values = append(values, val)
-		}
-	}
+	values := inLiteralValues(expr.List)
 
 	if tableInfo == nil {
 		selectivity := float64(len(values)) * COND_FILTER_EQUALITY

@@ -108,7 +108,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		estimate, err = b.optimizeDML(ctx, query, design, options)
 	case query.SetOp != nil:
 		estimate, err = b.optimizeSetOperation(ctx, query, design, options)
-	case query.OuterJoin != nil:
+	case query.JoinTree != nil || query.OuterJoin != nil:
 		estimate, err = b.optimizeOuterJoin(ctx, query, design, options)
 	case query.CTE != nil:
 		if query.CTE.Recursive != nil {
@@ -423,6 +423,7 @@ func (b *InternalWhatIfBackend) buildSingleTablePlan(query *LogicalQuery, design
 			design, options.PlanConstraints, IndexScopeOrderBy)
 	}
 	root := path.PlanNode(physicalRelationKey(query.Table), query.Table.GetRealNameL(), query.Table.GetNameL())
+	boundAccessDetails(root.Details, query.Table)
 	addPartitionDetails(root.Details, pruning)
 	if workOrdered {
 		root.Properties.Ordering = ordering
@@ -529,7 +530,8 @@ func buildLimitPlanWithCostPolicy(root *PlanNode, count, offset int64, reduceTot
 		outputRows = minInt64(count, root.OutputRows-offset)
 	}
 	costRows := planCostRows(root)
-	adjustAccess := reduceTotalCost && root.Operator == PlanIndexScan && len(root.Children) == 0
+	adjustAccess := reduceTotalCost && (root.Operator == PlanIndexScan || root.Operator == PlanParameterizedLookup) &&
+		len(root.Children) == 0
 	costOutputRows := int64(0)
 	if offset < costRows {
 		costOutputRows = minInt64(count, costRows-offset)

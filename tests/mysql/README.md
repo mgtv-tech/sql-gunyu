@@ -12,8 +12,10 @@ The 13 `cost.design.*` subtests check design definitions, not real-server
 adoption or runtime improvements. Real native-plan checks, checksums, ABBA
 measurements, and cleanup remain in the explicitly authorized, tagged harness.
 Private historical replay is not a default offline fixture source. The maintained
-test inventory is `mysqlplanbench/testdata/stage-test-inventory.json`; its guard
-checks source declarations and offline/live execution boundaries.
+test inventory is `mysqlplanbench/testdata/stage-test-inventory.json`. Its guard
+checks source declarations and offline/live execution boundaries. Add an entry
+when a maintained source gains a test or benchmark. For a new declaration,
+use its current source and test name as its original identity.
 
 This directory contains all test resources that depend on MySQL or MySQL-collected results. Regular Go unit tests still live alongside their implementation packages so `go test ./...` can run offline by default.
 

@@ -96,6 +96,22 @@ checks both child accesses and the parent cost as scan plus one probe per
 distinct row. This is internal plan representation evidence, not a new native
 capture or runtime qualification.
 
+The `GCX-SELF-01` model expectations were recalculated offline from its
+original 8.0.45 inputs. The earlier baseline had attributed both `recent`
+filters to both scans. The planner now applies `previous.status = 'DONE'`
+from the inner `ON` to `previous`, and keeps the two `recent` filters on
+`recent`. This scan-local classification covers qualified column-to-literal
+conjuncts on two directly joined physical sources. Nested join trees and
+outer joins retain their own residual handling. The candidate still reverse
+scans `recent` and probes `previous` by `(user_id, status)`. Its comparison
+against `recent.created_at` remains a join predicate, so the probe is charged
+for four examined rows. During scan-local filtering, numeric bounds on
+string keys stay outside the parameterized lookup prefix. `TestRecordedSelfJoinUsesProvenOrder` checks the
+scan cardinalities, ordered driver, probe key parts and work. Only the two
+internal cost expectations change. The existing 8.0.45 native evidence,
+plan digests, estimated output-row checks, index-use checks and tolerance are
+preserved.
+
 Run all committed fixtures without MySQL:
 
 ```bash

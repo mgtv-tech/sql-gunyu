@@ -45,6 +45,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "",
+            "query_block_id": 1,
             "table": "orders"
           }
         },
@@ -65,6 +66,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "",
+            "query_block_id": 2,
             "table": "orders"
           }
         }
@@ -129,6 +131,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "idx_orders_tenant_id",
+            "query_block_id": 1,
             "table": "orders"
           }
         },
@@ -159,6 +162,7 @@
             "alias": "orders",
             "database": "test",
             "index_used": "idx_orders_tenant_id",
+            "query_block_id": 2,
             "table": "orders"
           }
         }

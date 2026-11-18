@@ -22,6 +22,7 @@
           "database": "test",
           "physical_table": "orders",
           "plan_path": "root",
+          "query_block_id": 1,
           "rows_examined": 100000
         }
       ],
@@ -40,6 +41,7 @@
           "database": "test",
           "physical_table": "orders",
           "plan_path": "root",
+          "query_block_id": 1,
           "rows_examined": 100000
         }
       ],
@@ -126,6 +128,7 @@
                   "database": "test",
                   "physical_table": "orders",
                   "plan_path": "root",
+                  "query_block_id": 1,
                   "rows_examined": 100000
                 }
               ],
@@ -248,6 +251,7 @@
               "database": "test",
               "physical_table": "orders",
               "plan_path": "root",
+              "query_block_id": 1,
               "rows_examined": 100000
             }
           ],

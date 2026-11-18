@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"slices"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -184,42 +185,47 @@ func TestWhereCoordinationCrossQueryBlockStaysIndependent(t *testing.T) {
 // TestDiagnosticCoordinatorSameTableDifferentAliasesStaySeparate for the WHERE
 // upgrade path.
 func TestWhereCoordinationSameTableDifferentAliasesDoNotShareFacts(t *testing.T) {
-	ctx := joinCoordinationContext(t,
-		"SELECT * FROM users u1 JOIN users u2 ON u1.id = u2.id WHERE DATE(u2.create_time) = '2023-01-01'",
-		map[string]joinCoordTable{
-			"users": {columns: []string{"id", "create_time"}, indexes: map[string][]string{"idx_create_time": {"create_time"}}},
-		},
-		map[string]explain.ExplainTableAccess{
-			"users": {AccessType: "ALL", RowsExaminedPerScan: 5000, Filtered: 100},
-		},
-	)
-	results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
-	// The fixture's access map is keyed by real table name, so both aliases carry
-	// the same plan row and both conjuncts produce the same predicate shape. The
-	// point of this case is that each fact keeps its own alias and relation key
-	// instead of the two being collapsed into one identity.
-	facts := collectConditionFacts(results)
-	if len(facts) != 2 {
-		t.Fatalf("alias fact count = %d, want one fact per alias (facts=%+v)", len(facts), facts)
+	const query = "SELECT * FROM users u1 JOIN users u2 ON u1.id = u2.id WHERE DATE(u2.create_time) = '2023-01-01'"
+	for _, tc := range []struct {
+		name, sql string
+		aliases   []string
+	}{
+		{"one_filtered_alias", query, []string{"u2"}},
+		{"both_aliases_filtered", query + " AND DATE(u1.create_time) = '2023-01-02'", []string{"u1", "u2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := joinCoordinationContext(t, tc.sql,
+				map[string]joinCoordTable{
+					"users": {columns: []string{"id", "create_time"}, indexes: map[string][]string{"idx_create_time": {"create_time"}}},
+				},
+				map[string]explain.ExplainTableAccess{
+					"users": {AccessType: "ALL", RowsExaminedPerScan: 5000, Filtered: 100},
+				},
+			)
+			results := []*RuleResult{(&WhereAuditRule{}).Analyze(ctx), (&TableIndexRule{}).Analyze(ctx)}
+			wantRelation := relation.Key{Database: "test", Table: "users"}
+			var aliases []string
+			for _, fact := range collectConditionFacts(results) {
+				if fact.RelationKey != wantRelation {
+					t.Fatalf("alias fact relation = %v, want %v", fact.RelationKey, wantRelation)
+				}
+				aliases = append(aliases, fact.Alias)
+			}
+			slices.Sort(aliases)
+			if !slices.Equal(aliases, tc.aliases) {
+				t.Fatalf("predicate fact aliases = %v, want %v", aliases, tc.aliases)
+			}
+			after := (&diagnosticCoordinator{}).Process(ctx, results)
+			if facts := issuesOfType(after, IssueWhereOpOnColumn); len(facts) != len(tc.aliases) {
+				t.Fatalf("coordinated predicate fact count = %d, want %d", len(facts), len(tc.aliases))
+			}
+			for _, alias := range tc.aliases {
+				fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", alias, 1, "DATE(create_time)")
+				requireSeverity(t, fact, analysis.SeverityWarning)
+				requireBoundIdentity(t, fact)
+			}
+		})
 	}
-	wantRelation := (relation.Key{Database: "test", Table: "users"}).Encode()
-	aliasOf := map[string]string{}
-	for _, fact := range facts {
-		if fact.RelationKey.Encode() != wantRelation {
-			t.Fatalf("alias fact relation = %s, want %s", fact.RelationKey.Encode(), wantRelation)
-		}
-		aliasOf[fact.Alias] = fact.RelationKey.Encode()
-	}
-	if _, ok := aliasOf["u1"]; !ok {
-		t.Fatalf("alias u1 missing from fact aliases: %v", aliasOf)
-	}
-	if _, ok := aliasOf["u2"]; !ok {
-		t.Fatalf("alias u2 missing from fact aliases: %v", aliasOf)
-	}
-	after := (&diagnosticCoordinator{}).Process(ctx, results)
-	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "u1", 1, "DATE(create_time)")
-	requireSeverity(t, fact, analysis.SeverityWarning)
-	requireBoundIdentity(t, fact)
 }
 
 // W-7.4 derived-table invariant: the pushed-down predicate binds to the derived

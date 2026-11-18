@@ -418,6 +418,7 @@ This family focuses on query predicate flaws and leftmost prefix invalidations.
 - **IssueType**: `WHERE_OP_ON_COLUMN`
 - **Default Severity**: `WARNING`
 - **Trigger**: Arithmetic or function operations on columns in `WHERE` conditions.
+- In a self-join, the diagnostic follows the table reference bound to the predicate's column.
 - **Bad Example**:
   ```sql
   WHERE age + 1 > 18;
@@ -635,6 +636,6 @@ For tables where indexing is beneficial, the engine outputs DDL ready for produc
 CREATE INDEX idx_status_created_at ON orders (status, created_at);
 ```
 And returns detailed metrics in the report's `Opportunities` / `Suggestions` fields:
-- **Columns**: Strictly follows the leftmost prefix rule: equality conditions first, range and sort columns last.
+- **Columns** use the leftmost prefix for lookups. For simple `ORDER BY ... LIMIT` queries with positive `IN` filters, the model also compares an index that places the ordering keys before the `IN` keys to allow an ordered scan to stop early.
 - **Covering**: Indicates whether the index provides covering index benefits.
 - **Cost Reduction Ratio**: Modeled cost comparison before and after indexing (e.g. an estimated 85% cost reduction).

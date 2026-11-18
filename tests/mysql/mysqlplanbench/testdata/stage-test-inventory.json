@@ -510,5 +510,69 @@
     "previous_source": "tests/mysql/mysqlplanbench/phase3d_measure_test.go",
     "previous_test": "TestPhase3DMeasureRejectsChangedResults",
     "disposition": "offline_contract"
+  },
+  {
+    "id": "cost.cache_separates_query_blocks",
+    "source": "pkg/mysql/cost/access_cache_regression_test.go",
+    "test": "TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks",
+    "previous_source": "pkg/mysql/cost/access_cache_regression_test.go",
+    "previous_test": "TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.benchmark.positive_in",
+    "source": "pkg/mysql/cost/access_evidence_bench_test.go",
+    "test": "BenchmarkPositiveInCost",
+    "previous_source": "pkg/mysql/cost/access_evidence_bench_test.go",
+    "previous_test": "BenchmarkPositiveInCost",
+    "disposition": "benchmark"
+  },
+  {
+    "id": "cost.in_probe_ranges_ignore_null",
+    "source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "test": "TestInProbeRangesUseNonNullLiterals",
+    "previous_source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "previous_test": "TestInProbeRangesUseNonNullLiterals",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.in_selectivity_ignores_null",
+    "source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "test": "TestInLiteralSelectivityIgnoresNull",
+    "previous_source": "pkg/mysql/cost/composite_access_regression_test.go",
+    "previous_test": "TestInLiteralSelectivityIgnoresNull",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.pushdown_self_join_occurrence",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestPushdownKeepsSelfJoinPredicatesOnTheirOwnTableReference",
+    "previous_source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "previous_test": "TestPushdownKeepsSelfJoinPredicatesOnTheirOwnTableReference",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.pushdown_derived_occurrence",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestPushdownFollowsDerivedColumnToItsOwnSource",
+    "previous_source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "previous_test": "TestPushdownFollowsDerivedColumnToItsOwnSource",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "cost.parameterized_lookup_coerced_string_bounds",
+    "source": "pkg/mysql/cost/join_predicate_regression_test.go",
+    "test": "TestParameterizedLookupExcludesCoercedStringBounds",
+    "previous_source": "pkg/mysql/cost/join_predicate_regression_test.go",
+    "previous_test": "TestParameterizedLookupExcludesCoercedStringBounds",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "explain.pushdown_inner_join_local_filters",
+    "source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "test": "TestPushdownInnerJoinOnKeepsScanLocalFilters",
+    "previous_source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "previous_test": "TestPushdownInnerJoinOnKeepsScanLocalFilters",
+    "disposition": "root_cause_unit"
   }
 ]

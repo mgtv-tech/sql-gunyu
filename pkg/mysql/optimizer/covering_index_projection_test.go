@@ -79,7 +79,7 @@ func TestGetCoveringColumnsUsesOnlyExplicitProjectionDependencies(t *testing.T) 
 				t.Fatalf("physical tables = %d, want 1", len(physical))
 			}
 
-			got := getCoveringColumns(tt.base, physical[0], 10)
+			got := getCoveringColumns(tt.base, physical[0], nil, 10)
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("getCoveringColumns(%v) = %v, want %v", tt.base, got, tt.want)
 			}

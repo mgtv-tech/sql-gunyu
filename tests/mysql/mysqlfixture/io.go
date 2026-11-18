@@ -21,13 +21,15 @@ import (
 
 // IO records failures even when production code deliberately degrades on them.
 type IO struct {
-	DB         *gorm.DB
-	Mock       sqlmock.Sqlmock
-	inner      *sql.DB
-	mu         sync.Mutex
-	calls      int
-	unexpected []error
-	allowed    []error
+	DB               *gorm.DB
+	Mock             sqlmock.Sqlmock
+	inner            *sql.DB
+	mu               sync.Mutex
+	calls            int
+	unexpected       []error
+	allowed          []error
+	indexMatrixReads int
+	indexPlanReads   bool
 }
 
 // PermissionDenied is synthetic and contains no server or account identity.
@@ -122,6 +124,17 @@ func (c connection) QueryContext(ctx context.Context, query string, args []drive
 		c.r.record(err)
 		return nil, err
 	}
+	if c.r.indexPlanReads && len(args) == 0 {
+		if rows := indexMatrixPlanRead(query); rows != nil {
+			err := ctx.Err()
+			c.r.record(err)
+			if err != nil {
+				return nil, err
+			}
+			return rows, nil
+		}
+	}
+	c.r.expectIndexMatrixRead(query, args)
 	rows, err := c.r.inner.QueryContext(ctx, query, values(args)...)
 	c.r.record(err)
 	if err != nil {

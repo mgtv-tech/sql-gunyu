@@ -364,7 +364,7 @@ func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design
 		return ""
 	}
 	parts := []string{
-		"access-semantics-v4-join-input-rows",
+		"access-semantics-v8",
 		RecommendationModelVersion,
 		logicalQueryFingerprint(query),
 		design.fingerprint(true),
@@ -558,9 +558,16 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 	if query.Statement != nil {
 		parts = append(parts, strings.TrimSpace(query.Statement.Text()))
 	}
+	if query.Root != nil {
+		parts = append(parts, fmt.Sprintf("block:%d", query.Root.QueryBlockID))
+	}
 	for _, table := range query.Tables {
 		if table != nil {
-			parts = append(parts, fmt.Sprintf("t:%d:%s:%s:%s:%s:%s", table.ID, logicalRelationKey(table).Encode(), table.Alias, table.RealName, table.CTEName, table.DerivedName))
+			block := 0
+			if table.Node != nil {
+				block = table.Node.QueryBlockID
+			}
+			parts = append(parts, fmt.Sprintf("t:%d:%d:%s:%s:%s:%s:%s", table.ID, block, logicalRelationKey(table).Encode(), table.Alias, table.RealName, table.CTEName, table.DerivedName))
 		}
 	}
 	for _, join := range query.Joins {
@@ -571,6 +578,11 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 	}
 	if query.SetOp != nil {
 		parts = append(parts, fmt.Sprintf("set:%v", query.SetOp.Operators))
+		for _, branch := range query.SetOp.Branches {
+			if branch != nil && branch.Root != nil {
+				parts = append(parts, fmt.Sprintf("branch-block:%d", branch.Root.QueryBlockID))
+			}
+		}
 	}
 	if query.DML != nil {
 		parts = append(parts, fmt.Sprintf("dml:%v", query.DML.Kind))
@@ -609,6 +621,9 @@ func tableStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo) string {
 			statsParts = append(statsParts, fmt.Sprintf("rows=%d:pages=%d:rpp=%d:samples=%d:method=%s",
 				info.Stats.TotalRows, info.Stats.TotalPages, info.Stats.RowsPerPage,
 				len(info.Stats.PageSamples), info.Stats.SamplingMethod))
+			if limit := db.IndexDiveLimit(info); limit != db.EqRangeIndexDiveLimit {
+				statsParts = append(statsParts, fmt.Sprintf("in-dive-limit=%d", limit))
+			}
 			columns := append([]*db.ColumnStats(nil), info.Stats.Columns...)
 			sort.SliceStable(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })
 			for _, column := range columns {

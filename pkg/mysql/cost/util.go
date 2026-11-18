@@ -296,13 +296,7 @@ func getInListValues(expr parser.ExprNode, columnL string) []any {
 	switch e := expr.(type) {
 	case *parser.PatternInExpr:
 		if extractColumnNameL(e.Expr) == columnL && !e.Not {
-			var values []any
-			for _, item := range e.List {
-				if val := extractValueFromExpr(item); val != nil {
-					values = append(values, val)
-				}
-			}
-			return values
+			return inLiteralValues(e.List)
 		}
 
 	case *parser.ParenthesesExpr:
@@ -323,6 +317,18 @@ func getInListValues(expr parser.ExprNode, columnL string) []any {
 	}
 
 	return nil
+}
+
+// inLiteralValues extracts non-NULL literals. The cost model assumes unique IN values.
+func inLiteralValues(list []parser.ExprNode) []any {
+	values := make([]any, 0, len(list))
+	for _, item := range list {
+		value := extractValueFromExpr(item)
+		if value != nil {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 // getRangeBounds extracts range bounds from expression

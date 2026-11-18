@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pingcap/tidb/pkg/parser/test_driver"
+
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
@@ -441,58 +443,78 @@ func matchCompositeIndexForConjunct(conjunct *explain.Conjunct, index *db.Virtua
 
 	indexTableL := index.TableL
 	// 检查连续的前缀列是否有等值或 IN 条件
+prefix:
 	for i, colL := range index.ColumnsL {
 
 		// 1. 检查等值条件
 		eqConds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeEq)
 		if len(eqConds) > 0 {
 			for _, cond := range eqConds {
-				// 验证表名匹配（多表查询）
-				if cond.RealTableL != "" && cond.RealTableL != index.TableL {
-					match.TotalUsableColumns = match.MatchedPrefixLen
-					continue
+				if numericComparisonOnStringKey(tableInfo, colL, cond.Value) {
+					break prefix
 				}
-				match.MatchedPrefixLen = i + 1
-				break
 			}
-			continue
+			match.MatchedPrefixLen = i + 1
+			continue prefix
 		}
 
 		// 2. 检查 IN 条件
 		inConds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeIn)
 		if len(inConds) > 0 {
 			for _, cond := range inConds {
-				if cond.Value == nil {
+				inVals, _ := cond.Value.([]any)
+				for _, value := range inVals {
+					if numericComparisonOnStringKey(tableInfo, colL, value) {
+						break prefix
+					}
+				}
+				// Bound values omit both NULL and operands that could not
+				// be resolved to literals. Only NULL can be ignored here.
+				if expr, ok := cond.Expr.(*parser.PatternInExpr); ok && len(inVals) < len(expr.List) {
+					missing := len(expr.List) - len(inVals)
+					for _, item := range expr.List {
+						if isNullValue(item) {
+							missing--
+						}
+						if missing == 0 {
+							break
+						}
+					}
+					if missing != 0 {
+						break prefix
+					}
+				}
+				// Bound IN values exclude NULL; cost estimation assumes unique input values.
+				probes := len(inVals)
+				if probes == 0 {
 					continue
 				}
-				inVals, ok := cond.Value.([]any)
-				if ok && len(inVals) > 0 {
-					limit := db.IndexDiveLimit(tableInfo)
-					if limit <= 0 {
-						limit = MaxInValuesForIndexDive
-					}
-					// MySQL dives only when the equality-range count is strictly
-					// below eq_range_index_dive_limit.
-					if len(inVals) < limit {
-						// IN 条件可以展开，作为等值前缀继续
-						match.MatchedPrefixLen = i + 1
-						match.InConditionColumns = append(match.InConditionColumns, colL)
-						match.InConditionRanges *= len(inVals)
-						break
-					}
-					// IN 值太多，退化为范围条件
-					match.RangeColumn = colL
-					match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				// Count expanded equality tuples. Divide before multiplying
+				// so very large lists cannot overflow the probe count.
+				if probes <= (db.IndexDiveLimit(tableInfo)-1)/match.InConditionRanges {
+					match.MatchedPrefixLen = i + 1
+					match.InConditionColumns = append(match.InConditionColumns, colL)
+					match.InConditionRanges *= probes
+					continue prefix
 				}
+				match.RangeColumn = colL
+				match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				break
 			}
 			break
 		}
 
 		// 3. 检查范围条件（BETWEEN, >, < 等）
 		if conds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeRange); len(conds) > 0 {
+			for _, cond := range conds {
+				lower, upper, _, _ := rangeBoundsForOpCondition(cond, colL)
+				if numericComparisonOnStringKey(tableInfo, colL, lower) || numericComparisonOnStringKey(tableInfo, colL, upper) {
+					break prefix
+				}
+			}
 			match.RangeColumn = colL
 			match.TotalUsableColumns = match.MatchedPrefixLen + 1
-			break // 范围条件后的列无法使用索引
+			break prefix // 范围条件后的列无法使用索引
 		}
 
 		// 4. 检查 LIKE 条件（前缀匹配）
@@ -512,6 +534,20 @@ func matchCompositeIndexForConjunct(conjunct *explain.Conjunct, index *db.Virtua
 		match.TotalUsableColumns = match.MatchedPrefixLen
 	}
 	return match
+}
+
+// Comparing a string key as a number cannot establish a B-tree key interval.
+func numericComparisonOnStringKey(info *db.TableInfo, name string, value any) bool {
+	switch value.(type) {
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, *test_driver.MyDecimal:
+		if info == nil {
+			return false
+		}
+		column := info.GetColumn(name)
+		return column != nil && (isStringCostType(column.DataType) || strings.EqualFold(column.DataType, db.ColDataTypeSet))
+	default:
+		return false
+	}
 }
 
 func conjunctConditionsForColumn(conjunct *explain.Conjunct, tableL, columnL string,

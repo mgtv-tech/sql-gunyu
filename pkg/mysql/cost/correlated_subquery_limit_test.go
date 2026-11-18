@@ -151,6 +151,26 @@ func TestCorrelatedAggregateSelectListKeepsRootCostAccounting(t *testing.T) {
 	}
 }
 
+func TestSelectListWorkDoesNotExecuteProbesForZeroLimit(t *testing.T) {
+	sql := strings.TrimSuffix(correlatedAggregateSelectListLimitSQL, " LIMIT 20") + " LIMIT 0"
+	stmt, root := buildCorrelatedSubqueryTestQuery(t, sql)
+	logical, err := BuildLogicalQuery(stmt, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	infos := keyedTableInfos(map[string]*db.TableInfo{"employees": createTestTableInfo("employees", 100000)})
+	plan, err := NewInternalWhatIfBackend(nil, infos).Optimize(
+		context.Background(), logical, NewPhysicalDesign(infos), RecommendationOptimizeOptions())
+	if err != nil || plan == nil || !plan.Valid || plan.Root.Operator != PlanCorrelatedSubquery {
+		t.Fatalf("select-list work plan=%#v err=%v", plan, err)
+	}
+	outer := plan.Root.Children[0]
+	if plan.Root.Details["executions"] != int64(0) || plan.OutputRows != 0 ||
+		plan.TotalCost != outer.TotalCost || plan.RowsExamined != outer.RowsExamined {
+		t.Fatalf("LIMIT 0 executes no select-list probes: %s", plan.Root)
+	}
+}
+
 func TestOrdinaryLimitPreservesCompletePlanCost(t *testing.T) {
 	root := &PlanNode{
 		Operator: PlanTableScan, StartupCost: 5, RunCost: 95, TotalCost: 100,

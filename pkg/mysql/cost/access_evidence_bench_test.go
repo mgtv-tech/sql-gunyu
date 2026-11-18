@@ -3,12 +3,42 @@ package cost
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 )
+
+func BenchmarkPositiveInCost(b *testing.B) {
+	for _, listSize := range []int{4, 128} {
+		b.Run(strconv.Itoa(listSize), func(b *testing.B) {
+			values := make([]string, listSize)
+			for i := range values {
+				values[i] = strconv.Itoa(i + 1)
+			}
+			sql := "SELECT age FROM users WHERE age IN (" + strings.Join(values, ",") + ",NULL) AND city >= 'c'"
+			stmt, err := parser.ParseOneStmt(sql)
+			if err != nil {
+				b.Fatal(err)
+			}
+			where := parser.ConvertTiDBStmtToCustom(stmt).(*parser.SelectStmt).Where
+			conjunct := explain.ConvertToDNF(where).Conjuncts[0]
+			info := createTestTableInfo("users", 10000)
+			index := db.NewVirtualIndex("users", "idx_access", []string{"age", "city"}, &db.IndexStats{})
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if estimateExprTreeSelectivity(where, info) <= 0 ||
+					matchCompositeIndexForConjunct(conjunct, index, info).TotalUsableColumns == 0 {
+					b.Fatal("missing estimate")
+				}
+			}
+		})
+	}
+}
 
 func BenchmarkAccessEvidence(b *testing.B) {
 	for _, terms := range []int{2, 32, 128} {

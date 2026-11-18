@@ -1,0 +1,149 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_index_matrix_test.go",
+    "source_id": "TestAgentIndexRecommendationMatrix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Uses synthetic MySQL statistics and EXPLAIN input to validate the internal model search, adoption and recommendation policy through Agent.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_index_review_test.go",
+    "source_id": "TestIndexReviewOccurrenceResolvesAliasAndChecksBlock",
+    "classification": "out_of_scope",
+    "scope_boundary": "workload_design",
+    "reason": "Validates the occurrence matcher in the synthetic MySQL workload oracle.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_cache_regression_test.go",
+    "source_id": "TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks block-sensitive identities in the shared MySQL internal plan cache.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/composite_access_regression_test.go",
+    "source_id": "TestInLiteralSelectivityIgnoresNull",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL model estimate for literal IN with NULL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/composite_access_regression_test.go",
+    "source_id": "TestInProbeRangesUseNonNullLiterals",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Counts equality probes in MySQL internal composite index access estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_subquery_limit_test.go",
+    "source_id": "TestSelectListWorkDoesNotExecuteProbesForZeroLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks producer-work accounting for correlated projection subqueries under LIMIT 0 in the MySQL model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_review_access_test.go",
+    "source_id": "TestIndexRecommendationReviewAccessEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks synthetic MySQL residual, key-part and access-path estimates across the matrix cases.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_review_access_test.go",
+    "source_id": "TestWorkFilterImpossibleRequiresEveryBranchToBeEmpty",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the custom MySQL scan elimination proof across DNF branches.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_predicate_regression_test.go",
+    "source_id": "TestParameterizedLookupExcludesCoercedStringBounds",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that the MySQL internal parameterized lookup does not consume numeric bounds on a string key.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestPushdownFollowsDerivedColumnToItsOwnSource",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks local DNF on modeled MySQL scans. The PostgreSQL evidence covers direct projection provenance.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/parser/output_binding_test.go",
+        "test": "TestCTEReferenceAliasesOverrideOnlyLeadingColumns",
+        "assertion": "A projected alias resolves to the physical source column through a CTE reference."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestPushdownInnerJoinOnKeepsScanLocalFilters",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the scope of scan-local ON conditions in a MySQL modeled join, including outer-join and ambiguous-column controls.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
+    "source_id": "TestPushdownKeepsSelfJoinPredicatesOnTheirOwnTableReference",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks local DNF on modeled MySQL scans. The PostgreSQL evidence covers the binding and diagnostic boundary between occurrences.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/predicate_attribution_test.go",
+        "test": "TestPredicateAttributionBoundaries",
+        "assertion": "Self-join scan evidence stays tied to its bound relation occurrence and respects JOIN preservation and OR branch boundaries."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestWholeQueryIndexRecommendationMatrix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Exercises the internal MySQL what-if plan and decision contract with synthetic workloads.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/indexmatrix/data_test.go",
+    "source_id": "TestIndexRecommendationMatrixData",
+    "classification": "out_of_scope",
+    "scope_boundary": "workload_design",
+    "reason": "Checks deterministic synthetic MySQL index-advice data and fixture facts.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/indexmatrix/data_test.go",
+    "source_id": "TestReviewSnapshotIsolation",
+    "classification": "out_of_scope",
+    "scope_boundary": "workload_design",
+    "reason": "Checks data and metadata snapshots used by the MySQL matrix are isolated between cases.",
+    "pg_tests": []
+  }
+]

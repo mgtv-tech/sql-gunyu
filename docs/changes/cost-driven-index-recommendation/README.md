@@ -24,8 +24,8 @@ vetoes (`MinColumnSelectivity`) and isolated local access heuristics to:
    BETWEEN expressions once, and capturing residual/JOIN covering dependencies.
 4. **Whole-query work accounting (`whole-query-work-v3`)**: A dedicated
    recommendation objective modeling producer startup, materialization, UNION
-   DISTINCT deduplication, scalar aggregation, and an in-memory inner hash join
-   work equation.
+   DISTINCT deduplication, scalar aggregation, in-memory inner hash joins, and
+   single-table ordered LIMIT and full-input filesort.
 5. **Attributable multi-scenario result contracts**: Exposing independent,
    best-used, and selected scenarios with explicit decision codes (`RECOMMENDED`,
    `BENEFICIAL_BELOW_POLICY`, `SUPERSEDED`, `CANDIDATE_NOT_SELECTED`,
@@ -34,6 +34,8 @@ vetoes (`MinColumnSelectivity`) and isolated local access heuristics to:
 ## Current Qualification Status
 
 **Status: Implemented offline; 12/13 qualification cases pass; NOT PRODUCTION QUALIFIED.**
+
+The live results below predate the ordered LIMIT accounting in v4.
 
 - **Offline validation**: Full test suites in `pkg/mysql/cost`, `pkg/mysql/explain`,
   `pkg/mysql/optimizer`, and `pkg/analysis` pass, including concurrent race checks.

@@ -76,10 +76,10 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 	costCtx := buildCostContext(ctx)
 	var candidates []*candidateIndex
 	for _, variant := range rangeLeadingVariants(cc, tableInfo) {
-		esrCols, esrCoveringCols := generateESRCandidate(pt, variant, ctx.OptimizationConfig, supportsDescIdx, tableRows)
+		esrCols, esrCoveringCols := generateESRCandidate(pt, variant, tableInfo, ctx.OptimizationConfig, supportsDescIdx, tableRows)
 		var ersCols, ersCoveringCols []string
 		if (len(variant.sortCols) > 0 || len(variant.groupCols) > 0) && len(variant.rangeCols) > 0 {
-			ersCols, ersCoveringCols = generateERSCandidate(pt, variant, ctx.OptimizationConfig, supportsDescIdx, tableRows)
+			ersCols, ersCoveringCols = generateERSCandidate(pt, variant, tableInfo, ctx.OptimizationConfig, supportsDescIdx, tableRows)
 		}
 		esrCols = append(esrCols, esrCoveringCols...)
 		ersCols = append(ersCols, ersCoveringCols...)
@@ -771,7 +771,7 @@ func mergeByCommonPrefix(ctx *AdvisorContext, pt *explain.VirtualTable,
 			for i, idx := range bestGroup.indices {
 				subset[i] = candidates[idx]
 			}
-			mergedCols := buildMergedColumns(subset, bestGroup.prefix.length, pt, maxCols)
+			mergedCols := buildMergedColumns(subset, bestGroup.prefix.length, pt, tableInfo, maxCols)
 
 			// 2e. 去重：如果合并结果和某个现有活跃候选完全相同，跳过
 			if isDuplicateCandidate(mergedCols, candidates, removed) {
@@ -859,7 +859,7 @@ func commonPrefixLen(a, b []string) int {
 
 // buildMergedColumns 从 N 个候选构建合并候选的列序列
 // 公共前缀 + 最优候选(fastCost 最低)的剩余列 + 如果能形成覆盖索引则追加其他候选的列
-func buildMergedColumns(subset []*candidateIndex, prefixLen int, pt *explain.VirtualTable, maxCols int) []string {
+func buildMergedColumns(subset []*candidateIndex, prefixLen int, pt *explain.VirtualTable, info *db.TableInfo, maxCols int) []string {
 	if len(subset) == 0 {
 		return nil
 	}
@@ -905,7 +905,7 @@ func buildMergedColumns(subset []*candidateIndex, prefixLen int, pt *explain.Vir
 				tryCols = append(tryCols, col)
 			}
 		}
-		coveringCols := getCoveringColumns(tryCols, pt, maxCols)
+		coveringCols := getCoveringColumns(tryCols, pt, info, maxCols)
 		tryCols = append(tryCols, coveringCols...)
 		if wouldBeCovering(tryCols, pt) {
 			mergedCols = tryCols

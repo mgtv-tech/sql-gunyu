@@ -49,6 +49,10 @@ shapes from bound query roles:
   - *Narrow indices*: Single-column or minimal prefix lookups.
   - *JOIN-first indices*: Join keys leading equality filters.
   - *Filter-first indices*: Local equality filters leading join keys.
+  - *Order-first Top-N indices* place ordering keys between equality and `IN`
+    keys for simple `ORDER BY ... LIMIT` queries with positive `IN` predicates.
+    The same shapes enter what-if for single-value and multi-value lists. The
+    current values affect ordering proof and work estimates.
   - *Covering payload indices*: Appending residual filter or projected columns.
 - **Range & Gap Termination**: A trailing column placed after an open range or an
   unconstrained column does not narrow access range bounds. Fast candidate filtering
@@ -174,6 +178,32 @@ a single lookup prefix.
    revision `whole-query-work-v3`. Evaluates total physical query work including subquery
    producers, materialization, deduplication, and aggregation.
 
+For a simple single-table `ORDER BY ... LIMIT`, the work model compares complete
+plans, including access paths that supply the entire order. An ordered index
+scan preserves its startup cost and scales its remaining cost by the fraction
+of estimated post-filter rows needed for `OFFSET + LIMIT`. The access and
+LIMIT both report the resulting scan estimate. The estimate assumes that the
+residual pass rate is uniform along the ordered scan. If the requested prefix
+exhausts the input estimate, the scan keeps its full cost.
+
+Filesort still consumes all filtered input and uses the existing full-input
+sort estimate. This change does not introduce a Top-N heap cost formula or
+predict MySQL's sort algorithm, memory use, or runtime. The classic display
+objective keeps its existing Top-N cost convention.
+
+The work model uses the same ordering proof with and without LIMIT. It checks
+fixed equality keys and scan direction; hypothetical indexes have ascending,
+full-length keys. Existing index metadata does not describe directions or
+prefix lengths. When those missing details could determine whether an existing
+index supplies the order, the comparison is not evaluable rather than charging
+a speculative filesort to the baseline. A single varying numeric or temporal
+key can still prove ordering in either traversal direction.
+
+`SQL_CALC_FOUND_ROWS` keeps the complete input scan and cost, even though LIMIT
+reduces the logical result rows. This requirement survives root-operator
+reapplication around correlated filters. Other blocking operators do not gain
+the simple ordered-scan early-stop discount.
+
 ### 3.2 Derived Relation Materialization Accounting
 
 For derived relations, standalone query blocks include complete lifecycle costs:
@@ -226,6 +256,10 @@ where:
 - **Residency Costing**: Covering index reads use collected leaf-page counts and memory-residency
   models rather than assuming full VARCHAR column lengths.
 - **Cardinality Clamping**: Logical output rows are capped at total table row count ($R_{\text{out}} \le R_{\text{table}}$).
+- **Empty Filters**: Provably impossible predicates produce zero rows without a table or index read.
+  An absent value in a complete numeric singleton histogram can estimate zero matches while retaining the scan.
+- **Order and Scan Work**: A single distinct, type-compatible IN value can fix a key part for ordering.
+  Non-covering full index scans account for all base-row reads because their modeled path has no index condition pushdown.
 
 ---
 

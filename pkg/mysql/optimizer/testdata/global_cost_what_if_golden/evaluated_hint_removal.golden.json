@@ -26,6 +26,7 @@
           "index_used": "idx_status",
           "physical_table": "orders",
           "plan_path": "root",
+          "query_block_id": 1,
           "rows_examined": 50000
         }
       ],
@@ -48,6 +49,7 @@
           "index_used": "idx_user",
           "physical_table": "orders",
           "plan_path": "root",
+          "query_block_id": 1,
           "rows_examined": 10
         }
       ],
@@ -102,6 +104,7 @@
                   "index_used": "idx_user",
                   "physical_table": "orders",
                   "plan_path": "root",
+                  "query_block_id": 1,
                   "rows_examined": 10
                 }
               ],
@@ -186,6 +189,7 @@
                   "index_used": "idx_user",
                   "physical_table": "orders",
                   "plan_path": "root",
+                  "query_block_id": 1,
                   "rows_examined": 10
                 }
               ],
@@ -324,6 +328,7 @@
               "index_used": "idx_user",
               "physical_table": "orders",
               "plan_path": "root",
+              "query_block_id": 1,
               "rows_examined": 10
             }
           ],

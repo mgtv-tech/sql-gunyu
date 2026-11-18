@@ -255,6 +255,13 @@ func TestSelectSubqueryAliasSortUsesMySQLRootAccounting(t *testing.T) {
 	if !orderByUsesSelectSubqueryAlias(custom) {
 		t.Fatal("ORDER BY select-list subquery alias was not detected")
 	}
+	qualified, err := parser.ParseOneStmt("SELECT (SELECT MAX(o.amount) FROM orders o WHERE o.user_id=u.id) AS id FROM users u ORDER BY u.id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orderByUsesSelectSubqueryAlias(parser.ConvertTiDBStmtToCustom(qualified)) {
+		t.Fatal("ORDER BY u.id must use the input column even when the subquery is aliased as id")
+	}
 }
 
 func TestGroupedInMaterializationKeepsRootQueryCost(t *testing.T) {

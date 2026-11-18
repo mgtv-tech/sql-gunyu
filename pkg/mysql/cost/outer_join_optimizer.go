@@ -11,7 +11,7 @@ import (
 
 func (b *InternalWhatIfBackend) optimizeOuterJoin(ctx context.Context, query *LogicalQuery,
 	design *PhysicalDesign, options OptimizeOptions) (*QueryPlanEstimate, error) {
-	if query == nil || query.OuterJoin == nil {
+	if query == nil || (query.JoinTree == nil && query.OuterJoin == nil) {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"OUTER JOIN structure is incomplete"}}, nil
 	}
 	if query.JoinTree != nil {
@@ -162,11 +162,6 @@ func (b *InternalWhatIfBackend) optimizeJoinTree(ctx context.Context, query *Log
 		return b.buildOuterJoinTreeNode(query, tree, left, right, tree.Left, tree.Right, parser.LeftJoin, design, options)
 	case parser.RightJoin:
 		return b.buildOuterJoinTreeNode(query, tree, right, left, tree.Right, tree.Left, parser.RightJoin, design, options)
-	case parser.CrossJoin:
-		if len(tree.Predicates) == 0 {
-			tree.Predicates = nil
-		}
-		fallthrough
 	default:
 		return b.buildInnerJoinTreeNode(query, tree, left, right)
 	}
@@ -174,9 +169,14 @@ func (b *InternalWhatIfBackend) optimizeJoinTree(ctx context.Context, query *Log
 
 func (b *InternalWhatIfBackend) buildInnerJoinTreeNode(query *LogicalQuery, tree *LogicalJoinTree,
 	left, right *joinMemoEntry) (*joinMemoEntry, error) {
-	rows, cardinalityConfidence, cardinalityWarnings := b.estimateJoinRowsForPredicates(query, tree.Predicates, left.plan.OutputRows, right.plan.OutputRows)
+	leftRows := strictJoinInputRows(tree.Left, left.plan, tree.Predicates)
+	rightRows := strictJoinInputRows(tree.Right, right.plan, tree.Predicates)
+	rows, cardinalityConfidence, cardinalityWarnings := b.estimateJoinRowsForPredicates(query, tree.Predicates, leftRows, rightRows)
 	costRows, _, _ := b.estimateJoinRowsForPredicates(query, tree.Predicates,
 		planCostRows(left.plan), planCostRows(right.plan))
+	residualSelectivity := b.joinResidualSelectivity(query, tree.Residuals)
+	rows = applyResidualSelectivity(rows, residualSelectivity)
+	costRows = applyResidualSelectivity(costRows, residualSelectivity)
 	nestedLoop := buildNestedLoopPlan(left.plan, right.plan, rows, costRows, tree.Predicates)
 	best := &joinMemoEntry{
 		plan:       nestedLoop,
@@ -193,6 +193,26 @@ func (b *InternalWhatIfBackend) buildInnerJoinTreeNode(query *LogicalQuery, tree
 		best = cheaperJoinEntry(best, hashEntry)
 	}
 	return best, nil
+}
+
+// A strict parent join predicate rejects rows null-extended by its immediate
+// outer-join child when it references that child's non-preserved side.
+func strictJoinInputRows(child *LogicalJoinTree, plan *PlanNode, predicates []LogicalJoinPredicate) int64 {
+	nullRows, _ := plan.Details["null_extended_rows"].(int64)
+	if nullRows <= 0 {
+		return plan.OutputRows
+	}
+	nullable := child.Right
+	if child.JoinType == parser.RightJoin {
+		nullable = child.Left
+	}
+	ids := joinTreeTableIDs(nullable)
+	for _, predicate := range predicates {
+		if predicate.Op != parser.OpNullEQ && (ids[predicate.Left.TableID] || ids[predicate.Right.TableID]) {
+			return plan.OutputRows - nullRows
+		}
+	}
+	return plan.OutputRows
 }
 
 func (b *InternalWhatIfBackend) buildOuterJoinTreeNode(query *LogicalQuery, tree *LogicalJoinTree,
@@ -357,7 +377,10 @@ func joinTreeTableIDs(tree *LogicalJoinTree) map[int]bool {
 
 func (b *InternalWhatIfBackend) estimateJoinRowsForPredicates(query *LogicalQuery, predicates []LogicalJoinPredicate,
 	leftRows, rightRows int64) (int64, float64, []string) {
-	rows := math.Max(float64(leftRows), 1) * math.Max(float64(rightRows), 1)
+	if leftRows == 0 || rightRows == 0 {
+		return 0, 1, nil
+	}
+	rows := float64(leftRows) * float64(rightRows)
 	confidence := 1.0
 	var warnings []string
 	if len(predicates) == 0 {

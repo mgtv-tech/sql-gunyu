@@ -1,0 +1,55 @@
+[
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/whole_query_work_test.go",
+    "source_id": "TestWholeQueryFoundRowsConsumesCompleteInput",
+    "classification": "mysql_only",
+    "reason": "SQL_CALC_FOUND_ROWS is a MySQL clause. This test checks its effect on modeled read work and LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_topn_test.go",
+    "source_id": "TestWholeQueryDemoTopNPlans",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Asserts internal ordered scan, blocking sort, OFFSET and LIMIT work on synthetic MySQL statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_topn_test.go",
+    "source_id": "TestWholeQueryDemoTopNRecommendation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Exercises MySQL internal what-if ranking and evidence publication for competing Top-N index keys.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_topn_test.go",
+    "source_id": "TestWholeQueryOrderCacheSeparatesIndexOrigin",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks the MySQL model cache key distinguishes existing and hypothetical index ordering evidence.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_topn_test.go",
+    "source_id": "TestWholeQueryOrderLimitBoundaries",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL model arithmetic and semantics at the boundary of an ordered LIMIT or OFFSET.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_cost_topn_test.go",
+    "source_id": "TestWholeQueryUncertainExistingOrder",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that incomplete MySQL index metadata does not yield speculative ordering benefit.",
+    "pg_tests": []
+  }
+]

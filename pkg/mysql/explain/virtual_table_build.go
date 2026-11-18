@@ -1683,6 +1683,7 @@ func (b *VirtualTableBuilder) populatePhysicalColumns(table *VirtualTable) {
 func (b *VirtualTableBuilder) buildFromTableSource(ts *parser.TableSource, parent *VirtualTable) {
 	switch source := ts.Source.(type) {
 	case *parser.TableName:
+		parent.tableSource = ts
 		tableName := strings.ToLower(source.Name.O)
 
 		// A qualified name is always physical, even if its table component

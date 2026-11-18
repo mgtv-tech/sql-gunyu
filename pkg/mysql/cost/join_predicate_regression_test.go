@@ -39,3 +39,39 @@ func TestParameterizedLookupDoesNotCombineDisjunctiveBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestParameterizedLookupExcludesCoercedStringBounds(t *testing.T) {
+	info := createTestTableInfo("users", 1000)
+	info.Meta.Columns = []*db.TableColumnMeta{
+		{Name: "city", NameL: "city", DataType: "int"},
+		{Name: "age", NameL: "age", DataType: "varchar"},
+	}
+	infos := keyedTableInfos(map[string]*db.TableInfo{"users": info})
+	backend := NewInternalWhatIfBackend(nil, infos)
+	design := NewPhysicalDesign(infos)
+	design.Tables[tableKey("users")].AddedIndexes = []*db.VirtualIndex{
+		db.NewVirtualIndex("users", "candidate", []string{"city", "age"}, &db.IndexStats{Cardinality: 200, PrefixCardinalities: []int64{20, 200}, KeyLength: 8}),
+	}
+	predicate := LogicalJoinPredicate{
+		Left:  ColumnRef{TableID: 1, Table: "outer", Column: "id"},
+		Right: ColumnRef{TableID: 0, Table: "users", Column: "city"},
+		Op:    parser.OpEQ,
+	}
+	for _, tc := range []struct {
+		filter string
+		prefix int
+	}{
+		{"age=2", 1},
+		{"age>2", 1},
+		{"age>'2' AND age<9", 1},
+		{"age='2'", 2},
+		{"age>'2'", 2},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			table := &LogicalTable{ID: 0, Alias: "users", RealName: "users", Relation: tableKey("users"), Node: buildAccessPathTestTable(t, "SELECT age,city FROM users WHERE "+tc.filter)}
+			base := &PlanNode{TotalCost: 100, OutputRows: 100, CostRows: 100, RowsExamined: 1000}
+			lookup, _, _ := backend.parameterizedLookupPlan(table, []LogicalJoinPredicate{predicate}, design, base, RecommendationOptimizeOptions())
+			require.Equal(t, tc.prefix, lookup.Details["matched_prefix"])
+		})
+	}
+}
