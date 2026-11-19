@@ -1686,6 +1686,20 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/explain/virtual_table_test.go",
+    "source_id": "TestBuildVirtualTable_SelfJoinLookupFieldsKeepOccurrences",
+    "classification": "ported",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_attribution_integration_test.go",
+        "test": "TestAgentHypoPGIndexCandidateAttribution/self_join_keeps_separate_designs_for_both_occurrences",
+        "assertion": "Distinct references to the same physical table retain their JOIN-key sources and independently bound index adoption."
+      }
+    ],
+    "reason": "PG checks the equivalent self-join occurrence boundary through native HypoPG access evidence."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/virtual_table_test.go",
     "source_id": "TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation",
     "classification": "ported",
     "pg_tests": [

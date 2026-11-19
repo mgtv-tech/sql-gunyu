@@ -766,6 +766,8 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 			switches.BlockNestedLoop = value
 		case "use_invisible_indexes":
 			switches.UseInvisibleIndexes = value
+		case "use_index_extensions":
+			switches.UseIndexExtensions = value
 		case "skip_scan":
 			switches.SkipScan = value
 		case "hash_join":

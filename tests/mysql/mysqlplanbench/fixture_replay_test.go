@@ -270,6 +270,7 @@ func TestReplayFixtureVersionIdentity(t *testing.T) {
 
 func TestReplayFixtureExpectationsUseSerializedStatistics(t *testing.T) {
 	info := offlineP0TableInfos()["gc_orders"]
+	info.Stats.OptimizerSwitches = gunyudb.ParseOptimizerSwitch("use_index_extensions=on")
 	createdAt := info.Stats.GetColumnStats("created_at")
 	createdAt.MinValue = []byte("2024-01-01 00:00:00")
 	createdAt.MaxValue = []byte("2024-12-31 23:59:59")
@@ -306,6 +307,13 @@ func TestReplayFixtureExpectationsUseSerializedStatistics(t *testing.T) {
 	var serialized replayFixture
 	if err := json.Unmarshal(data, &serialized); err != nil {
 		t.Fatal(err)
+	}
+	if !serialized.Tables["gc_orders"].Stats.OptimizerSwitches.UsesIndexExtensions() {
+		t.Fatal("serialized replay inputs lost the enabled index extensions setting")
+	}
+	var legacy gunyudb.OptimizerSwitches
+	if err := json.Unmarshal([]byte(`{"IndexMerge":true}`), &legacy); err != nil || legacy.UsesIndexExtensions() {
+		t.Fatalf("legacy statistics without an index extensions setting must require explicit evidence: %v", err)
 	}
 	if report := replayOneFixture(context.Background(), serialized); len(report.Errors) > 0 {
 		t.Fatalf("serialized replay errors: %v", report.Errors)

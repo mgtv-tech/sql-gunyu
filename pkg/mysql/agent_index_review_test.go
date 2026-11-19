@@ -346,10 +346,20 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 				t.Errorf("evaluation %s claims adoption without an access for %s", e.ID, a.key)
 			}
 			if used && !unbound[id] && !slices.ContainsFunc(next.Accesses, func(access analysis.EstimatedAccess) bool {
-				return slices.Contains(access.UsedIndexes, a.virtualName) &&
-					(sameReviewOccurrence(r, access.Target, a.a.Target) || slices.ContainsFunc(a.c.Targets, func(target analysis.SQLTarget) bool {
-						return sameReviewOccurrence(r, access.Target, target)
-					}))
+				if !slices.Contains(access.UsedIndexes, a.virtualName) {
+					return false
+				}
+				if s.Review.Group == "J10" {
+					// Both aliases can access any physical index on events. The
+					// access must carry its own identity even if the design was
+					// suggested by the opposite side's predicates.
+					alias, block, bound := reviewOccurrence(r, access.Target)
+					return bound && access.Target.ReferenceID != "" && access.Target.TableID == a.a.Target.TableID &&
+						block == a.a.Target.QueryBlockID && (alias == "p" || alias == "v")
+				}
+				return sameReviewOccurrence(r, access.Target, a.a.Target) || slices.ContainsFunc(a.c.Targets, func(target analysis.SQLTarget) bool {
+					return sameReviewOccurrence(r, access.Target, target)
+				})
 			}) {
 				unbound[id] = true
 				t.Errorf("evaluation %s has no block-qualified adoption for %s on %+v; accesses=%+v", e.ID, a.key, a.a.Target, next.Accesses)
@@ -362,6 +372,7 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 	if s.ID == "P12-B" && !checkedHintRemoval {
 		t.Error("expected an evaluated IGNORE INDEX removal counterfactual")
 	}
+	var recommendedSQ09Orders bool
 	for _, rec := range r.Recommendations {
 		for _, a := range rec.Actions {
 			if a.Kind != "INDEX" || a.Definition.Index == nil {
@@ -369,6 +380,14 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 			}
 			ddl := a.Execution.SQL
 			table := reviewReportTable(r, a.Target)
+			if s.ID == "SQ09-A" && table == "customers" && reviewHasKey(a.Definition.Index, "tenant_id", "email") {
+				t.Errorf("SQ09-A recommended the customer index without incremental benefit: %s", ddl)
+			}
+			if s.ID == "SQ09-B" && rec.Benefit.Status == "QUANTIFIED" && table == "orders" &&
+				reviewHasKey(a.Definition.Index, "customer_id", "tenant_id", "status") {
+				// The quantified benefit checks below require the linked candidate plan to adopt this action.
+				recommendedSQ09Orders = true
+			}
 			parsed, err := parser.ParseOneStmt(ddl)
 			if err != nil || a.Execution.Availability != "AVAILABLE" {
 				t.Errorf("index DDL unavailable or unparseable: %q %v", ddl, err)
@@ -416,6 +435,9 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 			}
 		}
 	}
+	if s.ID == "SQ09-B" && !recommendedSQ09Orders {
+		t.Error("missing quantified recommendation for orders(customer_id, tenant_id, status)")
+	}
 	if s.Review.Unsupported != "" || s.ID == "J11-B" {
 		want := s.Review.Unsupported
 		if s.ID == "J11-B" {
@@ -444,7 +466,37 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 			expected[0] = indexmatrix.K("order_items", "order_id", "sku_id", "quantity")
 		}
 	case "J10":
-		expected = []indexmatrix.Key{indexmatrix.K("events", "event_type")}
+		var wantActions []string
+		wantIndexes := map[string]string{"v": "existing_event_probe"}
+		for i, key := range s.Keys {
+			alias := []string{"p", "v"}[i]
+			var count int
+			for _, a := range actions {
+				if a.key.Table != key.Table || !slices.Equal(a.key.Columns, key.Columns) {
+					continue
+				}
+				count++
+				wantActions = append(wantActions, a.a.ID)
+				wantIndexes[alias] = a.virtualName
+				if got, block, bound := reviewOccurrence(r, a.a.Target); !bound || got != alias || block != "1" {
+					t.Errorf("candidate %s target alias=%q block=%q, want %s in block 1", key, got, block, alias)
+				}
+				e := independentMatrixEvaluation(r, &a.c, a.a.ID)
+				if e == nil || e.Candidate == nil || e.Candidate.Plan == nil {
+					t.Errorf("candidate %s has no independent whole-query plan", key)
+				}
+			}
+			want := 1
+			if s.Review.Alternate && i == 1 {
+				want = 0
+			}
+			if count != want {
+				t.Errorf("found %d actions for %s on %s, want %d", count, key, alias, want)
+			}
+		}
+		if len(wantIndexes) == 2 {
+			checkJ10RecommendedDesign(t, r, evals, wantActions, wantIndexes)
+		}
 	case "SQ01", "SQ02", "SQ03", "SQ06", "SQ09", "P07":
 		expected = append(expected, s.Keys[0])
 		if s.ID == "SQ09-A" {
@@ -489,6 +541,45 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 			t.Errorf("candidate %s has no independently linked whole-query evaluation", key)
 		}
 	}
+}
+
+func checkJ10RecommendedDesign(t *testing.T, r *analysis.AnalyzeResult, evals map[string]analysis.EvaluationReport, actions []string, indexes map[string]string) {
+	t.Helper()
+	slices.Sort(actions)
+	for _, rec := range r.Recommendations {
+		var offered []string
+		for _, action := range rec.Actions {
+			if action.Definition.Index != nil {
+				offered = append(offered, action.ID)
+			}
+		}
+		slices.Sort(offered)
+		if !slices.Equal(offered, actions) {
+			continue
+		}
+		for _, benefit := range rec.Benefit.Assessments {
+			e := evals[benefit.EvaluationID]
+			applied := slices.Clone(e.Scenario.ActionIDs)
+			slices.Sort(applied)
+			if !slices.Equal(applied, actions) || e.Baseline == nil || e.Baseline.Plan == nil || e.Candidate == nil || e.Candidate.Plan == nil {
+				continue
+			}
+			if e.Candidate.Plan.Summary.TotalCost >= e.Baseline.Plan.Summary.TotalCost {
+				t.Errorf("recommended J10 design does not reduce whole-query cost: %s", e.ID)
+			}
+			for _, alias := range []string{"p", "v"} {
+				index := indexes[alias]
+				if !slices.ContainsFunc(e.Candidate.Plan.Accesses, func(access analysis.EstimatedAccess) bool {
+					got, block, bound := reviewOccurrence(r, access.Target)
+					return bound && access.Target.ReferenceID != "" && got == alias && block == "1" && access.Method == "ref" && slices.Contains(access.UsedIndexes, index)
+				}) {
+					t.Errorf("J10 design has no reference access on %s using %s: %s", alias, index, e.ID)
+				}
+			}
+			return
+		}
+	}
+	t.Error("missing recommendation linked to the exact J10 index design")
 }
 
 func reviewReportTable(r *analysis.AnalyzeResult, target analysis.SQLTarget) string {

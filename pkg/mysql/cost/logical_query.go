@@ -1588,16 +1588,25 @@ func classifyCorrelationColumn(column *parser.ColumnName, innerNames map[string]
 	names := columnTableNames(column)
 	// An explicit qualifier identifies an occurrence, not every occurrence of
 	// its resolved physical table. Inner aliases also shadow outer aliases.
-	if column.Table.L != "" {
-		names = []string{strings.ToLower(column.Table.L)}
-	} else if column.CachedTableRef != nil && column.CachedTableRef.AsName.L != "" {
-		names = []string{strings.ToLower(column.CachedTableRef.AsName.L)}
+	qualifier := column.Table
+	if qualifier.L == "" && column.CachedTableRef != nil {
+		qualifier = column.CachedTableRef.AsName
+	}
+	if qualifier.L != "" {
+		names = []string{strings.ToLower(qualifier.L)}
+	} else {
+		qualifier = column.ResolvedTable
 	}
 	for _, tableName := range names {
 		if tableID, ok := innerNames[tableName]; ok {
 			return "inner", ColumnRef{TableID: tableID, Table: tableName, Column: columnName}
 		}
 		if outerNames[tableName] {
+			// Membership uses a folded key. Preserve the visible qualifier so
+			// consumers can verify the occurrence using the session's case mode.
+			if qualifier.L == tableName && qualifier.O != "" {
+				tableName = qualifier.O
+			}
 			return "outer", ColumnRef{TableID: -1, Table: tableName, Column: columnName}
 		}
 	}

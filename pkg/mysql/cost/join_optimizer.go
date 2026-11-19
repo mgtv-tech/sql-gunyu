@@ -589,14 +589,14 @@ func (b *InternalWhatIfBackend) parameterizedLookupPlan(table *LogicalTable, pre
 func (b *InternalWhatIfBackend) parameterizedLookupPlanWithResiduals(table *LogicalTable, predicates []LogicalJoinPredicate,
 	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode,
 	options OptimizeOptions) (*PlanNode, float64, []string) {
-	return b.chooseParameterizedLookup(table, predicates, residuals, design, base, options, nil)
+	return b.chooseParameterizedLookup(table, predicates, residuals, design, base, options, 0, nil)
 }
 
 // finish rates a scalar lookup after composing its query-block operators. JOIN
 // lookups keep the historical fanout-based selection when finish is absent.
 func (b *InternalWhatIfBackend) chooseParameterizedLookup(table *LogicalTable, predicates []LogicalJoinPredicate,
 	residuals []LogicalJoinResidual, design *PhysicalDesign, base *PlanNode, options OptimizeOptions,
-	finish func(*PlanNode, *db.VirtualIndex, map[string]bool) *PlanNode) (*PlanNode, float64, []string) {
+	minPrefix int, finish func(*PlanNode, *db.VirtualIndex, map[string]bool) *PlanNode) (*PlanNode, float64, []string) {
 	tableKey := logicalRelationKey(table)
 	info := b.tableInfoForLogical(table)
 	joinColumns := make(map[string]bool)
@@ -656,7 +656,7 @@ func (b *InternalWhatIfBackend) chooseParameterizedLookup(table *LogicalTable, p
 		for prefix < len(index.ColumnsL) && (joinColumns[index.ColumnsL[prefix]] || constantColumns[index.ColumnsL[prefix]]) {
 			prefix++
 		}
-		if !indexPrefixHasJoinColumn(index, prefix, joinColumns) {
+		if prefix < minPrefix || !indexPrefixHasJoinColumn(index, prefix, joinColumns) {
 			continue
 		}
 		fanoutPrefix := prefix

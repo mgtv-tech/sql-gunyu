@@ -8,8 +8,10 @@ import (
 // ReviewCase is the registration for an incremental case from the offline
 // recommendation review. Unsupported is a predeclared WholeQueryCost reason.
 // Capability identifies properties outside the available production evidence.
+// DeferredFix records a known gap without changing the case assertions.
 type ReviewCase struct {
 	Group, Prior, Unsupported, Capability string
+	DeferredFix                           string
 	Alternate                             bool
 }
 
@@ -540,6 +542,8 @@ func reviewCases() []Scenario {
 				r.Unsupported = "DISTINCT aggregate state"
 			}
 			switch p.group {
+			case "SQ04":
+				r.DeferredFix = "Agent omits events(user_id) as a covering scan candidate for NOT IN"
 			case "P10":
 				r.Capability = "row comparison uses scalar selectivity fallback"
 			case "P13":

@@ -82,6 +82,15 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/nested_exists_ordered_test.go",
+    "source_id": "TestOrderedNestedExistsChoosesBetweenProbeAndScan",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal nested EXISTS alternatives, ordered InnoDB traversal and LIMIT work under different marginal hit rates.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
     "source_id": "TestPushdownFollowsDerivedColumnToItsOwnSource",
     "classification": "out_of_scope",

@@ -817,6 +817,10 @@ func (is *IndexStats) GetTreeHeight() int {
 // OptimizerSwitches represents MySQL optimizer switch settings
 // These affect how the optimizer estimates selectivity and cost
 type OptimizerSwitches struct {
+	// UseIndexExtensions records that the captured session enabled index extensions.
+	// Older snapshots omit this field and provide no evidence of support.
+	UseIndexExtensions bool `json:"UseIndexExtensions,omitempty"`
+
 	// ConditionFanoutFilter controls whether condition filtering is used in join optimization
 	// When OFF, condition filtering returns COND_FILTER_ALLPASS (1.0) for all conditions
 	// Default: ON in MySQL 5.7+ and MySQL 8.0+
@@ -839,6 +843,12 @@ type OptimizerSwitches struct {
 	Subquery                bool
 	DerivedMerge            bool
 	PreferOrderingIndex     bool
+}
+
+// UsesIndexExtensions reports whether the captured session enables implicit
+// InnoDB index key extensions. An unknown setting does not prove eligibility.
+func (s *OptimizerSwitches) UsesIndexExtensions() bool {
+	return s != nil && s.UseIndexExtensions
 }
 
 // TableStats represents comprehensive statistics for a table

@@ -30,6 +30,9 @@ func LogReview(t *testing.T, s Scenario, pkg, entry string) ReviewFacts {
 	t.Logf("id=%s group=%s role=%s profile=%s catalog=%s control=%s changed_fields=%v visible=%s facts=%v baseline=%s keys=%v capability=%q prior=%s\nSQL=%s\nrepro: INDEX_CASE=%s GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go test %s -run '^%s$' -count=1 -v",
 		s.ID, s.Review.Group, s.Role, s.Profile, s.CatalogID(), s.Control, reviewChangedFields(s), Visible(s), f, s.Baseline, s.Keys,
 		s.Review.Capability, s.Review.Prior, s.SQL, s.ID, pkg, entry)
+	if s.Review.DeferredFix != "" {
+		t.Logf("deferred_fix=%q", s.Review.DeferredFix)
+	}
 	if err != nil {
 		t.Fatalf("data contract: %v", err)
 	}

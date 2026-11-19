@@ -51,6 +51,9 @@ func TestMySQL56OptimizerSwitchBaseline(t *testing.T) {
 func TestParseOptimizerSwitchKeepsMySQL80Baseline(t *testing.T) {
 	parsed := ParseOptimizerSwitch("mrr=off")
 	require.False(t, parsed.MRR)
+	require.False(t, parsed.UsesIndexExtensions())
+	require.True(t, ParseOptimizerSwitch("use_index_extensions=on").UsesIndexExtensions())
+	require.False(t, ParseOptimizerSwitch("use_index_extensions=off").UsesIndexExtensions())
 	require.True(t, parsed.HashJoin)
 	require.True(t, parsed.SkipScan)
 	require.True(t, parsed.ConditionFanoutFilter)

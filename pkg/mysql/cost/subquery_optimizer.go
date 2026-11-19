@@ -17,6 +17,7 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 	design *PhysicalDesign, outer *QueryPlanEstimate, options OptimizeOptions) (*QueryPlanEstimate, error) {
 
 	root, rootOperators := detachPostFilterRootOperators(outer.Root)
+	outerAccess := root
 	excludeSelectSubquerySort := orderByUsesSelectSubqueryAlias(query.Statement)
 	confidence := outer.Confidence
 	warnings := append([]string(nil), outer.Warnings...)
@@ -42,6 +43,12 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 	}
 	root, rootOperators = removeSatisfiedJoinSort(query, root, rootOperators, design, options)
 	root = reapplyPostFilterRootOperators(root, rootOperators, excludeSelectSubquerySort)
+	if options.WholeQueryCost && len(query.Subqueries) == 1 {
+		if ordered := b.orderedNestedExistsLimit(query, outerAccess, root, query.Subqueries[0], design, options); ordered != nil &&
+			ordered.TotalCost < root.TotalCost {
+			root = ordered
+		}
+	}
 	for _, subquery := range query.Subqueries {
 		if subquery == nil || subquery.Query == nil || subquery.Location == "WHERE" {
 			continue
@@ -270,7 +277,7 @@ func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context
 		}
 		return finishProbe(lookup, sortNeeded, bound)
 	}
-	probe, confidence, warnings := b.chooseParameterizedLookup(table, subquery.Correlations, nil, design, scan, options, finish)
+	probe, confidence, warnings := b.chooseParameterizedLookup(table, subquery.Correlations, nil, design, scan, options, 0, finish)
 	root := buildSelectListSubqueryWork(outer, probe)
 	return root, minFloat(inner.Confidence, confidence), append(inner.Warnings, warnings...), nil
 }

@@ -1907,17 +1907,19 @@ func fieldBelongsToVirtualTable(col *parser.ColumnName, vt *VirtualTable) bool {
 		return false
 	}
 
-	tableL := col.Table.L
-	if col.ResolvedTable.L != "" {
-		tableL = col.ResolvedTable.L
+	if ref := col.CachedTableRef; ref != nil && vt.tableSource != nil {
+		return vt.tableSource == ref
 	}
-	if tableL == "" {
-		// 没有表名，尝试按列名在 AvailableColumns 中查找
+	if qualifier := col.Table.L; qualifier != "" {
+		// A FROM alias hides its physical name. In a self join both sides
+		// can have the same ResolvedTable while only one owns this qualifier.
+		if qualifier == vt.GetNameL() && (col.Schema.O == "" || vt.canonicalizer.Identifier(col.Schema.O) == vt.GetSchemaL()) {
+			return true
+		}
+	} else if tableL := col.ResolvedTable.L; tableL == "" {
+		// USING columns can belong to both inputs.
 		return vt.AvailableColumns.ContainsColumn(col.GetColumnNameL())
-	}
-
-	// 直接匹配当前表
-	if vt.IsTable(tableL) {
+	} else if vt.IsTable(tableL) {
 		return true
 	}
 

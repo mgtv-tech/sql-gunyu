@@ -483,6 +483,9 @@ func Infos(s Scenario) []*db.TableInfo {
 		if s.Review != nil && s.Review.Group == "P15" {
 			info.Stats.OptimizerSwitches = &db.OptimizerSwitches{UseInvisibleIndexes: false}
 		}
+		if s.Review != nil && s.Review.Group == "SQ09" && t.name == "customers" {
+			info.Stats.OptimizerSwitches = db.ParseOptimizerSwitch("use_index_extensions=on")
+		}
 		if hasMatrixSamples(s) {
 			for off := 0; off < len(stats.samples); off += 64 {
 				part := stats.samples[off:min(off+64, len(stats.samples))]

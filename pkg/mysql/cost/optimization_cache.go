@@ -559,7 +559,7 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 		parts = append(parts, strings.TrimSpace(query.Statement.Text()))
 	}
 	if query.Root != nil {
-		parts = append(parts, fmt.Sprintf("block:%d", query.Root.QueryBlockID))
+		parts = append(parts, fmt.Sprintf("block:%d:case:%d", query.Root.QueryBlockID, query.Root.Canonicalizer().Mode()))
 	}
 	for _, table := range query.Tables {
 		if table != nil {
@@ -623,6 +623,9 @@ func tableStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo) string {
 				len(info.Stats.PageSamples), info.Stats.SamplingMethod))
 			if limit := db.IndexDiveLimit(info); limit != db.EqRangeIndexDiveLimit {
 				statsParts = append(statsParts, fmt.Sprintf("in-dive-limit=%d", limit))
+			}
+			if info.Stats.OptimizerSwitches.UsesIndexExtensions() {
+				statsParts = append(statsParts, "index-extensions=on")
 			}
 			columns := append([]*db.ColumnStats(nil), info.Stats.Columns...)
 			sort.SliceStable(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })

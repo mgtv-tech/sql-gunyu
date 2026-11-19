@@ -805,6 +805,53 @@ func TestBuildVirtualTable_JoinLookupFieldsKeepBothSidesOfFunctionalEquality(t *
 	}
 }
 
+func TestBuildVirtualTable_SelfJoinLookupFieldsKeepOccurrences(t *testing.T) {
+	columns := newMockColumnProvider()
+	columns.tables["events"] = []string{"id", "tenant_id", "user_id", "event_type", "occurred_at"}
+	sql := `SELECT p.id, v.id FROM events p JOIN events v
+		ON v.tenant_id = p.tenant_id AND p.user_id = v.user_id AND p.tenant_id = v.tenant_id
+		WHERE p.event_type = 'purchase' AND v.occurred_at >= '2026-01-01'`
+	vt, err := NewVirtualTableBuilder().WithColumnProvider(columns).BuildVirtualTable(parseSQLForTest(t, sql))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vt.Children) != 2 {
+		t.Fatalf("expected two self-join inputs, got %d", len(vt.Children))
+	}
+	for i, alias := range []string{"p", "v"} {
+		child := vt.Children[i]
+		if child.GetNameL() != alias || child.GetRealNameL() != "events" || child.QueryBlockID != vt.QueryBlockID {
+			t.Fatalf("unexpected relation occurrence for %s: %s, %s, query block %d", alias, child.GetNameL(), child.GetRealNameL(), child.QueryBlockID)
+		}
+		var got []string
+		for _, field := range child.JoinLookupFields.All() {
+			got = append(got, field.Column.GetOriginalTableNameL()+"."+field.Name())
+		}
+		want := []string{alias + ".tenant_id", alias + ".user_id"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s lookup fields = %v, want %v", alias, got, want)
+		}
+	}
+
+	t.Run("qualified_schema", func(t *testing.T) {
+		sql := `SELECT First.events.id, Second.events.id FROM First.events JOIN Second.events
+			ON First.events.user_id = Second.events.user_id`
+		vt, err := NewVirtualTableBuilder().WithLowerCase(false).WithColumnProvider(columns).BuildVirtualTable(parseSQLForTest(t, sql))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(vt.Children) != 2 {
+			t.Fatalf("expected two inputs, got %d", len(vt.Children))
+		}
+		for i, schema := range []string{"First", "Second"} {
+			fields := vt.Children[i].JoinLookupFields
+			if fields.Len() != 1 || fields.Get(0).Column.Schema.O != schema || fields.Get(0).Name() != "user_id" {
+				t.Errorf("%s.events does not own exactly its schema-qualified user_id lookup field", schema)
+			}
+		}
+	})
+}
+
 func TestBuildVirtualTable_JoinFieldsDedupInNestedPropagation(t *testing.T) {
 	sql := "SELECT * FROM t1 JOIN t2 ON t1.a = t2.x JOIN t3 ON t1.a = t3.d"
 	stmt := parseSQLForTest(t, sql)

@@ -82,6 +82,15 @@ func sameJoinField(a, b *VirtualField) bool {
 	if a.JoinID != b.JoinID {
 		return false
 	}
+	// The resolved physical table can be the same for both operands of a
+	// self join. Keep their bound FROM sources or original qualifiers distinct.
+	if a.Column.CachedTableRef != nil && b.Column.CachedTableRef != nil {
+		if a.Column.CachedTableRef != b.Column.CachedTableRef {
+			return false
+		}
+	} else if !strings.EqualFold(a.Column.Table.L, b.Column.Table.L) {
+		return false
+	}
 	if !strings.EqualFold(a.Schema(), b.Schema()) {
 		return false
 	}
