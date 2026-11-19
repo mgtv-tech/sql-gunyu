@@ -129,6 +129,9 @@ func (ti *TableInfo) BuildVirtualIndex(tableName string, columns []string, isUni
 	if err != nil || index == nil || index.Statistics == nil {
 		return index, err
 	}
+	if isUnique && ti != nil && nonNullKey(ti.Meta, columns) {
+		setUniqueIndexCardinality(index.Statistics, len(columns), ti.GetTableRows())
+	}
 	index.Statistics.KeyLength = ti.estimateSecondaryIndexKeyLength(columns)
 	return index, nil
 }
@@ -696,6 +699,7 @@ func (t *TableMeta) GetIndexByCol(colNameL string) []*TableIndexMeta {
 }
 
 type IndexColMeta struct {
+	fullWidth   bool // Observed SUB_PART IS NULL in the live catalog.
 	IndexName   string
 	ColumnName  string
 	ColumnNameL string
@@ -777,9 +781,10 @@ func (cs *ColumnStats) GetDistinctCount() int64 {
 
 // IndexColumn represents a column in an index
 type IndexColumn struct {
-	Name     string
-	NameL    string
-	Position int // Position in the index (1-based)
+	fullWidth bool // The key part covers the entire column value.
+	Name      string
+	NameL     string
+	Position  int // Position in the index (1-based)
 }
 
 // IndexStats represents statistics about an index

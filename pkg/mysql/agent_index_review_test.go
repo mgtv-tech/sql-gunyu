@@ -373,6 +373,7 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 		t.Error("expected an evaluated IGNORE INDEX removal counterfactual")
 	}
 	var recommendedSQ09Orders bool
+	var checkedSQ09Benefit bool
 	for _, rec := range r.Recommendations {
 		for _, a := range rec.Actions {
 			if a.Kind != "INDEX" || a.Definition.Index == nil {
@@ -424,6 +425,13 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 						t.Errorf("recommendation %s index action %s does not match its evaluated action in %s", rec.ID, a.ID, e.ID)
 						continue
 					}
+					if s.Review.Group == "SQ09" && table == "orders" &&
+						reviewHasKey(a.Definition.Index, "customer_id", "tenant_id", "status") {
+						checkedSQ09Benefit = true
+						if e.Baseline == nil || e.Baseline.Plan == nil || !sq09PrefixBenefit(e.Baseline.Plan, e.Candidate.Plan) {
+							t.Errorf("%s expected two bound probes and lower LIMIT work in the recommended evaluation", s.ID)
+						}
+					}
 					if !indexReviewPlanAdopts(e.Candidate.Plan, a.Target.TableID, candidate.virtualName) ||
 						len(e.Candidate.UsedActionIDs) > 0 && !slices.Contains(e.Candidate.UsedActionIDs, a.ID) {
 						t.Errorf("recommendation %s attributes a benefit to non-adopted %s in %s", rec.ID, ddl, e.ID)
@@ -434,6 +442,9 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 				}
 			}
 		}
+	}
+	if s.Review.Group == "SQ09" && !checkedSQ09Benefit {
+		t.Error("missing quantified SQ09 comparison linked to the orders action")
 	}
 	if s.ID == "SQ09-B" && !recommendedSQ09Orders {
 		t.Error("missing quantified recommendation for orders(customer_id, tenant_id, status)")
@@ -589,6 +600,23 @@ func reviewReportTable(r *analysis.AnalyzeResult, target analysis.SQLTarget) str
 		}
 	}
 	return ""
+}
+
+func sq09PrefixBenefit(before, after *analysis.EstimatedPlan) bool {
+	if after.Summary.RootOperator != "LIMIT" ||
+		publicHasOperator(after.Root, "SORT") || before.Summary.RowsExamined == nil ||
+		after.Summary.RowsExamined == nil || after.Summary.OutputRows == nil ||
+		*after.Summary.OutputRows != 50 || *after.Summary.RowsExamined >= *before.Summary.RowsExamined {
+		return false
+	}
+	uses := func(block, index string) bool {
+		return slices.ContainsFunc(after.Accesses, func(access analysis.EstimatedAccess) bool {
+			return access.Target.QueryBlockID == block && access.RowScope == "PER_INVOCATION" &&
+				slices.Contains(access.UsedIndexes, index)
+		})
+	}
+	return uses("2", "idx_orders_customer_id_tenant_id_status") &&
+		(uses("3", "existing_item_order_sku") || uses("3", "idx_order_items_order_id_sku_id"))
 }
 
 func indexReviewPlanAdopts(p *analysis.EstimatedPlan, tableID, virtualName string) bool {

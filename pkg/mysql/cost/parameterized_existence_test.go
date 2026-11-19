@@ -2,6 +2,7 @@ package cost
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
+func TestParameterizedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 	scenario := indexmatrix.Select(t, "SQ09-B", false)[0]
 	for _, tc := range []struct {
 		name, orderBy, extraPredicate, extensions string
@@ -46,8 +47,8 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 		{name: "order_mismatch", orderBy: "c.email"},
 		{name: "duplicate_correlation", orderBy: "c.id", extraPredicate: "i.order_id = o.customer_id"},
 		{name: "correlation_with_conflicting_literal", orderBy: "c.id", extraPredicate: "i.order_id = 1"},
-		{name: "index_extensions_off", orderBy: "c.id", extensions: "off"},
-		{name: "index_extensions_unknown", orderBy: "c.id", extensions: "unknown"},
+		{name: "index_extensions_off", orderBy: "c.id", extensions: "off", wantProbe: true},
+		{name: "index_extensions_unknown", orderBy: "c.id", extensions: "unknown", wantProbe: true},
 		{name: "explicit_key_with_extensions_off", orderBy: "c.id", extensions: "off", explicitKey: true, wantProbe: true},
 		{name: "disjoint_bound_tenant", orderBy: "c.id", disjoint: true, wantProbe: true},
 		{name: "short_key_before_complete_key", orderBy: "c.id", shortKeyFirst: true, wantProbe: true},
@@ -73,7 +74,7 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 				orders := tables["orders"].Stats
 				tenant := orders.GetColumnStats("tenant_id")
 				tenant.DistinctCount, tenant.MinValue, tenant.MaxValue = 1, int64(1002), int64(1002)
-				orders.Histograms["tenant_id"] = &db.Histogram{HistogramType: "singleton", DataType: "numeric",
+				orders.Histograms["tenant_id"] = &db.Histogram{SamplingRate: 1, HistogramType: "singleton", DataType: "numeric",
 					Buckets: []db.HistogramBucket{{LowerBound: int64(1002), UpperBound: int64(1002), Frequency: 1, DistinctCount: 1}},
 				}
 				for _, page := range orders.PageSamples {
@@ -160,8 +161,8 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 			candidate.Tables[logicalRelationKey(query.Subqueries[0].Query.Tables[0])].AddedIndexes = []*db.VirtualIndex{index}
 			if tc.multipleUnboundColumns {
 				middle := query.Subqueries[0]
-				lookup, _ := backend.nestedExistsLookup(middle, query.Tables[0], middle.Query.Tables[0],
-					middle.Query.Subqueries[0].PredicateExpr, candidate, RecommendationOptimizeOptions())
+				lookup := backend.parameterizedExistenceLookup(middle, query.Tables[0], middle.Query.Tables[0],
+					middle.Query.Subqueries[0].PredicateExpr, candidate, RecommendationOptimizeOptions(), existenceParentBindings(query.Tables[0]))
 				require.Nil(t, lookup, "individual column NDVs do not prove the joint parent cardinality")
 			}
 			estimate := func(design *PhysicalDesign) *QueryPlanEstimate {
@@ -175,7 +176,7 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 			if tc.name == "case_insensitive_alias" {
 				strict, err := backend.Optimize(context.Background(), buildQuery(relation.CaseSensitive), candidate, RecommendationOptimizeOptions())
 				require.NoError(t, err)
-				require.NotEqual(t, "ORDERED_NESTED_EXISTS", strict.Root.Children[0].Details["strategy"], "cached plans must respect the alias case mode")
+				require.NotEqual(t, parameterizedExistenceStrategy, strict.Root.Children[0].Details["strategy"], "cached plans must respect the alias case mode")
 			}
 			require.Equal(t, int64(50), before.OutputRows)
 			require.Equal(t, before.OutputRows, after.OutputRows)
@@ -184,26 +185,23 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 			}
 			if !tc.wantProbe {
 				require.NotNil(t, findCorrelatedSubqueryTestPlanNode(after.Root, PlanSort))
-				require.NotEqual(t, "ORDERED_NESTED_EXISTS", after.Root.Children[0].Details["strategy"])
+				require.NotEqual(t, parameterizedExistenceStrategy, after.Root.Children[0].Details["strategy"])
 				if tc.name == "order_mismatch" {
 					require.GreaterOrEqual(t, after.TotalCost, before.TotalCost)
 				}
 				if tc.expensive {
 					options := RecommendationOptimizeOptions()
-					outer, err := backend.optimizeSingleTable(context.Background(), query, candidate, options)
+					_, paths, err := backend.optimizeSingleTable(context.Background(), query, candidate, options)
 					require.NoError(t, err)
-					access, _ := detachPostFilterRootOperators(outer.Root)
-					alternative := backend.orderedNestedExistsLimit(query, access, after.Root, query.Subqueries[0], candidate, options)
-					require.NotNil(t, alternative, "the alternative must be eligible before comparing costs")
-					require.Equal(t, "ORDERED_NESTED_EXISTS", alternative.Children[0].Details["strategy"])
+					alternative := *after
+					limit := *after.Root
+					limit.TotalCost = math.MaxFloat64
+					alternative.Root = &limit
+					backend.compareParameterizedExistence(query, candidate, options, paths, &alternative)
+					require.Equal(t, parameterizedExistenceStrategy, alternative.Root.Children[0].Details["strategy"],
+						"a complete lookup must be eligible before comparing costs")
 					require.Greater(t, alternative.TotalCost, after.TotalCost)
 					require.Equal(t, after.OutputRows, alternative.OutputRows)
-				}
-				if tc.extensions == "off" {
-					tables["customers"].Stats.OptimizerSwitches = db.ParseOptimizerSwitch("use_index_extensions=on")
-					enabled := estimate(candidate)
-					require.Equal(t, "ORDERED_NESTED_EXISTS", enabled.Root.Children[0].Details["strategy"],
-						"the plan cache must distinguish the captured optimizer switch")
 				}
 				return
 			}
@@ -212,37 +210,76 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 			require.Less(t, after.TotalCost, before.TotalCost)
 			require.Less(t, after.RowsExamined, before.RowsExamined)
 			join := after.Root.Children[0]
-			if tc.name == "ordered" {
-				t.Run("malformed_limit", func(t *testing.T) {
-					driver := join.Children[0]
-					require.Nil(t, backend.orderedNestedExistsLimit(query, driver, nil, query.Subqueries[0], candidate, RecommendationOptimizeOptions()))
-					require.Nil(t, backend.orderedNestedExistsLimit(query, nil, after.Root, query.Subqueries[0], candidate, RecommendationOptimizeOptions()))
-					for _, children := range [][]*PlanNode{nil, {nil}, {join, join}} {
-						limit := *after.Root
-						limit.Children = children
-						require.Nil(t, backend.orderedNestedExistsLimit(query, driver, &limit, query.Subqueries[0], candidate, RecommendationOptimizeOptions()))
-					}
-				})
-			}
 			if tc.name == "fixed_prefix_desc" {
 				require.Equal(t, []OrderKey{{Table: "customers", Column: "tenant_id", Direction: "ASC"}, {Table: "customers", Column: "id", Direction: "DESC"}}, join.Properties.Ordering)
 			}
 			require.EqualValues(t, PlanFirstMatch, join.Operator)
-			require.Equal(t, "ORDERED_NESTED_EXISTS", join.Details["strategy"])
-			require.Equal(t, "existing_customer_tenant", join.Children[0].Details["index_used"])
+			require.Equal(t, parameterizedExistenceStrategy, join.Details["strategy"])
+			if tc.extensions != "" && !tc.explicitKey {
+				require.Equal(t, "PRIMARY", join.Children[0].Details["index_used"],
+					"uncaptured or disabled index extensions must not establish tenant-index ordering")
+			} else {
+				require.Equal(t, "existing_customer_tenant", join.Children[0].Details["index_used"])
+			}
+			if tc.extensions == "off" && !tc.explicitKey {
+				tables["customers"].Stats.OptimizerSwitches = db.ParseOptimizerSwitch("use_index_extensions=on")
+				enabled := estimate(candidate)
+				require.Equal(t, "existing_customer_tenant", enabled.Root.Children[0].Children[0].Details["index_used"],
+					"the plan cache must distinguish the captured optimizer switch")
+			}
+			if tc.name == "ordered" {
+				options := RecommendationOptimizeOptions()
+				_, paths, err := backend.optimizeSingleTable(context.Background(), query, candidate, options)
+				require.NoError(t, err)
+				for _, malformed := range []*PlanNode{nil, {Operator: PlanLimit}, {Operator: PlanLimit, Children: []*PlanNode{nil}},
+					{Operator: PlanLimit, Children: []*PlanNode{join, join}}} {
+					untouched := &QueryPlanEstimate{Root: malformed}
+					backend.compareParameterizedExistence(query, candidate, options, paths, untouched)
+					require.Equal(t, malformed, untouched.Root)
+				}
+				t.Run("third_probe_keeps_its_immediate_supplier", func(t *testing.T) {
+					sql = strings.Replace(sql, "i.sku_id = 9001", "i.sku_id = 9001 AND EXISTS ("+
+						"SELECT 1 FROM order_items AS j WHERE j.order_id = i.order_id AND j.sku_id = 9001)", 1)
+					three := buildQuery(mode)
+					probe := backend.buildExistenceProbe(three.Subqueries[0], three.Tables[0], candidate, options, 3)
+					require.NotNil(t, probe)
+					require.NotNil(t, probe.child)
+					require.NotNil(t, probe.child.child)
+					require.Equal(t, []string{"i.order_id"}, probe.child.child.lookup.Properties.ParameterizedBy)
+					require.Nil(t, backend.buildExistenceProbe(three.Subqueries[0], three.Tables[0], candidate, options, 2))
+				})
+
+			}
 			probe := join.Children[1]
-			require.EqualValues(t, PlanNestedLoopJoin, probe.Operator)
+			require.EqualValues(t, PlanFirstMatch, probe.Operator)
 			require.EqualValues(t, PlanParameterizedLookup, probe.Children[0].Operator)
 			require.Equal(t, index.Name, probe.Children[0].Details["index_used"])
 			require.Equal(t, 3, probe.Children[0].Details["matched_prefix"])
 			require.EqualValues(t, PlanParameterizedLookup, probe.Children[1].Operator)
 			require.Equal(t, "existing_item_order_sku", probe.Children[1].Details["index_used"])
 			require.Equal(t, 2, probe.Children[1].Details["matched_prefix"])
+			canonical := query.Tables[0].Node.Canonicalizer()
+			parameters := func(node *PlanNode) []string {
+				keys := slices.Clone(node.Properties.ParameterizedBy)
+				for i, key := range keys {
+					keys[i] = canonical.Identifier(key)
+				}
+				return keys
+			}
+			outerAlias := canonical.Identifier(query.Tables[0].Alias)
+			orderAlias := canonical.Identifier(query.Subqueries[0].Query.Tables[0].Alias)
+			require.Equal(t, []string{outerAlias + ".id", outerAlias + ".tenant_id"}, parameters(probe.Children[0]))
+			require.Equal(t, []string{orderAlias + ".id"}, parameters(probe.Children[1]))
 			require.Equal(t, int64(1000), join.Details["executions"])
+			bindings, ok := planDetailInt64(after.Root.Details, "processed_outer_bindings")
+			require.True(t, ok)
 			if tc.rare || tc.disjoint {
+				require.Equal(t, int64(1000), bindings)
 				require.Equal(t, join.RowsExamined, after.RowsExamined)
 				require.Equal(t, join.TotalCost, after.TotalCost)
 			} else {
+				require.Greater(t, bindings, int64(50))
+				require.Less(t, bindings, int64(1000))
 				require.Greater(t, after.RowsExamined, after.OutputRows*3, "each returned row can require several customer probes")
 				require.Less(t, after.RowsExamined, join.RowsExamined)
 				require.Less(t, after.TotalCost, join.TotalCost)
@@ -250,5 +287,29 @@ func TestOrderedNestedExistsChoosesBetweenProbeAndScan(t *testing.T) {
 			t.Logf("model cost %.2f -> %.2f, examined %d -> %d, candidate work before LIMIT %d",
 				before.TotalCost, after.TotalCost, before.RowsExamined, after.RowsExamined, join.RowsExamined)
 		})
+	}
+}
+
+func TestExistenceWorkDemand(t *testing.T) {
+	path := &AccessPathEstimate{OutputRows: 1000, RowsExamined: 2000, StartupCost: 10, RunCost: 100, TotalCost: 110}
+	probe := &existenceProbe{hit: 0.25, cost: 2, rowsRead: 3}
+	first := costExistencePrefix(path, probe, limitRequiredRows(50, 0))
+	second := costExistencePrefix(path, probe, limitRequiredRows(50, 100))
+	full := costExistencePrefix(path, probe, limitRequiredRows(50, math.MaxInt64))
+	require.Equal(t, existencePrefixWork{bindings: 200, total: 430, examined: 1000}, first)
+	require.Equal(t, existencePrefixWork{bindings: 600, total: 1270, examined: 3000}, second)
+	require.Equal(t, existencePrefixWork{bindings: 1000, total: 2110, examined: 5000}, full)
+	probe.hit = 0
+	require.Equal(t, full, costExistencePrefix(path, probe, 50))
+
+	population := existenceLookupPopulation{mean: 2, coverage: 1}
+	for _, childHit := range []float64{0, 0.5, 1} {
+		hit, attempts := population.firstMatch(childHit)
+		require.InDelta(t, 1-math.Exp(-2*childHit), hit, 1e-12)
+		if childHit == 0 {
+			require.Equal(t, 2.0, attempts)
+		} else {
+			require.InDelta(t, hit/childHit, attempts, 1e-12)
+		}
 	}
 }

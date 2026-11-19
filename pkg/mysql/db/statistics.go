@@ -133,16 +133,13 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	}
 
 	// Convert metadata indexes to IndexStats
-	stats.Indexes = convertToIndexStats(indexMeta, stats)
+	stats.Indexes = convertToIndexStats(indexMeta, stats, tableMeta)
 
-	columns := make([]*TableColumnInfo, 0, len(columnStats))
-
-	// TableColumnInfo
-	for _, col := range columnStats {
-		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
+	columns := make([]*TableColumnInfo, 0, len(tableMeta.Columns))
+	for _, colMeta := range tableMeta.Columns {
 		columns = append(columns, &TableColumnInfo{
 			Meta:  colMeta,
-			Stats: col,
+			Stats: stats.GetColumnStats(colMeta.Name),
 		})
 	}
 
@@ -225,11 +222,12 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	var pageSamples []*PageSample
 	var columnStats []*ColumnStats
 	var histograms map[string]*Histogram
+	var err error
 
 	// Use different sampling and calculation algorithms based on version
 	if version.GEV8() {
 		// MySQL 8.0+ sampling
-		pageSamples, err := sampleTablePages80WithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePages80WithMethod(db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
 		}
@@ -250,7 +248,7 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 
 	} else {
 		// MySQL 5.7 sampling
-		pageSamples, err := sampleTablePagesWithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePagesWithMethod(db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
 		}
@@ -293,23 +291,17 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		OptimizerSwitches:     GetOptimizerSwitchesFor(db, &version),
 	}
 
-	// Convert metadata indexes to IndexStats
-	stats.Indexes = convertToIndexStats(indexMeta, stats)
-
-	// Build result
-
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
+	// Index prefix estimates look up the sampled column statistics by name.
+	stats.Indexes = convertToIndexStats(indexMeta, stats, tableMeta)
 
-	columns := make([]*TableColumnInfo, 0, len(columnStats))
-
-	// TableColumnInfo
-	for _, col := range columnStats {
-		colMeta := tableMeta.GetColumn(strings.ToLower(col.Name))
+	columns := make([]*TableColumnInfo, 0, len(tableMeta.Columns))
+	for _, colMeta := range tableMeta.Columns {
 		columns = append(columns, &TableColumnInfo{
 			Meta:  colMeta,
-			Stats: col,
+			Stats: stats.GetColumnStats(colMeta.Name),
 		})
 	}
 
@@ -361,18 +353,26 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 
 		// Track per-page distinct counts
 		pageDistinctCounts := make([]int, 0, len(pageSamples))
-		totalNulls := 0
+		totalNulls, observedRows := 0, 0
 		globalDistinct := make(map[string]bool) // For min/max tracking
 		var minVal, maxVal any
 
 		// Process each page sample
 		for _, page := range pageSamples {
+			if page == nil {
+				continue
+			}
+			before := observedRows
 			pageDistinct := make(map[string]bool)
 			pageNulls := 0
 
 			for _, row := range page.Rows {
-				val, exists := row[col.Name]
-				if !exists || val == nil {
+				val, exists := sampledColumnValue(row, col.Name)
+				if !exists {
+					continue
+				}
+				observedRows++
+				if val == nil {
 					pageNulls++
 					continue
 				}
@@ -396,7 +396,9 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 				}
 			}
 
-			pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
+			if observedRows > before {
+				pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
+			}
 			totalNulls += pageNulls
 		}
 
@@ -408,8 +410,8 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 		}
 
 		// Estimate total distinct count
-		if sampledPages > 0 {
-			avgDistinctPerPage := float64(sumDistinct) / float64(sampledPages)
+		if len(pageDistinctCounts) > 0 {
+			avgDistinctPerPage := float64(sumDistinct) / float64(len(pageDistinctCounts))
 			estimatedDistinct := avgDistinctPerPage * float64(totalPages)
 			colStats.DistinctCount = int64(math.Round(estimatedDistinct))
 
@@ -425,14 +427,11 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 		}
 
 		// Calculate null count proportion
-		totalSampledRows := 0
-		for _, page := range pageSamples {
-			totalSampledRows += len(page.Rows)
+		if observedRows == 0 {
+			continue
 		}
-		if totalSampledRows > 0 {
-			nullRatio := float64(totalNulls) / float64(totalSampledRows)
-			colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
-		}
+		nullRatio := float64(totalNulls) / float64(observedRows)
+		colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
 
 		// Set min/max values
 		colStats.MinValue = minVal
@@ -444,8 +443,11 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 			valueCount := 0
 
 			for _, page := range pageSamples {
+				if page == nil {
+					continue
+				}
 				for _, row := range page.Rows {
-					val, exists := row[col.Name]
+					val, exists := sampledColumnValue(row, col.Name)
 					if !exists || val == nil {
 						continue
 					}
@@ -531,21 +533,60 @@ func unsafeBytesToString(b []byte) string {
 	return *(*string)(unsafe.Pointer(&b))
 }
 
+// Older catalog snapshots may omit SUB_PART. These MySQL types cannot be
+// prefix-indexed, so their stored key part still covers the full column.
+func indexKeyAlwaysFullWidth(column *TableColumnMeta) bool {
+	if column == nil {
+		return false
+	}
+	switch strings.ToLower(column.DataType) {
+	case "tinyint", "smallint", "mediumint", "int", "integer", "bigint",
+		"decimal", "numeric", "float", "double", "real", "bit",
+		"date", "time", "datetime", "timestamp", "year":
+		return true
+	}
+	return false
+}
+
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
-func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableStats) []*IndexStats {
+func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableStats, meta *TableMeta) []*IndexStats {
 	indexes := make([]*IndexStats, 0, len(metadataIndexes))
 
 	for _, indexCols := range metadataIndexes {
 		if len(indexCols.Columns) == 0 {
 			continue
 		}
-
 		columns := make([]string, len(indexCols.Columns))
 		for i, col := range indexCols.Columns {
 			columns[i] = col.ColumnName
 		}
 
-		indexStats := calculateIndexStatistics(indexCols.Name, columns, tableStats, indexCols.Columns[0].IsUnique)
+		first := indexCols.Columns[0]
+		fullWidthPrefix := 0
+		for _, part := range indexCols.Columns {
+			if !part.fullWidth && !indexKeyAlwaysFullWidth(meta.GetColumn(strings.ToLower(part.ColumnName))) {
+				break
+			}
+			fullWidthPrefix++
+		}
+		indexStats := calculateIndexStatistics(indexCols.Name, columns, tableStats, first.IsUnique, fullWidthPrefix)
+		for i := 0; i < fullWidthPrefix; i++ {
+			indexStats.Columns[i].fullWidth = true
+		}
+		indexStats.IsPrimary = first.IsPrimary || strings.EqualFold(indexCols.Name, "PRIMARY")
+		indexStats.IsUnique = indexStats.IsUnique || indexStats.IsPrimary
+		// The catalog describes each actual prefix, even when no rows containing
+		// its columns were sampled. Zero denotes an unavailable estimate.
+		for i, part := range indexCols.Columns {
+			if i >= len(indexStats.PrefixCardinalities) && part.Cardinality > 0 && part.Cardinality <= tableStats.TotalRows {
+				indexStats.setPrefixCardinality(i, part.Cardinality)
+			}
+		}
+		if indexStats.IsPrimary || (first.IsUnique && nonNullKey(meta, columns)) {
+			setUniqueIndexCardinality(&indexStats, len(columns), tableStats.TotalRows)
+		} else if len(indexStats.PrefixCardinalities) == len(columns) {
+			setIndexCardinality(&indexStats, indexStats.PrefixCardinalities[len(columns)-1], tableStats.TotalRows)
+		}
 		indexes = append(indexes, &indexStats)
 	}
 	return indexes

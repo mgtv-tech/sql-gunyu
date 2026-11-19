@@ -1045,8 +1045,8 @@ components:
           example: SQL_GUNYU_INTERNAL
         version:
           type: string
-          description: Internal accounting revision; whole-query-work-v2 is not comparable to older unversioned totals or native MySQL costs.
-          example: whole-query-work-v2
+          description: Internal accounting revision; whole-query-work-v4 is not comparable to older unversioned totals or native MySQL costs.
+          example: whole-query-work-v4
         profile:
           type: string
           description: Internal constant profile. MySQL 5.6 uses mysql-5.6-internal-5.7-constants because it has no mysql.server_cost table. The value is not a native 5.6 cost.

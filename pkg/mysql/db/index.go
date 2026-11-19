@@ -1,6 +1,8 @@
 package db
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"sort"
@@ -75,12 +77,13 @@ func CreateVirtualIndex(tableName string, columns []string, tableStats *TableSta
 	// Prefer sample-based calculation for composite indexes
 	// This is the MySQL-accurate approach: extract prefix combinations and deduplicate
 	if tableStats != nil && len(tableStats.PageSamples) > 0 {
-		indexStats = calculateIndexStatisticsFromSamples(columns, tableStats,
-			tableStats.TotalRows, tableStats.TotalPages, isUnique,
-		)
+		indexStats = calculateIndexStatisticsFromSamples(columns, tableStats, tableStats.TotalRows)
 	} else if tableStats != nil {
 		// Fallback to column-based estimation if no sample data available
-		indexStats = calculateIndexStatistics(indexName, columns, tableStats, isUnique)
+		indexStats = calculateIndexStatistics(indexName, columns, tableStats, isUnique, len(columns))
+	}
+	if tableStats != nil {
+		indexStats.reuseKnownPrefixes(normalizedColumns, tableStats)
 	}
 	columnSet := collections.NewSetFromSlice(normalizedColumns)
 
@@ -97,17 +100,87 @@ func CreateVirtualIndex(tableName string, columns []string, tableStats *TableSta
 	}, nil
 }
 
-// calculateIndexStatistics estimates index statistics when no sample data is available
-// This is a fallback that mimics MySQL's n_diff_pfx calculation approach:
-// For composite index (a, b, c):
-// - n_diff_pfx[0] = distinct count of (a)
-// - n_diff_pfx[1] = distinct count of (a, b) combinations
-// - n_diff_pfx[2] = distinct count of (a, b, c) combinations
-//
-// Without sample data, we estimate using multiplicative principle with constraints:
-// - Each additional column can add at most (totalRows / previous_prefix_cardinality) new combinations
-// - We apply a correlation factor to account for typical column dependencies
-func calculateIndexStatistics(indexName string, columns []string, tableStats *TableStats, isUnique bool) IndexStats {
+// reuseKnownPrefixes preserves captured joint statistics after the sample cache
+// expires and fills prefixes absent from a partial sample with catalog evidence.
+func (stats *IndexStats) reuseKnownPrefixes(columns []string, table *TableStats) {
+	measured := 0
+	if len(table.PageSamples) > 0 {
+		measured = len(stats.PrefixCardinalities)
+		if measured == len(columns) {
+			return
+		}
+	}
+	var known []int64
+	for _, idx := range table.Indexes {
+		if idx == nil {
+			continue
+		}
+		n := min(len(columns), len(idx.Columns), len(idx.PrefixCardinalities))
+		for i := 0; i < n; i++ {
+			if idx.Columns[i] == nil || !idx.Columns[i].fullWidth || !strings.EqualFold(idx.Columns[i].Name, columns[i]) {
+				break
+			}
+			card := idx.PrefixCardinalities[i]
+			if i < measured || card <= 0 || card > table.TotalRows {
+				continue
+			}
+			// Conflicting estimates from different indexes do not establish a shared value.
+			if known == nil {
+				known = make([]int64, len(columns))
+			}
+			if known[i] == 0 {
+				known[i] = card
+			} else if known[i] != card {
+				known[i] = -1
+			}
+		}
+	}
+	for i, card := range known {
+		if card > 0 {
+			stats.setPrefixCardinality(i, card)
+		}
+	}
+	if len(stats.PrefixCardinalities) == len(columns) {
+		setIndexCardinality(stats, stats.PrefixCardinalities[len(columns)-1], table.TotalRows)
+	}
+}
+
+func nonNullKey(meta *TableMeta, columns []string) bool {
+	for _, name := range columns {
+		col := meta.GetColumn(strings.ToLower(name))
+		if col == nil || col.IsNullable {
+			return false
+		}
+	}
+	return len(columns) > 0
+}
+
+func (stats *IndexStats) setPrefixCardinality(i int, card int64) {
+	if len(stats.PrefixCardinalities) <= i {
+		stats.PrefixCardinalities = append(stats.PrefixCardinalities, make([]int64, i+1-len(stats.PrefixCardinalities))...)
+	}
+	stats.PrefixCardinalities[i] = card
+}
+
+func setUniqueIndexCardinality(stats *IndexStats, width int, rows int64) {
+	if rows <= 0 || width == 0 {
+		return
+	}
+	stats.setPrefixCardinality(width-1, rows)
+	setIndexCardinality(stats, rows, rows)
+}
+
+func setIndexCardinality(stats *IndexStats, card, rows int64) {
+	if card > 0 && rows > 0 {
+		stats.Cardinality = card
+		stats.AvgRowsPerKey = float64(rows) / float64(card)
+		stats.Selectivity = float64(card) / float64(rows)
+	}
+}
+
+// calculateIndexStatistics prices a catalog key or a key with marginal column
+// statistics only. Raw samples provide joint prefix populations when available.
+func calculateIndexStatistics(indexName string, columns []string, tableStats *TableStats, isUnique bool, fullWidthPrefix int) IndexStats {
 
 	indexStats := IndexStats{
 		Name:      indexName,
@@ -115,98 +188,48 @@ func calculateIndexStatistics(indexName string, columns []string, tableStats *Ta
 		IsPrimary: false,
 	}
 
-	// Find column statistics for the indexed columns (for validation)
+	// Keep the column identity at each key position even if its statistics are missing.
 	for i, colName := range columns {
-		colStat := tableStats.GetColumnStats(colName)
-		if colStat != nil {
-			indexStats.columnStats = append(indexStats.columnStats, colStat)
-			indexStats.Columns = append(indexStats.Columns, &IndexColumn{
-				Name:     colName,
-				NameL:    strings.ToLower(colName),
-				Position: i + 1,
-			})
-		} else {
-			// panic  @TODO
+		indexStats.Columns = append(indexStats.Columns, &IndexColumn{Name: colName, NameL: strings.ToLower(colName), Position: i + 1})
+		if col := tableStats.GetColumnStats(colName); col != nil {
+			indexStats.columnStats = append(indexStats.columnStats, col)
 		}
 	}
 
 	totalRows := tableStats.TotalRows
-
-	if len(indexStats.columnStats) == 0 || totalRows == 0 {
+	if totalRows <= 0 {
+		return indexStats
+	}
+	if len(tableStats.PageSamples) > 0 {
+		indexStats.PrefixCardinalities = sampledIndexPrefixes(columns[:fullWidthPrefix], tableStats)
+	} else {
+		// With marginal statistics only, stop when a key part lacks a population estimate.
+		for _, colName := range columns[:fullWidthPrefix] {
+			col := tableStats.GetColumnStats(colName)
+			if col == nil || col.DistinctCount <= 0 {
+				break
+			}
+			card := min(col.DistinctCount, totalRows)
+			if n := len(indexStats.PrefixCardinalities); n > 0 {
+				prev := indexStats.PrefixCardinalities[n-1]
+				distinctPerPrefix := math.Min(float64(card), float64(totalRows)/float64(prev))
+				card = max(prev, int64(float64(prev)*distinctPerPrefix*0.75))
+			}
+			indexStats.PrefixCardinalities = append(indexStats.PrefixCardinalities, card)
+		}
+	}
+	if len(indexStats.PrefixCardinalities) == len(columns) && len(columns) > 0 {
+		indexStats.Cardinality = indexStats.PrefixCardinalities[len(columns)-1]
+	}
+	if len(indexStats.columnStats) == 0 && len(tableStats.PageSamples) == 0 {
 		return indexStats
 	}
 
-	// Calculate prefix cardinalities using MySQL's n_diff_pfx approach
-	indexStats.PrefixCardinalities = make([]int64, len(indexStats.columnStats))
+	setIndexCardinality(&indexStats, indexStats.Cardinality, totalRows)
 
-	for i, colStat := range indexStats.columnStats {
-		if i == 0 {
-			// First column: n_diff_pfx[0] = distinct(a)
-			indexStats.PrefixCardinalities[0] = int64(colStat.DistinctCount)
-		} else {
-			// Subsequent columns: estimate n_diff_pfx[i] = distinct((a, b, ..., col_i))
-			//
-			// MySQL approach: For each distinct value in previous prefix,
-			// estimate how many distinct values the new column adds. (storage/innobase/dict/dict0stats.cc)
-			//
-			// Formula: n_diff_pfx[i] = n_diff_pfx[i-1] * avg_distinct_col_i_per_prefix
-			// where avg_distinct_col_i_per_prefix = min(distinct(col_i), totalRows / n_diff_pfx[i-1])
-			//
-			// Apply correlation factor (0.7-0.9) to account for typical dependencies between columns
-
-			prevPrefixCard := indexStats.PrefixCardinalities[i-1]
-			if prevPrefixCard == 0 {
-				prevPrefixCard = 1
-			}
-
-			// Maximum possible distinct values this column can contribute per previous prefix value
-			maxDistinctPerPrefix := float64(totalRows) / float64(prevPrefixCard)
-
-			// Effective distinct count for this column (capped by physical constraint)
-			effectiveDistinct := math.Min(float64(colStat.DistinctCount), maxDistinctPerPrefix)
-
-			// Apply correlation factor (0.75) to account for typical column correlations
-			// This reflects that columns in composite indexes are often somewhat correlated
-			correlationFactor := 0.75
-			avgDistinctPerPrefix := math.Min(effectiveDistinct*correlationFactor, maxDistinctPerPrefix)
-
-			// Calculate new prefix cardinality
-			estimatedCard := float64(prevPrefixCard) * avgDistinctPerPrefix
-
-			// Cap at totalRows (can't exceed number of rows)
-			prefixCard := int64(math.Min(estimatedCard, float64(totalRows)))
-			if prefixCard < prevPrefixCard {
-				prefixCard = prevPrefixCard // Monotonically increasing
-			}
-
-			indexStats.PrefixCardinalities[i] = prefixCard
-		}
+	if fullWidthPrefix == len(columns) {
+		indexStats.ClusterFactor, indexStats.ClusterFactorValid = estimateIndexClusterFactor(columns, tableStats.PageSamples)
 	}
-
-	// Set overall cardinality
-	indexStats.Cardinality = indexStats.PrefixCardinalities[len(indexStats.PrefixCardinalities)-1]
-
-	// For unique indexes
-	if isUnique {
-		indexStats.Cardinality = totalRows
-		if len(indexStats.PrefixCardinalities) > 0 {
-			indexStats.PrefixCardinalities[len(indexStats.PrefixCardinalities)-1] = totalRows
-		}
-	}
-
-	// Calculate average rows per key
-	if indexStats.Cardinality > 0 {
-		indexStats.AvgRowsPerKey = float64(totalRows) / float64(indexStats.Cardinality)
-	} else {
-		indexStats.AvgRowsPerKey = float64(totalRows)
-	}
-
-	// Calculate selectivity
-	indexStats.Selectivity = float64(indexStats.Cardinality) / float64(totalRows)
-	if indexStats.Selectivity > 1.0 {
-		indexStats.Selectivity = 1.0
-	}
-	indexStats.ClusterFactor, indexStats.ClusterFactorValid = estimateIndexClusterFactor(columns, tableStats.PageSamples)
 	if strings.EqualFold(indexName, "PRIMARY") {
 		indexStats.IsPrimary = true
 		indexStats.ClusterFactor = 0
@@ -264,167 +287,23 @@ func calculateIndexStatistics(indexName string, columns []string, tableStats *Ta
 	return indexStats
 }
 
-// calculateIndexStatisticsFromSamples computes index statistics from actual sampled data
-// This is the correct approach for composite indexes when sample data is available
-// For composite index (a, b, c):
-// - n_diff_pfx[0] = distinct count of (a)
-// - n_diff_pfx[1] = distinct count of (a, b) combinations
-// - n_diff_pfx[2] = distinct count of (a, b, c) combinations
-//
-// Enhancement: For single-column prefixes, prefer histogram data when available
-// (especially singleton histograms) as they provide exact cardinality.
+// calculateIndexStatisticsFromSamples prices the hypothetical key using its sampled width and locality.
 func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStats,
-	totalRows, totalPages int64, isUnique bool) IndexStats {
+	totalRows int64) IndexStats {
 	indexStats := IndexStats{}
 
 	pageSamples := tableStats.PageSamples
-	if len(columns) == 0 || totalRows == 0 || len(pageSamples) == 0 {
+	if len(columns) == 0 || totalRows <= 0 || len(pageSamples) == 0 {
 		return indexStats
 	}
 
-	sampledPages := int64(len(pageSamples))
-	if sampledPages == 0 {
-		sampledPages = 1
+	indexStats.PrefixCardinalities = sampledIndexPrefixes(columns, tableStats)
+	if len(indexStats.PrefixCardinalities) == len(columns) {
+		indexStats.Cardinality = indexStats.PrefixCardinalities[len(columns)-1]
 	}
 
-	// Build column cardinality lookup for accurate single-column cardinality
-	// Priority: 1. Singleton histogram (exact), 2. Column DistinctCount
-	columnCard := make(map[string]int64)
-	for _, col := range tableStats.Columns {
-		colL := strings.ToLower(col.Name)
-		// First check histogram for this column
-		if hist, ok := tableStats.Histograms[col.Name]; ok && hist != nil {
-			if hist.HistogramType == "singleton" {
-				// Singleton histogram bucket count is exact cardinality
-				columnCard[colL] = int64(len(hist.Buckets))
-				continue
-			}
-		}
-		// Fallback to column's DistinctCount
-		if col.DistinctCount > 0 {
-			columnCard[colL] = col.DistinctCount
-		}
-	}
+	setIndexCardinality(&indexStats, indexStats.Cardinality, totalRows)
 
-	// Calculate cardinality for each prefix: (a), (a,b), (a,b,c)
-	// Use Set (map) to deduplicate combinations from unordered sample data
-	indexStats.PrefixCardinalities = make([]int64, len(columns))
-
-	for prefixLen := 1; prefixLen <= len(columns); prefixLen++ {
-		var estimatedCard int64
-
-		// For single-column prefix, prefer histogram/column stats if available
-		if prefixLen == 1 {
-			colL := strings.ToLower(columns[0])
-			if card, ok := columnCard[colL]; ok && card > 0 {
-				estimatedCard = card
-				indexStats.PrefixCardinalities[0] = estimatedCard
-				continue
-			}
-		}
-
-		// Count prefix combinations so unseen values can be estimated from
-		// sample coverage rather than by multiplying distinct/page by pages.
-		prefixFrequencies := make(map[string]int)
-
-		// Iterate through all sampled rows
-		for _, page := range pageSamples {
-			for _, row := range page.Rows {
-				// Extract prefix columns (a), (a,b), (a,b,c), etc.
-				prefixCols := columns[:prefixLen]
-				keyParts := make([]string, 0, prefixLen)
-
-				allColsPresent := true
-				for _, colName := range prefixCols {
-					val, exists := row[colName]
-					if !exists {
-						allColsPresent = false
-						break
-					}
-					// Convert value to string for key construction
-					keyParts = append(keyParts, fmt.Sprintf("%v", val))
-				}
-
-				if allColsPresent {
-					// Construct composite key: "val1|val2|val3"
-					key := strings.Join(keyParts, "|")
-					prefixFrequencies[key]++
-				}
-			}
-		}
-
-		// Observed distinct count in sampled data
-		observedDistinct := int64(len(prefixFrequencies))
-
-		// Calculate theoretical maximum cardinality for this prefix
-		// by multiplying individual column cardinalities
-		theoreticalMax := int64(1)
-		for i := 0; i < prefixLen; i++ {
-			colL := strings.ToLower(columns[i])
-			if card, ok := columnCard[colL]; ok && card > 0 {
-				theoreticalMax *= card
-			} else {
-				// Unknown cardinality, can't determine saturation
-				theoreticalMax = totalRows
-				break
-			}
-		}
-		if theoreticalMax > totalRows {
-			theoreticalMax = totalRows
-		}
-
-		// Saturated low-cardinality prefixes are exact. Otherwise use the same
-		// coverage estimator as column statistics; linear page scaling badly
-		// overestimates repeated composite keys.
-		isSaturated := float64(observedDistinct) >= float64(theoreticalMax)*0.8
-		if sampledPages >= totalPages || isSaturated {
-			// Full or over-sampling, or saturated: use observed count directly
-			// but cap at theoretical maximum
-			estimatedCard = observedDistinct
-			if estimatedCard > theoreticalMax {
-				estimatedCard = theoreticalMax
-			}
-		} else {
-			estimatedCard = estimateDistinctFromSampleFrequencies(prefixFrequencies, totalRows)
-			if estimatedCard > theoreticalMax {
-				estimatedCard = theoreticalMax
-			}
-		}
-
-		// Cap at total rows (can't have more distinct values than rows)
-		if estimatedCard > totalRows {
-			estimatedCard = totalRows
-		}
-		if estimatedCard < 1 && observedDistinct > 0 {
-			estimatedCard = 1
-		}
-
-		indexStats.PrefixCardinalities[prefixLen-1] = estimatedCard
-	}
-
-	// Set overall cardinality to the last prefix (full index)
-	indexStats.Cardinality = indexStats.PrefixCardinalities[len(indexStats.PrefixCardinalities)-1]
-
-	// For unique indexes, the full index cardinality should equal total rows
-	if isUnique {
-		indexStats.Cardinality = totalRows
-		if len(indexStats.PrefixCardinalities) > 0 {
-			indexStats.PrefixCardinalities[len(indexStats.PrefixCardinalities)-1] = totalRows
-		}
-	}
-
-	// Calculate average rows per key
-	if indexStats.Cardinality > 0 {
-		indexStats.AvgRowsPerKey = float64(totalRows) / float64(indexStats.Cardinality)
-	} else {
-		indexStats.AvgRowsPerKey = float64(totalRows)
-	}
-
-	// Calculate selectivity (lower is more selective)
-	indexStats.Selectivity = float64(indexStats.Cardinality) / float64(totalRows)
-	if indexStats.Selectivity > 1.0 {
-		indexStats.Selectivity = 1.0
-	}
 	indexStats.ClusterFactor, indexStats.ClusterFactorValid = estimateIndexClusterFactor(columns, pageSamples)
 
 	// Estimate index pages using calculated entries per page based on index column sizes
@@ -447,6 +326,134 @@ func calculateIndexStatisticsFromSamples(columns []string, tableStats *TableStat
 	return indexStats
 }
 
+// sampledIndexPrefixes uses complete tuples from the same sample for both catalog and
+// hypothetical indexes. A missing projected column supplies no evidence for that prefix.
+func sampledIndexPrefixes(columns []string, stats *TableStats) []int64 {
+	if stats == nil || stats.TotalRows <= 0 || len(columns) == 0 || len(stats.PageSamples) == 0 {
+		return nil
+	}
+	// Public what-if callers may supply standalone column slices.
+	columnStats := make(map[string]*ColumnStats, len(stats.Columns))
+	for _, col := range stats.Columns {
+		if col != nil {
+			columnStats[strings.ToLower(col.Name)] = col
+		}
+	}
+	var prefixes []int64
+	var key []byte
+	for i, col := range columns {
+		hist := stats.Histograms[strings.ToLower(col)]
+		column := columnStats[strings.ToLower(col)]
+		if i == 0 {
+			var card int64
+			if hist != nil && hist.HistogramType == "singleton" && hist.SamplingRate == 1 && len(hist.Buckets) > 0 {
+				// Only full-population singleton buckets enumerate the whole domain.
+				card = int64(len(hist.Buckets))
+			} else if column != nil {
+				card = column.DistinctCount
+			}
+			if column != nil && column.NullCount > 0 && card < stats.TotalRows {
+				card++
+			}
+			if card > 0 {
+				prefixes = append(prefixes, min(card, stats.TotalRows))
+				continue
+			}
+		}
+		// Keep the encoded bytes only on the first occurrence of a key.
+		frequencies := make(map[string]*int)
+		var sampledRows, singletons, doubletons int64
+		for _, page := range stats.PageSamples {
+			if page == nil {
+				continue
+			}
+			for _, row := range page.Rows {
+				key = key[:0]
+				for _, name := range columns[:i+1] {
+					v, ok := sampledColumnValue(row, name)
+					if !ok {
+						key = key[:0]
+						break
+					}
+					key = appendSampleKeyPart(key, v)
+				}
+				if len(key) == 0 {
+					continue
+				}
+				count := frequencies[string(key)]
+				if count == nil {
+					count = new(int)
+					frequencies[string(key)] = count
+				}
+				*count++
+				sampledRows++
+				switch *count {
+				case 1:
+					singletons++
+				case 2:
+					singletons--
+					doubletons++
+				case 3:
+					doubletons--
+				}
+			}
+		}
+		observed := int64(len(frequencies))
+		if observed == 0 {
+			break
+		}
+		// Preserve the sampled estimator's saturation bound. Include observed NULL
+		// groups, and cap products before multiplying to avoid wide-key overflow.
+		maxKeys := int64(1)
+		for _, name := range columns[:i+1] {
+			cs := columnStats[strings.ToLower(name)]
+			if cs == nil || cs.DistinctCount <= 0 {
+				maxKeys = stats.TotalRows
+				break
+			}
+			card := min(cs.DistinctCount, stats.TotalRows)
+			if cs.NullCount > 0 && card < stats.TotalRows {
+				card++
+			}
+			if maxKeys > stats.TotalRows/card {
+				maxKeys = stats.TotalRows
+				break
+			}
+			maxKeys *= card
+		}
+		maxKeys = max(observed, maxKeys)
+		card := observed
+		if i == 0 || (int64(len(stats.PageSamples)) < stats.TotalPages && float64(observed) < 0.8*float64(maxKeys)) {
+			card = min(estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, stats.TotalRows), maxKeys)
+		}
+		prefixes = append(prefixes, min(card, stats.TotalRows))
+	}
+	return prefixes
+}
+
+// appendSampleKeyPart length-frames each component and reserves a separate tag for NULL.
+func appendSampleKeyPart(key []byte, v any) []byte {
+	if v == nil {
+		return append(key, 0)
+	}
+	start := len(key)
+	key = binary.LittleEndian.AppendUint64(append(key, 1), 0)
+	switch value := v.(type) {
+	case string:
+		key = append(key, value...)
+	case []byte:
+		key = append(key, value...)
+	case int64:
+		key = strconv.AppendInt(key, value, 10)
+	case int:
+		key = strconv.AppendInt(key, int64(value), 10)
+	default:
+		key = fmt.Append(key, value)
+	}
+	binary.LittleEndian.PutUint64(key[start+1:], uint64(len(key)-start-9))
+	return key
+}
+
 type sampledIndexLocation struct {
 	key  string
 	page int
@@ -461,6 +468,9 @@ func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64,
 	}
 	locations := make([]sampledIndexLocation, 0)
 	distinctPages := make(map[int]struct{})
+	seenOnPage := make(map[string]struct{})
+	var key []byte
+	completeRows := 0
 	for pagePosition, page := range pages {
 		if page == nil {
 			continue
@@ -469,27 +479,38 @@ func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64,
 		if pageNumber == 0 {
 			pageNumber = pagePosition + 1
 		}
+		clear(seenOnPage)
 		for _, row := range page.Rows {
-			parts := make([]string, 0, len(columns))
+			key = key[:0]
 			complete := true
-			for _, column := range columns {
-				value, ok := row[column]
-				if !ok {
-					value, ok = row[strings.ToLower(column)]
-				}
+			for i, column := range columns {
+				value, ok := sampledColumnValue(row, column)
 				if !ok {
 					complete = false
 					break
 				}
-				parts = append(parts, sortableSampleValue(value))
+				if i != 0 {
+					key = append(key, 0)
+				}
+				key = appendSortableSampleValue(key, value)
 			}
-			if complete {
-				locations = append(locations, sampledIndexLocation{key: strings.Join(parts, "\x00"), page: pageNumber})
-				distinctPages[pageNumber] = struct{}{}
+			if !complete {
+				continue
+			}
+			// Equal key-page pairs are adjacent after sorting. Keep their row
+			// count for normalization, but store only one copy per sampled page.
+			completeRows++
+			if _, seen := seenOnPage[string(key)]; !seen {
+				encoded := string(key)
+				seenOnPage[encoded] = struct{}{}
+				locations = append(locations, sampledIndexLocation{key: encoded, page: pageNumber})
 			}
 		}
+		if len(seenOnPage) > 0 {
+			distinctPages[pageNumber] = struct{}{}
+		}
 	}
-	if len(locations) < 3 || len(distinctPages) < 2 {
+	if completeRows < 3 || len(distinctPages) < 2 {
 		return 0, false
 	}
 	sort.SliceStable(locations, func(i, j int) bool {
@@ -505,7 +526,7 @@ func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64,
 		}
 	}
 	ideal := len(distinctPages) - 1
-	worst := len(locations) - 1
+	worst := completeRows - 1
 	if worst <= ideal {
 		return 0, true
 	}
@@ -513,21 +534,33 @@ func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64,
 	return math.Max(0, math.Min(factor, 1)), true
 }
 
-func sortableSampleValue(value any) string {
-	text := fmt.Sprint(value)
-	if raw, ok := value.([]byte); ok {
+func appendSortableSampleValue(key []byte, value any) []byte {
+	var text string
+	switch raw := value.(type) {
+	case string:
+		text = raw
+	case []byte:
 		text = string(raw)
+	default:
+		text = fmt.Sprint(value)
 	}
-	if number, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
-		bits := math.Float64bits(number)
-		if bits&(uint64(1)<<63) != 0 {
-			bits = ^bits
-		} else {
-			bits ^= uint64(1) << 63
+	trimmed := strings.TrimSpace(text)
+	// A float can only start with a digit, sign, decimal point, Inf, or NaN.
+	// Skip building a strconv error for ordinary text keys.
+	if trimmed != "" && strings.IndexByte("0123456789+-.iInN", trimmed[0]) >= 0 {
+		if number, err := strconv.ParseFloat(trimmed, 64); err == nil {
+			bits := math.Float64bits(number)
+			if bits&(uint64(1)<<63) != 0 {
+				bits = ^bits
+			} else {
+				bits ^= uint64(1) << 63
+			}
+			var encoded [8]byte
+			binary.BigEndian.PutUint64(encoded[:], bits)
+			return hex.AppendEncode(append(key, "n:"...), encoded[:])
 		}
-		return fmt.Sprintf("n:%016x", bits)
 	}
-	return "s:" + text
+	return append(append(key, "s:"...), text...)
 }
 
 // estimateIndexEntriesPerPageFromColumnStats calculates entries per page using column statistics
@@ -628,12 +661,15 @@ func estimateIndexEntriesPerPage(columns []string, pageSamples []*PageSample) fl
 	var rowCount int64
 
 	for _, page := range pageSamples {
+		if page == nil {
+			continue
+		}
 		for _, row := range page.Rows {
 			var entrySize int64
 			allColsPresent := true
 
 			for _, colName := range columns {
-				val, exists := row[colName]
+				val, exists := sampledColumnValue(row, colName)
 				if !exists {
 					allColsPresent = false
 					break

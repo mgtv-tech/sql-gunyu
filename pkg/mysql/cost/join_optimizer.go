@@ -1116,20 +1116,8 @@ func (b *InternalWhatIfBackend) buildHashJoinPlan(probe, build *PlanNode, output
 	if hasEquiJoinPredicate(predicates) {
 		classicOutputRows = clampRows(rawRows * COND_FILTER_EQUALITY)
 	}
-	// The 8.0 classic optimizer prices a join-buffer/hash scan from the
-	// pre-filter prefix rowcount. This is why EXPLAIN costs can be orders of
-	// magnitude above an additive runtime hash-table model.
-	joinBufferCost := rawRows * model.RowEvaluateCost
-	buildAccessCost := build.TotalCost
-	if planAccessMethod(build) == string(AccessMethodIndexRangeScan) {
-		// The classic optimizer does not apply join-buffer reuse to a range
-		// access path. calculate_scan_cost() multiplies the complete range
-		// read by the preceding prefix rowcount, while row evaluation is added
-		// separately by POSITION::set_prefix_join_cost (sql/sql_planner.cc).
-		rangeReadCost := math.Max(build.TotalCost-float64(buildRows)*model.RowEvaluateCost, 0)
-		buildAccessCost = rangeReadCost * float64(probeRows)
-	}
-	total := buildAccessCost + probe.TotalCost + joinBufferCost
+	total := classicHashJoinTotalCost(model, probe.TotalCost, build.TotalCost, probeRows, buildRows,
+		planAccessMethod(build) == string(AccessMethodIndexRangeScan))
 	startup := build.TotalCost + probe.StartupCost
 	return &PlanNode{
 		Operator:     PlanHashJoin,
@@ -1144,6 +1132,24 @@ func (b *InternalWhatIfBackend) buildHashJoinPlan(probe, build *PlanNode, output
 		Details:      map[string]any{"predicates": joinPredicateDetails(predicates), "build_rows": build.OutputRows},
 		Pipeline:     true,
 	}
+}
+
+func classicHashJoinTotalCost(model *costModel, probeCost, buildCost float64, probeRows, buildRows int64, rangeScan bool) float64 {
+	rawRows := float64(probeRows) * float64(buildRows)
+	// The 8.0 classic optimizer prices a join-buffer/hash scan from the
+	// pre-filter prefix rowcount. This is why EXPLAIN costs can be orders of
+	// magnitude above an additive runtime hash-table model.
+	joinBufferCost := rawRows * model.RowEvaluateCost
+	buildAccessCost := buildCost
+	if rangeScan {
+		// The classic optimizer does not apply join-buffer reuse to a range
+		// access path. calculate_scan_cost() multiplies the complete range
+		// read by the preceding prefix rowcount, while row evaluation is added
+		// separately by POSITION::set_prefix_join_cost (sql/sql_planner.cc).
+		rangeReadCost := math.Max(buildCost-float64(buildRows)*model.RowEvaluateCost, 0)
+		buildAccessCost = rangeReadCost * float64(probeRows)
+	}
+	return buildAccessCost + probeCost + joinBufferCost
 }
 
 func planAccessMethod(node *PlanNode) string {

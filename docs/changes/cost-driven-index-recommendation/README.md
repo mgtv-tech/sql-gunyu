@@ -22,10 +22,32 @@ vetoes (`MinColumnSelectivity`) and isolated local access heuristics to:
 3. **Rigorous semantic access-path analysis**: Correcting partial OR pushdown,
    preserving DNF overflow, resolving range endpoint exclusivity, counting
    BETWEEN expressions once, and capturing residual/JOIN covering dependencies.
-4. **Whole-query work accounting (`whole-query-work-v3`)**: A dedicated
+4. **Whole-query work accounting (`whole-query-work-v4`)**: A dedicated
    recommendation objective modeling producer startup, materialization, UNION
    DISTINCT deduplication, scalar aggregation, in-memory inner hash joins, and
-   single-table ordered LIMIT and full-input filesort.
+   single-table ordered LIMIT and full-input filesort. Revision v4 adds
+   parent-aware access selection for single-table MySQL 8 InnoDB queries
+   grouped by one numeric column with a direct COUNT of a non-NULL constant.
+   It compares contiguous-key grouping with in-memory temporary grouping under
+   full consumption, including a single index interval on the grouping key
+   after fixed leading key parts, and builds only the selected plan. The
+   group-state work is an uncalibrated estimate and does not account for
+   spill. Revision v4 also compares ordered access paths for bounded, positive
+   correlated EXISTS chains with complete equality lookup prefixes. Each child
+   receives the bindings of its immediate parent. The model bounds the hit rate by the
+   fraction of parent keys the inner relation can cover and charges child
+   probes only for eligible rows. For an unfiltered parent, complete integer
+   singleton histograms give the fraction of parent rows in the shared key
+   domain. Repeated bindings or too few expected matches require consuming
+   the full input. Missing frequency evidence leaves the ordinary plan
+   available. If unknown ordering on an existing index can change the winner,
+   the comparison is unevaluable.
+   Nonzero hit estimates still assume how matching keys are distributed
+   along the driving order. Runtime and skew remain uncalibrated.
+   Existing and hypothetical indexes use the same sampled tuples to estimate
+   distinct values for a shared full-width prefix. A sampled row contributes
+   only when it contains every column in that prefix. With no usable sample,
+   an index can still have independent catalog or non-null uniqueness evidence.
 5. **Attributable multi-scenario result contracts**: Exposing independent,
    best-used, and selected scenarios with explicit decision codes (`RECOMMENDED`,
    `BENEFICIAL_BELOW_POLICY`, `SUPERSEDED`, `CANDIDATE_NOT_SELECTED`,
@@ -65,7 +87,7 @@ The live results below predate the ordered LIMIT accounting in v4.
 5. **Query Pattern Drives Shape**: Index key columns and ordering follow bound query roles
    (equijoins, range conjuncts, ordering, payloads), not current literal values.
 6. **Dual Cost Objectives**: Separate `DefaultGlobalOptimizeOptions()` (calibrated native
-   display cost) from `RecommendationOptimizeOptions()` (`whole-query-work-v3` whole-query
+   display cost) from `RecommendationOptimizeOptions()` (`whole-query-work-v4` whole-query
    work accounting).
 
 ## Documentation Map
@@ -109,7 +131,7 @@ docs/changes/cost-driven-index-recommendation/
 
 | Concept | Value / Setting | Description |
 |---|---|---|
-| Model Revision | `whole-query-work-v3` | Current recommendation work-accounting revision |
+| Model Revision | `whole-query-work-v4` | Current recommendation work-accounting revision |
 | Display Objective | `DefaultGlobalOptimizeOptions()` | Unchanged native EXPLAIN query_cost calibration |
 | Work Objective | `RecommendationOptimizeOptions()` | Whole-query work accounting used for recommendations |
 | Deprecated Config | `MinColumnSelectivity` | Kept parseable for compatibility; has no admission effect |

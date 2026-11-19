@@ -338,9 +338,16 @@ func compareReviewFacts(a, b Scenario) error {
 // SelectReviewAccessCases returns the review cases with direct access-evidence
 // assertions in the cost package.
 func SelectReviewAccessCases(prefix string) []Scenario {
+	return slices.DeleteFunc(ReviewCasesByPrefix(prefix), func(s Scenario) bool {
+		return !slices.Contains([]string{"J09", "P03", "P10", "P13"}, s.Review.Group)
+	})
+}
+
+// ReviewCasesByPrefix returns review scenarios whose IDs match the literal prefix.
+func ReviewCasesByPrefix(prefix string) []Scenario {
 	var selected []Scenario
 	for _, s := range reviewCases() {
-		if strings.HasPrefix(s.ID, prefix) && slices.Contains([]string{"J09", "P03", "P10", "P13"}, s.Review.Group) {
+		if strings.HasPrefix(s.ID, prefix) {
 			selected = append(selected, s)
 		}
 	}

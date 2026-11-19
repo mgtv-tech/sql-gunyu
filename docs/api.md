@@ -180,7 +180,8 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string)
 
 ### Covering Index Attribution & Candidate Combinations
 
-- **Whole-Query Work Model (`whole-query-work-v2`)**: Optimization uses internal cost model revision `whole-query-work-v2` (`model_identity.revision`). Costs are relative and comparable only within the same cost space (`SQL_GUNYU_INTERNAL`).
+- **Whole-Query Work Model (`whole-query-work-v4`)**: Optimization uses internal cost model revision `whole-query-work-v4` (`model_identity.revision`). Costs are relative and comparable only within the same cost space (`SQL_GUNYU_INTERNAL`).
+- For ordered `EXISTS` with `LIMIT`, a comparison is unevaluable when missing order metadata on an existing index could change the selected access path.
 - **Covering Index Projection**: Covering columns are projected as ordinary index keys in the physical order evaluated.
 - **Multi-Index Proposals**: When a proposal includes multiple indexes, the quantified model benefit reflects the combined whole-query gain of the full action set. Gains cannot be added across individual indexes.
 

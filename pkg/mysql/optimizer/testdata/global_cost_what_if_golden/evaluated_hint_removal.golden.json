@@ -92,7 +92,7 @@
             "model": {
               "name": "SQL_GUNYU_INTERNAL",
               "unit": "INTERNAL_COST_UNIT",
-              "version": "whole-query-work-v3"
+              "version": "whole-query-work-v4"
             },
             "plan": {
               "access_method": "ref",
@@ -177,7 +177,7 @@
             "model": {
               "name": "SQL_GUNYU_INTERNAL",
               "unit": "INTERNAL_COST_UNIT",
-              "version": "whole-query-work-v3"
+              "version": "whole-query-work-v4"
             },
             "plan": {
               "access_method": "ref",
@@ -316,7 +316,7 @@
         "model": {
           "name": "SQL_GUNYU_INTERNAL",
           "unit": "INTERNAL_COST_UNIT",
-          "version": "whole-query-work-v3"
+          "version": "whole-query-work-v4"
         },
         "plan": {
           "access_method": "ref",
@@ -370,7 +370,7 @@
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
       "unit": "INTERNAL_COST_UNIT",
-      "version": "whole-query-work-v3"
+      "version": "whole-query-work-v4"
     },
     "plan_changed": true,
     "scope": "WHOLE_QUERY",

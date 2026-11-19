@@ -67,6 +67,8 @@ func TestIndexRecommendationReviewAccessEvidence(t *testing.T) {
 				checkReviewTupleFallback(t, stmt, vt, infos.Tables["orders"])
 			case "P13":
 				checkReviewCollation(t, s, stmt, infos.Tables["customers"])
+			default:
+				t.Fatalf("access-evidence case %s has no assertions for group %s", s.ID, s.Review.Group)
 			}
 		})
 	}

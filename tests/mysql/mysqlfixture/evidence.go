@@ -18,7 +18,7 @@ const partitionQuery = `SELECT PARTITION_NAME, PARTITION_METHOD, PARTITION_EXPRE
  WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY PARTITION_ORDINAL_POSITION`
 const columnQuery = "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ORDINAL_POSITION"
 const indexQuery = `SELECT INDEX_NAME, COLUMN_NAME, NON_UNIQUE = 0 as is_unique,
- INDEX_NAME = 'PRIMARY' as is_primary, SEQ_IN_INDEX, CARDINALITY
+ INDEX_NAME = 'PRIMARY' as is_primary, SEQ_IN_INDEX, CARDINALITY, SUB_PART IS NULL AS full_width
  FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
  ORDER BY INDEX_NAME, SEQ_IN_INDEX`
 const metricsQuery = `SELECT AVG_ROW_LENGTH, DATA_LENGTH, TABLE_ROWS FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
@@ -166,10 +166,10 @@ func expectMetadata(m sqlmock.Sqlmock, t testkit.Table, estimate int64, definiti
 	}
 	m.ExpectQuery(columnQuery).WithArgs(t.Database, t.Name).WillReturnRows(columns).RowsWillBeClosed()
 	m.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("innodb_stats_persistent", "OFF")).RowsWillBeClosed()
-	indexes := sqlmock.NewRows([]string{"index_name", "column_name", "is_unique", "is_primary", "seq_in_index", "cardinality"})
+	indexes := sqlmock.NewRows([]string{"index_name", "column_name", "is_unique", "is_primary", "seq_in_index", "cardinality", "full_width"})
 	for _, idx := range t.Indexes {
 		for i, name := range idx.Columns {
-			indexes.AddRow(idx.Name, name, *idx.Unique, idx.Name == "PRIMARY", i+1, nil)
+			indexes.AddRow(idx.Name, name, *idx.Unique, idx.Name == "PRIMARY", i+1, nil, true)
 		}
 	}
 	m.ExpectQuery(indexQuery).WithArgs(t.Database, t.Name).WillReturnRows(indexes).RowsWillBeClosed()

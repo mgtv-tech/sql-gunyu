@@ -1,0 +1,5501 @@
+{
+  "schema_version": 1,
+  "cases": {
+    "metadata.projection.city-index": {
+      "path": "scenarios/shared/metadata.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title",
+          "wire-contract"
+        ]
+      }
+    },
+    "metadata.projection.city": {
+      "path": "scenarios/shared/metadata.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title",
+          "wire-contract"
+        ]
+      }
+    },
+    "metadata.projection.primary": {
+      "path": "scenarios/shared/metadata.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "native-scan-diagnostic",
+          "predicate-present",
+          "wildcard-title",
+          "wire-contract"
+        ],
+        "analyze/default": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "analyze/chinese": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "analyze/request-override": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "analyze/fallback": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "static/shared-assets-unused": [
+          "error-contract",
+          "no-evidence-reads",
+          "wildcard"
+        ]
+      }
+    },
+    "analyze.session.canceled": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "analyze/default": [
+          "error-contract",
+          "io-bound",
+          "retained-static-issue"
+        ]
+      }
+    },
+    "analyze.session.deadline": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "analyze/default": [
+          "error-contract",
+          "io-bound",
+          "retained-static-issue"
+        ]
+      }
+    },
+    "analyze.session.permission": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "analyze/default": [
+          "error-contract",
+          "io-bound",
+          "retained-static-issue"
+        ]
+      }
+    },
+    "static.select_star.absent": {
+      "path": "scenarios/static/messages.json",
+      "runs": {
+        "static/default": [
+          "empty-issues",
+          "error-contract",
+          "io-bound",
+          "no-wildcard"
+        ]
+      }
+    },
+    "static.select_star.message": {
+      "path": "scenarios/static/messages.json",
+      "runs": {
+        "static/default": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "static/english": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "static/chinese": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ],
+        "static/fallback": [
+          "error-contract",
+          "io-bound",
+          "wildcard-title"
+        ]
+      }
+    },
+    "static.legacy.sql_style.select_star.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-select-star"
+        ]
+      }
+    },
+    "static.legacy.sql_style.select_star.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-select-star"
+        ]
+      }
+    },
+    "static.legacy.sql_style.select_star.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-select-star"
+        ]
+      }
+    },
+    "static.legacy.sql_style.select_star.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-select-star"
+        ]
+      }
+    },
+    "static.legacy.sql_style.select_star.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-select-star",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_order_by.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_order_by.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_order_by.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_order_by.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_order_by.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-limit-no-order-by",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.sql_length.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-sql-too-long"
+        ]
+      }
+    },
+    "static.legacy.sql_style.sql_length.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-sql-too-long"
+        ]
+      }
+    },
+    "static.legacy.sql_style.sql_length.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-sql-too-long"
+        ]
+      }
+    },
+    "static.legacy.sql_style.sql_length.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-sql-too-long"
+        ]
+      }
+    },
+    "static.legacy.sql_style.sql_length.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-sql-too-long",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_too_many.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-too-many"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_too_many.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-too-many"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_too_many.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-too-many"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_too_many.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-too-many"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_too_many.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-in-too-many",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_no_where.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-no-where"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_no_where.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-no-where"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_no_where.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-no-where"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_no_where.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-in-no-where"
+        ]
+      }
+    },
+    "static.legacy.sql_style.where_in_no_where.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-in-no-where",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_exceed.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_exceed.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_exceed.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_exceed.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_exceed.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-limit-exceed",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_use_offset.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-use-offset"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_use_offset.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-use-offset"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_use_offset.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-use-offset"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_use_offset.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-no-use-offset"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_no_use_offset.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-limit-no-use-offset",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_offset_exceed.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-offset-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_offset_exceed.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-offset-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_offset_exceed.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-offset-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_offset_exceed.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-limit-offset-exceed"
+        ]
+      }
+    },
+    "static.legacy.sql_style.limit_offset_exceed.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-limit-offset-exceed",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.forbid_func.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-forbidden-func"
+        ]
+      }
+    },
+    "static.legacy.sql_style.forbid_func.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-forbidden-func"
+        ]
+      }
+    },
+    "static.legacy.sql_style.forbid_func.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-forbidden-func"
+        ]
+      }
+    },
+    "static.legacy.sql_style.forbid_func.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-forbidden-func"
+        ]
+      }
+    },
+    "static.legacy.sql_style.forbid_func.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-forbidden-func",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.sql_style.value_string_space.minimal": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-value-string-space"
+        ]
+      }
+    },
+    "static.legacy.sql_style.value_string_space.boundary": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-value-string-space"
+        ]
+      }
+    },
+    "static.legacy.sql_style.value_string_space.nested": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-value-string-space"
+        ]
+      }
+    },
+    "static.legacy.sql_style.value_string_space.nested2": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-value-string-space"
+        ]
+      }
+    },
+    "static.legacy.sql_style.value_string_space.negative": {
+      "path": "scenarios/static/sql_style.json",
+      "runs": {
+        "static/legacy": [
+          "absent-value-string-space",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.dml.insert_require_columns.minimal": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-require-columns"
+        ]
+      }
+    },
+    "static.legacy.dml.insert_require_columns.boundary": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-require-columns"
+        ]
+      }
+    },
+    "static.legacy.dml.insert_require_columns.nested": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-require-columns"
+        ]
+      }
+    },
+    "static.legacy.dml.insert_require_columns.nested2": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-require-columns"
+        ]
+      }
+    },
+    "static.legacy.dml.insert_require_columns.negative": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "absent-insert-require-columns",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.dml.insert_autoincrement.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-autoincrement"
+        ]
+      }
+    },
+    "dynamic.legacy.dml.insert_autoincrement.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-autoincrement"
+        ]
+      }
+    },
+    "dynamic.legacy.dml.insert_autoincrement.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-autoincrement"
+        ]
+      }
+    },
+    "dynamic.legacy.dml.insert_autoincrement.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-insert-autoincrement"
+        ]
+      }
+    },
+    "dynamic.legacy.dml.insert_autoincrement.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-insert-autoincrement",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.dml.lock_update.minimal": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-lock-update"
+        ]
+      }
+    },
+    "static.legacy.dml.lock_update.boundary": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-lock-update"
+        ]
+      }
+    },
+    "static.legacy.dml.lock_update.nested": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-lock-update"
+        ]
+      }
+    },
+    "static.legacy.dml.lock_update.nested2": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-lock-update"
+        ]
+      }
+    },
+    "static.legacy.dml.lock_update.negative": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "absent-lock-update",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.dml.update_delete_no_where.minimal": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-update-delete-no-where"
+        ]
+      }
+    },
+    "static.legacy.dml.update_delete_no_where.boundary": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-update-delete-no-where"
+        ]
+      }
+    },
+    "static.legacy.dml.update_delete_no_where.nested": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "absent-update-delete-no-where",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.dml.update_delete_no_where.nested2": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "absent-update-delete-no-where",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.dml.update_delete_no_where.negative": {
+      "path": "scenarios/static/dml.json",
+      "runs": {
+        "static/legacy": [
+          "absent-update-delete-no-where",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_too_many_item.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_too_many_item.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_too_many_item.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_too_many_item.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_too_many_item.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-too-many-items",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_op_on_item.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_op_on_item.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_op_on_item.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_op_on_item.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_op_on_item.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-op-on-item",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_diff_table.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-diff-table"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_diff_table.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-diff-table"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_diff_table.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-diff-table"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_diff_table.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-diff-table"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_diff_table.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-diff-table",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_const_or_ordinal.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-const-or-ordinal"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_const_or_ordinal.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-const-or-ordinal"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_const_or_ordinal.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-const-or-ordinal"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_const_or_ordinal.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-const-or-ordinal"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_const_or_ordinal.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-const-or-ordinal",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_no_order_by.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_no_order_by.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_no_order_by.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_no_order_by.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-groupby-no-order-by"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_no_order_by.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-no-order-by",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_nondeterministic.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-nondeterministic",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_nondeterministic.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-nondeterministic",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_nondeterministic.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-nondeterministic",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_nondeterministic.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-nondeterministic",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.groupby_nondeterministic.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-groupby-nondeterministic",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_too_many_item.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_too_many_item.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_too_many_item.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_too_many_item.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-too-many-items"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_too_many_item.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-orderby-too-many-items",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_op_on_item.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_op_on_item.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_op_on_item.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_op_on_item.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-op-on-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_op_on_item.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-orderby-op-on-item",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_const_item.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-const-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_const_item.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-const-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_const_item.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-const-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_const_item.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-const-item"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_const_item.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-orderby-const-item",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_not_column.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-not-column"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_not_column.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-not-column"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_not_column.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-not-column"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_not_column.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-not-column"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_not_column.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-orderby-not-column",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_mixed_asc_desc.minimal": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-mixed-asc-desc"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_mixed_asc_desc.boundary": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-mixed-asc-desc"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_mixed_asc_desc.nested": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-mixed-asc-desc"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_mixed_asc_desc.nested2": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-orderby-mixed-asc-desc"
+        ]
+      }
+    },
+    "static.legacy.groupby_orderby.orderby_mixed_asc_desc.negative": {
+      "path": "scenarios/static/groupby_orderby.json",
+      "runs": {
+        "static/legacy": [
+          "absent-orderby-mixed-asc-desc",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.groupby_orderby.orderby_column_length.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-orderby-column-length",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.groupby_orderby.orderby_column_length.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-orderby-column-length",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.groupby_orderby.orderby_column_length.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-orderby-column-length",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.groupby_orderby.orderby_column_length.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-orderby-column-length",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.groupby_orderby.orderby_column_length.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-orderby-column-length",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.max_table.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-max-table"
+        ]
+      }
+    },
+    "static.legacy.join_static.max_table.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-max-table"
+        ]
+      }
+    },
+    "static.legacy.join_static.max_table.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-max-table"
+        ]
+      }
+    },
+    "static.legacy.join_static.max_table.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-max-table"
+        ]
+      }
+    },
+    "static.legacy.join_static.max_table.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-max-table",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.no_condition.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-no-condition"
+        ]
+      }
+    },
+    "static.legacy.join_static.no_condition.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-no-condition"
+        ]
+      }
+    },
+    "static.legacy.join_static.no_condition.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-no-condition"
+        ]
+      }
+    },
+    "static.legacy.join_static.no_condition.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-no-condition"
+        ]
+      }
+    },
+    "static.legacy.join_static.no_condition.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-no-condition",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.cross_schema.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-cross-schema"
+        ]
+      }
+    },
+    "static.legacy.join_static.cross_schema.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-cross-schema"
+        ]
+      }
+    },
+    "static.legacy.join_static.cross_schema.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-cross-schema"
+        ]
+      }
+    },
+    "static.legacy.join_static.cross_schema.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-cross-schema"
+        ]
+      }
+    },
+    "static.legacy.join_static.cross_schema.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-cross-schema",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.where_col_no_alias.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-where-col-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.where_col_no_alias.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-where-col-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.where_col_no_alias.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-where-col-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.where_col_no_alias.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-where-col-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.where_col_no_alias.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-where-col-no-alias",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_no_alias.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_no_alias.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_no_alias.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_no_alias.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-no-alias"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_no_alias.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-field-no-alias",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_wildcard.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-wildcard"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_wildcard.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-wildcard"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_wildcard.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-wildcard"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_wildcard.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-field-wildcard"
+        ]
+      }
+    },
+    "static.legacy.join_static.field_wildcard.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-field-wildcard",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.join_static.on_op_col.minimal": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-op-col"
+        ]
+      }
+    },
+    "static.legacy.join_static.on_op_col.boundary": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-op-col"
+        ]
+      }
+    },
+    "static.legacy.join_static.on_op_col.nested": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-op-col"
+        ]
+      }
+    },
+    "static.legacy.join_static.on_op_col.nested2": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-op-col"
+        ]
+      }
+    },
+    "static.legacy.join_static.on_op_col.negative": {
+      "path": "scenarios/static/join_static.json",
+      "runs": {
+        "static/legacy": [
+          "absent-join-on-op-col",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_not_index.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-not-index-ast"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_not_index.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-not-index-ast"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_not_index.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-not-index-ast"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_not_index.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-not-index-ast"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_not_index.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-join-on-not-index-ast",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_type.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-type-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_type.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-type-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_type.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-type-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_type.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-type-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_type.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-join-on-col-type-mismatch",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_charset.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-charset-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_charset.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-charset-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_charset.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-charset-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_charset.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-join-on-col-charset-mismatch"
+        ]
+      }
+    },
+    "dynamic.legacy.join_static.on_col_charset.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-join-on-col-charset-mismatch",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.no_where.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-no-where"
+        ]
+      }
+    },
+    "static.legacy.where_audit.no_where.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-no-where"
+        ]
+      }
+    },
+    "static.legacy.where_audit.no_where.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-no-where"
+        ]
+      }
+    },
+    "static.legacy.where_audit.no_where.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-no-where"
+        ]
+      }
+    },
+    "static.legacy.where_audit.no_where.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-no-where",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_fuzzy_match.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-fuzzy-match"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_fuzzy_match.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-fuzzy-match"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_fuzzy_match.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-fuzzy-match"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_fuzzy_match.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-fuzzy-match"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_fuzzy_match.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-like-fuzzy-match",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_no_wildcard.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-no-wildcard"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_no_wildcard.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-no-wildcard"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_no_wildcard.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-no-wildcard"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_no_wildcard.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-like-no-wildcard"
+        ]
+      }
+    },
+    "static.legacy.where_audit.like_no_wildcard.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-like-no-wildcard",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.compare_null.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-compare-null"
+        ]
+      }
+    },
+    "static.legacy.where_audit.compare_null.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-compare-null"
+        ]
+      }
+    },
+    "static.legacy.where_audit.compare_null.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-compare-null"
+        ]
+      }
+    },
+    "static.legacy.where_audit.compare_null.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-compare-null"
+        ]
+      }
+    },
+    "static.legacy.where_audit.compare_null.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-compare-null",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.or_diff_table.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-or-diff-table"
+        ]
+      }
+    },
+    "static.legacy.where_audit.or_diff_table.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-or-diff-table"
+        ]
+      }
+    },
+    "static.legacy.where_audit.or_diff_table.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-or-diff-table"
+        ]
+      }
+    },
+    "static.legacy.where_audit.or_diff_table.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-or-diff-table"
+        ]
+      }
+    },
+    "static.legacy.where_audit.or_diff_table.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-or-diff-table",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.op_on_column.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.op_on_column.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.op_on_column.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.op_on_column.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.op_on_column.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-op-on-column",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_not.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-index-invalid-not"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_not.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-index-invalid-not"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_not.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-index-invalid-not"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_not.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-index-invalid-not"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_not.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-index-invalid-not",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_op.minimal": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_op.boundary": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_op.nested": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_op.nested2": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-op-on-column"
+        ]
+      }
+    },
+    "static.legacy.where_audit.index_invalid_op.negative": {
+      "path": "scenarios/static/where_audit.json",
+      "runs": {
+        "static/legacy": [
+          "absent-where-op-on-column",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_has_index.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-has-index"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_has_index.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-has-index"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_has_index.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-has-index"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_has_index.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-has-index"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_has_index.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-where-check-has-index",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_index_val_type.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-index-val-type"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_index_val_type.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-index-val-type"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_index_val_type.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-index-val-type"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_index_val_type.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-check-index-val-type"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.check_index_val_type.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-where-check-index-val-type",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.combine_index_leftmost.minimal": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-combine-index-leftmost"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.combine_index_leftmost.boundary": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-combine-index-leftmost"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.combine_index_leftmost.nested": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-combine-index-leftmost"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.combine_index_leftmost.nested2": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-where-combine-index-leftmost"
+        ]
+      }
+    },
+    "dynamic.legacy.where_audit.combine_index_leftmost.negative": {
+      "path": "scenarios/dynamic/metadata.json",
+      "runs": {
+        "dynamic/legacy": [
+          "absent-where-combine-index-leftmost",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.cte.single_ref_materialize.minimal": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-single-ref-materialize"
+        ]
+      }
+    },
+    "static.legacy.cte.single_ref_materialize.boundary": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-single-ref-materialize"
+        ]
+      }
+    },
+    "static.legacy.cte.single_ref_materialize.nested": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-single-ref-materialize"
+        ]
+      }
+    },
+    "static.legacy.cte.single_ref_materialize.nested2": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-single-ref-materialize"
+        ]
+      }
+    },
+    "static.legacy.cte.single_ref_materialize.negative": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "absent-cte-single-ref-materialize",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.cte.recursive_no_limit.minimal": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-recursive-no-limit"
+        ]
+      }
+    },
+    "static.legacy.cte.recursive_no_limit.boundary": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-recursive-no-limit"
+        ]
+      }
+    },
+    "static.legacy.cte.recursive_no_limit.nested": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-recursive-no-limit"
+        ]
+      }
+    },
+    "static.legacy.cte.recursive_no_limit.nested2": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound",
+          "present-cte-recursive-no-limit"
+        ]
+      }
+    },
+    "static.legacy.cte.recursive_no_limit.negative": {
+      "path": "scenarios/static/cte.json",
+      "runs": {
+        "static/legacy": [
+          "absent-cte-recursive-no-limit",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.01-single-select": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.02-single-where-and": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.03-single-between-order": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.04-single-group-having": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.05-single-distinct": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.06-join-inner": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.07-join-left": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.08-join-right": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.09-join-cross": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.10-join-comma": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.11-join-3table": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.12-join-4table": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.13-join-mixed-left-inner": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.14-join-multi-on-cond": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.15-join-using": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.16-derived-1level": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.17-derived-2level": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.18-derived-3level": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.19-derived-alias-shadow": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.20-derived-join": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.21-cte-single": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.22-cte-multi": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.23-cte-recursive": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.24-cte-union": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.25-cte-join": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.26-window-row-number": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.27-window-rank": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.28-window-dense-rank": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.29-window-sum-partition": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.30-window-moving-avg": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.31-union-distinct": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.32-union-all": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.33-union-3way": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.34-union-in-subquery": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.35-union-order-by": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.36-subquery-scalar-select": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.37-subquery-scalar-where": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.38-subquery-in": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.39-subquery-not-in": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.40-subquery-exists": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.41-corr-1level": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.42-corr-2level": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.43-corr-scalar-select": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.44-corr-having": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.45-corr-not-exists": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.46-dml-insert-values": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.47-dml-insert-select": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.48-dml-update-where": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.49-dml-delete-where": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.50-dml-replace": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.51-param-single": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.52-param-multi": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.53-literal-escapes": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.54-ident-backticks": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.55-comments-whitespace": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.56-syntax-error-keyword": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.57-syntax-error-clause": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.58-multi-statement": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.59-complex-3tier-nested": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "static.legacy.robustness.60-complex-cte-window-union": {
+      "path": "scenarios/static/robustness.json",
+      "runs": {
+        "static/legacy": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.fault.explain_canceled": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "dynamic/failure": [
+          "error-contract",
+          "io-bound"
+        ],
+        "analyze/failure": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.fault.explain_deadline": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "dynamic/failure": [
+          "error-contract",
+          "io-bound"
+        ],
+        "analyze/failure": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.fault.explain_malformed": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "dynamic/failure": [
+          "error-contract",
+          "io-bound"
+        ],
+        "analyze/failure": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.fault.explain_permission": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "dynamic/failure": [
+          "error-contract",
+          "io-bound"
+        ],
+        "analyze/failure": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.fault.metadata_permission": {
+      "path": "scenarios/shared/fault.json",
+      "runs": {
+        "dynamic/degraded": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/degraded": [
+          "error-contract",
+          "io-bound",
+          "public-contract",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.legacy.full_scan.boundary": {
+      "path": "scenarios/shared/evidence.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.native.primary_lookup": {
+      "path": "scenarios/shared/evidence.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound",
+          "select-star"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound",
+          "recommendation-index",
+          "select-star"
+        ]
+      }
+    },
+    "matrix.reject.database_invalid": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/rejected": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.reject.database_overlong": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/rejected": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.reject.database_required": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/rejected": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.reject.parse": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/rejected": [
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.relations.cross_database": {
+      "path": "scenarios/shared/relations.json",
+      "runs": {
+        "dynamic/bound": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/bound": [
+          "error-contract",
+          "io-bound",
+          "recommendation-index",
+          "table-archive-users",
+          "table-fixture-users"
+        ]
+      }
+    },
+    "matrix.relations.same_table_aliases": {
+      "path": "scenarios/shared/relations.json",
+      "runs": {
+        "dynamic/bound": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/bound": [
+          "error-contract",
+          "io-bound",
+          "recommendation-index",
+          "table-fixture-users"
+        ]
+      }
+    },
+    "matrix.request.database": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/override": [
+          "error-contract",
+          "io-bound",
+          "public-contract"
+        ],
+        "analyze/last_nonempty": [
+          "error-contract",
+          "io-bound",
+          "public-contract"
+        ],
+        "analyze/empty_keeps_default": [
+          "error-contract",
+          "io-bound",
+          "public-contract"
+        ]
+      }
+    },
+    "matrix.request.reporting": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/summary": [
+          "error-contract",
+          "io-bound",
+          "optional-diagnostics",
+          "public-contract",
+          "recommendation-index"
+        ],
+        "analyze/details": [
+          "error-contract",
+          "io-bound",
+          "optional-diagnostics",
+          "public-contract",
+          "recommendation-index"
+        ],
+        "analyze/trace": [
+          "error-contract",
+          "io-bound",
+          "optional-diagnostics",
+          "public-contract",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.request.rules.agent_default": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/agent_default": [
+          "error-contract",
+          "io-bound",
+          "collected-native-plan",
+          "recommendation-index",
+          "select-star"
+        ]
+      }
+    },
+    "matrix.request.rules.disabled_by_selection": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/disabled_by_selection": [
+          "error-contract",
+          "io-bound",
+          "collected-native-plan",
+          "recommendation-index",
+          "select-star"
+        ]
+      }
+    },
+    "matrix.request.rules.request_override": {
+      "path": "scenarios/shared/request.json",
+      "runs": {
+        "analyze/request_override": [
+          "error-contract",
+          "io-bound",
+          "collected-native-plan",
+          "recommendation-index",
+          "select-star"
+        ]
+      }
+    },
+    "matrix.safety.ddl": {
+      "path": "scenarios/shared/safety.json",
+      "runs": {
+        "analyze/read_only": [
+          "error-contract",
+          "io-bound",
+          "public-contract",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.statistics.unavailable": {
+      "path": "scenarios/shared/evidence.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound",
+          "public-contract",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.candidate.city_attribution": {
+      "path": "scenarios/shared/candidate.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/english": [
+          "candidate-index",
+          "error-contract",
+          "io-bound"
+        ]
+      }
+    },
+    "matrix.candidate.unknown_rows": {
+      "path": "scenarios/shared/candidate.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "full-table-scan",
+          "io-bound"
+        ],
+        "analyze/english": [
+          "candidate-index",
+          "error-contract",
+          "io-bound",
+          "public-contract",
+          "recommendation-index"
+        ]
+      }
+    },
+    "matrix.safety.delete": {
+      "path": "scenarios/shared/safety.json",
+      "runs": {
+        "dynamic/read_only": [
+          "io-bound",
+          "success"
+        ],
+        "analyze/read_only": [
+          "io-bound",
+          "no-index-advice",
+          "success"
+        ]
+      }
+    },
+    "matrix.safety.update": {
+      "path": "scenarios/shared/safety.json",
+      "runs": {
+        "dynamic/read_only": [
+          "io-bound",
+          "success"
+        ],
+        "analyze/read_only": [
+          "io-bound",
+          "no-index-advice",
+          "success"
+        ]
+      }
+    },
+    "dynamic.live.p3-idx-01-pred-eq-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-02-pred-eq-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-03-pred-eq-orders-subq-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-04-pred-eq-orders-cte-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-05-pred-range-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-06-pred-range-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-07-pred-range-orders-items-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-08-pred-range-orders-subq-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-09-aggr-order-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-10-aggr-group-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-11-aggr-group-orders-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-12-aggr-group-customer-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-13-join-n4-tenant-filter": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-14-join-n4-status-sku": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-15-join-n4-tenant-region": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-16-join-n4-created-at": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-17-join-n4-customer-vip": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-18-join-n4-payment-method": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-19-prefix-existing-customer": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-20-prefix-existing-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-21-prefix-existing-derived-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-22-prefix-existing-cte-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-23-low-card-status": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-24-low-card-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-25-low-card-subq-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-26-covering-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-27-covering-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-28-covering-orders-derived-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-29-func-orders-date": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-30-func-orders-year-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-31-arith-orders-amount-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-32-or-same-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-33-or-same-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-34-or-diff-cols-orders-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-35-corr-scalar-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-36-corr-exists-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-37-corr-in-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-38-stale-orders": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-39-stale-orders-join-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-40-stale-orders-range-complex": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-41-or-and-mix-common-prefix": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-42-or-and-mix-diff-cols": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-43-or-nested-cnf": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-44-or-nested-deep": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-45-or-blocked-existing-index": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-46-or-existing-prefix-composite": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-47-or-all-indexed-negative": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-48-or-diff-table-cross": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-49-or-join-driven-table": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-50-or-join-driver-table": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-51-or-composite-mismatch": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-idx-52-or-same-col-range-multi": {
+      "path": "scenarios/live/indexes.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-groupby-orderby-orderby-column-length-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-buffer-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-buffer-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-buffer-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-buffer-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-buffer-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-driver-table-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-driver-table-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-driver-table-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-driver-table-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-driver-table-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-full-scan-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-full-scan-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-full-scan-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-full-scan-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-full-scan-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-no-index-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-no-index-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-no-index-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-no-index-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-join-no-index-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-filesort-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-filesort-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-filesort-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-filesort-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-filesort-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-temp-table-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-temp-table-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-temp-table-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-temp-table-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-sort-group-temp-table-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-dependent-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-dependent-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-dependent-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-dependent-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-dependent-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-materialize-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-materialize-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-materialize-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-materialize-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-materialize-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-count-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-count-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-count-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-count-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-count-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-nested-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-nested-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-nested-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-nested-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-max-nested-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-no-scalar-subquery-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-no-scalar-subquery-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-no-scalar-subquery-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-no-scalar-subquery-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-no-scalar-subquery-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-not-in-null-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-not-in-null-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-not-in-null-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-not-in-null-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-not-in-null-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-to-join-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-to-join-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-to-join-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-to-join-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-subquery-to-join-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-force-index-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-force-index-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-force-index-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-force-index-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-force-index-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-full-scan-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-full-scan-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-full-scan-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-full-scan-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-full-scan-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-implicit-conversion-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-implicit-conversion-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-implicit-conversion-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-implicit-conversion-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-implicit-conversion-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-poor-selectivity-boundary": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-poor-selectivity-complex1": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-poor-selectivity-complex2": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-poor-selectivity-minimal": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "dynamic.live.p3-rule-table-index-poor-selectivity-negative": {
+      "path": "scenarios/live/rules.json",
+      "runs": {}
+    },
+    "statistics.sampled.mysql8_0_45": {
+      "path": "scenarios/shared/statistics.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "full-table-scan"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "candidate-index",
+          "sampled-statistics",
+          "positive-recommendation",
+          "version-contract"
+        ]
+      }
+    },
+    "statistics.sampled.mysql8_4_0": {
+      "path": "scenarios/shared/statistics.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "full-table-scan"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "candidate-index",
+          "sampled-statistics",
+          "positive-recommendation",
+          "version-contract"
+        ]
+      }
+    },
+    "statistics.sampled.existing_index": {
+      "path": "scenarios/shared/statistics.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "full-table-scan"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "sampled-statistics",
+          "no-duplicate-recommendation",
+          "version-contract"
+        ]
+      }
+    },
+    "statistics.sampled.small_population": {
+      "path": "scenarios/shared/statistics.json",
+      "runs": {
+        "dynamic/english": [
+          "error-contract",
+          "io-bound",
+          "wildcard-issue"
+        ],
+        "analyze/english": [
+          "error-contract",
+          "io-bound",
+          "sampled-statistics",
+          "no-small-table-recommendation",
+          "version-contract"
+        ]
+      }
+    }
+  },
+  "rules": {
+    "sql_style": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "sql_style.select_star": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.select_star.message",
+          "suite": "static",
+          "run": "english",
+          "assertion": "wildcard-title",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.select_star.message",
+          "suite": "static",
+          "run": "chinese",
+          "assertion": "wildcard-title",
+          "dimension": "message"
+        },
+        {
+          "case": "static.select_star.absent",
+          "suite": "static",
+          "run": "default",
+          "assertion": "no-wildcard",
+          "dimension": "negative"
+        },
+        {
+          "case": "static.legacy.sql_style.select_star.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-select-star",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.select_star.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-select-star",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.select_star.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-select-star",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.limit_no_order_by": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.limit_no_order_by.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-no-order-by",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_no_order_by.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-no-order-by",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_no_order_by.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-limit-no-order-by",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.sql_length": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.sql_length.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-sql-too-long",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.sql_length.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-sql-too-long",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.sql_length.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-sql-too-long",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.where_in_too_many": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.where_in_too_many.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-in-too-many",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.where_in_too_many.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-in-too-many",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.where_in_too_many.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-in-too-many",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.where_in_no_where": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.where_in_no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-in-no-where",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.where_in_no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-in-no-where",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.where_in_no_where.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-in-no-where",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.limit_exceed": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.limit_exceed.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-exceed",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_exceed.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-exceed",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_exceed.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-limit-exceed",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.limit_no_use_offset": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.limit_no_use_offset.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-no-use-offset",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_no_use_offset.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-no-use-offset",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_no_use_offset.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-limit-no-use-offset",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.limit_offset_exceed": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.limit_offset_exceed.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-offset-exceed",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_offset_exceed.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-limit-offset-exceed",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.limit_offset_exceed.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-limit-offset-exceed",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.forbid_func": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.forbid_func.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-forbidden-func",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.forbid_func.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-forbidden-func",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.forbid_func.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-forbidden-func",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "sql_style.value_string_space": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.sql_style.value_string_space.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-value-string-space",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.sql_style.value_string_space.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-value-string-space",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.sql_style.value_string_space.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-value-string-space",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "dml": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "dml.insert_require_columns": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.dml.insert_require_columns.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-insert-require-columns",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.dml.insert_require_columns.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-insert-require-columns",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.dml.insert_require_columns.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-insert-require-columns",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "dml.insert_autoincrement": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.dml.insert_autoincrement.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-insert-autoincrement",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.dml.insert_autoincrement.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-insert-autoincrement",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.dml.insert_autoincrement.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-insert-autoincrement",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "dml.lock_update": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.dml.lock_update.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-lock-update",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.dml.lock_update.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-lock-update",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.dml.lock_update.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-lock-update",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "dml.update_delete_no_where": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.dml.update_delete_no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-update-delete-no-where",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.dml.update_delete_no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-update-delete-no-where",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.dml.update_delete_no_where.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-update-delete-no-where",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "groupby_orderby.groupby_too_many_item": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_too_many_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-too-many-items",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_too_many_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-too-many-items",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_too_many_item.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-too-many-items",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.groupby_op_on_item": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_op_on_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-op-on-item",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_op_on_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-op-on-item",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_op_on_item.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-op-on-item",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.groupby_diff_table": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_diff_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-diff-table",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_diff_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-diff-table",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_diff_table.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-diff-table",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.groupby_const_or_ordinal": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_const_or_ordinal.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-const-or-ordinal",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_const_or_ordinal.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-const-or-ordinal",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_const_or_ordinal.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-const-or-ordinal",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.groupby_no_order_by": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_no_order_by.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-no-order-by",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_no_order_by.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-groupby-no-order-by",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.groupby_no_order_by.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-no-order-by",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.groupby_nondeterministic": {
+      "pending": "Only negative (absence) evidence is linked for this rule; positive and rendered-message coverage are not established by these links. Review their applicability and the language, boundary, disabled, version, and structured-target dimensions individually. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.groupby_nondeterministic.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-groupby-nondeterministic",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_too_many_item": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.orderby_too_many_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-too-many-items",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_too_many_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-too-many-items",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_too_many_item.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-orderby-too-many-items",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_op_on_item": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.orderby_op_on_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-op-on-item",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_op_on_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-op-on-item",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_op_on_item.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-orderby-op-on-item",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_const_item": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.orderby_const_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-const-item",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_const_item.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-const-item",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_const_item.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-orderby-const-item",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_not_column": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.orderby_not_column.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-not-column",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_not_column.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-not-column",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_not_column.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-orderby-not-column",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_mixed_asc_desc": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-mixed-asc-desc",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-orderby-mixed-asc-desc",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.groupby_orderby.orderby_mixed_asc_desc.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-orderby-mixed-asc-desc",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "groupby_orderby.orderby_column_length": {
+      "pending": "Only negative (absence) evidence is linked for this rule; positive and rendered-message coverage are not established by these links. Review their applicability and the language, boundary, disabled, version, and structured-target dimensions individually. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.groupby_orderby.orderby_column_length.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-orderby-column-length",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join_static.max_table": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.max_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-max-table",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.max_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-max-table",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.max_table.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-max-table",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.no_condition": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.no_condition.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-no-condition",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.no_condition.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-no-condition",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.no_condition.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-no-condition",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.cross_schema": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.cross_schema.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-cross-schema",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.cross_schema.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-cross-schema",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.cross_schema.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-cross-schema",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.where_col_no_alias": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.where_col_no_alias.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-where-col-no-alias",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.where_col_no_alias.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-where-col-no-alias",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.where_col_no_alias.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-where-col-no-alias",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.field_no_alias": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.field_no_alias.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-field-no-alias",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.field_no_alias.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-field-no-alias",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.field_no_alias.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-field-no-alias",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.field_wildcard": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.field_wildcard.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-field-wildcard",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.field_wildcard.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-field-wildcard",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.field_wildcard.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-field-wildcard",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.on_op_col": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.join_static.on_op_col.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-on-op-col",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.join_static.on_op_col.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-join-on-op-col",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.join_static.on_op_col.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-join-on-op-col",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.on_not_index": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.join_static.on_not_index.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-not-index-ast",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_not_index.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-not-index-ast",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_not_index.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-join-on-not-index-ast",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.on_col_type": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.join_static.on_col_type.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-col-type-mismatch",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_col_type.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-col-type-mismatch",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_col_type.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-join-on-col-type-mismatch",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "join_static.on_col_charset": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.join_static.on_col_charset.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-col-charset-mismatch",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_col_charset.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-join-on-col-charset-mismatch",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.join_static.on_col_charset.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-join-on-col-charset-mismatch",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "where_audit.no_where": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-no-where",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.no_where.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-no-where",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.no_where.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-no-where",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.like_fuzzy_match": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.like_fuzzy_match.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-like-fuzzy-match",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.like_fuzzy_match.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-like-fuzzy-match",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.like_fuzzy_match.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-like-fuzzy-match",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.like_no_wildcard": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.like_no_wildcard.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-like-no-wildcard",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.like_no_wildcard.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-like-no-wildcard",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.like_no_wildcard.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-like-no-wildcard",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.compare_null": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.compare_null.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-compare-null",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.compare_null.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-compare-null",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.compare_null.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-compare-null",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.or_diff_table": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.or_diff_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-or-diff-table",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.or_diff_table.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-or-diff-table",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.or_diff_table.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-or-diff-table",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.op_on_column": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.op_on_column.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-op-on-column",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.op_on_column.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-op-on-column",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.op_on_column.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-op-on-column",
+          "dimension": "negative"
+        },
+        {
+          "case": "static.legacy.where_audit.index_invalid_op.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-op-on-column",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.index_invalid_op.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-op-on-column",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.index_invalid_op.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-op-on-column",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.index_invalid_not": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.where_audit.index_invalid_not.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-index-invalid-not",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.where_audit.index_invalid_not.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-where-index-invalid-not",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.where_audit.index_invalid_not.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-where-index-invalid-not",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.index_invalid_op": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "where_audit.check_has_index": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.where_audit.check_has_index.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-check-has-index",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.check_has_index.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-check-has-index",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.check_has_index.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-where-check-has-index",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.check_index_val_type": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.where_audit.check_index_val_type.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-check-index-val-type",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.check_index_val_type.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-check-index-val-type",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.check_index_val_type.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-where-check-index-val-type",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "where_audit.combine_index_leftmost": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "dynamic.legacy.where_audit.combine_index_leftmost.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-combine-index-leftmost",
+          "dimension": "positive"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.combine_index_leftmost.minimal",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "present-where-combine-index-leftmost",
+          "dimension": "message"
+        },
+        {
+          "case": "dynamic.legacy.where_audit.combine_index_leftmost.negative",
+          "suite": "dynamic",
+          "run": "legacy",
+          "assertion": "absent-where-combine-index-leftmost",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "cte": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "cte.single_ref_materialize": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.cte.single_ref_materialize.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-cte-single-ref-materialize",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.cte.single_ref_materialize.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-cte-single-ref-materialize",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.cte.single_ref_materialize.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-cte-single-ref-materialize",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "cte.recursive_no_limit": {
+      "pending": "Linked evidence covers positive, negative, and rendered-message assertions, not exhaustive rule coverage. Broader language, boundary, disabled, version, and structured-target dimensions still require per-rule reconciliation. See tests/mysql/README.md, Coverage boundaries, for the maintained evidence contract.",
+      "evidence": [
+        {
+          "case": "static.legacy.cte.recursive_no_limit.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-cte-recursive-no-limit",
+          "dimension": "positive"
+        },
+        {
+          "case": "static.legacy.cte.recursive_no_limit.minimal",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "present-cte-recursive-no-limit",
+          "dimension": "message"
+        },
+        {
+          "case": "static.legacy.cte.recursive_no_limit.negative",
+          "suite": "static",
+          "run": "legacy",
+          "assertion": "absent-cte-recursive-no-limit",
+          "dimension": "negative"
+        }
+      ]
+    },
+    "table_index": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "table_index.full_scan": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "table_index.poor_selectivity": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "table_index.force_index": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "table_index.implicit_conversion": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join.full_scan": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join.driver_table": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join.buffer": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "join.no_index": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "sort_group": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "sort_group.filesort": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "sort_group.temp_table": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.dependent": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.materialize": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.to_join": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.no_scalar_subquery": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.max_nested": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.max_count": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    },
+    "subquery.not_in_null": {
+      "pending": "No linked offline rule-dimension evidence yet; retained live contracts and existing unit tests are not counted as offline coverage.",
+      "evidence": []
+    }
+  }
+}

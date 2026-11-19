@@ -97,11 +97,11 @@ func TestGetIndexMetaFromStatistics(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	// Mock INFORMATION_SCHEMA.STATISTICS query
-	rows := sqlmock.NewRows([]string{"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY"}).
-		AddRow("PRIMARY", "id", true, true, 1, 10000).
-		AddRow("idx_name_age", "name", false, false, 1, 5000).
-		AddRow("idx_name_age", "age", false, false, 2, 8000).
-		AddRow("idx_email", "email", true, false, 1, 10000)
+	rows := sqlmock.NewRows([]string{"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY", "full_width"}).
+		AddRow("PRIMARY", "id", true, true, 1, 10000, true).
+		AddRow("idx_name_age", "name", false, false, 1, 5000, false).
+		AddRow("idx_name_age", "age", false, false, 2, 8000, true).
+		AddRow("idx_email", "email", true, false, 1, 10000, true)
 
 	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
 		WithArgs("test_db", "users").
@@ -127,6 +127,8 @@ func TestGetIndexMetaFromStatistics(t *testing.T) {
 	assert.Len(t, idxNameAge.Columns, 2)
 	assert.Equal(t, "name", idxNameAge.Columns[0].ColumnName)
 	assert.Equal(t, "age", idxNameAge.Columns[1].ColumnName)
+	assert.False(t, idxNameAge.Columns[0].fullWidth)
+	assert.True(t, idxNameAge.Columns[1].fullWidth)
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

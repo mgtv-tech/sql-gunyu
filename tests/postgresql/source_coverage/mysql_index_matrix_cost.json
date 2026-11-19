@@ -20,10 +20,55 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/cost/access_cache_regression_test.go",
+    "source_id": "TestPlanCacheSeparatesCandidateIndexStatistics",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that changing a candidate's physical statistics invalidates MySQL whole-plan and leaf access caches.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_cache_regression_test.go",
     "source_id": "TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks",
     "classification": "out_of_scope",
     "scope_boundary": "optimization_cache",
     "reason": "Checks block-sensitive identities in the shared MySQL internal plan cache.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_parent_prototype_test.go",
+    "source_id": "TestGroupedAccessCacheMetadata",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks the MySQL what-if plan cache identity for engine, version, partition and bound column changes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_parent_prototype_test.go",
+    "source_id": "TestParentAccessPrototypeBufferedJoin",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks when the MySQL model selects a scan over an indexed access path for a buffered join.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_parent_prototype_test.go",
+    "source_id": "TestParentAccessPrototypeGroup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks how the MySQL model selects a leaf access path based on whole-plan grouping work.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_parent_prototype_test.go",
+    "source_id": "TestParentAccessPrototypeTieBreak",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks deterministic candidate selection for equal MySQL model costs and rejection of unusable scores.",
     "pg_tests": []
   },
   {
@@ -55,6 +100,24 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistenceFrequencyKeepsAdjacentBigintsDistinct",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that MySQL integer lookup frequencies distinguish adjacent BIGINT keys when estimating correlated EXISTS.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistenceProbeUsesBindingPopulation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks which bound key population can produce a MySQL EXISTS hit and how many dependent probes or outer rows the model must consume.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/cost/index_review_access_test.go",
     "source_id": "TestIndexRecommendationReviewAccessEvidence",
     "classification": "out_of_scope",
@@ -82,11 +145,117 @@
   },
   {
     "source_kind": "go_test",
-    "source_file": "pkg/mysql/cost/nested_exists_ordered_test.go",
-    "source_id": "TestOrderedNestedExistsChoosesBetweenProbeAndScan",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestExistenceWorkDemand",
     "classification": "out_of_scope",
     "scope_boundary": "internal_cost_model",
-    "reason": "Checks MySQL internal nested EXISTS alternatives, ordered InnoDB traversal and LIMIT work under different marginal hit rates.",
+    "reason": "Checks MySQL model work accounting for full and LIMIT-bounded EXISTS demands.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestParameterizedExistsChoosesBetweenProbeAndScan",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL model for parameterized EXISTS probe and scan alternatives, including ordered LIMIT work and a low-hit-rate fallback.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parent_order_evidence_test.go",
+    "source_id": "TestExistsOrderWithUnknownExistingKey",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks whether missing index order evidence can change the MySQL model's ordered EXISTS winner.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parent_order_evidence_test.go",
+    "source_id": "TestGroupedRangeRequiresContiguousInterval",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks single-interval grouping on a modeled MySQL range access path.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestPlanningCacheDistinguishesSampleCells",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that MySQL plan caches distinguish observed, missing and NULL sample cells even when the legacy statistics encoding is identical.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestPlanningStatsFingerprintPreservesSampleEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks byte compatibility and sample-driven invalidation of the MySQL what-if cache fingerprint.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestPlanningStatsFingerprintSampleAllocations",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Guards allocation scaling in the MySQL what-if cache fingerprint encoder.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestPlanningStatsFingerprintSeparatesSingletonEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that MySQL planning keys distinguish singleton histogram coverage and endpoint semantics while preserving the public statistics encoding.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestAppendSortableSampleValuePreservesEncoding",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the sort key encoding used by the MySQL model cluster factor on sampled index values.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestCatalogPrefixEvidenceRequiresCompatibleKeys",
+    "classification": "mysql_only",
+    "reason": "Checks reuse of InnoDB catalog NDV for identical full-width key parts and fallback for truncated keys and conflicting index statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestEstimateIndexClusterFactorCountsRepeatedRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks cluster factor weighting for repeated rows in the MySQL model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestEstimateIndexClusterFactorReusesRepeatedKeys",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks allocation scaling for repeated sampled index keys in the MySQL model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestPartialSampleColumnEvidence",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL index dive and index-prefix evidence when a sampled row omits a projected column.",
     "pg_tests": []
   },
   {
@@ -153,6 +322,22 @@
     "classification": "out_of_scope",
     "scope_boundary": "workload_design",
     "reason": "Checks data and metadata snapshots used by the MySQL matrix are isolated between cases.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/indexmatrix/live_replay_test.go",
+    "source_id": "TestLiveIndexReplay",
+    "classification": "mysql_only",
+    "reason": "Replays the MySQL 8.0.36 index matrix with physical InnoDB indexes and native MySQL EXPLAIN on a disposable schema.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/statistics_test.go",
+    "source_id": "TestSampledStatisticsUpgradeDoesNotInventMissingEvidence",
+    "classification": "mysql_only",
+    "reason": "Checks the MySQL page-sampling upgrade and index-prefix statistics when no rows are sampled.",
     "pg_tests": []
   }
 ]

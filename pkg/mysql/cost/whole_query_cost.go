@@ -7,7 +7,7 @@ import (
 )
 
 // RecommendationModelVersion identifies recommendation work and access costs.
-const RecommendationModelVersion = "whole-query-work-v3"
+const RecommendationModelVersion = "whole-query-work-v4"
 
 func unsupportedWholeQueryWork(query *LogicalQuery) string {
 	seen := make(map[*LogicalQuery]bool)

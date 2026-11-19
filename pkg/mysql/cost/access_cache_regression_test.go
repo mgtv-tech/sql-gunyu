@@ -36,6 +36,49 @@ func TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks(t *testing.T) {
 	require.Equal(t, int64(2), backend.CacheStats().PlanHits)
 }
 
+func TestPlanCacheSeparatesCandidateIndexStatistics(t *testing.T) {
+	const sql = "SELECT u.city FROM users AS u"
+	query := buildDerivedTestLogicalQuery(t, sql)
+	query.Statement.SetText(sql)
+	infos := keyedTableInfos(map[string]*db.TableInfo{"users": createTestTableInfo("users", 10000)})
+	backend := NewInternalWhatIfBackend(nil, infos)
+	designWith := func(pages int64) *PhysicalDesign {
+		design := NewPhysicalDesign(infos)
+		candidate := db.NewVirtualIndex("users", "idx_city", []string{"city"}, &db.IndexStats{LeafPages: pages})
+		design.Tables[tableKey("users")].AddedIndexes = []*db.VirtualIndex{candidate}
+		return design
+	}
+	optimize := func(b *InternalWhatIfBackend, d *PhysicalDesign) *QueryPlanEstimate {
+		plan, err := b.Optimize(context.Background(), query, d, RecommendationOptimizeOptions())
+		require.NoError(t, err)
+		require.True(t, plan.Valid)
+		return plan
+	}
+	small, large := designWith(1), designWith(100000)
+	require.Equal(t, small.Fingerprint(), large.Fingerprint())
+	require.Equal(t, small.TableFingerprint(tableKey("users")), large.TableFingerprint(tableKey("users")))
+
+	before := optimize(backend, small)
+	expected := optimize(NewInternalWhatIfBackend(nil, infos), large)
+	require.NotEqual(t, before.UsedIndexes, expected.UsedIndexes)
+	after := optimize(backend, large)
+	require.Equal(t, expected.PlanDigest, after.PlanDigest)
+	require.Equal(t, expected.TotalCost, after.TotalCost)
+	require.Equal(t, expected.UsedIndexes, after.UsedIndexes)
+	require.Equal(t, int64(0), backend.CacheStats().PlanHits)
+	require.Equal(t, expected.PlanDigest, optimize(backend, designWith(100000)).PlanDigest)
+	require.Equal(t, int64(1), backend.CacheStats().PlanHits)
+
+	// A top-level cache miss must not recover the stale leaf from the JOIN memo.
+	table := query.Tables[0]
+	require.NotEqual(t, backend.joinAccessPathCacheKey(table, small, nil), backend.joinAccessPathCacheKey(table, large, nil))
+	changedPrefix := designWith(1)
+	changedPrefix.Tables[tableKey("users")].AddedIndexes[0].Statistics.PrefixCardinalities = []int64{100}
+	require.Equal(t, small.Fingerprint(), changedPrefix.Fingerprint())
+	require.NotEqual(t, backend.optimizationCacheKey(query, small, RecommendationOptimizeOptions()),
+		backend.optimizationCacheKey(query, changedPrefix, RecommendationOptimizeOptions()))
+}
+
 func TestCacheSeparatesAccessInputsAndCopiesPlans(t *testing.T) {
 	info := createTestTableInfo("users", 10000)
 	infos := keyedTableInfos(map[string]*db.TableInfo{"users": info})

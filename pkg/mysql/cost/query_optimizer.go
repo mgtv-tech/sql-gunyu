@@ -98,6 +98,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		return cached, nil
 	}
 	var estimate *QueryPlanEstimate
+	var singleTablePaths []*AccessPathEstimate
 	var err error
 
 	// Dispatch by semantic query shape. Each specialized optimizer owns the SQL
@@ -123,7 +124,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 	case query.ConstantRows > 0:
 		estimate, err = b.optimizeConstantQuery(query, design, options)
 	default:
-		estimate, err = b.optimizeSingleTable(ctx, query, design, options)
+		estimate, singleTablePaths, err = b.optimizeSingleTable(ctx, query, design, options)
 	}
 	if err != nil {
 		return estimate, err
@@ -134,6 +135,9 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		estimate, err = b.attachSubqueryPlans(ctx, query, design, estimate, options)
 		if err != nil {
 			return estimate, err
+		}
+		if options.WholeQueryCost && len(singleTablePaths) != 0 {
+			b.compareParameterizedExistence(query, design, options, singleTablePaths, estimate)
 		}
 	}
 	if options.WholeQueryCost && estimate != nil && estimate.Valid && (query.SetOp != nil || queryAggregateCount(query) > 0 || (len(query.Tables) == 1 && query.Tables[0].DerivedName != "")) {
@@ -262,30 +266,30 @@ func (b *InternalWhatIfBackend) optimizeSingleDerived(ctx context.Context, query
 }
 
 func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *LogicalQuery,
-	design *PhysicalDesign, options OptimizeOptions) (*QueryPlanEstimate, error) {
+	design *PhysicalDesign, options OptimizeOptions) (*QueryPlanEstimate, []*AccessPathEstimate, error) {
 	if query == nil || query.Table == nil {
-		return nil, fmt.Errorf("logical query is empty")
+		return nil, nil, fmt.Errorf("logical query is empty")
 	}
 	info := b.tableInfoForVirtual(query.Table)
 	if info == nil || !info.HasStats() || info.GetTableRows() <= 0 {
-		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"table statistics are unavailable"}}, nil
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"table statistics are unavailable"}}, nil, nil
 	}
 	originalInfo := info
 	scopedInfo, pruning, err := scopeTableInfoForPartitions(query.Table, info)
 	if err != nil {
-		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil, nil
 	}
 	info = scopedInfo
 	tableInfos := tableInfoMapWithScopedTable(b.TableInfos, physicalRelationKey(query.Table), originalInfo, info)
 
 	resolved, err := resolveScenarioIndexes(design, query.Table, IndexScopeJoin, options.PlanConstraints)
 	if err != nil {
-		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{err.Error()}}, nil, nil
 	}
 	paths := EnumerateAccessPaths(b.DBCtx, resolved.Indexes, query.Table,
 		TableInfoMap{TableInfos: tableInfos}, &AccessPathOptions{RequireIndex: resolved.Force, WholeQueryCost: options.WholeQueryCost})
 	if len(paths) == 0 {
-		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not enumerate an access path"}}, nil
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not enumerate an access path"}}, nil, nil
 	}
 	// MySQL classic chooses the table access path before charging window and
 	// other root query-block operators. In sql_planner.cc the candidate's base
@@ -301,17 +305,26 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 			ordering, support := singleTableOrder(path, query.Table, info, design, options.PlanConstraints)
 			if support == orderUnknown {
 				return &QueryPlanEstimate{Valid: false, UnsupportedScope: true,
-					Unsupported: []string{"whole-query ORDER BY comparison requires existing index key directions or prefix lengths"}}, nil
+					Unsupported: []string{"whole-query ORDER BY comparison requires existing index key directions or prefix lengths"}}, nil, nil
 			}
 			if support == orderSupported {
 				orderings[path] = ordering
 			}
 		}
 	}
-	selectedPath := selectClassicSingleTableAccessPath(paths)
-	root := b.buildSingleTablePlan(query, design, selectedPath, info, pruning, options, orderings[selectedPath])
+	var selectedPath *AccessPathEstimate
+	var root *PlanNode
+	if options.WholeQueryCost && query.Table.HasGroupBy() {
+		if groupedWork := newGroupedAccessWork(query, info, options, NewCostContext(b.DBCtx).Cost); groupedWork != nil {
+			selectedPath, root = groupedWork.selectPlan(query, paths)
+		}
+	}
 	if root == nil {
-		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not build a complete table plan"}}, nil
+		selectedPath = selectClassicSingleTableAccessPath(paths)
+		root = b.buildSingleTablePlan(query, design, selectedPath, info, pruning, options, orderings[selectedPath])
+	}
+	if root == nil {
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"cost model could not build a complete table plan"}}, nil, nil
 	}
 	if len(orderings) > 0 {
 		// The cheapest complete scan can lose to an index that produces the
@@ -346,7 +359,7 @@ func (b *InternalWhatIfBackend) optimizeSingleTable(ctx context.Context, query *
 	warnings = append(warnings, resolved.Warnings...)
 	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: confidence, Warnings: warnings}
 	finalizePlanEstimate(estimate)
-	return estimate, nil
+	return estimate, paths, nil
 }
 
 func selectClassicSingleTableAccessPath(paths []*AccessPathEstimate) *AccessPathEstimate {

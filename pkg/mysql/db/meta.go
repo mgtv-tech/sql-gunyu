@@ -353,7 +353,10 @@ func GetIndexMeta(ctx context.Context, db *gorm.DB, database, table string) (*co
 }
 
 func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
-	var indexList []*IndexColMeta
+	var indexList []struct {
+		IndexColMeta `gorm:"embedded"`
+		FullWidth    bool
+	}
 
 	query := `
 		SELECT
@@ -362,7 +365,8 @@ func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, tabl
 			NON_UNIQUE = 0 as is_unique,
 			INDEX_NAME = 'PRIMARY' as is_primary,
 			SEQ_IN_INDEX,
-			CARDINALITY
+			CARDINALITY,
+			SUB_PART IS NULL AS full_width
 		FROM INFORMATION_SCHEMA.STATISTICS
 		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 		ORDER BY INDEX_NAME, SEQ_IN_INDEX
@@ -375,7 +379,9 @@ func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, tabl
 	}
 
 	// Group indexes by name
-	for _, idx := range indexList {
+	for i := range indexList {
+		idx := &indexList[i].IndexColMeta
+		idx.fullWidth = indexList[i].FullWidth
 		idx.ColumnNameL = strings.ToLower(idx.ColumnName)
 		if meta, ok := indexes.TryGet(idx.IndexName); ok {
 			meta.Columns = append(meta.Columns, idx)

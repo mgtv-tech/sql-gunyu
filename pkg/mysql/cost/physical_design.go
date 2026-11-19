@@ -1,8 +1,8 @@
 package cost
 
 import (
+	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -135,12 +135,12 @@ func (d *PhysicalDesign) tableDesign(key relation.Key) (relation.Key, *TablePhys
 }
 
 // Fingerprint is the reported physical-design identity, stable across map
-// iteration order. Internal plan-cache keys also distinguish index origin.
+// iteration order. Internal cache keys also distinguish physical cost inputs.
 func (d *PhysicalDesign) Fingerprint() string {
 	return d.fingerprint(false)
 }
 
-func (d *PhysicalDesign) fingerprint(includeIndexOrigin bool) string {
+func (d *PhysicalDesign) fingerprint(forPlanCache bool) string {
 	if d == nil {
 		return ""
 	}
@@ -151,37 +151,49 @@ func (d *PhysicalDesign) fingerprint(includeIndexOrigin bool) string {
 	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
-		indexes := d.AvailableIndexes(key)
-		fingerprints := make([]string, 0, len(indexes))
-		for _, index := range indexes {
-			fingerprint := indexFingerprint(key, index)
-			if includeIndexOrigin {
-				// Hypothetical keys have known ordering; existing metadata can
-				// lack directions or prefix lengths. Keep that cache distinction
-				// separate from the externally reported design identity.
-				fingerprint += ":existing=" + strconv.FormatBool(index.Exist)
-			}
-			fingerprints = append(fingerprints, fingerprint)
-		}
-		sort.Strings(fingerprints)
-		parts = append(parts, key.Encode()+":"+strings.Join(fingerprints, ","))
+		parts = append(parts, tableIndexesFingerprint(key, d.AvailableIndexes(key), forPlanCache))
 	}
 	return strings.Join(parts, ";")
 }
 
 // TableFingerprint returns the stable design identity for one physical relation.
 func (d *PhysicalDesign) TableFingerprint(key relation.Key) string {
+	return d.tableFingerprint(key, false)
+}
+
+func (d *PhysicalDesign) tableFingerprint(key relation.Key, forPlanCache bool) string {
 	resolvedKey, td := d.tableDesign(key)
 	if td == nil {
 		return key.Encode() + ":"
 	}
-	indexes := d.AvailableIndexes(resolvedKey)
+	return tableIndexesFingerprint(resolvedKey, d.AvailableIndexes(resolvedKey), forPlanCache)
+}
+
+func tableIndexesFingerprint(key relation.Key, indexes []*db.VirtualIndex, forPlanCache bool) string {
 	fingerprints := make([]string, 0, len(indexes))
 	for _, index := range indexes {
-		fingerprints = append(fingerprints, indexFingerprint(resolvedKey, index))
+		fingerprint := indexFingerprint(key, index)
+		if forPlanCache {
+			fingerprint += indexCostFingerprint(index)
+		}
+		fingerprints = append(fingerprints, fingerprint)
 	}
 	sort.Strings(fingerprints)
-	return resolvedKey.Encode() + ":" + strings.Join(fingerprints, ",")
+	return key.Encode() + ":" + strings.Join(fingerprints, ",")
+}
+
+// Two designs may expose the same named keys with different probe fanout,
+// traversal or page-read costs. These inputs belong to the visible index,
+// including hypothetical indexes absent from the table statistics snapshot.
+func indexCostFingerprint(index *db.VirtualIndex) string {
+	flags := fmt.Sprintf(":%t:%t:%t", index.Exist, index.IsPrimary, index.IsUnique)
+	stats := index.Statistics
+	if stats == nil {
+		return flags
+	}
+	return flags + fmt.Sprintf(":%d:%v:%d:%d:%d:%d:%t:%g", stats.Cardinality,
+		stats.PrefixCardinalities, stats.IndexPages, stats.LeafPages, stats.TreeHeight,
+		stats.KeyLength, stats.ClusterFactorValid, stats.ClusterFactor)
 }
 
 func indexFingerprint(key relation.Key, index *db.VirtualIndex) string {

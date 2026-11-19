@@ -157,7 +157,7 @@
     "model": {
       "name": "SQL_GUNYU_INTERNAL",
       "unit": "INTERNAL_COST_UNIT",
-      "version": "whole-query-work-v3"
+      "version": "whole-query-work-v4"
     },
     "scope": "WHOLE_QUERY",
     "status": "NOT_EVALUABLE_STATS",

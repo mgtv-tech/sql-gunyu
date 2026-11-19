@@ -17,7 +17,6 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 	design *PhysicalDesign, outer *QueryPlanEstimate, options OptimizeOptions) (*QueryPlanEstimate, error) {
 
 	root, rootOperators := detachPostFilterRootOperators(outer.Root)
-	outerAccess := root
 	excludeSelectSubquerySort := orderByUsesSelectSubqueryAlias(query.Statement)
 	confidence := outer.Confidence
 	warnings := append([]string(nil), outer.Warnings...)
@@ -43,12 +42,6 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 	}
 	root, rootOperators = removeSatisfiedJoinSort(query, root, rootOperators, design, options)
 	root = reapplyPostFilterRootOperators(root, rootOperators, excludeSelectSubquerySort)
-	if options.WholeQueryCost && len(query.Subqueries) == 1 {
-		if ordered := b.orderedNestedExistsLimit(query, outerAccess, root, query.Subqueries[0], design, options); ordered != nil &&
-			ordered.TotalCost < root.TotalCost {
-			root = ordered
-		}
-	}
 	for _, subquery := range query.Subqueries {
 		if subquery == nil || subquery.Query == nil || subquery.Location == "WHERE" {
 			continue
@@ -210,7 +203,7 @@ func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context
 	scanStatement := *query.Statement.(*parser.SelectStmt)
 	scanStatement.Limit = nil
 	scanQuery.Statement = &scanStatement
-	inner, err := b.optimizeSingleTable(ctx, &scanQuery, design, options)
+	inner, _, err := b.optimizeSingleTable(ctx, &scanQuery, design, options)
 	if err != nil {
 		return outer, 0, nil, err
 	}

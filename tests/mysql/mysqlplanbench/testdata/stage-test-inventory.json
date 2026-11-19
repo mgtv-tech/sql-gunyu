@@ -512,6 +512,14 @@
     "disposition": "offline_contract"
   },
   {
+    "id": "cost.cache_separates_candidate_index_statistics",
+    "source": "pkg/mysql/cost/access_cache_regression_test.go",
+    "test": "TestPlanCacheSeparatesCandidateIndexStatistics",
+    "previous_source": "pkg/mysql/cost/access_cache_regression_test.go",
+    "previous_test": "TestPlanCacheSeparatesCandidateIndexStatistics",
+    "disposition": "root_cause_unit"
+  },
+  {
     "id": "cost.cache_separates_query_blocks",
     "source": "pkg/mysql/cost/access_cache_regression_test.go",
     "test": "TestPlanCacheSeparatesIdenticalSQLInDifferentQueryBlocks",

@@ -31,6 +31,9 @@ vendor/
 
 # Test
 coverage/
+!/tests/mysql/testdata/coverage/
+/tests/mysql/testdata/coverage/*
+!/tests/mysql/testdata/coverage/spike.json
 tests/postgresql/workloads/results
 tests/mysql/workloads/results
 *.out

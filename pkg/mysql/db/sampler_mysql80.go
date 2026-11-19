@@ -140,7 +140,8 @@ func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMeta, samplingInde
 	}
 }
 
-// buildHistogram creates a histogram from sampled data (MySQL 8.0 feature)
+// buildHistogram creates a histogram from sampled data (MySQL 8.0 feature).
+// Overlapping sample ranges leave its population SamplingRate unknown.
 // Automatically chooses between singleton and equi-height based on cardinality
 func buildHistogram(colMeta *TableColumnMeta, pageSamples []*PageSample, config *HistogramConfig) *Histogram {
 	if config == nil {
@@ -152,8 +153,11 @@ func buildHistogram(colMeta *TableColumnMeta, pageSamples []*PageSample, config 
 	// Collect all values
 	var values []interface{}
 	for _, page := range pageSamples {
+		if page == nil {
+			continue
+		}
 		for _, row := range page.Rows {
-			if val, exists := row[columnName]; exists && val != nil {
+			if val, exists := sampledColumnValue(row, columnName); exists && val != nil {
 				values = append(values, val)
 			}
 		}
@@ -285,7 +289,6 @@ func buildSingletonHistogram(columnName string, values []interface{}, distinctVa
 	histogram := &Histogram{
 		ColumnName:    columnName,
 		Buckets:       make([]HistogramBucket, 0, len(sortedValues)),
-		SamplingRate:  float64(len(values)),
 		HistogramType: "singleton",
 	}
 
@@ -311,7 +314,6 @@ func buildEquiHeightHistogram(columnName string, values []interface{}, numBucket
 	histogram := &Histogram{
 		ColumnName:    columnName,
 		Buckets:       make([]HistogramBucket, 0, numBuckets),
-		SamplingRate:  float64(len(values)),
 		HistogramType: "equi-height",
 	}
 
@@ -551,16 +553,23 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 		}
 
 		// Calculate statistics (similar to 5.7 but with histogram enhancement)
-		totalNulls := 0
+		totalNulls, observedRows := 0, 0
 		globalFrequencies := make(map[string]int)
 		var minVal, maxVal interface{}
 
 		for _, page := range pageSamples {
+			if page == nil {
+				continue
+			}
 			pageNulls := 0
 
 			for _, row := range page.Rows {
-				val, exists := row[col.Name]
-				if !exists || val == nil {
+				val, exists := sampledColumnValue(row, col.Name)
+				if !exists {
+					continue
+				}
+				observedRows++
+				if val == nil {
 					pageNulls++
 					continue
 				}
@@ -606,14 +615,11 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 		}
 
 		// Calculate null count
-		totalSampledRows := 0
-		for _, page := range pageSamples {
-			totalSampledRows += len(page.Rows)
+		if observedRows == 0 {
+			continue
 		}
-		if totalSampledRows > 0 {
-			nullRatio := float64(totalNulls) / float64(totalSampledRows)
-			colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
-		}
+		nullRatio := float64(totalNulls) / float64(observedRows)
+		colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
 
 		colStats.MinValue = minVal
 		colStats.MaxValue = maxVal
@@ -624,8 +630,11 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 			valueCount := 0
 
 			for _, page := range pageSamples {
+				if page == nil {
+					continue
+				}
 				for _, row := range page.Rows {
-					val, exists := row[col.Name]
+					val, exists := sampledColumnValue(row, col.Name)
 					if !exists || val == nil {
 						continue
 					}
@@ -669,6 +678,10 @@ func estimateDistinctFromSampleFrequencies(frequencies map[string]int, totalRows
 			doubletons++
 		}
 	}
+	return estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, totalRows)
+}
+
+func estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, totalRows int64) int64 {
 	if sampledRows <= 0 || sampledRows >= totalRows || singletons == 0 {
 		return minInt64DB(observed, totalRows)
 	}

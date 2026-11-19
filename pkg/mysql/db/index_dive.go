@@ -110,7 +110,9 @@ func (e *IndexDiveEstimator) EstimateEqualityRows(columnL string, value any) *In
 	}
 
 	// 在样本中统计匹配的行数
-	matchedCount, totalSampled := e.countMatchingRows(columnL, value, pageSamples)
+	matchedCount, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
+		return ValuesEqual(v, value)
+	})
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -169,36 +171,17 @@ func (e *IndexDiveEstimator) EstimateInListRows(columnL string, values []any) *I
 	}
 
 	// 在样本中统计匹配任意值的行数
-	var totalMatched int64
-	var totalSampled int64
-
-	for _, page := range pageSamples {
-		for _, row := range page.Rows {
-			totalSampled++
-			colVal, exists := row[columnL]
-			if !exists {
-				// 尝试其他大小写
-				for k, v := range row {
-					if strings.EqualFold(k, columnL) {
-						colVal = v
-						exists = true
-						break
-					}
-				}
-			}
-			if !exists {
-				continue
-			}
-
-			// 检查是否匹配 IN 列表中的任何值
-			for _, targetVal := range values {
-				if ValuesEqual(colVal, targetVal) {
-					totalMatched++
-					break // 每行只计数一次
-				}
+	totalMatched, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
+		if v == nil {
+			return false
+		}
+		for _, target := range values {
+			if target != nil && ValuesEqual(v, target) {
+				return true
 			}
 		}
-	}
+		return false
+	})
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -241,32 +224,9 @@ func (e *IndexDiveEstimator) EstimateRangeRows(columnL string, lower, upper any,
 		}
 	}
 
-	var matchedCount int64
-	var totalSampled int64
-
-	for _, page := range pageSamples {
-		for _, row := range page.Rows {
-			totalSampled++
-			colVal, exists := row[columnL]
-			if !exists {
-				for k, v := range row {
-					if strings.EqualFold(k, columnL) {
-						colVal = v
-						exists = true
-						break
-					}
-				}
-			}
-			if !exists || colVal == nil {
-				continue
-			}
-
-			// 检查是否在范围内
-			if e.valueInRange(colVal, lower, upper, includeLower, includeUpper) {
-				matchedCount++
-			}
-		}
-	}
+	matchedCount, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
+		return v != nil && e.valueInRange(v, lower, upper, includeLower, includeUpper)
+	})
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -301,32 +261,35 @@ func (e *IndexDiveEstimator) hasPageSamples() bool {
 		len(e.tableInfo.Stats.PageSamples) > 0
 }
 
-// countMatchingRows 在 PageSamples 中统计匹配特定值的行数
-func (e *IndexDiveEstimator) countMatchingRows(columnL string, value any, pageSamples []*PageSample) (matched int64, total int64) {
-	for _, page := range pageSamples {
-		for _, row := range page.Rows {
-			total++
-			colVal, exists := row[columnL]
-			if !exists {
-				// 尝试大小写不敏感的匹配
-				for k, v := range row {
-					if strings.EqualFold(k, columnL) {
-						colVal = v
-						exists = true
-						break
-					}
-				}
-			}
-			if !exists {
-				continue
-			}
+// sampledColumnValue distinguishes a missing projection from an observed SQL NULL.
+func sampledColumnValue(row map[string]any, column string) (any, bool) {
+	if v, ok := row[column]; ok {
+		return v, true
+	}
+	for k, v := range row {
+		if strings.EqualFold(k, column) {
+			return v, true
+		}
+	}
+	return nil, false
+}
 
-			if ValuesEqual(colVal, value) {
-				matched++
+func countSampleMatches(column string, pages []*PageSample, matches func(any) bool) (matched, total int64) {
+	for _, page := range pages {
+		if page == nil {
+			continue
+		}
+		for _, row := range page.Rows {
+			v, ok := sampledColumnValue(row, column)
+			if ok {
+				total++
+				if matches(v) {
+					matched++
+				}
 			}
 		}
 	}
-	return
+	return matched, total
 }
 
 // valueInRange 检查值是否在指定范围内

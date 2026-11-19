@@ -480,12 +480,14 @@ EXPLAIN 失败也不会丢失。原生估算仍是规划器估算，不补充自
 
 ### 代价评估 (Assessment) 与方案对比
 
-`result.Assessment.Evaluations` 记录了方案在统一内部模型（如 `whole-query-work-v2`）下的对比：
+`result.Assessment.Evaluations` 记录了方案在统一内部模型（如 `whole-query-work-v4`）下的对比：
 - `baseline`：基准计划指标（当前数据库状态）。
 - `candidate`：应用了建议变更后的虚拟候选计划指标。
 - `comparison.cost.model_cost_reduction_percent`：预估整查询代价改善百分比（如 `85.5%`）。
 - `comparison.cost.estimated_rows_reduction_percent`：预估累计扫描行数削减百分比。
 - `comparison.plan_changes`：访问路径与物理算子的演变（如 `ALL -> ref`，`filesort: true -> false`）。
+
+对带 `ORDER BY` 和 `LIMIT` 的相关 `EXISTS`，如果已有索引缺少排序元数据，而且补全这些信息可能改变所选访问路径，模型会将该比较标为不可评估。
 
 ### 原生计划证据 (ExplainResult)
 
