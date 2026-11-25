@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 )
 
 func TestReportIssueIDKeepsRepeatedFindingsDistinct(t *testing.T) {
@@ -102,5 +103,42 @@ func TestPublicReportCandidatesAndRetainedPlansValidate(t *testing.T) {
 	}
 	if evaluation[0].Decision.Subject != (analysis.SubjectRef{Kind: "EVALUATION", ObjectID: evaluation[0].ID}) {
 		t.Fatalf("evaluation decision subject = %#v", evaluation[0].Decision.Subject)
+	}
+}
+
+// projectIndexStatements must not attach CREATE INDEX statement to publication-restricted proposals.
+func TestProjectIndexStatementsSkipsPublicationRestrictedProposal(t *testing.T) {
+	projector := &publicReportProjector{
+		catalog: sqli18n.NewCatalog(),
+		report: &analysis.AnalyzeResult{
+			Context: analysis.AnalysisContext{Language: "en"},
+			Tables: []analysis.TableSnapshot{{
+				ID:       "table/app.orders",
+				Identity: analysis.RelationIdentity{Schema: "app", Name: "orders"},
+			}},
+			Recommendations: []analysis.Recommendation{{
+				ID: "rec-restricted",
+				Decision: analysis.RecommendationDecision{
+					Outcome: "ADVISE",
+					Code:    "BENEFIT_PUBLICATION_RESTRICTED",
+				},
+				Actions: []analysis.RecommendedAction{{
+					ID:     "act-1",
+					Kind:   "INDEX",
+					Target: analysis.SQLTarget{TableID: "table/app.orders"},
+					Definition: analysis.ActionPayload{
+						Index: &analysis.IndexDefinition{
+							Name: "idx_orders_a",
+							Keys: []analysis.IndexKeyPart{{Column: "a", Direction: "ASC"}},
+						},
+					},
+					Execution: analysis.ActionExecution{Availability: "ADVISORY_ONLY"},
+				}},
+			}},
+		},
+	}
+	projector.projectIndexStatements()
+	if stmt := projector.report.Recommendations[0].Actions[0].Statement; stmt != nil {
+		t.Fatalf("publication-restricted proposal must not emit CREATE INDEX statement, got %+v", stmt)
 	}
 }

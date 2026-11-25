@@ -126,7 +126,7 @@ func (a *Agent) initializeOnline(ctx context.Context, pending chan struct{}, ope
 	if err == nil && a.opts != nil && a.opts.optimizationCache != nil {
 		cache, err = cost.NewSharedOptimizationCache(a.opts.optimizationCache)
 	}
-	if err == nil && a.opts != nil && a.opts.tableCache != nil {
+	if err == nil && a.opts != nil && !a.opts.disableTableCache {
 		tableCache = db.NewTableInfoLayeredCacheWithCanonicalizer(a.opts.tableCache, resources.canonicalizer)
 	}
 	if err == nil {
@@ -154,8 +154,20 @@ func (a *Agent) initializeOnline(ctx context.Context, pending chan struct{}, ope
 	return nil
 }
 
-func openOnlineResources(ctx context.Context, dsn string) (*onlineResources, error) {
+func parseSafeMySQLDSN(dsn string) (*gomysql.Config, error) {
 	config, err := gomysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Always disable multi-statement execution and client-side local file reads
+	// regardless of caller DSN flags to preserve read-only analysis boundaries.
+	config.MultiStatements = false
+	config.AllowAllFiles = false
+	return config, nil
+}
+
+func openOnlineResources(ctx context.Context, dsn string) (*onlineResources, error) {
+	config, err := parseSafeMySQLDSN(dsn)
 	if err != nil {
 		return nil, err
 	}

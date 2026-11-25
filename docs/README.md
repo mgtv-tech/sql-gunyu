@@ -24,6 +24,7 @@ Welcome to the `sql-gunyu` documentation directory. This index provides structur
 ### 4. Dialect Internal Designs & Test Evidence
 - **MySQL Dialect**:
   - [MySQL Dialect Rule Status Tracking](mysql/mysql_sql_rules.md)
+  - [MySQL Whole-Query Optimizer & Index Recommendation Refactor](changes/whole-query-optimizer-refactor/README.md)
 - **PostgreSQL Dialect**:
   - [PostgreSQL Dialect Rule Status Tracking](postgresql/postgresql_sql_rules.md)
   - [PostgreSQL Goal 0: MySQL Baseline](postgresql/postgresql_mysql_baseline.md)

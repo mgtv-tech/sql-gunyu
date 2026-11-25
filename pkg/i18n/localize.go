@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"sync"
 	"text/template"
 
@@ -28,7 +29,7 @@ var (
 func init() {
 	defaultCatalog = NewCatalog()
 	Bundle = defaultCatalog.bundle
-	Localizers = defaultCatalog.localizers
+	Localizers = maps.Clone(defaultCatalog.localizers)
 }
 
 func NewCatalog() *Catalog {
@@ -40,7 +41,6 @@ func NewCatalog() *Catalog {
 		localizers: make(map[string]*goi18n.Localizer),
 	}
 	catalog.localizers[language.English.String()] = goi18n.NewLocalizer(bundle, language.English.String())
-	catalog.localizers[language.Chinese.String()] = goi18n.NewLocalizer(bundle, language.Chinese.String())
 	return catalog
 }
 
@@ -49,13 +49,51 @@ func DefaultCatalog() *Catalog {
 }
 
 func (c *Catalog) LoadTranslateFile(fp string) error {
-	_, err := c.bundle.LoadMessageFile(fp)
-	return err
+	if c == nil {
+		return errors.New("i18n catalog is nil")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	mf, err := c.bundle.LoadMessageFile(fp)
+	if err != nil {
+		return err
+	}
+	if mf != nil {
+		c.registerTagLocked(mf.Tag)
+	}
+	return nil
 }
 
 func (c *Catalog) LoadTranslateFileFS(fsys fs.FS, fp string) error {
-	_, err := c.bundle.LoadMessageFileFS(fsys, fp)
-	return err
+	if c == nil {
+		return errors.New("i18n catalog is nil")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	mf, err := c.bundle.LoadMessageFileFS(fsys, fp)
+	if err != nil {
+		return err
+	}
+	if mf != nil {
+		c.registerTagLocked(mf.Tag)
+	}
+	return nil
+}
+
+func (c *Catalog) registerTagLocked(tag language.Tag) {
+	if tag == language.Und {
+		return
+	}
+	exact := tag.String()
+	if exact != "" {
+		c.localizers[exact] = goi18n.NewLocalizer(c.bundle, exact, language.English.String())
+	}
+	base, _ := tag.Base()
+	if baseStr := base.String(); baseStr != "" && baseStr != "und" && baseStr != exact {
+		if _, exists := c.localizers[baseStr]; !exists {
+			c.localizers[baseStr] = goi18n.NewLocalizer(c.bundle, baseStr, language.English.String())
+		}
+	}
 }
 
 func (c *Catalog) LoadTranslateFiles(files ...string) error {
@@ -83,7 +121,17 @@ func (c *Catalog) LoadTranslateFilesFS(fsys fs.FS, files ...string) error {
 }
 
 func (c *Catalog) Localize(lang string, msg *goi18n.Message, args map[string]any) string {
-	localizer := c.localizer(lang)
+	if msg == nil {
+		return ""
+	}
+	if c == nil {
+		c = defaultCatalog
+	}
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	localizer := c.localizerLocked(lang)
 
 	localized, err := localizer.Localize(&goi18n.LocalizeConfig{
 		DefaultMessage: msg,
@@ -104,42 +152,21 @@ func (c *Catalog) Localize(lang string, msg *goi18n.Message, args map[string]any
 	return localized
 }
 
-func (c *Catalog) localizer(lang string) *goi18n.Localizer {
-	normalized := normalizeLanguage(lang)
-
-	c.mu.RLock()
-	localizer, ok := c.localizers[normalized]
-	c.mu.RUnlock()
-	if ok {
-		return localizer
+func (c *Catalog) localizerLocked(lang string) *goi18n.Localizer {
+	if lang != "" {
+		if tag, err := language.Parse(lang); err == nil {
+			if localizer, ok := c.localizers[tag.String()]; ok {
+				return localizer
+			}
+			base, _ := tag.Base()
+			if baseStr := base.String(); baseStr != "" && baseStr != "und" {
+				if localizer, ok := c.localizers[baseStr]; ok {
+					return localizer
+				}
+			}
+		}
 	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if localizer, ok = c.localizers[normalized]; ok {
-		return localizer
-	}
-
-	localizer = goi18n.NewLocalizer(c.bundle, normalized, language.English.String())
-	c.localizers[normalized] = localizer
-	return localizer
-}
-
-func normalizeLanguage(lang string) string {
-	if lang == "" {
-		return language.English.String()
-	}
-
-	tag, err := language.Parse(lang)
-	if err != nil {
-		return lang
-	}
-	base, _ := tag.Base()
-	if base.String() == "und" {
-		return tag.String()
-	}
-	return base.String()
+	return c.localizers[language.English.String()]
 }
 
 func LoadTranslateFile(fp string) error {

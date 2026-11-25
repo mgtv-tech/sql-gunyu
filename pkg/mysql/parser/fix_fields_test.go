@@ -887,3 +887,258 @@ func TestResolvedField_OriginField(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldResolver_SelfAliasDoesNotCycle(t *testing.T) {
+	t.Run("self alias in select list resolves against FROM table", func(t *testing.T) {
+		stmt := parseSQL(t, "SELECT a AS a FROM t")
+		resolver := NewFieldResolver(NewNameResolutionContext(nil))
+		resolver.ResolveStmt(stmt)
+
+		colExpr, ok := stmt.Fields.Fields[0].Expr.(*ColumnNameExpr)
+		if !ok {
+			t.Fatalf("expected ColumnNameExpr, got %T", stmt.Fields.Fields[0].Expr)
+		}
+		col := colExpr.Name
+		if !col.Fixed {
+			t.Fatal("expected column to be fixed")
+		}
+		if col.AliasOfExpr {
+			t.Fatal("SELECT list column must not resolve against its own alias")
+		}
+		if col.RefItem != nil {
+			t.Fatalf("expected nil RefItem for base table column, got %T", col.RefItem)
+		}
+		if real := col.RealItem(); real != col {
+			t.Fatalf("expected RealItem() to return self, got %p vs %p", real, col)
+		}
+		_, table, name := col.GetBaseTableInfo()
+		if table.L != "t" || name.L != "a" {
+			t.Fatalf("expected base table info t.a, got %s.%s", table.L, name.L)
+		}
+	})
+
+	t.Run("derived table self alias traces to base table without infinite recursion", func(t *testing.T) {
+		stmt := parseSQL(t, "SELECT * FROM (SELECT a AS a FROM t) d WHERE d.a = 1")
+		resolver := NewFieldResolver(NewNameResolutionContext(nil))
+		resolver.ResolveStmt(stmt)
+
+		binExpr, ok := stmt.Where.(*BinaryOperationExpr)
+		if !ok {
+			t.Fatalf("expected BinaryOperationExpr in WHERE, got %T", stmt.Where)
+		}
+		colExpr, ok := binExpr.L.(*ColumnNameExpr)
+		if !ok {
+			t.Fatalf("expected ColumnNameExpr in WHERE, got %T", binExpr.L)
+		}
+		_, table, name := colExpr.Name.GetBaseTableInfo()
+		if table.L != "t" || name.L != "a" {
+			t.Fatalf("expected base table info t.a, got %s.%s", table.L, name.L)
+		}
+	})
+
+	t.Run("mutual aliases in select list resolve against FROM table while ORDER BY sees alias", func(t *testing.T) {
+		stmt := parseSQL(t, "SELECT b AS a, a AS b FROM t ORDER BY a")
+		resolver := NewFieldResolver(NewNameResolutionContext(nil))
+		resolver.ResolveStmt(stmt)
+
+		firstCol := stmt.Fields.Fields[0].Expr.(*ColumnNameExpr).Name
+		secondCol := stmt.Fields.Fields[1].Expr.(*ColumnNameExpr).Name
+		if firstCol.AliasOfExpr || secondCol.AliasOfExpr {
+			t.Fatal("SELECT list columns must not resolve against peer SELECT aliases")
+		}
+		if firstCol.RefItem != nil || secondCol.RefItem != nil {
+			t.Fatal("SELECT list base columns must not have RefItem cycles")
+		}
+		if _, table, name := firstCol.GetBaseTableInfo(); table.L != "t" || name.L != "b" {
+			t.Fatalf("expected first field base info t.b, got %s.%s", table.L, name.L)
+		}
+		if _, table, name := secondCol.GetBaseTableInfo(); table.L != "t" || name.L != "a" {
+			t.Fatalf("expected second field base info t.a, got %s.%s", table.L, name.L)
+		}
+
+		orderCol := stmt.OrderBy.Items[0].Expr.(*ColumnNameExpr).Name
+		if !orderCol.AliasOfExpr {
+			t.Fatal("ORDER BY column should resolve against SELECT alias")
+		}
+		if _, table, name := orderCol.GetBaseTableInfo(); table.L != "t" || name.L != "b" {
+			t.Fatalf("expected ORDER BY a to trace to t.b, got %s.%s", table.L, name.L)
+		}
+	})
+
+	t.Run("subquery inside select list does not see outer select alias", func(t *testing.T) {
+		stmt := parseSQL(t, "SELECT (SELECT a) AS a FROM t")
+		resolver := NewFieldResolver(NewNameResolutionContext(nil))
+		resolver.ResolveStmt(stmt)
+
+		subq, ok := stmt.Fields.Fields[0].Expr.(*SubqueryExpr)
+		if !ok {
+			t.Fatalf("expected SubqueryExpr, got %T", stmt.Fields.Fields[0].Expr)
+		}
+		innerSelect, ok := subq.Query.(*SelectStmt)
+		if !ok {
+			t.Fatalf("expected inner SelectStmt, got %T", subq.Query)
+		}
+		innerCol := innerSelect.Fields.Fields[0].Expr.(*ColumnNameExpr).Name
+		if innerCol.AliasOfExpr {
+			t.Fatal("subquery in SELECT list must not resolve against outer SELECT alias")
+		}
+		if _, table, name := innerCol.GetBaseTableInfo(); table.L != "t" || name.L != "a" {
+			t.Fatalf("expected inner correlated column to resolve to t.a, got %s.%s", table.L, name.L)
+		}
+	})
+
+	t.Run("GROUP BY HAVING ORDER BY still resolve SELECT aliases", func(t *testing.T) {
+		stmt := parseSQL(t, "SELECT id AS user_id FROM users GROUP BY user_id HAVING user_id > 0 ORDER BY user_id")
+		resolver := NewFieldResolver(NewNameResolutionContext(nil))
+		resolver.ResolveStmt(stmt)
+
+		groupCol := stmt.GroupBy.Items[0].Expr.(*ColumnNameExpr).Name
+		havingCol := stmt.Having.Expr.(*BinaryOperationExpr).L.(*ColumnNameExpr).Name
+		orderCol := stmt.OrderBy.Items[0].Expr.(*ColumnNameExpr).Name
+
+		for label, col := range map[string]*ColumnName{
+			"GROUP BY": groupCol,
+			"HAVING":   havingCol,
+			"ORDER BY": orderCol,
+		} {
+			if !col.AliasOfExpr {
+				t.Errorf("%s column should resolve as SELECT alias", label)
+			}
+			_, table, name := col.GetBaseTableInfo()
+			if table.L != "users" || name.L != "id" {
+				t.Errorf("%s expected base users.id, got %s.%s", label, table.L, name.L)
+			}
+		}
+	})
+
+	t.Run("shouldResolveInSelectList enforces clause visibility", func(t *testing.T) {
+		ctx := NewNameResolutionContext(nil)
+		ctx.ResolveInSelectList = true
+		resolver := NewFieldResolver(ctx)
+
+		cases := []struct {
+			queryType QueryContextType
+			want      bool
+		}{
+			{QueryContextSelect, false},
+			{QueryContextWhere, false},
+			{QueryContextOn, false},
+			{QueryContextGroupBy, true},
+			{QueryContextHaving, true},
+			{QueryContextOrderBy, true},
+		}
+		for _, tc := range cases {
+			resolver.QueryType = tc.queryType
+			if got := resolver.shouldResolveInSelectList(); got != tc.want {
+				t.Errorf("QueryType=%d: shouldResolveInSelectList() = %v, want %v", tc.queryType, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("findInSelectList rejects self and cyclic RefItem links directly", func(t *testing.T) {
+		selfCol := &ColumnName{Name: NewCIStr("a")}
+		cyclicA := &ColumnName{Name: NewCIStr("x")}
+		cyclicB := &ColumnName{Name: NewCIStr("y"), RefItem: &ColumnNameExpr{Name: cyclicA}}
+
+		ctx := NewNameResolutionContext(nil)
+		ctx.ResolveInSelectList = true
+		ctx.SelectStmt = &SelectStmt{
+			Fields: &FieldList{
+				Fields: []*SelectField{
+					{Expr: &ColumnNameExpr{Name: selfCol}, AsName: NewCIStr("a")},
+					{Expr: &ColumnNameExpr{Name: cyclicB}, AsName: NewCIStr("x")},
+				},
+			},
+		}
+		resolver := NewFieldResolver(ctx)
+		resolver.QueryType = QueryContextOrderBy
+
+		if resolver.findInSelectList(selfCol) {
+			t.Fatal("findInSelectList must not bind a column to itself")
+		}
+		if selfCol.RefItem != nil {
+			t.Fatal("selfCol.RefItem must remain nil")
+		}
+		if resolver.findInSelectList(cyclicA) {
+			t.Fatal("findInSelectList must not create a cyclic RefItem chain")
+		}
+		if cyclicA.RefItem != nil {
+			t.Fatal("cyclicA.RefItem must remain nil")
+		}
+	})
+}
+
+func TestColumnName_RealItemCycleAndDepthSafety(t *testing.T) {
+	t.Run("nil receiver", func(t *testing.T) {
+		var nilCol *ColumnName
+		if got := nilCol.RealItem(); got != nil {
+			t.Fatalf("expected nil, got %v", got)
+		}
+		schema, table, name := nilCol.GetBaseTableInfo()
+		if schema.L != "" || table.L != "" || name.L != "" {
+			t.Fatalf("expected empty base info for nil receiver, got %s.%s.%s", schema.L, table.L, name.L)
+		}
+	})
+
+	t.Run("self cycle terminates", func(t *testing.T) {
+		col := &ColumnName{Name: NewCIStr("a"), ResolvedTable: NewCIStr("t"), ResolvedName: NewCIStr("a"), Fixed: true}
+		col.RefItem = &ColumnNameExpr{Name: col}
+
+		if got := col.RealItem(); got != col {
+			t.Fatalf("expected self column on 1-cycle, got %p vs %p", got, col)
+		}
+	})
+
+	t.Run("two-node cycle terminates", func(t *testing.T) {
+		a := &ColumnName{Name: NewCIStr("a"), Fixed: true}
+		b := &ColumnName{Name: NewCIStr("b"), Fixed: true}
+		a.RefItem = &ColumnNameExpr{Name: b}
+		b.RefItem = &ColumnNameExpr{Name: a}
+
+		got := a.RealItem()
+		if got != b {
+			t.Fatalf("expected RealItem() to terminate at last unique node b, got %v", got)
+		}
+	})
+
+	t.Run("lasso cycle terminates", func(t *testing.T) {
+		x := &ColumnName{Name: NewCIStr("x"), Fixed: true}
+		a := &ColumnName{Name: NewCIStr("a"), Fixed: true}
+		b := &ColumnName{Name: NewCIStr("b"), Fixed: true}
+		x.RefItem = &ColumnNameExpr{Name: a}
+		a.RefItem = &ColumnNameExpr{Name: b}
+		b.RefItem = &ColumnNameExpr{Name: a}
+
+		got := x.RealItem()
+		if got != b {
+			t.Fatalf("expected RealItem() to terminate at b, got %v", got)
+		}
+	})
+
+	t.Run("deep acyclic chain traces to base column", func(t *testing.T) {
+		base := &ColumnName{
+			Schema:         NewCIStr("db"),
+			Table:          NewCIStr("orders"),
+			Name:           NewCIStr("id"),
+			ResolvedSchema: NewCIStr("db"),
+			ResolvedTable:  NewCIStr("orders"),
+			ResolvedName:   NewCIStr("id"),
+			Fixed:          true,
+		}
+		curr := base
+		for i := 0; i < 20; i++ {
+			curr = &ColumnName{
+				Name:    NewCIStr("c"),
+				RefItem: &ColumnNameExpr{Name: curr},
+				Fixed:   true,
+			}
+		}
+		if got := curr.RealItem(); got != base {
+			t.Fatalf("expected RealItem() to trace 20-layer chain to base, got %v", got)
+		}
+		schema, table, name := curr.GetBaseTableInfo()
+		if schema.L != "db" || table.L != "orders" || name.L != "id" {
+			t.Fatalf("expected db.orders.id, got %s.%s.%s", schema.L, table.L, name.L)
+		}
+	})
+}

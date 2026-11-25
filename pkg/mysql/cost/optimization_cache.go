@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
@@ -46,6 +47,13 @@ type SharedOptimizationCache struct {
 	flushedRevision uint64
 }
 
+const persistedOptimizationCacheVersion = 4
+
+type persistedOptimizationCacheHeader struct {
+	Version int             `json:"version"`
+	Entries json.RawMessage `json:"entries"`
+}
+
 type persistedOptimizationCache struct {
 	Version int                               `json:"version"`
 	Entries []persistedOptimizationCacheEntry `json:"entries"`
@@ -55,6 +63,533 @@ type persistedOptimizationCacheEntry struct {
 	Key       string             `json:"key"`
 	ExpiresAt time.Time          `json:"expires_at"`
 	Plan      *QueryPlanEstimate `json:"plan"`
+}
+
+type persistedIndexRef struct {
+	Relation relation.Key `json:"relation,omitempty"`
+	Table    string       `json:"table"`
+	Name     string       `json:"name"`
+}
+
+type persistedDetailWire struct {
+	Type  string `json:"t"`
+	Value any    `json:"v"`
+}
+
+type persistedDetailRawWire struct {
+	Type  string          `json:"t"`
+	Value json.RawMessage `json:"v"`
+}
+
+// persistedDetailValue preserves exact Go scalar, slice, and map types across
+// JSON persistence so reloaded PlanNode.Details match in-memory plans.
+type persistedDetailValue struct {
+	Type  string
+	Value any
+}
+
+func (v persistedDetailValue) MarshalJSON() ([]byte, error) {
+	return json.Marshal(persistedDetailWire{Type: v.Type, Value: v.Value})
+}
+
+func (v *persistedDetailValue) UnmarshalJSON(data []byte) error {
+	var wire persistedDetailRawWire
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	decoded, err := decodePersistedDetailValue(wire.Type, wire.Value)
+	if err != nil {
+		return err
+	}
+	v.Type = wire.Type
+	v.Value = decoded
+	return nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return len(raw) == 0 || strings.TrimSpace(string(raw)) == "null"
+}
+
+func toPersistedDetails(details map[string]any) map[string]persistedDetailValue {
+	if details == nil {
+		return nil
+	}
+	out := make(map[string]persistedDetailValue, len(details))
+	for key, value := range details {
+		out[key] = toPersistedDetailValue(value)
+	}
+	return out
+}
+
+func fromPersistedDetails(details map[string]persistedDetailValue) map[string]any {
+	if details == nil {
+		return nil
+	}
+	out := make(map[string]any, len(details))
+	for key, value := range details {
+		out[key] = value.Value
+	}
+	return out
+}
+
+func toPersistedDetailValue(value any) persistedDetailValue {
+	switch v := value.(type) {
+	case nil:
+		return persistedDetailValue{Type: "nil"}
+	case bool:
+		return persistedDetailValue{Type: "bool", Value: v}
+	case string:
+		return persistedDetailValue{Type: "string", Value: v}
+	case int:
+		return persistedDetailValue{Type: "int", Value: strconv.FormatInt(int64(v), 10)}
+	case int8:
+		return persistedDetailValue{Type: "int8", Value: strconv.FormatInt(int64(v), 10)}
+	case int16:
+		return persistedDetailValue{Type: "int16", Value: strconv.FormatInt(int64(v), 10)}
+	case int32:
+		return persistedDetailValue{Type: "int32", Value: strconv.FormatInt(int64(v), 10)}
+	case int64:
+		return persistedDetailValue{Type: "int64", Value: strconv.FormatInt(v, 10)}
+	case uint:
+		return persistedDetailValue{Type: "uint", Value: strconv.FormatUint(uint64(v), 10)}
+	case uint8:
+		return persistedDetailValue{Type: "uint8", Value: strconv.FormatUint(uint64(v), 10)}
+	case uint16:
+		return persistedDetailValue{Type: "uint16", Value: strconv.FormatUint(uint64(v), 10)}
+	case uint32:
+		return persistedDetailValue{Type: "uint32", Value: strconv.FormatUint(uint64(v), 10)}
+	case uint64:
+		return persistedDetailValue{Type: "uint64", Value: strconv.FormatUint(v, 10)}
+	case float32:
+		return persistedDetailValue{Type: "float32", Value: v}
+	case float64:
+		return persistedDetailValue{Type: "float64", Value: v}
+	case []string:
+		return persistedDetailValue{Type: "[]string", Value: v}
+	case []bool:
+		return persistedDetailValue{Type: "[]bool", Value: v}
+	case []int:
+		if v == nil {
+			return persistedDetailValue{Type: "[]int", Value: []string(nil)}
+		}
+		encoded := make([]string, len(v))
+		for i, item := range v {
+			encoded[i] = strconv.FormatInt(int64(item), 10)
+		}
+		return persistedDetailValue{Type: "[]int", Value: encoded}
+	case []int64:
+		if v == nil {
+			return persistedDetailValue{Type: "[]int64", Value: []string(nil)}
+		}
+		encoded := make([]string, len(v))
+		for i, item := range v {
+			encoded[i] = strconv.FormatInt(item, 10)
+		}
+		return persistedDetailValue{Type: "[]int64", Value: encoded}
+	case []uint64:
+		if v == nil {
+			return persistedDetailValue{Type: "[]uint64", Value: []string(nil)}
+		}
+		encoded := make([]string, len(v))
+		for i, item := range v {
+			encoded[i] = strconv.FormatUint(item, 10)
+		}
+		return persistedDetailValue{Type: "[]uint64", Value: encoded}
+	case []float64:
+		return persistedDetailValue{Type: "[]float64", Value: v}
+	case []any:
+		if v == nil {
+			return persistedDetailValue{Type: "[]any", Value: []persistedDetailValue(nil)}
+		}
+		encoded := make([]persistedDetailValue, len(v))
+		for i, item := range v {
+			encoded[i] = toPersistedDetailValue(item)
+		}
+		return persistedDetailValue{Type: "[]any", Value: encoded}
+	case map[string]any:
+		return persistedDetailValue{Type: "map[string]any", Value: toPersistedDetails(v)}
+	case map[string]string:
+		return persistedDetailValue{Type: "map[string]string", Value: v}
+	case map[string]bool:
+		return persistedDetailValue{Type: "map[string]bool", Value: v}
+	default:
+		return persistedDetailValue{Type: "json", Value: v}
+	}
+}
+
+func decodePersistedDetailValue(kind string, raw json.RawMessage) (any, error) {
+	switch kind {
+	case "nil":
+		return nil, nil
+	case "bool":
+		var out bool
+		return out, json.Unmarshal(raw, &out)
+	case "string":
+		var out string
+		return out, json.Unmarshal(raw, &out)
+	case "int":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseInt(s, 10, 0)
+		return int(n), err
+	case "int8":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseInt(s, 10, 8)
+		return int8(n), err
+	case "int16":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseInt(s, 10, 16)
+		return int16(n), err
+	case "int32":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseInt(s, 10, 32)
+		return int32(n), err
+	case "int64":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		return strconv.ParseInt(s, 10, 64)
+	case "uint":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseUint(s, 10, 0)
+		return uint(n), err
+	case "uint8":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseUint(s, 10, 8)
+		return uint8(n), err
+	case "uint16":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseUint(s, 10, 16)
+		return uint16(n), err
+	case "uint32":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseUint(s, 10, 32)
+		return uint32(n), err
+	case "uint64":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, err
+		}
+		return strconv.ParseUint(s, 10, 64)
+	case "float32":
+		var out float32
+		return out, json.Unmarshal(raw, &out)
+	case "float64":
+		var out float64
+		return out, json.Unmarshal(raw, &out)
+	case "[]string":
+		if isJSONNull(raw) {
+			return []string(nil), nil
+		}
+		var out []string
+		return out, json.Unmarshal(raw, &out)
+	case "[]bool":
+		if isJSONNull(raw) {
+			return []bool(nil), nil
+		}
+		var out []bool
+		return out, json.Unmarshal(raw, &out)
+	case "[]int":
+		if isJSONNull(raw) {
+			return []int(nil), nil
+		}
+		var encoded []string
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return nil, err
+		}
+		out := make([]int, len(encoded))
+		for i, item := range encoded {
+			n, err := strconv.ParseInt(item, 10, 0)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = int(n)
+		}
+		return out, nil
+	case "[]int64":
+		if isJSONNull(raw) {
+			return []int64(nil), nil
+		}
+		var encoded []string
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return nil, err
+		}
+		out := make([]int64, len(encoded))
+		for i, item := range encoded {
+			n, err := strconv.ParseInt(item, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = n
+		}
+		return out, nil
+	case "[]uint64":
+		if isJSONNull(raw) {
+			return []uint64(nil), nil
+		}
+		var encoded []string
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return nil, err
+		}
+		out := make([]uint64, len(encoded))
+		for i, item := range encoded {
+			n, err := strconv.ParseUint(item, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = n
+		}
+		return out, nil
+	case "[]float64":
+		if isJSONNull(raw) {
+			return []float64(nil), nil
+		}
+		var out []float64
+		return out, json.Unmarshal(raw, &out)
+	case "[]any":
+		if isJSONNull(raw) {
+			return []any(nil), nil
+		}
+		var encoded []persistedDetailValue
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return nil, err
+		}
+		out := make([]any, len(encoded))
+		for i, item := range encoded {
+			out[i] = item.Value
+		}
+		return out, nil
+	case "map[string]any":
+		if isJSONNull(raw) {
+			return map[string]any(nil), nil
+		}
+		var encoded map[string]persistedDetailValue
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return nil, err
+		}
+		return fromPersistedDetails(encoded), nil
+	case "map[string]string":
+		if isJSONNull(raw) {
+			return map[string]string(nil), nil
+		}
+		var out map[string]string
+		return out, json.Unmarshal(raw, &out)
+	case "map[string]bool":
+		if isJSONNull(raw) {
+			return map[string]bool(nil), nil
+		}
+		var out map[string]bool
+		return out, json.Unmarshal(raw, &out)
+	case "json":
+		if isJSONNull(raw) {
+			return nil, nil
+		}
+		var out any
+		return out, json.Unmarshal(raw, &out)
+	default:
+		return nil, fmt.Errorf("unsupported persisted detail type %q", kind)
+	}
+}
+
+type persistedPlanNode struct {
+	Operator     PlanOperator                    `json:"Operator"`
+	Children     []*persistedPlanNode            `json:"Children"`
+	StartupCost  float64                         `json:"StartupCost"`
+	RunCost      float64                         `json:"RunCost"`
+	TotalCost    float64                         `json:"TotalCost"`
+	OutputRows   int64                           `json:"OutputRows"`
+	CostRows     int64                           `json:"CostRows"`
+	RowsExamined int64                           `json:"RowsExamined"`
+	RowWidth     int64                           `json:"RowWidth"`
+	Properties   PhysicalProperties              `json:"Properties"`
+	UsedIndexes  []persistedIndexRef             `json:"UsedIndexes"`
+	Details      map[string]persistedDetailValue `json:"Details"`
+	Pipeline     bool                            `json:"Pipeline"`
+}
+
+type persistedQueryPlanEstimate struct {
+	UnsupportedScope bool                `json:"unsupported_scope,omitempty"`
+	SearchTruncated  bool                `json:"search_truncated,omitempty"`
+	Valid            bool                `json:"Valid"`
+	StartupCost      float64             `json:"StartupCost"`
+	TotalCost        float64             `json:"TotalCost"`
+	OutputRows       int64               `json:"OutputRows"`
+	RowsExamined     int64               `json:"RowsExamined"`
+	Root             *persistedPlanNode  `json:"Root"`
+	PlanDigest       string              `json:"PlanDigest"`
+	UsedIndexes      []persistedIndexRef `json:"UsedIndexes"`
+	Confidence       float64             `json:"Confidence"`
+	Warnings         []string            `json:"Warnings"`
+	Unsupported      []string            `json:"Unsupported"`
+}
+
+type persistedOptimizationCacheEntryWire struct {
+	Key       string                      `json:"key"`
+	ExpiresAt time.Time                   `json:"expires_at"`
+	Plan      *persistedQueryPlanEstimate `json:"plan"`
+}
+
+func (e persistedOptimizationCacheEntry) MarshalJSON() ([]byte, error) {
+	return json.Marshal(persistedOptimizationCacheEntryWire{
+		Key:       e.Key,
+		ExpiresAt: e.ExpiresAt,
+		Plan:      toPersistedQueryPlanEstimate(e.Plan),
+	})
+}
+
+func (e *persistedOptimizationCacheEntry) UnmarshalJSON(data []byte) error {
+	var wire persistedOptimizationCacheEntryWire
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	e.Key = wire.Key
+	e.ExpiresAt = wire.ExpiresAt
+	e.Plan = fromPersistedQueryPlanEstimate(wire.Plan)
+	return nil
+}
+
+func toPersistedIndexRefs(refs []IndexRef) []persistedIndexRef {
+	if refs == nil {
+		return nil
+	}
+	out := make([]persistedIndexRef, len(refs))
+	for i, ref := range refs {
+		out[i] = persistedIndexRef{Relation: ref.Relation, Table: ref.Table, Name: ref.Name}
+	}
+	return out
+}
+
+func fromPersistedIndexRefs(refs []persistedIndexRef) []IndexRef {
+	if refs == nil {
+		return nil
+	}
+	out := make([]IndexRef, len(refs))
+	for i, ref := range refs {
+		out[i] = IndexRef{Relation: ref.Relation, Table: ref.Table, Name: ref.Name}
+	}
+	return out
+}
+
+func toPersistedPlanNode(node *PlanNode) *persistedPlanNode {
+	if node == nil {
+		return nil
+	}
+	var children []*persistedPlanNode
+	if node.Children != nil {
+		children = make([]*persistedPlanNode, len(node.Children))
+		for i, child := range node.Children {
+			children[i] = toPersistedPlanNode(child)
+		}
+	}
+	return &persistedPlanNode{
+		Operator:     node.Operator,
+		Children:     children,
+		StartupCost:  node.StartupCost,
+		RunCost:      node.RunCost,
+		TotalCost:    node.TotalCost,
+		OutputRows:   node.OutputRows,
+		CostRows:     node.CostRows,
+		RowsExamined: node.RowsExamined,
+		RowWidth:     node.RowWidth,
+		Properties:   node.Properties,
+		UsedIndexes:  toPersistedIndexRefs(node.UsedIndexes),
+		Details:      toPersistedDetails(node.Details),
+		Pipeline:     node.Pipeline,
+	}
+}
+
+func fromPersistedPlanNode(node *persistedPlanNode) *PlanNode {
+	if node == nil {
+		return nil
+	}
+	var children []*PlanNode
+	if node.Children != nil {
+		children = make([]*PlanNode, len(node.Children))
+		for i, child := range node.Children {
+			children[i] = fromPersistedPlanNode(child)
+		}
+	}
+	return &PlanNode{
+		Operator:     node.Operator,
+		Children:     children,
+		StartupCost:  node.StartupCost,
+		RunCost:      node.RunCost,
+		TotalCost:    node.TotalCost,
+		OutputRows:   node.OutputRows,
+		CostRows:     node.CostRows,
+		RowsExamined: node.RowsExamined,
+		RowWidth:     node.RowWidth,
+		Properties:   node.Properties,
+		UsedIndexes:  fromPersistedIndexRefs(node.UsedIndexes),
+		Details:      fromPersistedDetails(node.Details),
+		Pipeline:     node.Pipeline,
+	}
+}
+
+func toPersistedQueryPlanEstimate(plan *QueryPlanEstimate) *persistedQueryPlanEstimate {
+	if plan == nil {
+		return nil
+	}
+	return &persistedQueryPlanEstimate{
+		UnsupportedScope: plan.UnsupportedScope,
+		SearchTruncated:  plan.SearchTruncated,
+		Valid:            plan.Valid,
+		StartupCost:      plan.StartupCost,
+		TotalCost:        plan.TotalCost,
+		OutputRows:       plan.OutputRows,
+		RowsExamined:     plan.RowsExamined,
+		Root:             toPersistedPlanNode(plan.Root),
+		PlanDigest:       plan.PlanDigest,
+		UsedIndexes:      toPersistedIndexRefs(plan.UsedIndexes),
+		Confidence:       plan.Confidence,
+		Warnings:         plan.Warnings,
+		Unsupported:      plan.Unsupported,
+	}
+}
+
+func fromPersistedQueryPlanEstimate(plan *persistedQueryPlanEstimate) *QueryPlanEstimate {
+	if plan == nil {
+		return nil
+	}
+	return &QueryPlanEstimate{
+		UnsupportedScope: plan.UnsupportedScope,
+		SearchTruncated:  plan.SearchTruncated,
+		Valid:            plan.Valid,
+		StartupCost:      plan.StartupCost,
+		TotalCost:        plan.TotalCost,
+		OutputRows:       plan.OutputRows,
+		RowsExamined:     plan.RowsExamined,
+		Root:             fromPersistedPlanNode(plan.Root),
+		PlanDigest:       plan.PlanDigest,
+		UsedIndexes:      fromPersistedIndexRefs(plan.UsedIndexes),
+		Confidence:       plan.Confidence,
+		Warnings:         plan.Warnings,
+		Unsupported:      plan.Unsupported,
+	}
 }
 
 func NewSharedOptimizationCache(config *OptimizationCacheConfig) (*SharedOptimizationCache, error) {
@@ -118,16 +653,22 @@ func (c *SharedOptimizationCache) load() error {
 	if err != nil {
 		return fmt.Errorf("read optimization cache: %w", err)
 	}
-	var persisted persistedOptimizationCache
-	if err := json.Unmarshal(data, &persisted); err != nil {
+	var header persistedOptimizationCacheHeader
+	if err := json.Unmarshal(data, &header); err != nil {
 		return fmt.Errorf("decode optimization cache: %w", err)
 	}
-	if persisted.Version != 2 {
+	if header.Version != persistedOptimizationCacheVersion {
 		return nil
+	}
+	var persistedEntries []persistedOptimizationCacheEntry
+	if !isJSONNull(header.Entries) {
+		if err := json.Unmarshal(header.Entries, &persistedEntries); err != nil {
+			return fmt.Errorf("decode optimization cache: %w", err)
+		}
 	}
 	now := time.Now()
 	entries := make([]cachecore.Entry[*QueryPlanEstimate], 0)
-	for _, item := range persisted.Entries {
+	for _, item := range persistedEntries {
 		if item.Key == "" || item.Plan == nil || now.After(item.ExpiresAt) {
 			continue
 		}
@@ -153,7 +694,7 @@ func (c *SharedOptimizationCache) Flush() error {
 		return nil
 	}
 	snapshot := c.plans.Snapshot(time.Now())
-	persisted := persistedOptimizationCache{Version: 2}
+	persisted := persistedOptimizationCache{Version: persistedOptimizationCacheVersion}
 	for _, entry := range snapshot.Entries {
 		persisted.Entries = append(persisted.Entries, persistedOptimizationCacheEntry{
 			Key: entry.Key, ExpiresAt: entry.ExpiresAt, Plan: entry.Value,
@@ -231,8 +772,8 @@ type OptimizationCacheStats struct {
 type joinAccessPathCache struct {
 	mu      sync.RWMutex
 	entries map[string]*joinMemoEntry
-	hits    int64
-	misses  int64
+	hits    atomic.Int64
+	misses  atomic.Int64
 }
 
 type joinCardinalityMemo struct {
@@ -244,15 +785,15 @@ type joinCardinalityMemo struct {
 type joinCardinalityCache struct {
 	mu      sync.RWMutex
 	entries map[string]joinCardinalityMemo
-	hits    int64
-	misses  int64
+	hits    atomic.Int64
+	misses  atomic.Int64
 }
 
 type optimizationPlanCache struct {
 	mu     sync.RWMutex
 	plans  map[string]*QueryPlanEstimate
-	hits   int64
-	misses int64
+	hits   atomic.Int64
+	misses atomic.Int64
 	shared *SharedOptimizationCache
 }
 
@@ -282,16 +823,11 @@ func (c *optimizationPlanCache) get(key string) (*QueryPlanEstimate, bool) {
 	c.mu.RLock()
 	plan := c.plans[key]
 	c.mu.RUnlock()
-	c.mu.Lock()
 	if plan == nil {
-		c.misses++
-	} else {
-		c.hits++
-	}
-	c.mu.Unlock()
-	if plan == nil {
+		c.misses.Add(1)
 		return nil, false
 	}
+	c.hits.Add(1)
 	return cloneQueryPlanEstimate(plan), true
 }
 
@@ -316,8 +852,9 @@ func (c *optimizationPlanCache) stats() OptimizationCacheStats {
 		return c.shared.stats()
 	}
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return OptimizationCacheStats{Hits: c.hits, Misses: c.misses, Entries: len(c.plans)}
+	entries := len(c.plans)
+	c.mu.RUnlock()
+	return OptimizationCacheStats{Hits: c.hits.Load(), Misses: c.misses.Load(), Entries: entries}
 }
 
 func (b *InternalWhatIfBackend) CacheStats() OptimizationCacheStats {
@@ -330,15 +867,17 @@ func (b *InternalWhatIfBackend) CacheStats() OptimizationCacheStats {
 	}
 	if b.accessCache != nil {
 		b.accessCache.mu.RLock()
-		stats.AccessPathHits, stats.AccessPathMisses, stats.AccessPathEntries =
-			b.accessCache.hits, b.accessCache.misses, len(b.accessCache.entries)
+		entries := len(b.accessCache.entries)
 		b.accessCache.mu.RUnlock()
+		stats.AccessPathHits, stats.AccessPathMisses, stats.AccessPathEntries =
+			b.accessCache.hits.Load(), b.accessCache.misses.Load(), entries
 	}
 	if b.cardinalityCache != nil {
 		b.cardinalityCache.mu.RLock()
-		stats.CardinalityHits, stats.CardinalityMisses, stats.CardinalityEntries =
-			b.cardinalityCache.hits, b.cardinalityCache.misses, len(b.cardinalityCache.entries)
+		entries := len(b.cardinalityCache.entries)
 		b.cardinalityCache.mu.RUnlock()
+		stats.CardinalityHits, stats.CardinalityMisses, stats.CardinalityEntries =
+			b.cardinalityCache.hits.Load(), b.cardinalityCache.misses.Load(), entries
 	}
 	stats.Hits = stats.PlanHits + stats.AccessPathHits + stats.CardinalityHits
 	stats.Misses = stats.PlanMisses + stats.AccessPathMisses + stats.CardinalityMisses
@@ -350,13 +889,44 @@ func (b *InternalWhatIfBackend) CacheVersion() string {
 	if b == nil {
 		return ""
 	}
-	parts := tableStatsFingerprint(b.TableInfos) + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)
+	parts := AnalysisTableStatsVersion(b.DBCtx, b.TableInfos) + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)
 	sum := sha256.Sum256([]byte(parts))
 	return hex.EncodeToString(sum[:8])
 }
 
 func TableStatsVersion(tableInfos map[relation.Key]*db.TableInfo) string {
 	return tableStatsFingerprint(tableInfos)
+}
+
+// AnalysisTableStatsVersion returns the public statistics identity, reusing
+// fingerprints only for the request's registered statistics snapshots.
+func AnalysisTableStatsVersion(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo) string {
+	stats := ctx.MemoizeAnalysisStatsFingerprint(infos, false, func() string {
+		return planningStatsFingerprint(infos, false)
+	})
+	if id := orderedProbeIdentity(ctx); id != "" {
+		sum := sha256.Sum256([]byte(stats + "|ordered-probe=" + id))
+		return hex.EncodeToString(sum[:8])
+	}
+	return stats
+}
+
+func analysisStatsFingerprint(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo, wholeQuery bool) string {
+	if !wholeQuery {
+		return cacheStatsFingerprint(infos, false)
+	}
+	return ctx.MemoizeAnalysisStatsFingerprint(infos, true, func() string {
+		return cacheStatsFingerprint(infos, true)
+	})
+}
+
+// The plan cache and each calibrated operator validate the same immutable
+// inputs during a call. Unregistered replay snapshots can contain many pages.
+func (b *InternalWhatIfBackend) planningSnapshot(wholeQuery bool) string {
+	if wholeQuery && b.probeSnapshot != "" {
+		return b.probeSnapshot
+	}
+	return analysisStatsFingerprint(b.DBCtx, b.TableInfos, wholeQuery)
 }
 
 func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design *PhysicalDesign,
@@ -366,18 +936,38 @@ func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design
 	if !hasQueryCacheIdentity(query) {
 		return ""
 	}
-	stats := cacheStatsFingerprint(b.TableInfos, options.WholeQueryCost)
+	stats := b.planningSnapshot(options.WholeQueryCost)
 	if stats == "" {
 		return ""
 	}
+	semantics := "access-semantics-v14"
+	if options.WholeQueryCost {
+		// Prior plans used different semijoin, grouping, EXISTS normalization,
+		// cache environment fingerprinting, and materialization rules.
+		semantics = "access-semantics-v25"
+		if options.hasWhereExists {
+			stats += "|exists-session=" + b.existsSessionIdentity()
+		}
+		if id := orderedProbeIdentity(b.DBCtx); id != "" {
+			stats += "|ordered-probe=" + id
+		}
+	}
+	if env := b.sessionEnvironmentFingerprint(); env != "" {
+		stats += "|env=" + env
+	}
 	parts := []string{
-		"access-semantics-v8",
+		semantics,
 		RecommendationModelVersion,
 		logicalQueryFingerprint(query),
 		design.fingerprint(true),
 		stats,
 		costModelFingerprint(NewCostContext(b.DBCtx).Cost),
 		optimizeOptionsFingerprint(options),
+	}
+	if options.WholeQueryCost {
+		if w := b.weedoutInputFingerprint(query, design); w != "" {
+			parts = append(parts, w)
+		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:])
@@ -394,7 +984,7 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 	}
 	tableKey := logicalRelationKey(table)
 	info := b.tableInfoForLogical(table)
-	stats := cacheStatsFingerprint(map[relation.Key]*db.TableInfo{tableKey: info}, true)
+	stats := analysisStatsFingerprint(b.DBCtx, map[relation.Key]*db.TableInfo{tableKey: info}, true)
 	if stats == "" {
 		return ""
 	}
@@ -413,8 +1003,8 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 	if constraints != nil {
 		constraintFingerprint = constraints.Fingerprint()
 	}
-	parts := fmt.Sprintf("%s:%s:%s:%s:%s:%s:%s", tableKey.Encode(), table.RealName, table.Alias, nodeText,
-		design.tableFingerprint(tableKey, true), stats, constraintFingerprint)
+	parts := fmt.Sprintf("%s:%s:%s:%s:%s:%s:%s:%s", tableKey.Encode(), table.RealName, table.Alias, nodeText,
+		design.tableFingerprint(tableKey, true), stats, tableEnvironmentFingerprint(info), constraintFingerprint)
 	sum := sha256.Sum256([]byte(parts + "|" + costModelFingerprint(NewCostContext(b.DBCtx).Cost)))
 	return hex.EncodeToString(sum[:])
 }
@@ -427,19 +1017,30 @@ func accessNodeFingerprint(node *explain.VirtualTable) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	parts := []any{node.QueryBlockID, where}
+	parts := []any{node.QueryBlockID, node.Distinct, node.HasWildcardProjection, where}
 	if node.AllColumns != nil {
 		columns := append([]string(nil), node.AllColumns.Items()...)
 		sort.Strings(columns)
 		parts = append(parts, columns)
 	}
-	for _, fields := range []*explain.VirtualFieldSet{node.SelectFields, node.JoinFields, node.OrderFields, node.GroupFields} {
+	for _, fields := range []*explain.VirtualFieldSet{node.SelectFields, node.JoinFields, node.GroupFields} {
 		var columns []string
 		if fields != nil {
 			columns = fields.GetColumnNames()
 		}
 		parts = append(parts, columns)
 	}
+	var orderItems []string
+	if node.OrderFields != nil {
+		for _, field := range node.OrderFields.All() {
+			if field == nil {
+				orderItems = append(orderItems, "nil")
+				continue
+			}
+			orderItems = append(orderItems, fmt.Sprintf("%s:%d:%t", field.Name(), field.FieldType, field.IsExpr))
+		}
+	}
+	parts = append(parts, orderItems)
 	if dnf := node.GetWhereDNF(); dnf != nil {
 		parts = append(parts, fmt.Sprintf("overflow:%t", dnf.Overflow))
 		var arms []string
@@ -495,16 +1096,11 @@ func (b *InternalWhatIfBackend) getJoinAccessPath(key string) (*joinMemoEntry, b
 	b.accessCache.mu.RLock()
 	entry := b.accessCache.entries[key]
 	b.accessCache.mu.RUnlock()
-	b.accessCache.mu.Lock()
 	if entry == nil {
-		b.accessCache.misses++
-	} else {
-		b.accessCache.hits++
-	}
-	b.accessCache.mu.Unlock()
-	if entry == nil {
+		b.accessCache.misses.Add(1)
 		return nil, false
 	}
+	b.accessCache.hits.Add(1)
 	return &joinMemoEntry{plan: clonePlanNode(entry.plan), confidence: entry.confidence,
 		warnings: append([]string(nil), entry.warnings...), scanAlternative: clonePlanNode(entry.scanAlternative)}, true
 }
@@ -530,16 +1126,11 @@ func (b *InternalWhatIfBackend) cachedJoinSubsetRows(query *LogicalQuery, baseRo
 		b.cardinalityCache.mu.RLock()
 		memo, ok := b.cardinalityCache.entries[key]
 		b.cardinalityCache.mu.RUnlock()
-		b.cardinalityCache.mu.Lock()
 		if ok {
-			b.cardinalityCache.hits++
-		} else {
-			b.cardinalityCache.misses++
-		}
-		b.cardinalityCache.mu.Unlock()
-		if ok {
+			b.cardinalityCache.hits.Add(1)
 			return cloneSubsetRows(memo.rows), memo.confidence, append([]string(nil), memo.warnings...)
 		}
+		b.cardinalityCache.misses.Add(1)
 	}
 	rows, confidence, warnings := b.estimateJoinSubsetRows(query, baseRows)
 	if b.cardinalityCache != nil {
@@ -565,6 +1156,15 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 		return ""
 	}
 	parts := []string{fmt.Sprintf("%T", query.Statement)}
+	if query.existsLimitRemoved {
+		parts = append(parts, "exists-membership-without-limit")
+	}
+	if query.existsModifiersRemoved {
+		parts = append(parts, "exists-membership-normalized-modifiers")
+	}
+	if len(query.redundantExistsExprs) > 0 {
+		parts = append(parts, fmt.Sprintf("exists-dedup:%d", len(query.redundantExistsExprs)))
+	}
 	if query.Statement != nil {
 		parts = append(parts, strings.TrimSpace(query.Statement.Text()))
 	}
@@ -615,10 +1215,12 @@ func planningStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, include
 	return encodeStatsFingerprint(tableInfos, includeWorkMetadata, false)
 }
 
-// Whole-query plans and their leaf memos use typed evidence in their private
-// cache keys. The reported and legacy planning identities retain their encoding.
+// Private plan and leaf cache keys always include typed evidence (column
+// bindings, histogram data types/collations, and page geometry) in both
+// whole-query and classic modes. The reported and legacy planning identities
+// retain their encoding.
 func cacheStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, wholeQuery bool) string {
-	return encodeStatsFingerprint(tableInfos, wholeQuery, wholeQuery)
+	return encodeStatsFingerprint(tableInfos, wholeQuery, true)
 }
 
 func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWorkMetadata, typedEvidence bool) string {
@@ -650,10 +1252,18 @@ func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWo
 			metaPart = fmt.Sprintf("%d:%d:%d:%d:%d", info.Meta.Version, info.Meta.Rows,
 				info.Meta.DataLength, info.Meta.IndexLength, info.Meta.UpdateTime.UnixNano())
 			if includeWorkMetadata {
-				metaPart += fmt.Sprintf(":%s:%d:%s", info.Meta.Engine, len(info.Meta.Partitions), columnBindingFingerprint(info.Meta))
+				metaPart += fmt.Sprintf(":%s:%d:%s", info.Meta.Engine, len(info.Meta.Partitions), columnBindingFingerprint(info.Meta, typedEvidence))
+			} else if typedEvidence {
+				metaPart += fmt.Sprintf(":%s", columnBindingFingerprint(info.Meta, true))
 			}
 		}
 		var statsParts []string
+		if typedEvidence && info.PageConfig != nil {
+			pc := info.PageConfig
+			statsParts = append(statsParts, fmt.Sprintf("pc=%d:%g:%d:%d:%d:%d:%d:%d",
+				pc.PageSize, pc.FillFactor, pc.AvgRowLength, pc.DataLength,
+				pc.TotalRows, pc.UsableSpace, pc.RowsPerPage, pc.EstimatedPages))
+		}
 		if info.Stats != nil {
 			statsParts = append(statsParts, fmt.Sprintf("rows=%d:pages=%d:rpp=%d:samples=%d:method=%s",
 				info.Stats.TotalRows, info.Stats.TotalPages, info.Stats.RowsPerPage,
@@ -695,11 +1305,16 @@ func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWo
 					statsParts = append(statsParts, "h:"+name+":nil")
 					continue
 				}
-				if typedEvidence && histogram.HistogramType == "singleton" {
-					// Domain coverage distinguishes complete from nearly complete
-					// histograms and interprets integer endpoints by their type.
-					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%g:%q:%q:%q", name,
+				if typedEvidence {
+					if histogram.HistogramType == "singleton" && histogram.ColumnName != "" && !strings.EqualFold(histogram.ColumnName, name) {
+						statsParts = append(statsParts, fmt.Sprintf("singleton-column-mismatch=%q", name))
+					}
+					// Domain coverage and string comparison rules depend on data type,
+					// charset, collation, and typed bucket bounds for both singleton and
+					// equi-height histograms.
+					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%g:%g:%q:%q:%q", name,
 						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate,
+						histogram.NullValuesFraction,
 						histogram.DataType, histogram.CharsetName, histogram.CollationName))
 					for _, bucket := range histogram.Buckets {
 						statsParts = append(statsParts, fmt.Sprintf("b:%d:%T:%v:%T:%v:%g:%d", bucket.BucketNumber,
@@ -707,8 +1322,13 @@ func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWo
 					}
 					continue
 				}
-				statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f", name,
-					histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate))
+				if histogram.NullValuesFraction != 0 {
+					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f:nf=%.6f", name,
+						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate, histogram.NullValuesFraction))
+				} else {
+					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f", name,
+						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate))
+				}
 				for _, bucket := range histogram.Buckets {
 					statsParts = append(statsParts, fmt.Sprintf("b:%d:%v:%v:%.8f:%d", bucket.BucketNumber,
 						bucket.LowerBound, bucket.UpperBound, bucket.Frequency, bucket.DistinctCount))
@@ -728,6 +1348,9 @@ func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWo
 			}
 			buffer = append(buffer[:0], ",p:"...)
 			buffer = strconv.AppendInt(buffer, int64(sample.PageNumber), 10)
+			if typedEvidence || sample.PageSource != db.PageSampleSourceUnknown {
+				buffer = strconv.AppendInt(append(buffer, ':'), int64(sample.PageSource), 10)
+			}
 			buffer = strconv.AppendInt(append(buffer, ':'), int64(sample.RecordCount), 10)
 			buffer = strconv.AppendInt(append(buffer, ':'), sample.ApproxBytes, 10)
 			digest.Write(buffer)
@@ -854,14 +1477,19 @@ func appendCacheSampleValue(buffer []byte, value any) ([]byte, bool) {
 
 // Grouped access and parameterized predicates also depend on the bound
 // column metadata when the statistics snapshot is otherwise identical.
-func columnBindingFingerprint(meta *db.TableMeta) string {
+func columnBindingFingerprint(meta *db.TableMeta, typedEvidence bool) string {
 	types := make([]string, 0, len(meta.Columns))
 	add := func(name string, column *db.TableColumnMeta) {
 		if column == nil {
 			return
 		}
-		types = append(types, name+":"+column.DataType+":"+column.ColumnType+":"+
-			strconv.Itoa(int(column.DataTypeClass))+":"+strconv.FormatBool(column.IsNullable)+":"+strconv.FormatBool(column.PrimaryKey))
+		binding := name + ":" + column.DataType + ":" + column.ColumnType + ":" +
+			strconv.Itoa(int(column.DataTypeClass)) + ":" + strconv.FormatBool(column.IsNullable) + ":" + strconv.FormatBool(column.PrimaryKey)
+		if typedEvidence && (column.CharacterSetName != "" || column.CollationName != "" ||
+			isStringCostType(column.DataType) || column.DataTypeClass == db.ColumnDataTypeString) {
+			binding += ":" + column.CharacterSetName + ":" + column.CollationName
+		}
+		types = append(types, binding)
 	}
 	if meta.ColumnMap != nil {
 		meta.ColumnMap.Each(add)
@@ -910,15 +1538,55 @@ func costModelFingerprint(model *costModel) string {
 		model.MemoryTempTableCreateCost, model.MemoryTempTableRowCost)
 }
 
+func optimizerSwitchesFingerprint(s *db.OptimizerSwitches) string {
+	if s == nil {
+		return ""
+	}
+	return fmt.Sprintf("sj=%d/%d:ie=%t:cf=%t:im=%t,%t,%t,%t:ecp=%t:icp=%t:mrr=%t,%t:bka=%t:bnl=%t:inv=%t:ss=%t:hj=%t:sq=%t:dm=%t:poi=%t",
+		s.SemijoinKnown, s.SemijoinEnabled, s.UseIndexExtensions, s.ConditionFanoutFilter,
+		s.IndexMerge, s.IndexMergeUnion, s.IndexMergeSort, s.IndexMergeIntersection,
+		s.EngineConditionPushdown, s.IndexConditionPushdown, s.MRR, s.MRRCostBased,
+		s.BatchedKeyAccess, s.BlockNestedLoop, s.UseInvisibleIndexes, s.SkipScan,
+		s.HashJoin, s.Subquery, s.DerivedMerge, s.PreferOrderingIndex)
+}
+
+func tableEnvironmentFingerprint(info *db.TableInfo) string {
+	if info == nil || info.Stats == nil {
+		return ""
+	}
+	return fmt.Sprintf("bp=%d:jb=%d:rr=%d:heap=%d:sw=%s",
+		info.Stats.BufferPoolSize, info.Stats.JoinBufferSize, info.Stats.ReadRndBufferSize,
+		info.Stats.MaxHeapTableSize, optimizerSwitchesFingerprint(info.Stats.OptimizerSwitches))
+}
+
+func (b *InternalWhatIfBackend) sessionEnvironmentFingerprint() string {
+	if b == nil || len(b.TableInfos) == 0 {
+		return ""
+	}
+	keys := make([]relation.Key, 0, len(b.TableInfos))
+	for key := range b.TableInfos {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
+	var parts []string
+	for _, key := range keys {
+		if env := tableEnvironmentFingerprint(b.TableInfos[key]); env != "" {
+			parts = append(parts, key.Encode()+":"+env)
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
 func optimizeOptionsFingerprint(options OptimizeOptions) string {
 	constraintFingerprint := ""
 	if options.PlanConstraints != nil {
 		constraintFingerprint = options.PlanConstraints.Fingerprint()
 	}
-	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%t:%t:%t:%s", options.RecursiveCTEMaxIterations,
+	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%t:%t:%t:%d:%s", options.RecursiveCTEMaxIterations,
 		options.RecursiveCTEMemoryBytes, options.RecursiveCTEDefaultRowWidth,
 		options.BKAJoinBufferBytes, options.MRRBufferBytes, options.BKAMinOuterRows,
-		options.DisableBKA, options.DisableMRR, options.WholeQueryCost, constraintFingerprint)
+		options.DisableBKA, options.DisableMRR, options.WholeQueryCost,
+		options.MaxExistenceProbeDepth, constraintFingerprint)
 }
 
 func cloneQueryPlanEstimate(plan *QueryPlanEstimate) *QueryPlanEstimate {
@@ -947,7 +1615,92 @@ func clonePlanNode(node *PlanNode) *PlanNode {
 	clone.Properties.ParameterizedBy = append([]string(nil), node.Properties.ParameterizedBy...)
 	clone.Details = make(map[string]any, len(node.Details))
 	for key, value := range node.Details {
-		clone.Details[key] = value
+		clone.Details[key] = cloneDetailValue(value)
 	}
 	return &clone
+}
+
+func cloneDetailValue(value any) any {
+	switch v := value.(type) {
+	case []string:
+		if v == nil {
+			return []string(nil)
+		}
+		out := make([]string, len(v))
+		copy(out, v)
+		return out
+	case []bool:
+		if v == nil {
+			return []bool(nil)
+		}
+		out := make([]bool, len(v))
+		copy(out, v)
+		return out
+	case []int:
+		if v == nil {
+			return []int(nil)
+		}
+		out := make([]int, len(v))
+		copy(out, v)
+		return out
+	case []int64:
+		if v == nil {
+			return []int64(nil)
+		}
+		out := make([]int64, len(v))
+		copy(out, v)
+		return out
+	case []uint64:
+		if v == nil {
+			return []uint64(nil)
+		}
+		out := make([]uint64, len(v))
+		copy(out, v)
+		return out
+	case []float64:
+		if v == nil {
+			return []float64(nil)
+		}
+		out := make([]float64, len(v))
+		copy(out, v)
+		return out
+	case []any:
+		if v == nil {
+			return []any(nil)
+		}
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = cloneDetailValue(item)
+		}
+		return out
+	case map[string]any:
+		if v == nil {
+			return map[string]any(nil)
+		}
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = cloneDetailValue(item)
+		}
+		return out
+	case map[string]string:
+		if v == nil {
+			return map[string]string(nil)
+		}
+		out := make(map[string]string, len(v))
+		for key, item := range v {
+			out[key] = item
+		}
+		return out
+	case map[string]bool:
+		if v == nil {
+			return map[string]bool(nil)
+		}
+		out := make(map[string]bool, len(v))
+		for key, item := range v {
+			out[key] = item
+		}
+		return out
+	default:
+		return value
+	}
 }

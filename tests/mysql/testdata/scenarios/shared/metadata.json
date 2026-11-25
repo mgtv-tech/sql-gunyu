@@ -79,7 +79,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 27
+                  "eq": 9
                 }
               },
               {
@@ -148,7 +148,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               },
               {
@@ -306,7 +306,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 27
+                  "eq": 9
                 }
               },
               {
@@ -375,7 +375,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               },
               {
@@ -532,7 +532,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 27
+                  "eq": 9
                 }
               },
               {
@@ -601,7 +601,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               },
               {
@@ -703,7 +703,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               }
             ]
@@ -738,7 +738,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               }
             ]
@@ -773,7 +773,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               }
             ]
@@ -808,7 +808,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 30
+                  "eq": 12
                 }
               }
             ]

@@ -10,6 +10,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 func TestSanitizeIndexColumns(t *testing.T) {
@@ -192,6 +193,250 @@ func TestCandidateIndexesForConjunct_EnumeratesRangeLeadingAlternatives(t *testi
 			}
 		})
 	}
+}
+
+func TestCandidateIndexesKeepLocalEqualityBeforeCorrelatedKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, predicate, version string
+		existingCols             []string
+		want                     bool
+	}{
+		{"correlated", "d.parent_id = p.id AND d.code = 7", "8.0.36", []string{"parent_id", "code"}, true},
+		{"reversed operands", "9 = d.code AND p.id = d.parent_id", "8.0.16", []string{"parent_id", "code"}, true},
+		{"existing key with trailing column", "d.parent_id = p.id AND d.code = 7", "8.0.36", []string{"parent_id", "code", "id"}, true},
+		{"without existing key", "d.parent_id = p.id AND d.code = 7", "8.0.36", nil, true},
+		{"repeated local equality", "d.parent_id = p.id AND d.code = 7 AND d.code = 7", "8.0.36", []string{"parent_id", "code"}, true},
+		{"predicate order swapped", "d.code = 7 AND d.parent_id = p.id", "8.0.36", []string{"parent_id", "code"}, true},
+		{"disjunction rejects independent covering shortcut", "d.parent_id = p.id OR d.code = 7", "8.0.36", []string{"parent_id", "code"}, false},
+		{"both columns local", "d.parent_id = d.id AND d.code = 7", "8.0.36", []string{"parent_id", "code"}, false},
+		{"prior to EXISTS semijoin support", "d.parent_id = p.id AND d.code = 7", "8.0.15", []string{"parent_id", "code"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const main = "SELECT p.id FROM parents p WHERE EXISTS (SELECT 1 FROM details d WHERE "
+			parsed, err := parser.ParseOneStmt(main + tc.predicate + ")")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stmt := parser.ConvertTiDBStmtToCustom(parsed)
+			root, err := explain.NewVirtualTableBuilder().WithDefaultDatabase(testRelationDatabase()).WithColumnProvider(indexSuggestionColumnProvider{
+				"parents": {"id"}, "details": {"id", "parent_id", "code"},
+			}).BuildVirtualTable(stmt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var detail *explain.VirtualTable
+			for _, table := range root.AllPhysicalTables() {
+				if table.GetNameL() == "d" {
+					detail = table
+				}
+			}
+			if detail == nil {
+				t.Fatal("bound detail occurrence missing")
+			}
+			info := mockIndexCandidateTableInfo("details", 120000, map[string]int64{"id": 120000, "parent_id": 60000, "code": 1000})
+			info.Stats.MySQLVersion = util.ParseVersion(tc.version)
+			info.Meta.Engine = "InnoDB"
+			for _, column := range info.Meta.Columns {
+				column.DataTypeClass = db.ColumnDataTypeInt
+			}
+			ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{Language: "en", OptimizationConfig: DefaultOptimizationConfig()}}
+			var existing []*db.VirtualIndex
+			if len(tc.existingCols) > 0 {
+				existing = []*db.VirtualIndex{db.NewVirtualIndex("details", "bound_key", tc.existingCols, &db.IndexStats{})}
+			}
+			candidates, _ := candidateIndexesForConjuncts(ctx, detail, info, detail.WhereDNF.Conjuncts, existing)
+			found := false
+			for _, candidate := range candidates {
+				found = found || columnsEqual(candidate.columnNames, []string{"code", "parent_id"})
+			}
+			if found != tc.want {
+				t.Fatalf("found filter-leading covering index = %v, want %v (candidates=%#v)", found, tc.want, candidates)
+			}
+		})
+	}
+}
+
+func TestCorrelatedExistsDriverRolesByQueryBlockOwnership(t *testing.T) {
+	buildRoot := func(t *testing.T, sql string, schema indexSuggestionColumnProvider) *explain.VirtualTable {
+		t.Helper()
+		parsed, err := parser.ParseOneStmt(sql)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stmt := parser.ConvertTiDBStmtToCustom(parsed)
+		root, err := explain.NewVirtualTableBuilder().WithDefaultDatabase(testRelationDatabase()).
+			WithColumnProvider(schema).BuildVirtualTable(stmt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	makeInnoDB80Info := func(name string, rows int64, cols map[string]int64) *db.TableInfo {
+		info := mockIndexCandidateTableInfo(name, rows, cols)
+		info.Stats.MySQLVersion = util.ParseVersion("8.0.36")
+		info.Meta.Engine = "InnoDB"
+		for _, col := range info.Meta.Columns {
+			col.DataTypeClass = db.ColumnDataTypeInt
+		}
+		return info
+	}
+	findTable := func(t *testing.T, root *explain.VirtualTable, alias string) *explain.VirtualTable {
+		t.Helper()
+		for _, tbl := range root.AllPhysicalTables() {
+			if tbl.GetNameL() == alias {
+				return tbl
+			}
+		}
+		t.Fatalf("table alias %q not found", alias)
+		return nil
+	}
+
+	t.Run("3-level nested EXISTS middle table generates filter-leading driver candidate", func(t *testing.T) {
+		sql := `SELECT a.id FROM accounts a
+		WHERE EXISTS (
+			SELECT 1 FROM invoices i WHERE i.account_id = a.id
+			AND EXISTS (
+				SELECT 1 FROM shipments s WHERE s.invoice_id = i.id AND s.tenant_id = 1 AND s.region_code = 'US'
+				AND EXISTS (SELECT 1 FROM parcel_events e WHERE e.shipment_id = s.id AND e.kind = 'DELIVERED')
+			)
+		) ORDER BY a.id LIMIT 20`
+		schema := indexSuggestionColumnProvider{
+			"accounts":      {"id"},
+			"invoices":      {"id", "account_id"},
+			"shipments":     {"id", "invoice_id", "tenant_id", "region_code"},
+			"parcel_events": {"id", "shipment_id", "kind"},
+		}
+		root := buildRoot(t, sql, schema)
+		shipments := findTable(t, root, "s")
+		if len(shipments.WhereSubs) != 1 {
+			t.Fatalf("expected middle table shipments to have 1 WhereSub, got %d", len(shipments.WhereSubs))
+		}
+		shipments.PKColumns.Add("id")
+		info := makeInnoDB80Info("shipments", 500000, map[string]int64{
+			"id": 500000, "invoice_id": 250000, "tenant_id": 100, "region_code": 10,
+		})
+		existing := []*db.VirtualIndex{db.NewVirtualIndex("shipments", "idx_inv_tenant_region", []string{"invoice_id", "tenant_id", "region_code"}, &db.IndexStats{})}
+
+		for _, withRoot := range []bool{true, false} {
+			name := "with_root_vtable"
+			var vtable *explain.VirtualTable
+			if withRoot {
+				vtable = root
+			} else {
+				name = "without_root_vtable"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+					Language:           "en",
+					VTable:             vtable,
+					OptimizationConfig: DefaultOptimizationConfig(),
+				}}
+				candidates, _ := candidateIndexesForConjuncts(ctx, shipments, info, shipments.WhereDNF.Conjuncts, existing)
+				found := false
+				for _, c := range candidates {
+					if columnsEqual(c.columnNames, []string{"region_code", "tenant_id", "invoice_id"}) {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("expected middle-table driver candidate (region_code, tenant_id, invoice_id), got %#v", candidates)
+				}
+			})
+		}
+	})
+
+	t.Run("ordinary INNER JOIN does not trigger correlated-EXISTS driver roles", func(t *testing.T) {
+		sql := `SELECT o.id FROM orders o INNER JOIN customers c ON o.customer_id = c.id WHERE o.customer_id = c.id AND o.status = 'PAID'`
+		schema := indexSuggestionColumnProvider{
+			"orders":    {"id", "customer_id", "status"},
+			"customers": {"id"},
+		}
+		root := buildRoot(t, sql, schema)
+		orders := findTable(t, root, "o")
+		info := makeInnoDB80Info("orders", 200000, map[string]int64{"id": 200000, "customer_id": 100000, "status": 5})
+
+		for _, vtable := range []*explain.VirtualTable{root, nil} {
+			local, corr := correlatedExistsDriverRoles(vtable, orders, info, orders.WhereDNF.Conjuncts[0])
+			if len(local) != 0 || len(corr) != 0 {
+				t.Fatalf("ordinary INNER JOIN must not produce correlated-EXISTS roles, got local=%v corr=%v", local, corr)
+			}
+		}
+	})
+
+	t.Run("multi-table EXISTS block distinguishes ancestor correlation from same-block join", func(t *testing.T) {
+		sql := `SELECT i.id FROM invoices i
+		WHERE EXISTS (
+			SELECT 1 FROM shipments s JOIN warehouses w ON s.wh_id = w.id
+			WHERE s.invoice_id = i.id AND s.wh_id = w.id AND s.tenant_id = 1 AND w.active = 1
+		)`
+		schema := indexSuggestionColumnProvider{
+			"invoices":   {"id"},
+			"shipments":  {"id", "invoice_id", "wh_id", "tenant_id"},
+			"warehouses": {"id", "active"},
+		}
+		root := buildRoot(t, sql, schema)
+		shipments := findTable(t, root, "s")
+		info := makeInnoDB80Info("shipments", 500000, map[string]int64{"id": 500000, "invoice_id": 250000, "wh_id": 50, "tenant_id": 100})
+		local, corr := correlatedExistsDriverRoles(root, shipments, info, shipments.WhereDNF.Conjuncts[0])
+		if !columnsEqual(local, []string{"tenant_id"}) {
+			t.Fatalf("local columns = %v, want [tenant_id] (excluding warehouses.active)", local)
+		}
+		if !columnsEqual(corr, []string{"invoice_id"}) {
+			t.Fatalf("correlated columns = %v, want [invoice_id] (excluding same-block wh_id)", corr)
+		}
+	})
+
+	t.Run("NOT EXISTS and IN subqueries do not emit positive EXISTS driver roles", func(t *testing.T) {
+		schema := indexSuggestionColumnProvider{
+			"parents": {"id"},
+			"details": {"id", "parent_id", "code"},
+		}
+		for _, tc := range []struct {
+			name, sql string
+		}{
+			{"NOT EXISTS", "SELECT p.id FROM parents p WHERE NOT EXISTS (SELECT 1 FROM details d WHERE d.parent_id = p.id AND d.code = 7)"},
+			{"IN subquery", "SELECT p.id FROM parents p WHERE p.id IN (SELECT d.parent_id FROM details d WHERE d.parent_id = p.id AND d.code = 7)"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := buildRoot(t, tc.sql, schema)
+				detail := findTable(t, root, "d")
+				info := makeInnoDB80Info("details", 120000, map[string]int64{"id": 120000, "parent_id": 60000, "code": 1000})
+				local, corr := correlatedExistsDriverRoles(root, detail, info, detail.WhereDNF.Conjuncts[0])
+				if len(local) != 0 || len(corr) != 0 {
+					t.Fatalf("%s must not produce positive EXISTS driver roles, got local=%v corr=%v", tc.name, local, corr)
+				}
+			})
+		}
+	})
+
+	t.Run("over-wide correlated driver is not silently truncated when exceeding MaxIndexColumns", func(t *testing.T) {
+		sql := `SELECT a.id FROM accounts a WHERE EXISTS (
+			SELECT 1 FROM shipments s WHERE s.account_id = a.id AND s.tenant_id = 1 AND s.region_code = 'US'
+		)`
+		schema := indexSuggestionColumnProvider{
+			"accounts":  {"id"},
+			"shipments": {"id", "account_id", "tenant_id", "region_code"},
+		}
+		root := buildRoot(t, sql, schema)
+		shipments := findTable(t, root, "s")
+		info := makeInnoDB80Info("shipments", 500000, map[string]int64{"id": 500000, "account_id": 250000, "tenant_id": 100, "region_code": 10})
+		cfg := DefaultOptimizationConfig()
+		cfg.MaxIndexColumns = 2
+		ctx := &AdvisorContext{AnalyzeContext: &AnalyzeContext{
+			Language:           "en",
+			VTable:             root,
+			OptimizationConfig: cfg,
+		}}
+		candidates, _ := candidateIndexesForConjuncts(ctx, shipments, info, shipments.WhereDNF.Conjuncts, nil)
+		for _, c := range candidates {
+			if len(c.columnNames) > 2 {
+				t.Fatalf("candidate exceeded MaxIndexColumns=2: %v", c.columnNames)
+			}
+			if columnsEqual(c.columnNames, []string{"region_code", "tenant_id"}) {
+				t.Fatalf("correlated driver must not be silently truncated to local columns only: %#v", candidates)
+			}
+		}
+	})
 }
 
 type indexSuggestionColumnProvider map[string][]string
@@ -720,5 +965,176 @@ func newTableIndexInfo(name string, table string, cols ...string) *db.TableIndex
 			Name:    name,
 			Columns: indexCols,
 		},
+	}
+}
+
+func TestCorrelatedExistsDriverRolesBoundaries(t *testing.T) {
+	buildRoot := func(sql string, schema indexSuggestionColumnProvider) *explain.VirtualTable {
+		t.Helper()
+		parsed, err := parser.ParseOneStmt(sql)
+		if err != nil {
+			t.Fatalf("ParseOneStmt failed: %v", err)
+		}
+		stmt := parser.ConvertTiDBStmtToCustom(parsed)
+		root, err := explain.NewVirtualTableBuilder().WithDefaultDatabase(testRelationDatabase()).
+			WithColumnProvider(schema).BuildVirtualTable(stmt)
+		if err != nil {
+			t.Fatalf("BuildVirtualTable failed: %v", err)
+		}
+		return root
+	}
+	findTable := func(root *explain.VirtualTable, alias string) *explain.VirtualTable {
+		t.Helper()
+		for _, tbl := range root.AllPhysicalTables() {
+			if tbl.GetNameL() == alias {
+				return tbl
+			}
+		}
+		t.Fatalf("table alias %q not found", alias)
+		return nil
+	}
+	makeInfo := func(name string, rows int64, cols map[string]int64) *db.TableInfo {
+		info := mockIndexCandidateTableInfo(name, rows, cols)
+		info.Stats.MySQLVersion = util.ParseVersion("8.0.36")
+		info.Meta.Engine = "InnoDB"
+		for _, col := range info.Meta.Columns {
+			col.DataTypeClass = db.ColumnDataTypeInt
+		}
+		return info
+	}
+
+	schema := indexSuggestionColumnProvider{
+		"parents": {"id"},
+		"details": {"id", "parent_id", "code"},
+	}
+
+	// rootVTable == nil must fail closed even when QueryBlockID > 1.
+	notExistsRoot := buildRoot(
+		"SELECT p.id FROM parents p WHERE NOT EXISTS (SELECT 1 FROM details d WHERE d.parent_id = p.id AND d.code = 7)",
+		schema,
+	)
+	detail := findTable(notExistsRoot, "d")
+	if detail.QueryBlockID <= 1 {
+		t.Fatalf("expected detail QueryBlockID > 1, got %d", detail.QueryBlockID)
+	}
+
+	info := makeInfo("details", 120000, map[string]int64{"id": 120000, "parent_id": 60000, "code": 1000})
+	local, corr := correlatedExistsDriverRoles(nil, detail, info, detail.WhereDNF.Conjuncts[0])
+	if len(local) != 0 || len(corr) != 0 {
+		t.Fatalf("expected empty driver roles when rootVTable is nil, got local=%v corr=%v", local, corr)
+	}
+
+	// Nullable correlated column inside positive EXISTS is eligible for candidate roles.
+	existsRoot := buildRoot(
+		"SELECT p.id FROM parents p WHERE EXISTS (SELECT 1 FROM details d WHERE d.parent_id = p.id AND d.code = 7)",
+		schema,
+	)
+	existsDetail := findTable(existsRoot, "d")
+	nullableInfo := makeInfo("details", 120000, map[string]int64{"id": 120000, "parent_id": 60000, "code": 1000})
+	for _, c := range nullableInfo.Meta.Columns {
+		if c.NameL == "parent_id" {
+			c.IsNullable = true
+		}
+	}
+	local, corr = correlatedExistsDriverRoles(existsRoot, existsDetail, nullableInfo, existsDetail.WhereDNF.Conjuncts[0])
+	if !reflect.DeepEqual(local, []string{"code"}) || !reflect.DeepEqual(corr, []string{"parent_id"}) {
+		t.Fatalf("driver roles = (local=%v, corr=%v), want ([code], [parent_id])", local, corr)
+	}
+}
+
+func TestCorrelatedExistsBlockContext_DerivedTableInMultiTableJoin(t *testing.T) {
+	buildRoot := func(sql string, schema indexSuggestionColumnProvider) *explain.VirtualTable {
+		t.Helper()
+		stmt, err := parser.ParseOneStmt(sql)
+		if err != nil {
+			t.Fatalf("parse %q: %v", sql, err)
+		}
+		vt, err := explain.NewVirtualTableBuilder().WithColumnProvider(schema).BuildVirtualTable(parser.ConvertTiDBStmtToCustom(stmt))
+		if err != nil {
+			t.Fatalf("build vtable for %q: %v", sql, err)
+		}
+		return vt
+	}
+	findTable := func(root *explain.VirtualTable, alias string) *explain.VirtualTable {
+		t.Helper()
+		for _, pt := range root.AllPhysicalTables() {
+			if pt.GetNameL() == alias || pt.GetRealNameL() == alias {
+				return pt
+			}
+		}
+		t.Fatalf("table %q not found", alias)
+		return nil
+	}
+
+	schema := indexSuggestionColumnProvider{
+		"accounts":  {"id"},
+		"orders":    {"id", "account_id", "status"},
+		"details":   {"id", "order_id", "code"},
+		"details_b": {"id", "order_id", "code"},
+		"shipments": {"id", "order_id"},
+	}
+
+	tests := []struct {
+		name         string
+		sql          string
+		wantInExists map[string]bool
+	}{
+		{
+			name: "three_table_join_with_derived_table",
+			sql: `SELECT a.id FROM accounts a WHERE EXISTS (
+				SELECT 1 FROM orders o
+				JOIN (SELECT d.id, d.order_id FROM details d WHERE d.code = 1) dt ON dt.order_id = o.id
+				JOIN shipments s ON s.order_id = o.id
+				WHERE o.account_id = a.id AND o.status = 'PAID'
+			)`,
+			wantInExists: map[string]bool{
+				"a": false,
+				"o": true,
+				"s": true,
+				"d": false,
+			},
+		},
+		{
+			name: "three_table_join_with_union_derived_table",
+			sql: `SELECT a.id FROM accounts a WHERE EXISTS (
+				SELECT 1 FROM orders o
+				JOIN (
+					SELECT d1.id, d1.order_id FROM details d1 WHERE d1.code = 1
+					UNION
+					SELECT d2.id, d2.order_id FROM details_b d2 WHERE d2.code = 2
+				) dt ON dt.order_id = o.id
+				JOIN shipments s ON s.order_id = o.id
+				WHERE o.account_id = a.id AND o.status = 'PAID'
+			)`,
+			wantInExists: map[string]bool{
+				"a":  false,
+				"o":  true,
+				"s":  true,
+				"d1": false,
+				"d2": false,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := buildRoot(tc.sql, schema)
+			for alias, want := range tc.wantInExists {
+				pt := findTable(root, alias)
+				if pt.InPositiveExists() != want {
+					t.Errorf("alias %q: InPositiveExists() = %v, want %v", alias, pt.InPositiveExists(), want)
+				}
+				gotWithRoot, _, _, _ := correlatedExistsBlockContext(root, pt)
+				if gotWithRoot != want {
+					t.Errorf("alias %q (with_root): correlatedExistsBlockContext inExists = %v, want %v", alias, gotWithRoot, want)
+				}
+				// Without rootVTable, derived-table physical tables and multi-table JOIN
+				// members must fail closed (never leak positive EXISTS scope).
+				gotNilRoot, _, _, _ := correlatedExistsBlockContext(nil, pt)
+				if gotNilRoot {
+					t.Errorf("alias %q (nil_root): correlatedExistsBlockContext inExists = true, want false", alias)
+				}
+			}
+		})
 	}
 }

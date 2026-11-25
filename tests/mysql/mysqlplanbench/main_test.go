@@ -1,6 +1,13 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
 
 const canonicalWorkloadFile = "../workloads/canonical.yaml"
 
@@ -79,4 +86,106 @@ func TestMySQLCostLabelDoesNotPresentUnavailableDMLCostAsZero(t *testing.T) {
 	if got := mysqlCostLabel(12.345, false); got != "12.35" {
 		t.Fatalf("available MySQL cost label=%q, want 12.35", got)
 	}
+}
+
+func TestAnalyzeTablesDetectsResultSetErrorRows(t *testing.T) {
+	t.Run("error_row_fails", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+
+		caseDef := benchCase{Tables: []string{"gc_users"}}
+		mock.ExpectQuery(regexp.QuoteMeta("ANALYZE TABLE `test_gunyu`.`gc_users`")).
+			WillReturnRows(sqlmock.NewRows([]string{"Table", "Op", "Msg_type", "Msg_text"}).
+				AddRow("test_gunyu.gc_users", "analyze", "Error", "Table 'test_gunyu.gc_users' doesn't exist").
+				AddRow("test_gunyu.gc_users", "analyze", "status", "Operation failed"))
+
+		err = analyzeTables(context.Background(), db, "test_gunyu", caseDef)
+		if err == nil {
+			t.Fatal("analyzeTables returned nil on Error result row, want error")
+		}
+		if !strings.Contains(err.Error(), "doesn't exist") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("status_and_note_rows_pass", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+
+		caseDef := benchCase{Tables: []string{"gc_users"}}
+		mock.ExpectQuery(regexp.QuoteMeta("ANALYZE TABLE `test_gunyu`.`gc_users`")).
+			WillReturnRows(sqlmock.NewRows([]string{"Table", "Op", "Msg_type", "Msg_text"}).
+				AddRow("test_gunyu.gc_users", "analyze", "note", "Table is already up to date").
+				AddRow("test_gunyu.gc_users", "analyze", "status", "OK"))
+
+		if err := analyzeTables(context.Background(), db, "test_gunyu", caseDef); err != nil {
+			t.Fatalf("analyzeTables returned unexpected error: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestVerifyRequiredTables(t *testing.T) {
+	cases := []benchCase{
+		{Tables: []string{"gc_users"}},
+		{Tables: []string{"gc_orders"}, CandidateIndexes: []benchIndex{{Table: "gc_events", Name: "idx_gc_events_a", Columns: []string{"id"}}}},
+	}
+
+	t.Run("missing_tables_reports_actionable_hint", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+
+		mock.ExpectQuery(regexp.QuoteMeta("SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND LOWER(TABLE_NAME) IN (?, ?, ?)")).
+			WithArgs("test_gunyu", "gc_events", "gc_orders", "gc_users").
+			WillReturnRows(sqlmock.NewRows([]string{"TABLE_NAME"}).AddRow("gc_users"))
+
+		err = verifyRequiredTables(context.Background(), db, "test_gunyu", cases)
+		if err == nil {
+			t.Fatal("verifyRequiredTables returned nil when tables were missing")
+		}
+		for _, want := range []string{"gc_events, gc_orders", "-prepare-local-from"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q missing %q", err.Error(), want)
+			}
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("all_tables_present_passes", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+
+		mock.ExpectQuery(regexp.QuoteMeta("SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND LOWER(TABLE_NAME) IN (?, ?, ?)")).
+			WithArgs("test_gunyu", "gc_events", "gc_orders", "gc_users").
+			WillReturnRows(sqlmock.NewRows([]string{"TABLE_NAME"}).
+				AddRow("gc_events").
+				AddRow("gc_orders").
+				AddRow("gc_users"))
+
+		if err := verifyRequiredTables(context.Background(), db, "test_gunyu", cases); err != nil {
+			t.Fatalf("verifyRequiredTables returned unexpected error: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

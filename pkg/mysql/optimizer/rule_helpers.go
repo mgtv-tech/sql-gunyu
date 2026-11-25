@@ -28,12 +28,12 @@ func simpleIndexSuggestion(ctx *AnalyzeContext, tableName string, issue *Issue) 
 		return nil
 	}
 	key = identity.Key
-	indexName := generateIndexName(identity.DisplayTable, indexCols)
+	tableInfo := ctx.TableInfo(key)
+	indexName := generateUniqueIndexName(identity.DisplayTable, indexCols, tableInfo)
 	actionSQL, err := renderCreateIndexSQL(identity, indexName, indexCols)
 	if err != nil {
 		return nil
 	}
-	tableInfo := ctx.TableInfo(key)
 	basis := buildIndexBasis(ctx, tableInfo, indexCols)
 	messageArgs := map[string]interface{}{"Columns": strings.Join(indexCols, ", ")}
 	actionArgs := map[string]interface{}{"IndexName": indexName, "Table": identity.DisplayDatabase + "." + identity.DisplayTable}
@@ -260,6 +260,70 @@ func generateIndexName(tableName string, cols []string) string {
 		name = name[:64]
 	}
 	return name
+}
+
+// generateUniqueIndexName generates a valid MySQL index name (<= 64 chars) that
+// does not collide case-insensitively with any existing index on tableInfo.
+func generateUniqueIndexName(tableName string, cols []string, tableInfo *db.TableInfo) string {
+	base := generateIndexName(tableName, cols)
+	used := existingTableIndexNames(tableInfo)
+	if len(used) == 0 || !used[strings.ToLower(base)] {
+		return base
+	}
+	for suffix := 2; ; suffix++ {
+		tail := fmt.Sprintf("_%d", suffix)
+		prefix := base
+		if len(prefix)+len(tail) > 64 {
+			prefix = prefix[:64-len(tail)]
+		}
+		candidate := prefix + tail
+		if !used[strings.ToLower(candidate)] {
+			return candidate
+		}
+	}
+}
+
+func existingTableIndexNames(tableInfo *db.TableInfo) map[string]bool {
+	if tableInfo == nil {
+		return nil
+	}
+	var used map[string]bool
+	record := func(name string) {
+		if name == "" {
+			return
+		}
+		if used == nil {
+			used = make(map[string]bool)
+		}
+		used[strings.ToLower(name)] = true
+	}
+	for _, idx := range tableInfo.Indexes {
+		if idx == nil {
+			continue
+		}
+		if idx.Meta != nil {
+			record(idx.Meta.Name)
+		}
+		if idx.Stats != nil {
+			record(idx.Stats.Name)
+		}
+	}
+	if tableInfo.Meta != nil && tableInfo.Meta.Indexes != nil {
+		tableInfo.Meta.Indexes.Each(func(key string, idx *db.TableIndexMeta) {
+			record(key)
+			if idx != nil {
+				record(idx.Name)
+			}
+		})
+	}
+	if tableInfo.Stats != nil {
+		for _, idx := range tableInfo.Stats.Indexes {
+			if idx != nil {
+				record(idx.Name)
+			}
+		}
+	}
+	return used
 }
 
 // sanitizeIndexColumns 对索引列做标准化：

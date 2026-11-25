@@ -3,6 +3,7 @@ package optimizer
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -69,7 +70,21 @@ func capturePublicTable(schema, name string, info *db.TableInfo) analysis.TableS
 					continue
 				}
 				def.Unique, def.Primary = publicBool(c.IsUnique), publicBool(c.IsPrimary)
-				def.Keys = append(def.Keys, analysis.IndexKeyPart{Column: c.ColumnName, Direction: "UNKNOWN"})
+				part := c.PartOrder()
+				if def.Method == "UNKNOWN" && c.IndexType() != "" {
+					def.Method = strings.ToUpper(c.IndexType())
+				}
+				key := analysis.IndexKeyPart{Column: c.ColumnName, Direction: "UNKNOWN"}
+				if part.Direction != "" {
+					key.Direction = part.Direction
+				}
+				if part.Expression {
+					key.Column = ""
+					key.ExpressionStatus = "PRESENT"
+				} else if part.WidthKnown && !part.FullWidth {
+					key.PrefixUnit = "UNKNOWN"
+				}
+				def.Keys = append(def.Keys, key)
 			}
 			t.Structure.Indexes = append(t.Structure.Indexes, def)
 		}
@@ -134,4 +149,80 @@ func positiveMetric[T ~int64 | ~float64](value T, source string) analysis.Metric
 		return analysis.Metric[T]{Status: "UNKNOWN"}
 	}
 	return analysis.Metric[T]{Status: "AVAILABLE", Value: &value, Source: source, Accuracy: "ESTIMATED"}
+}
+
+// captureExistingCatalogIndexes snapshots immutable catalog index descriptors
+// so request-local DDL qualification applies the same physical key-part rules
+// as candidate generation and whole-query search without aliasing TableInfo.
+func captureExistingCatalogIndexes(info *db.TableInfo) []*db.VirtualIndex {
+	if info == nil || info.Meta == nil || (info.Meta.Indexes == nil && info.Indexes == nil) {
+		return nil
+	}
+	indexes := map[string]*db.TableIndexMeta{}
+	statsByName := map[string]*db.IndexStats{}
+	if info.Meta.Indexes != nil {
+		info.Meta.Indexes.Each(func(_ string, index *db.TableIndexMeta) {
+			if index != nil {
+				indexes[index.Name] = index
+			}
+		})
+	}
+	if info.Stats != nil {
+		for _, stats := range info.Stats.Indexes {
+			if stats != nil {
+				statsByName[stats.Name] = stats
+			}
+		}
+	}
+	for _, index := range info.Indexes {
+		if index != nil && index.Meta != nil {
+			indexes[index.Meta.Name] = index.Meta
+			if index.Stats != nil {
+				statsByName[index.Meta.Name] = index.Stats
+			}
+		}
+	}
+	names := make([]string, 0, len(indexes))
+	for name := range indexes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	cloned := make([]*db.TableIndexInfo, 0, len(names))
+	for _, name := range names {
+		src := indexes[name]
+		cols := make([]*db.IndexColMeta, 0, len(src.Columns))
+		for _, c := range src.Columns {
+			if c == nil {
+				continue
+			}
+			copied := *c
+			cols = append(cols, &copied)
+		}
+		sort.SliceStable(cols, func(i, j int) bool {
+			return cols[i].SeqInIndex < cols[j].SeqInIndex
+		})
+		var statsCopy *db.IndexStats
+		if srcStats := statsByName[name]; srcStats != nil {
+			copiedStats := *srcStats
+			if len(srcStats.Columns) > 0 {
+				copiedStats.Columns = make([]*db.IndexColumn, len(srcStats.Columns))
+				for i, col := range srcStats.Columns {
+					if col != nil {
+						c := *col
+						copiedStats.Columns[i] = &c
+					}
+				}
+			}
+			statsCopy = &copiedStats
+		}
+		cloned = append(cloned, &db.TableIndexInfo{
+			Meta: &db.TableIndexMeta{
+				Table:   src.Table,
+				Name:    src.Name,
+				Columns: cols,
+			},
+			Stats: statsCopy,
+		})
+	}
+	return db.TableIndexesInfo2VirtualIndexes(cloned)
 }

@@ -3,7 +3,6 @@ package cost
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -117,19 +116,27 @@ type ExprCostResult struct {
 
 // getSortBufferSize 获取 sort_buffer_size 配置值（字节数）
 func getSortBufferSize(ctx *db.DBContext) int64 {
-	if ctx == nil {
+	if ctx == nil || !ctx.HasOnlineSession() {
 		return defaultSortBufferSize80
 	}
+	if size, ok := ctx.SessionSortBufferSize(); ok && size > 0 {
+		return size
+	}
+	return defaultSortBufferSize80
+}
 
-	sortBufferSize, err := ctx.GetSystemVariable(db.SysVarSortBufferSize)
-	if err != nil {
-		return defaultSortBufferSize80
+// sortRowSizeBytes returns the estimated byte width of a row in sort buffers,
+// preferring observed table average row length over the default fallback.
+func sortRowSizeBytes(info *db.TableInfo) int64 {
+	if info != nil {
+		if info.Meta != nil && info.Meta.AvgRowLength > 0 {
+			return info.Meta.AvgRowLength
+		}
+		if info.PageConfig != nil && info.PageConfig.AvgRowLength > 0 {
+			return info.PageConfig.AvgRowLength
+		}
 	}
-	size, err := strconv.ParseInt(sortBufferSize, 10, 64)
-	if err != nil || size <= 0 {
-		return defaultSortBufferSize80
-	}
-	return size
+	return estimatedSortRowSize80
 }
 
 // calcSortBufferRows 计算 sort buffer 能容纳的行数
@@ -229,7 +236,7 @@ func evaluateORConjunctsCost(ctx *CostContext, conjunctResults []*ConjunctCostRe
 
 		if mergeType == "sort_union" && mergeCost != nil {
 			sortBufferSize := getSortBufferSize(ctx.DB)
-			sortBufferRows := calcSortBufferRows(sortBufferSize, int64(tableInfo.GetRowsPerPage()))
+			sortBufferRows := calcSortBufferRows(sortBufferSize, sortRowSizeBytes(tableInfo))
 			sortCost := estimateSortCost80(ctx, estimatedRows, sortBufferRows)
 			mergeCost.TotalCost += sortCost
 			mergeCost.CPUCost += sortCost
@@ -513,11 +520,25 @@ func estimateSingleIndexCost80WithOptions(ctx *CostContext, index *db.VirtualInd
 			// page_read_cost(1.0) considers memory vs disk ratio
 			singlePageCost := pageReadCost(ctx, 1.0, dataFileLength, bufferPoolSize)
 			if isCovering {
-				// Covering range read_cost includes walking index blocks and
-				// processing each range key; prefix_cost then adds row
-				// evaluation separately.
-				rowLookupCost = indexOnlyReadCost80(ctx, index, estimatedRows) +
-					float64(estimatedRows)*ctx.Cost.RowEvaluateCost
+				if ctx.wholeQueryCost {
+					// In whole-query work mode, covering range scans read index leaf
+					// pages across numRanges intervals; CPUCost below accounts for
+					// evaluating estimatedRows once without double-charging.
+					rowLookupCost = workRangeIndexReadCost(ctx, index, tableInfo, estimatedRows, numRanges)
+				} else {
+					// Covering range read_cost includes walking index blocks and
+					// processing each range key; prefix_cost then adds row
+					// evaluation separately.
+					rowLookupCost = indexOnlyReadCost80(ctx, index, estimatedRows) +
+						float64(estimatedRows)*ctx.Cost.RowEvaluateCost
+				}
+			} else if ctx.wholeQueryCost && !index.IsPrimary {
+				// In whole-query work mode, a non-covering secondary index range
+				// scans secondary leaf pages across numRanges intervals and then
+				// performs one clustered-index lookup per surviving (post-ICP)
+				// row, plus disk I/O premium for distinct uncached table pages.
+				indexReadCost := workRangeIndexReadCost(ctx, index, tableInfo, estimatedRows, numRanges)
+				rowLookupCost = indexReadCost + workSecondaryLookupCost(ctx, lookupRows, lookupPages, dataFileLength, bufferPoolSize)
 			} else {
 				indexReadCost := float64(numRanges)*singlePageCost +
 					float64(estimatedRows)*ctx.Cost.RowEvaluateCost
@@ -566,6 +587,10 @@ func secondaryLookupPages(tableInfo *db.TableInfo, rows int64, clusterFactor flo
 // half-full key blocks and charges (records + keys_per_block - 1) divided by
 // keys_per_block; the non-integral formula is visible in EXPLAIN read_cost.
 func indexOnlyReadCost80(ctx *CostContext, index *db.VirtualIndex, rows int64) float64 {
+	return indexOnlyReadBlocks80(index, float64(rows)) * ctx.Cost.IOBlockReadCost
+}
+
+func indexOnlyReadBlocks80(index *db.VirtualIndex, rows float64) float64 {
 	if rows <= 0 {
 		return 0
 	}
@@ -578,12 +603,11 @@ func indexOnlyReadCost80(ctx *CostContext, index *db.VirtualIndex, rows int64) f
 	}
 	const blockSize = int64(16 * 1024)
 	const rowIDLength = int64(8)
-	keysPerBlock := blockSize/2/(keyLength+rowIDLength) + 1
+	keysPerBlock := blockSize/2/(min(keyLength, blockSize)+rowIDLength) + 1
 	if keysPerBlock < 1 {
 		keysPerBlock = 1
 	}
-	readTime := float64(rows+keysPerBlock-1) / float64(keysPerBlock)
-	return readTime * ctx.Cost.IOBlockReadCost
+	return 1 + (rows-1)/float64(keysPerBlock)
 }
 
 // estimateIndexScanCost80 calculates cost for full index scan (MySQL 8.0)
@@ -758,6 +782,40 @@ func estimateSortCost80(ctx *CostContext, rows int64, sortBufferRows int64) floa
 	return float64(rows)
 }
 
+// estimateSortCostForOptions prices filesort work consistently with the active
+// cost mode. Classic EXPLAIN calibration keeps estimateSortCost80(rows); whole-
+// query recommendation work models O(N log N) comparisons, row movement, and
+// external merge-sort I/O when input bytes exceed sort_buffer_size.
+func estimateSortCostForOptions(ctx *CostContext, rows int64, rowSizeBytes int64, options OptimizeOptions) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	if rowSizeBytes <= 0 {
+		rowSizeBytes = estimatedSortRowSize80
+	}
+	sortBufferSize := getSortBufferSize(ctx.DB)
+	sortBufferRows := calcSortBufferRows(sortBufferSize, rowSizeBytes)
+	if !options.WholeQueryCost {
+		return estimateSortCost80(ctx, rows, sortBufferRows)
+	}
+	model := ctx.Cost
+	if rows == 1 {
+		return model.RowEvaluateCost
+	}
+	n := float64(rows)
+	cpuCost := n * (math.Log2(n)*model.KeyCompareCost + model.RowEvaluateCost)
+	if rows <= sortBufferRows {
+		return cpuCost
+	}
+	runs := math.Ceil(n / float64(sortBufferRows))
+	pageBytes := float64(db.DefaultPageSize)
+	runPages := math.Max(1, math.Ceil(n*float64(rowSizeBytes)/pageBytes))
+	mergeFanIn := math.Max(2, float64(sortBufferSize)/pageBytes)
+	mergePasses := math.Max(1, math.Ceil(math.Log(runs)/math.Log(mergeFanIn)))
+	spillCost := runPages * 2.0 * mergePasses * model.IOBlockReadCost
+	return cpuCost + spillCost
+}
+
 // estimateGroupedRows estimates the number of rows after GROUP BY
 // by looking up NDV (number of distinct values) of group columns.
 // After grouping, the row count is reduced to the number of distinct groups.
@@ -807,6 +865,20 @@ type CostContext struct {
 	wholeQueryCost bool
 	DB             *db.DBContext
 	Cost           *costModel
+	sampleCache    *db.SampleMatchCache
+}
+
+func (c *CostContext) sampleMatchCache() *db.SampleMatchCache {
+	if c == nil {
+		return nil
+	}
+	if c.sampleCache != nil {
+		return c.sampleCache
+	}
+	if c.DB != nil {
+		return c.DB.SampleMatchCache()
+	}
+	return nil
 }
 
 // costModel 存储 MySQL 成本常量
@@ -828,21 +900,6 @@ type costModel struct {
 	DiskTempTableRowCost      float64 // disk_temptable_row_cost
 	MemoryTempTableCreateCost float64 // memory_temptable_create_cost
 	MemoryTempTableRowCost    float64 // memory_temptable_row_cost
-}
-
-// serverCostRow 用于映射 mysql.server_cost 表的查询结果
-type serverCostRow struct {
-	CostName     string   `gorm:"column:cost_name"`
-	CostValue    *float64 `gorm:"column:cost_value"`
-	DefaultValue float64  `gorm:"column:default_value"`
-}
-
-// engineCostRow 用于映射 mysql.engine_cost 表的查询结果
-type engineCostRow struct {
-	EngineName   string   `gorm:"column:engine_name"`
-	CostName     string   `gorm:"column:cost_name"`
-	CostValue    *float64 `gorm:"column:cost_value"`
-	DefaultValue float64  `gorm:"column:default_value"`
 }
 
 // InternalCostProfileMySQL56 labels the internal constants used for MySQL 5.6.
@@ -936,89 +993,59 @@ func NewCostContext(dbCtx *db.DBContext) *CostContext {
 	}
 
 	cm := newCostModel(version)
+	var sampleCache *db.SampleMatchCache
+	if dbCtx != nil {
+		sampleCache = dbCtx.SampleMatchCache()
+	}
 
-	if dbCtx == nil || !dbCtx.ValidDB() {
+	if dbCtx == nil || !dbCtx.HasOnlineSession() {
 		return &CostContext{
-			DB:   dbCtx,
-			Cost: cm,
+			DB:          dbCtx,
+			Cost:        cm,
+			sampleCache: sampleCache,
 		}
 	}
 
-	// 检查 MySQL 版本，mysql.server_cost 和 mysql.engine_cost 仅在 MySQL 5.7+ 存在
-	// MariaDB 使用不同的成本模型，暂时使用默认值
-	if version == nil || !version.IsValid() || version.IsMariaDB() {
-		return &CostContext{
-			DB:   dbCtx,
-			Cost: cm,
-		}
+	overrides := dbCtx.SessionCostConstants()
+	if overrides.HasRowEvaluateCost {
+		cm.RowEvaluateCost = overrides.RowEvaluateCost
 	}
-
-	// MySQL 5.6 及更早版本没有这些系统表
-	if version.Major < 5 || (version.Major == 5 && version.Minor < 7) {
-		return &CostContext{
-			DB:   dbCtx,
-			Cost: cm,
-		}
+	if overrides.HasKeyCompareCost {
+		cm.KeyCompareCost = overrides.KeyCompareCost
 	}
-
-	gormDB := dbCtx.GetDB()
-
-	// 从 mysql.server_cost 获取服务器成本常量
-	var serverCosts []serverCostRow
-	if err := gormDB.Raw("SELECT cost_name, cost_value, default_value FROM mysql.server_cost").Scan(&serverCosts).Error; err == nil {
-		for _, row := range serverCosts {
-			// 优先使用 cost_value，如果为 NULL 则使用 default_value
-			value := row.DefaultValue
-			if row.CostValue != nil {
-				value = *row.CostValue
-			}
-
-			switch row.CostName {
-			case "row_evaluate_cost":
-				cm.RowEvaluateCost = value
-			case "key_compare_cost":
-				cm.KeyCompareCost = value
-			case "disk_temptable_create_cost":
-				cm.DiskTempTableCreateCost = value
-			case "disk_temptable_row_cost":
-				cm.DiskTempTableRowCost = value
-			case "memory_temptable_create_cost":
-				cm.MemoryTempTableCreateCost = value
-			case "memory_temptable_row_cost":
-				cm.MemoryTempTableRowCost = value
-			}
-		}
+	if overrides.HasDiskTempTableCreateCost {
+		cm.DiskTempTableCreateCost = overrides.DiskTempTableCreateCost
 	}
-
-	// 从 mysql.engine_cost 获取存储引擎成本常量
-	// 优先使用 InnoDB 的配置，如果没有则使用 default 引擎的配置
-	var engineCosts []engineCostRow
-	if err := gormDB.Raw("SELECT engine_name, cost_name, cost_value, default_value FROM mysql.engine_cost WHERE engine_name IN ('default', 'InnoDB') ORDER BY engine_name DESC").Scan(&engineCosts).Error; err == nil {
-		// 先处理 default，再处理 InnoDB（InnoDB 会覆盖 default）
-		for _, row := range engineCosts {
-			value := row.DefaultValue
-			if row.CostValue != nil {
-				value = *row.CostValue
-			}
-
-			switch row.CostName {
-			case "memory_block_read_cost":
-				cm.MemoryBlockReadCost = value
-			case "io_block_read_cost":
-				cm.IOBlockReadCost = value
-			}
-		}
+	if overrides.HasDiskTempTableRowCost {
+		cm.DiskTempTableRowCost = overrides.DiskTempTableRowCost
+	}
+	if overrides.HasMemoryTempTableCreateCost {
+		cm.MemoryTempTableCreateCost = overrides.MemoryTempTableCreateCost
+	}
+	if overrides.HasMemoryTempTableRowCost {
+		cm.MemoryTempTableRowCost = overrides.MemoryTempTableRowCost
+	}
+	if overrides.HasMemoryBlockReadCost {
+		cm.MemoryBlockReadCost = overrides.MemoryBlockReadCost
+	}
+	if overrides.HasIOBlockReadCost {
+		cm.IOBlockReadCost = overrides.IOBlockReadCost
 	}
 
 	return &CostContext{
-		DB:   dbCtx,
-		Cost: cm,
+		DB:          dbCtx,
+		Cost:        cm,
+		sampleCache: sampleCache,
 	}
 }
 
 // isCoveringIndex requires every bound dependency, including residual filters
 // and join keys, to be available without fetching the clustered row.
 func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex, tableInfo *db.TableInfo) bool {
+	return coveringIndexColumns(table, index, tableInfo, false)
+}
+
+func coveringIndexColumns(table *explain.VirtualTable, index *db.VirtualIndex, tableInfo *db.TableInfo, requireFullWidth bool) bool {
 	if table == nil || index == nil {
 		return false
 	}
@@ -1029,13 +1056,24 @@ func isCoveringIndex(table *explain.VirtualTable, index *db.VirtualIndex, tableI
 	}
 	coveredColumn := func(column string) bool {
 		column = strings.ToLower(column)
-		for _, indexColumn := range index.ColumnsL {
-			if strings.EqualFold(indexColumn, column) {
-				return true
+		for i, indexColumn := range index.ColumnsL {
+			if !strings.EqualFold(indexColumn, column) {
+				continue
 			}
+			part := index.PartOrder(i)
+			// Proven prefix key parts (SUB_PART), expression keys, and unordered
+			// indexes (HASH/FULLTEXT/SPATIAL) cannot supply full column values
+			// for an index-only covering scan.
+			if part.Expression || part.Unordered || (part.WidthKnown && !part.FullWidth) {
+				continue
+			}
+			if requireFullWidth && !tableInfo.IndexPartCoversValue(index, i) {
+				continue
+			}
+			return true
 		}
 		meta := tableInfo.GetColumn(column)
-		return meta != nil && meta.PrimaryKey
+		return meta != nil && meta.PrimaryKey && (!requireFullWidth || tableInfo.Meta != nil && strings.EqualFold(tableInfo.Meta.Engine, "InnoDB"))
 	}
 	if table.AllColumns != nil {
 		for _, column := range table.AllColumns.Items() {

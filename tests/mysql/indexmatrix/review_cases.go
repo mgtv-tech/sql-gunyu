@@ -549,11 +549,11 @@ func reviewCases() []Scenario {
 			case "P13":
 				r.Capability = "explicit COLLATE expression is not mapped to histogram evidence"
 			case "P14":
-				r.Capability = "index column prefix length absent from production metadata"
+				r.Capability = "index column prefix length absent from this catalog snapshot"
 			case "P15":
 				r.Capability = "per-index visibility absent from production metadata"
 			case "P16":
-				r.Capability = "per-key physical direction absent from production metadata"
+				r.Capability = "per-key physical direction absent from this catalog snapshot"
 			case "P17":
 				r.Capability = "automatic DATE to generated column matching outside current contract"
 			case "P18":
@@ -610,7 +610,7 @@ LIMIT 20`, "", K("order_items", "order_id", "price"))
 	add("P14", "prefix-like", `SELECT email FROM customers
 WHERE email LIKE 'abcdefgh%'
 ORDER BY email`, "", K("customers", "email"))
-	out[len(out)-1].Review.Capability = "index column prefix length absent from production metadata"
+	out[len(out)-1].Review.Capability = "index column prefix length absent from this catalog snapshot"
 	add("P17", "direct-column", "SELECT id FROM orders WHERE tenant_id = 7 AND created_date = '2026-01-02'", "", K("orders", "tenant_id", "created_at"))
 	add("P11", "tenant-only", "SELECT id FROM customers WHERE tenant_id = 7", "", K("customers", "tenant_id"))
 	g := K("orders", "tenant_id", "customer_id", "amount")

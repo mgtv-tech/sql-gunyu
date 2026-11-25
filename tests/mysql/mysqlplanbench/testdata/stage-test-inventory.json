@@ -582,5 +582,29 @@
     "previous_source": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
     "previous_test": "TestPushdownInnerJoinOnKeepsScanLocalFilters",
     "disposition": "root_cause_unit"
+  },
+  {
+    "id": "optimizer.candidate_scenario_threshold_intervals",
+    "source": "pkg/mysql/optimizer/candidate_scenarios_public_test.go",
+    "test": "TestCandidateScenarioProjectionAppliesRecommendationThresholdToIntervals",
+    "previous_source": "pkg/mysql/optimizer/candidate_scenarios_public_test.go",
+    "previous_test": "TestCandidateScenarioProjectionAppliesRecommendationThresholdToIntervals",
+    "disposition": "root_cause_unit"
+  },
+  {
+    "id": "mysqlplanbench.qualification_preflight_aggregates_missing_requirements",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationPreflightAggregatesMissingRequirements",
+    "previous_source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "previous_test": "TestQualificationPreflightAggregatesMissingRequirements",
+    "disposition": "offline_contract"
+  },
+  {
+    "id": "mysqlplanbench.qualification_mismatch_diagnostic",
+    "source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "test": "TestQualificationMismatchDiagnosticReportsBranchDiffAndRuntimeState",
+    "previous_source": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "previous_test": "TestQualificationMismatchDiagnosticReportsBranchDiffAndRuntimeState",
+    "disposition": "offline_contract"
   }
 ]

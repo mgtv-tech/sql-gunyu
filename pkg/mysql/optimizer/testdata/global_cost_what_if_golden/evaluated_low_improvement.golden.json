@@ -43,16 +43,16 @@
           "physical_table": "orders",
           "plan_path": "root",
           "query_block_id": 1,
-          "rows_examined": 15000
+          "rows_examined": 10000
         }
       ],
       "index_used": "idx_orders_user_id",
       "output_rows": 15000,
       "plan_digest": "bd801baf1d29a17d",
       "root_operator": "INDEX_SCAN",
-      "rows_examined": 15000,
-      "startup_cost": 175,
-      "total_cost": 1750
+      "rows_examined": 10000,
+      "startup_cost": 125,
+      "total_cost": 1250
     },
     "candidate_indexes": [
       {
@@ -106,16 +106,16 @@
                   "physical_table": "orders",
                   "plan_path": "root",
                   "query_block_id": 1,
-                  "rows_examined": 15000
+                  "rows_examined": 10000
                 }
               ],
               "index_used": "idx_orders_user_id",
               "output_rows": 15000,
               "plan_digest": "bd801baf1d29a17d",
               "root_operator": "INDEX_SCAN",
-              "rows_examined": 15000,
-              "startup_cost": 175,
-              "total_cost": 1750
+              "rows_examined": 10000,
+              "startup_cost": 125,
+              "total_cost": 1250
             },
             "statistics_identity": "7b7dccf442265f4e",
             "status": "EVALUATED",
@@ -132,14 +132,14 @@
           "disposition": "EVALUATED_NOT_ACTIONABLE",
           "evaluated": true,
           "evaluation": {
-            "cost_ratio": 0.170732,
-            "cost_reduction_percent": 82.926829,
+            "cost_ratio": 0.121951,
+            "cost_reduction_percent": 87.804878,
             "design_fingerprint": "4:test6:orders:4:test6:orders:idx_orders_user_id(user_id)|constraints=",
             "output_rows": 15000,
             "plan_digest": "bd801baf1d29a17d",
-            "rows_examined": 15000,
+            "rows_examined": 10000,
             "scope": "WHOLE_QUERY",
-            "total_cost": 1750
+            "total_cost": 1250
           },
           "evidence": {
             "columns": [
@@ -189,16 +189,16 @@
                   "physical_table": "orders",
                   "plan_path": "root",
                   "query_block_id": 1,
-                  "rows_examined": 15000
+                  "rows_examined": 10000
                 }
               ],
               "index_used": "idx_orders_user_id",
               "output_rows": 15000,
               "plan_digest": "bd801baf1d29a17d",
               "root_operator": "INDEX_SCAN",
-              "rows_examined": 15000,
-              "startup_cost": 175,
-              "total_cost": 1750
+              "rows_examined": 10000,
+              "startup_cost": 125,
+              "total_cost": 1250
             },
             "statistics_identity": "7b7dccf442265f4e",
             "status": "EVALUATED",
@@ -217,11 +217,11 @@
           },
           "issue_id": "IDX_USER",
           "kind": "INDEX",
-          "reason": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about 485.7%, compared with the configured threshold of 500%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
+          "reason": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about 720.0%, compared with the configured threshold of 800%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
           "reason_ref": {
             "args": {
-              "ImprovementPercent": "485.714",
-              "ThresholdPercent": "500"
+              "ImprovementPercent": "720",
+              "ThresholdPercent": "800"
             },
             "default": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about {{formatPercent .ImprovementPercent}}%, compared with the configured threshold of {{.ThresholdPercent}}%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
             "id": "OptWhatIfBelowRecommendationThresholdReason"
@@ -249,7 +249,7 @@
       "decision": "NOT_RECOMMENDED",
       "primary_disposition": "EVALUATED_NOT_ACTIONABLE",
       "reasons": [],
-      "recommendation_threshold_percent": 500,
+      "recommendation_threshold_percent": 800,
       "relations": [
         {
           "columns": [
@@ -329,16 +329,16 @@
               "physical_table": "orders",
               "plan_path": "root",
               "query_block_id": 1,
-              "rows_examined": 15000
+              "rows_examined": 10000
             }
           ],
           "index_used": "idx_orders_user_id",
           "output_rows": 15000,
           "plan_digest": "bd801baf1d29a17d",
           "root_operator": "INDEX_SCAN",
-          "rows_examined": 15000,
-          "startup_cost": 175,
-          "total_cost": 1750
+          "rows_examined": 10000,
+          "startup_cost": 125,
+          "total_cost": 1250
         },
         "statistics_identity": "7b7dccf442265f4e",
         "status": "EVALUATED",
@@ -349,10 +349,10 @@
       "summary_code": "CANDIDATES_BELOW_THRESHOLD"
     },
     "change": {
-      "cost_ratio": 0.170732,
-      "cost_reduction_percent": 82.926829,
-      "predicted_speedup_ratio": 5.857143,
-      "rows_reduced_percent": 85
+      "cost_ratio": 0.121951,
+      "cost_reduction_percent": 87.804878,
+      "predicted_speedup_ratio": 8.2,
+      "rows_reduced_percent": 90
     },
     "confidence": 0.65,
     "model": {
@@ -361,7 +361,7 @@
       "version": "whole-query-work-v4"
     },
     "plan_changed": true,
-    "recommendation_threshold_percent": 500,
+    "recommendation_threshold_percent": 800,
     "rejected_suggestions": [
       {
         "code": "BELOW_RECOMMENDATION_THRESHOLD",
@@ -375,11 +375,11 @@
           ],
           "table_rows": 100000
         },
-        "reason": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about 485.7%, compared with the configured threshold of 500%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
+        "reason": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about 720.0%, compared with the configured threshold of 800%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
         "reason_ref": {
           "args": {
-            "ImprovementPercent": "485.714",
-            "ThresholdPercent": "500"
+            "ImprovementPercent": "720",
+            "ThresholdPercent": "800"
           },
           "default": "The estimated benefit is below the recommendation target: modeled whole-query efficiency improves by about {{formatPercent .ImprovementPercent}}%, compared with the configured threshold of {{.ThresholdPercent}}%. Adding this index on its own is not recommended at this time. This is a model estimate, not measured query performance.",
           "id": "OptWhatIfBelowRecommendationThresholdReason"

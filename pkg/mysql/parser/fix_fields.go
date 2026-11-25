@@ -102,14 +102,18 @@ func (r *FieldResolver) FixFields(col *ColumnName) bool {
 
 // shouldResolveInSelectList determines if column aliases should be visible.
 // MySQL rules:
-//   - WHERE clause: column aliases NOT visible
+//   - SELECT list / WHERE / JOIN ON clauses: column aliases NOT visible
 //   - HAVING/ORDER BY/GROUP BY: column aliases visible
 func (r *FieldResolver) shouldResolveInSelectList() bool {
 	if r.Context == nil || !r.Context.ResolveInSelectList {
 		return false
 	}
-	// WHERE clause cannot use column aliases
-	return r.QueryType != QueryContextWhere
+	switch r.QueryType {
+	case QueryContextGroupBy, QueryContextHaving, QueryContextOrderBy:
+		return true
+	default:
+		return false
+	}
 }
 
 // findFieldInTables searches for a field in the table list.
@@ -196,7 +200,7 @@ func (r *FieldResolver) findFieldInView(col *ColumnName, table *TableSource) boo
 // findInSelectList searches for a column alias in SELECT list.
 // Corresponds to MySQL's find_item_in_list() with RESOLVED_AGAINST_ALIAS.
 func (r *FieldResolver) findInSelectList(col *ColumnName) bool {
-	if r.Context == nil || r.Context.SelectStmt == nil ||
+	if col == nil || r.Context == nil || r.Context.SelectStmt == nil ||
 		r.Context.SelectStmt.Fields == nil {
 		return false
 	}
@@ -207,6 +211,9 @@ func (r *FieldResolver) findInSelectList(col *ColumnName) bool {
 	}
 
 	for _, field := range r.Context.SelectStmt.Fields.Fields {
+		if field == nil {
+			continue
+		}
 		// Check if there's a matching alias
 		asName := field.AsName.L
 		if r.LowerCase {
@@ -217,6 +224,10 @@ func (r *FieldResolver) findInSelectList(col *ColumnName) bool {
 			// Found alias, resolve the original column
 			if colExpr, ok := field.Expr.(*ColumnNameExpr); ok && colExpr.Name != nil {
 				origCol := colExpr.Name
+				// Never link a column to itself or form a RefItem cycle.
+				if origCol == col || columnRefReaches(origCol, col) {
+					continue
+				}
 				col.ResolvedTable = origCol.ActualTable()
 				col.ResolvedSchema = origCol.ActualSchema()
 				col.ResolvedName = origCol.ActualName()
@@ -227,6 +238,50 @@ func (r *FieldResolver) findInSelectList(col *ColumnName) bool {
 			}
 			return true
 		}
+	}
+	return false
+}
+
+// columnRefReaches reports whether tracing start's RefItem chain reaches target.
+func columnRefReaches(start, target *ColumnName) bool {
+	if start == nil || target == nil {
+		return false
+	}
+	var seenInline [8]*ColumnName
+	seenCount := 0
+	var seenMap map[*ColumnName]struct{}
+
+	for curr := start; curr != nil; {
+		if curr == target {
+			return true
+		}
+		if seenMap != nil {
+			if _, exists := seenMap[curr]; exists {
+				return false
+			}
+			seenMap[curr] = struct{}{}
+		} else {
+			for i := 0; i < seenCount; i++ {
+				if seenInline[i] == curr {
+					return false
+				}
+			}
+			if seenCount < len(seenInline) {
+				seenInline[seenCount] = curr
+				seenCount++
+			} else {
+				seenMap = make(map[*ColumnName]struct{}, len(seenInline)+1)
+				for i := 0; i < seenCount; i++ {
+					seenMap[seenInline[i]] = struct{}{}
+				}
+				seenMap[curr] = struct{}{}
+			}
+		}
+		colExpr, ok := curr.RefItem.(*ColumnNameExpr)
+		if !ok || colExpr == nil || colExpr.Name == nil {
+			return false
+		}
+		curr = colExpr.Name
 	}
 	return false
 }
@@ -274,11 +329,12 @@ func (r *FieldResolver) ResolveStmt(stmt *SelectStmt) {
 		r.buildTableList(stmt.From.TableRefs)
 	}
 
-	// Enable SELECT list lookup for HAVING/ORDER BY/GROUP BY
-	// but not for WHERE
-	r.Context.ResolveInSelectList = true
+	// SELECT list and WHERE clauses cannot reference SELECT column aliases.
+	// Keeping ResolveInSelectList false here also prevents nested subqueries in
+	// SELECT or WHERE from binding to outer SELECT aliases via fixOuterField.
+	r.Context.ResolveInSelectList = false
 
-	// Resolve SELECT fields first (so aliases are available)
+	// Resolve SELECT fields first (so aliases are resolved before GROUP BY/HAVING/ORDER BY)
 	if stmt.Fields != nil {
 		r.QueryType = QueryContextSelect
 		for _, field := range stmt.Fields.Fields {
@@ -293,6 +349,9 @@ func (r *FieldResolver) ResolveStmt(stmt *SelectStmt) {
 		r.QueryType = QueryContextWhere
 		r.resolveExpr(stmt.Where)
 	}
+
+	// Enable SELECT list alias lookup for GROUP BY/HAVING/ORDER BY.
+	r.Context.ResolveInSelectList = true
 
 	// Resolve GROUP BY (column aliases visible)
 	if stmt.GroupBy != nil {

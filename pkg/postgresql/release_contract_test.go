@@ -131,7 +131,7 @@ func TestOpenAPIIncludesCommonPostgreSQLContractWithoutChangingMySQLSchemas(t *t
 	if !ok {
 		t.Fatalf("schemas=%T", components["schemas"])
 	}
-	for _, name := range []string{"SQLExplainResult", "OptimizeResult", "AnalysisAnalyzeResult", "AnalysisExplainResult", "AnalysisWhatIfEvaluation", "AnalysisCostModelIdentity", "AnalysisDiagnostic", "AnalysisError"} {
+	for _, name := range []string{"OptimizeResult", "AnalysisAnalyzeResult", "AnalysisExplainResult", "AnalysisWhatIfEvaluation", "AnalysisCostModelIdentity", "AnalysisDiagnostic", "AnalysisError"} {
 		if _, exists := schemas[name]; !exists {
 			t.Errorf("OpenAPI schema %s is missing", name)
 		}

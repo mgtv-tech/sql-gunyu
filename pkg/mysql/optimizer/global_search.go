@@ -16,6 +16,7 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 	config *OptimizationConfig, before *cost.QueryPlanEstimate) globalSearchResult {
 	maxCandidates, maxDesigns, maxPerTable := 8, 4096, 3
 	trace, traceLimit := false, 128
+	marginalThreshold := 0.0
 	if config != nil {
 		if config.MaxGlobalCandidates > 0 {
 			maxCandidates = config.MaxGlobalCandidates
@@ -29,6 +30,9 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 		trace = config.EnableOptimizationTrace
 		if config.MaxOptimizationTraceEntries > 0 {
 			traceLimit = config.MaxOptimizationTraceEntries
+		}
+		if config.MinImprovementPercent > 0 {
+			marginalThreshold = config.MinImprovementPercent
 		}
 	}
 	// Diagnostic ownership is provenance, not physical incompatibility.
@@ -53,9 +57,74 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 		plan  *cost.QueryPlanEstimate
 		valid bool
 	}
-	memo := map[string]attempt{globalScenarioFingerprint(baseline, constraints): {before, true}}
+	type designChoice struct {
+		selected           []*globalIndexCandidate
+		plan               *cost.QueryPlanEstimate
+		fingerprint        string
+		constraints        string
+		independentCostSum float64
+	}
+	baselineFingerprint := globalScenarioFingerprint(baseline, constraints)
+	baselineConstraintsFP := constraintsWithCandidates(constraints, nil).Fingerprint()
+	singleActionCost := map[string]float64{}
+	makeDesignChoice := func(selected []*globalIndexCandidate, plan *cost.QueryPlanEstimate) designChoice {
+		copied := append([]*globalIndexCandidate(nil), selected...)
+		var independentSum float64
+		for _, c := range copied {
+			one := []*globalIndexCandidate{c}
+			fp := globalScenarioFingerprint(designWithCandidates(baseline, one), constraintsWithCandidates(constraints, one))
+			if costVal, ok := singleActionCost[fp]; ok {
+				independentSum += costVal
+			} else {
+				independentSum += before.TotalCost
+			}
+		}
+		return designChoice{
+			selected:           copied,
+			plan:               plan,
+			fingerprint:        globalScenarioFingerprint(designWithCandidates(baseline, copied), constraintsWithCandidates(constraints, copied)),
+			constraints:        constraintsWithCandidates(constraints, copied).Fingerprint(),
+			independentCostSum: independentSum,
+		}
+	}
+	setSelectedChoice := func(choice designChoice) {
+		result.BestPlan = choice.plan
+		result.Selected = append([]*globalIndexCandidate(nil), choice.selected...)
+		result.SelectedFingerprint = choice.fingerprint
+		result.SelectedConstraints = choice.constraints
+	}
+	designChoiceBetter := func(a, b designChoice, useFingerprintTieBreak bool) bool {
+		if a.plan.TotalCost+1e-9 < b.plan.TotalCost {
+			return true
+		}
+		if b.plan.TotalCost+1e-9 < a.plan.TotalCost {
+			return false
+		}
+		if len(a.selected) != len(b.selected) {
+			return len(a.selected) < len(b.selected)
+		}
+		if a.independentCostSum+1e-9 < b.independentCostSum {
+			return true
+		}
+		if b.independentCostSum+1e-9 < a.independentCostSum {
+			return false
+		}
+		if useFingerprintTieBreak {
+			return a.fingerprint < b.fingerprint
+		}
+		return false
+	}
+	sortDesignChoices := func(choices []designChoice) {
+		sort.SliceStable(choices, func(i, j int) bool {
+			return designChoiceBetter(choices[i], choices[j], true)
+		})
+	}
+	memo := map[string]attempt{baselineFingerprint: {before, true}}
+	searchAborted := false
+	planSearchTruncated := false
 	evaluate := func(selected []*globalIndexCandidate) *cost.QueryPlanEstimate {
 		if ctx.Err() != nil {
+			searchAborted = true
 			result.SearchSummary.Truncated = true
 			return nil
 		}
@@ -68,6 +137,7 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 		}
 		if !ok {
 			if result.SearchSummary.DesignsAttempted >= maxDesigns {
+				searchAborted = true
 				result.SearchSummary.Truncated = true
 				return nil
 			}
@@ -75,6 +145,10 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 			options := cost.RecommendationOptimizeOptions()
 			options.PlanConstraints = changed
 			plan, err := backend.Optimize(ctx, query, design, options)
+			if err == nil && plan != nil && plan.SearchTruncated {
+				planSearchTruncated = true
+				result.SearchSummary.PlanSearchTruncated = true
+			}
 			valid := err == nil && validCandidateSearchEvaluation(globalCandidateSearchEvaluation{Valid: true, Plan: plan}) && plan.OutputRows == before.OutputRows
 			if err != nil {
 				plan = &cost.QueryPlanEstimate{Unsupported: []string{err.Error()}}
@@ -105,25 +179,157 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 		}
 		return entry.plan
 	}
-	consider := func(selected []*globalIndexCandidate, plan *cost.QueryPlanEstimate) {
-		if plan != nil && plan.TotalCost+1e-9 < result.BestPlan.TotalCost {
-			result.BestPlan = plan
-			result.Selected = append([]*globalIndexCandidate(nil), selected...)
-			result.SelectedFingerprint = globalScenarioFingerprint(designWithCandidates(baseline, selected), constraintsWithCandidates(constraints, selected))
-			result.SelectedConstraints = constraintsWithCandidates(constraints, selected).Fingerprint()
+	bestBySize := map[int]designChoice{}
+	traceReasons := map[string]string{}
+	reconcileUpTo := func(maxLimit int) designChoice {
+		maxSize := 0
+		for size := range bestBySize {
+			if size > maxSize && (maxLimit <= 0 || size <= maxLimit) {
+				maxSize = size
+			}
+		}
+		eligibleWinner := designChoice{
+			plan:        before,
+			fingerprint: baselineFingerprint,
+			constraints: baselineConstraintsFP,
+		}
+		bestSubThreshold := designChoice{
+			plan:        before,
+			fingerprint: baselineFingerprint,
+			constraints: baselineConstraintsFP,
+		}
+		for size := 1; size <= maxSize; size++ {
+			cand, ok := bestBySize[size]
+			if !ok || cand.plan == nil {
+				continue
+			}
+			if cand.plan.TotalCost+1e-9 < bestSubThreshold.plan.TotalCost {
+				bestSubThreshold = cand
+			}
+			if len(eligibleWinner.selected) == 0 {
+				if marginalGainMeetsThreshold(before.TotalCost, cand.plan.TotalCost, marginalThreshold) {
+					eligibleWinner = cand
+				}
+				continue
+			}
+			if marginalGainMeetsThreshold(eligibleWinner.plan.TotalCost, cand.plan.TotalCost, marginalThreshold) {
+				eligibleWinner = cand
+			}
+		}
+		if len(eligibleWinner.selected) > 0 {
+			return eligibleWinner
+		}
+		return bestSubThreshold
+	}
+	reconcileBest := func() {
+		setSelectedChoice(reconcileUpTo(0))
+	}
+	beatsSmallerBest := func(choice designChoice) (bool, designChoice) {
+		if len(choice.selected) <= 1 {
+			return true, designChoice{}
+		}
+		smaller := reconcileUpTo(len(choice.selected) - 1)
+		if len(smaller.selected) > 0 {
+			smallerEligible := marginalGainMeetsThreshold(before.TotalCost, smaller.plan.TotalCost, marginalThreshold)
+			choiceEligible := marginalGainMeetsThreshold(before.TotalCost, choice.plan.TotalCost, marginalThreshold)
+			if choiceEligible && !smallerEligible {
+				return true, designChoice{}
+			}
+			if !marginalGainMeetsThreshold(smaller.plan.TotalCost, choice.plan.TotalCost, marginalThreshold) {
+				return false, smaller
+			}
+		}
+		return true, designChoice{}
+	}
+	checkMarginalThreshold := func(selected []*globalIndexCandidate, plan *cost.QueryPlanEstimate) (bool, []designChoice, bool) {
+		if len(selected) <= 1 {
+			return true, nil, false
+		}
+		allMeet := true
+		var failingSubsets []designChoice
+		for i := range selected {
+			subset := make([]*globalIndexCandidate, 0, len(selected)-1)
+			subset = append(subset, selected[:i]...)
+			subset = append(subset, selected[i+1:]...)
+			fingerprint := globalScenarioFingerprint(designWithCandidates(baseline, subset), constraintsWithCandidates(constraints, subset))
+			entry, ok := memo[fingerprint]
+			var subsetPlan *cost.QueryPlanEstimate
+			if ok {
+				if !entry.valid || entry.plan == nil {
+					// An invalid leave-one-out subset cannot prove marginal gain;
+					// conservatively reject the combination instead of skipping.
+					allMeet = false
+					continue
+				}
+				subsetPlan = entry.plan
+			} else {
+				subsetPlan = evaluate(subset)
+				if subsetPlan == nil {
+					if ctx.Err() != nil || searchAborted {
+						return false, nil, true
+					}
+					allMeet = false
+					continue
+				}
+			}
+			if !marginalGainMeetsThreshold(subsetPlan.TotalCost, plan.TotalCost, marginalThreshold) {
+				allMeet = false
+				failingSubsets = append(failingSubsets, makeDesignChoice(subset, subsetPlan))
+			}
+		}
+		if allMeet {
+			return true, nil, false
+		}
+		sortDesignChoices(failingSubsets)
+		return false, failingSubsets, false
+	}
+	var consider func([]*globalIndexCandidate, *cost.QueryPlanEstimate)
+	consider = func(selected []*globalIndexCandidate, plan *cost.QueryPlanEstimate) {
+		if plan == nil || plan.TotalCost+1e-9 >= before.TotalCost {
+			return
+		}
+		size := len(selected)
+		choice := makeDesignChoice(selected, plan)
+		if existing, ok := bestBySize[size]; ok && !designChoiceBetter(choice, existing, true) {
+			return
+		}
+		ok, failingSubsets, truncated := checkMarginalThreshold(selected, plan)
+		if ok {
+			bestBySize[size] = choice
+			reconcileBest()
+			return
+		}
+		if truncated {
+			traceReasons[choice.fingerprint] = "search_budget_exhausted"
+			return
+		}
+		traceReasons[choice.fingerprint] = "marginal_gain_below_threshold"
+		for _, sub := range failingSubsets {
+			if ctx.Err() != nil || searchAborted {
+				break
+			}
+			if sub.plan.TotalCost+1e-9 < before.TotalCost {
+				consider(sub.selected, sub.plan)
+			}
 		}
 	}
 	// Independent evidence gets a deterministic first pass; the same attempts are reused below.
 	for _, g := range groups {
 		for _, c := range g.Candidates {
-			p := evaluate([]*globalIndexCandidate{c})
-			consider([]*globalIndexCandidate{c}, p)
+			one := []*globalIndexCandidate{c}
+			p := evaluate(one)
+			if p != nil {
+				fp := globalScenarioFingerprint(designWithCandidates(baseline, one), constraintsWithCandidates(constraints, one))
+				singleActionCost[fp] = p.TotalCost
+			}
+			consider(one, p)
 		}
 	}
 	if result.SearchSummary.Strategy == CandidateSearchExhaustive {
 		var visit func(int, []*globalIndexCandidate, map[string]int)
 		visit = func(i int, selected []*globalIndexCandidate, perTable map[string]int) {
 			if ctx.Err() != nil {
+				searchAborted = true
 				result.SearchSummary.Truncated = true
 				return
 			}
@@ -131,10 +337,6 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 				if len(selected) > 1 {
 					consider(selected, evaluate(selected))
 				}
-				return
-			}
-			visit(i+1, selected, perTable)
-			if result.SearchSummary.Truncated {
 				return
 			}
 			for _, c := range groups[i].Candidates {
@@ -152,27 +354,41 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 				if c.Index != nil {
 					perTable[key]--
 				}
-				if result.SearchSummary.Truncated {
+				if searchAborted {
 					return
 				}
 			}
+			visit(i+1, selected, perTable)
 		}
 		visit(0, nil, map[string]int{})
 	} else {
 		// Pair seeds find bounded complementary designs even when neither index
 		// improves the baseline alone. Higher-order synergy remains heuristic.
-		for i := 0; i < len(groups) && !result.SearchSummary.Truncated; i++ {
-			for j := i + 1; j < len(groups) && !result.SearchSummary.Truncated; j++ {
+		var pairCandidates []designChoice
+		for i := 0; i < len(groups) && !searchAborted; i++ {
+			for j := i + 1; j < len(groups) && !searchAborted; j++ {
 				a, b := groups[i].Candidates[0], groups[j].Candidates[0]
 				if !globalCandidatesCompatible([]*globalIndexCandidate{a}, b) ||
 					(a.Index != nil && b.Index != nil && a.Relation == b.Relation && maxPerTable < 2) {
 					continue
 				}
 				pair := []*globalIndexCandidate{a, b}
-				consider(pair, evaluate(pair))
+				if plan := evaluate(pair); plan != nil && plan.TotalCost+1e-9 < before.TotalCost {
+					pairCandidates = append(pairCandidates, makeDesignChoice(pair, plan))
+				}
 			}
 		}
-		for {
+		sortDesignChoices(pairCandidates)
+		for _, pc := range pairCandidates {
+			if searchAborted {
+				break
+			}
+			if existing, ok := bestBySize[2]; ok && pc.plan.TotalCost+1e-9 >= existing.plan.TotalCost {
+				break
+			}
+			consider(pc.selected, pc.plan)
+		}
+		for !searchAborted {
 			current := append([]*globalIndexCandidate(nil), result.Selected...)
 			usedGroups, perTable := map[string]bool{}, map[string]int{}
 			for _, c := range current {
@@ -181,7 +397,9 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 					perTable[c.Relation.Encode()]++
 				}
 			}
-			best := result.BestPlan
+			roundStartCost := result.BestPlan.TotalCost
+			roundStartFP := result.SelectedFingerprint
+			var roundCandidates []designChoice
 			for _, g := range groups {
 				if usedGroups[g.IssueID] {
 					continue
@@ -194,32 +412,129 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 						continue
 					}
 					selected := append(append([]*globalIndexCandidate(nil), current...), c)
-					consider(selected, evaluate(selected))
+					if plan := evaluate(selected); plan != nil && plan.TotalCost+1e-9 < roundStartCost {
+						roundCandidates = append(roundCandidates, makeDesignChoice(selected, plan))
+					}
+					if searchAborted {
+						break
+					}
+				}
+				if searchAborted {
+					break
 				}
 			}
-			if best == result.BestPlan || result.SearchSummary.Truncated {
+			if len(roundCandidates) == 0 || searchAborted {
+				break
+			}
+			sortDesignChoices(roundCandidates)
+			for _, rc := range roundCandidates {
+				if searchAborted {
+					break
+				}
+				if rc.plan.TotalCost+1e-9 >= result.BestPlan.TotalCost {
+					break
+				}
+				consider(rc.selected, rc.plan)
+			}
+			if result.SelectedFingerprint == roundStartFP || searchAborted {
 				break
 			}
 		}
 	}
-	// Never attribute a combined score to a pruned subset without evaluating it.
-	used := []*globalIndexCandidate{}
-	for _, c := range result.Selected {
-		if globalCandidateUsedByPlan(c, result.BestPlan) {
-			used = append(used, c)
+	// Never attribute a combined score to a pruned subset without evaluating it,
+	// and re-verify marginal gain on the pruned subset so free riders cannot
+	// slip through when unused actions are dropped.
+	var bestCompliantSubset func([]designChoice) (designChoice, bool)
+	bestCompliantSubset = func(candidates []designChoice) (designChoice, bool) {
+		for _, cand := range candidates {
+			if ctx.Err() != nil || searchAborted {
+				return designChoice{}, false
+			}
+			if cand.plan == nil || cand.plan.TotalCost+1e-9 >= before.TotalCost {
+				continue
+			}
+			ok, failing, truncated := checkMarginalThreshold(cand.selected, cand.plan)
+			if ok {
+				if beats, smaller := beatsSmallerBest(cand); beats {
+					return cand, true
+				} else if len(smaller.selected) > 0 {
+					traceReasons[cand.fingerprint] = "marginal_gain_below_threshold"
+					return smaller, true
+				}
+				continue
+			}
+			if truncated {
+				traceReasons[cand.fingerprint] = "search_budget_exhausted"
+				return designChoice{}, false
+			}
+			traceReasons[cand.fingerprint] = "marginal_gain_below_threshold"
+			if fallback, found := bestCompliantSubset(failing); found {
+				return fallback, true
+			}
+		}
+		return designChoice{}, false
+	}
+	for len(result.Selected) > 0 {
+		used := make([]*globalIndexCandidate, 0, len(result.Selected))
+		for _, c := range result.Selected {
+			if globalCandidateUsedByPlan(c, result.BestPlan) {
+				used = append(used, c)
+			}
+		}
+		if len(used) == 0 || len(used) == len(result.Selected) {
+			break
+		}
+		plan := evaluate(used)
+		if plan == nil || plan.TotalCost > result.BestPlan.TotalCost {
+			break
+		}
+		pruned := makeDesignChoice(used, plan)
+		ok, failing, truncated := checkMarginalThreshold(pruned.selected, pruned.plan)
+		if ok {
+			if beats, smaller := beatsSmallerBest(pruned); beats {
+				setSelectedChoice(pruned)
+				continue
+			} else if len(smaller.selected) > 0 {
+				traceReasons[pruned.fingerprint] = "marginal_gain_below_threshold"
+				setSelectedChoice(smaller)
+				continue
+			}
+			break
+		}
+		if truncated {
+			traceReasons[pruned.fingerprint] = "search_budget_exhausted"
+			break
+		}
+		traceReasons[pruned.fingerprint] = "marginal_gain_below_threshold"
+		if fallback, found := bestCompliantSubset(failing); found {
+			setSelectedChoice(fallback)
+			continue
+		}
+		break
+	}
+
+	if result.BestPlan != nil {
+		for _, cand := range bestBySize {
+			if cand.plan != nil && cand.fingerprint != result.SelectedFingerprint &&
+				cand.plan.TotalCost+1e-9 < result.BestPlan.TotalCost {
+				if _, exists := traceReasons[cand.fingerprint]; !exists {
+					traceReasons[cand.fingerprint] = "marginal_gain_below_threshold"
+				}
+			}
 		}
 	}
-	if len(used) > 0 && len(used) < len(result.Selected) {
-		if plan := evaluate(used); plan != nil && plan.TotalCost <= result.BestPlan.TotalCost {
-			result.BestPlan = plan
-			result.Selected = used
-			result.SelectedFingerprint = globalScenarioFingerprint(designWithCandidates(baseline, used), constraintsWithCandidates(constraints, used))
-			result.SelectedConstraints = constraintsWithCandidates(constraints, used).Fingerprint()
+	for i := range result.DesignTraces {
+		if result.DesignTraces[i].Reason == "" {
+			if reason := traceReasons[result.DesignTraces[i].DesignFingerprint]; reason != "" {
+				result.DesignTraces[i].Reason = reason
+			}
 		}
 	}
 
-	if result.SearchSummary.Truncated {
+	if searchAborted {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("candidate search incomplete: budget %d or context cancellation", maxDesigns))
+	} else if planSearchTruncated {
+		result.Warnings = append(result.Warnings, "one or more candidate plans reached an internal plan-enumeration budget")
 	}
 	return retainUsedCandidates(result)
 }
@@ -245,6 +560,19 @@ func globalCandidatesCompatible(selected []*globalIndexCandidate, next *globalIn
 		}
 	}
 	return true
+}
+
+func marginalGainMeetsThreshold(withoutCost, withCost, minImprovement float64) bool {
+	if withCost+1e-9 >= withoutCost {
+		return false
+	}
+	if minImprovement <= 0 {
+		return true
+	}
+	if withoutCost > 0 && withCost <= 0 {
+		return true
+	}
+	return improvementPercent(withoutCost, withCost) >= minImprovement
 }
 
 func globalIndexMatches(candidate *globalIndexCandidate, index cost.IndexRef) bool {

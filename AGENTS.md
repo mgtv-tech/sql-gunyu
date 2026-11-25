@@ -59,20 +59,48 @@ Agent -> Parser/Binder -> EXPLAIN -> Metadata/Statistics
       -> Optimizer rules -> Cost/what-if -> Issues/Suggestions
 ```
 
-Before changing code, identify which layer owns the problem. Do not add SQL-string special cases in the optimizer to hide root causes in the parser, binder, metadata, EXPLAIN, or cost model.
-
 ## Workflow
 
 1. Run `git status --short` and preserve any existing user changes.
 2. Read the applicable `AGENTS.md`, then read the contribution and testing documents required by the rules above.
-3. Identify the owning layer. Check existing public APIs, rule names, JSON fields, thresholds, and compatibility range.
-4. For defects, add a regression test that reproduces the root cause first. For new capabilities, cover at least positive cases, negative cases, and boundaries.
+3. Trace the execution path to identify the owning layer. Check existing public APIs, rule names, JSON fields, thresholds, and compatibility range.
+4. For fixes and capability changes, follow [Evidence-driven fixes and feature development](#evidence-driven-fixes-and-feature-development).
 5. Make the smallest verifiable change. Do not opportunistically refactor or reformat unrelated files.
 6. Start with the narrowest tests, then widen the verification scope.
 7. Check impact on semantics, performance, concurrency, determinism, compatibility, and database safety.
 8. In the final report, include the changes, verification, tests that were not run, and remaining risks.
 
 Do not change public APIs, JSON contracts, rule names, Issue types, default thresholds, or supported versions unless the task explicitly requires it.
+
+## Evidence-driven fixes and feature development
+
+Apply this workflow to defect fixes and to new or changed capabilities. Select checks for the affected layers and acceptance scope. `docs/testing.md` defines the test requirements.
+
+### Trace the execution path
+
+- Start with the failing case and expected behavior for a defect, or the requested behavior and representative cases for a capability. Trace the actual execution path to the first point where behavior diverges from the contract or the required capability is missing.
+- For SQL analysis, trace the relevant query block, bindings, statistics source and population, and operator behavior. Determine whether the required evidence was never produced, was lost in transit, was misapplied by a consumer, exceeded what the model can represent or use, or was unavailable because a collection or evaluation budget was reached. State the evidence for the diagnosis and make the change in the owning layer.
+
+### Derive a general rule before implementing it
+
+- Before editing the implementation, state the required invariant, the layer or operator that owns it, and the preconditions the implementation can check. Explain how those preconditions justify the proposed transformation, estimate, or candidate decision. For an estimate, give the formula or heuristic, its assumptions, and the input population it describes. Specify the applicable rejection or fallback when a precondition fails or evidence is missing.
+- Where relevant, check predicate selectivity, populations before and after filtering, column correlation, join match multiplicity and NULL extension, correlated-subquery invocation counts, and index access work and cost. Verify claims about version-specific database behavior against official documentation, the relevant database source code, or native EXPLAIN for the target version, using the form of evidence that supports the claim.
+- Treat each workload query as a reproducer. Do not recognize individual cases in production through a case ID, SQL text, query digest, table, column, or index name, fixed literal, or fixture-specific data. This also prohibits matching an AST or plan fingerprint built from incidental features such as predicate position, alias count, or nesting depth. Justify each query shape restriction through SQL semantics, access path requirements, or the applicability of the evidence.
+- Establish applicability through bound expressions, relational operators, required physical properties, catalog constraints, dialect capabilities, and statistics for the relevant population. A narrow rule is valid when its justification holds for every input that satisfies its guards. Literals may participate in semantic proofs such as constant folding and in value-dependent selectivity estimates, subject to the persistent index design constraint below. Limit the change to operators and layers supported by the evidence.
+- Do not force a candidate or recommendation to win, prune competing paths, or add a row-count or cost correction solely to match an expected plan or report. Justify changes to candidate eligibility, pruning, and scoring with checkable preconditions and apply the rule consistently to every eligible input. If passing the original case is the only justification, stop that implementation, report the missing proof or evidence, and follow the existing fallback where applicable.
+
+### Respect statistical evidence and budgets
+
+- Separate proven derivations, estimates that depend on stated assumptions, and cases with insufficient evidence. Check the provenance of statistics and whether they describe the relation, binding, and operator population being estimated, including any filtering, join, or NULL extension that defines that population. For correlated columns, use applicable joint evidence or state the approximation and the conditions under which it is valid.
+- When trustworthy evidence is missing, identify what is missing and the first point where it became unavailable. Follow the existing contract for errors, unevaluable results, or fallback. Do not invent statistics, bypass budgets, relax thresholds, or change expected results to make a case pass. For an intentional budget change, provide evidence of resource use and verify behavior below, at, and above the limit.
+
+### Verify the rule and its impact
+
+- For a fix, first add and run a regression that fails on the old implementation for the diagnosed reason, following the regression guidance in `docs/testing.md`. For a feature, test the required behavior and its boundaries. Establish the expected result independently of the changed implementation, for example with a derivation, enumeration over controlled data, or authorized native database evidence. Include a qualifying variant and a nearby counterexample that breaks a necessary precondition and exercises the applicable rejection or fallback.
+- For an optimizer change, test a qualifying variant outside the original workload case. Vary an incidental feature that could cause specialization, such as expression layout, relation bindings, or data distribution, while preserving the rule's preconditions. Assert the same rule applies and derive the expected result independently from the variant's inputs, allowing estimates or candidate rankings to change when the inputs justify it. When testing structural generalization, vary the structure itself.
+- For what-if changes, isolate the hypothetical change and compare baseline and candidate under the same query, statistics, and configuration. Check output row counts, access paths, read work, index use, and cost direction. Verify the applicable outcome when a candidate remains unused or offers no modeled benefit.
+- Run the affected acceptance cases before and after the change on the same frozen inputs within the authorized test scope. Record recoveries, new failures, changes in the first cause of failure, and material plan or cost changes by case. If a comparison is unavailable, record the missing input or evidence.
+- In the delivery report, state the root cause or capability gap, the general rule and its applicability, and the evidence obtained or still missing. Explain why the qualifying variant is covered and why the counterexample is rejected or falls back. Distinguish internal model estimates, native EXPLAIN estimates, and measured database results. If frozen inputs cannot verify a real scenario, identify the missing evidence, the population it must describe, and the minimum additional collection needed.
 
 ## Layer boundaries
 

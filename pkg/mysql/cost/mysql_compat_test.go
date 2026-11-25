@@ -367,7 +367,7 @@ func TestParameterizedLookupFanoutStabilizesSampledForeignKey(t *testing.T) {
 	index := db.NewVirtualIndex("orders", "idx_user", []string{"user_id"}, &db.IndexStats{
 		Cardinality: 60000, PrefixCardinalities: []int64{60000},
 	})
-	if got := estimateRowsPerLookup(info, index, 1, 0); got != 4 {
+	if got := classicRowsPerLookup(info, index, 1); got != 4 {
 		t.Fatalf("rows per lookup=%d, want truncated MySQL-style fanout 4", got)
 	}
 }

@@ -258,6 +258,34 @@ func TestLegacyAuditViewPreservesAssertedFields(t *testing.T) {
 	}
 }
 
+func TestExpectedCreateIndexSQLFormatsQualifiedQuotedDDL(t *testing.T) {
+	require.Equal(t,
+		"CREATE INDEX `idx_users_city_name` ON `test_gunyu`.`users` (`city`, `name`)",
+		expectedCreateIndexSQL("test_gunyu", "idx_users_city_name", "users", "city", "name"),
+	)
+	require.Equal(t,
+		"CREATE INDEX `idx_we``ird_col` ON `db-a`.`we``ird` (`select`)",
+		expectedCreateIndexSQL("db-a", "idx_we`ird_col", "we`ird", "select"),
+	)
+	require.Equal(t,
+		"CREATE INDEX `idx_users_age` ON `users` (`age`)",
+		expectedCreateIndexSQL("", "idx_users_age", "users", "age"),
+	)
+
+	summary := summarizeExpectedIssue(&optimizer.Issue{
+		Type: optimizer.IssueFullTableScan,
+		Suggestions: []*optimizer.Suggestion{{
+			Actions: []*optimizer.SugAction{{
+				Type: optimizer.SugCreateIndex,
+				SQL:  expectedCreateIndexSQL("test_gunyu", "idx_users_city_name", "users", "city", "name"),
+			}},
+		}},
+	})
+	require.Contains(t, summary, "type=FULL_TABLE_SCAN")
+	require.Contains(t, summary, "suggestion_actions=[CREATE_INDEX]")
+	require.Contains(t, summary, "CREATE INDEX `idx_users_city_name` ON `test_gunyu`.`users` (`city`, `name`)")
+}
+
 func assertAuditCase(t *testing.T, c auditCase, result *optimizer.OptimizeResult) {
 	t.Helper()
 
@@ -265,9 +293,68 @@ func assertAuditCase(t *testing.T, c auditCase, result *optimizer.OptimizeResult
 
 	for _, want := range c.ExpectIssue {
 		require.Truef(t, hasExpectedIssue(result, want),
-			"expected issue %+v, got %s", want, summarizeResult(result))
+			"expected issue [%s], got %s", summarizeExpectedIssue(want), summarizeResult(result))
 	}
 	requireNonePresent(t, issueTypes, c.ForbidIssue, "issue type", result)
+}
+
+func quoteMySQLIdent(ident string) string {
+	return "`" + strings.ReplaceAll(ident, "`", "``") + "`"
+}
+
+func expectedCreateIndexSQL(schema, indexName, table string, columns ...string) string {
+	quotedCols := make([]string, len(columns))
+	for i, col := range columns {
+		quotedCols[i] = quoteMySQLIdent(col)
+	}
+	target := quoteMySQLIdent(table)
+	if strings.TrimSpace(schema) != "" {
+		target = quoteMySQLIdent(schema) + "." + target
+	}
+	return fmt.Sprintf("CREATE INDEX %s ON %s (%s)", quoteMySQLIdent(indexName), target, strings.Join(quotedCols, ", "))
+}
+
+func summarizeExpectedIssue(want *optimizer.Issue) string {
+	if want == nil {
+		return "<nil>"
+	}
+	var parts []string
+	if want.Type != "" {
+		parts = append(parts, fmt.Sprintf("type=%s", want.Type))
+	}
+	if want.Severity != 0 {
+		parts = append(parts, fmt.Sprintf("severity=%s", want.Severity))
+	}
+	if strings.TrimSpace(want.Table) != "" {
+		parts = append(parts, fmt.Sprintf("table=%s", strings.TrimSpace(want.Table)))
+	}
+	var actionTypes, actionSQLs []string
+	for _, suggestion := range want.Suggestions {
+		if suggestion == nil {
+			continue
+		}
+		for _, action := range suggestion.Actions {
+			if action == nil {
+				continue
+			}
+			if action.Type != "" {
+				actionTypes = append(actionTypes, string(action.Type))
+			}
+			if strings.TrimSpace(action.SQL) != "" {
+				actionSQLs = append(actionSQLs, strings.TrimSpace(action.SQL))
+			}
+		}
+	}
+	if len(actionTypes) > 0 {
+		parts = append(parts, fmt.Sprintf("suggestion_actions=%v", actionTypes))
+	}
+	if len(actionSQLs) > 0 {
+		parts = append(parts, fmt.Sprintf("action_sql=%v", actionSQLs))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%+v", want)
+	}
+	return strings.Join(parts, " ")
 }
 
 func ensureFixtureReady(t *testing.T, ctx context.Context, db *sql.DB) {

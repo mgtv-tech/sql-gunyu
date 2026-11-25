@@ -4,6 +4,10 @@ MYSQL_FIXTURE_VERSION ?= 8.0.45
 FIXTURE_DIR ?= tests/mysql/workloads/fixtures/mysql-$(MYSQL_FIXTURE_VERSION)
 MYSQL_CAPTURE_DIR ?=
 MYSQL_CAPTURE_FLAGS ?=
+MYSQL_LIVE_PLANBENCH_CASES ?= tests/mysql/workloads/canonical.yaml
+MYSQL_LIVE_PLANBENCH_OUT ?= /tmp/sql-gunyu-mysql-live-planbench
+MYSQL_LIVE_PLANBENCH_FLAGS ?= -explain-only -allow-dml
+MYSQL_LIVEIX_OUT ?= /tmp/sql-gunyu-mysql-liveix
 MYSQL_PACKAGES ?= ./tests/mysql ./pkg/mysql/cost
 MYSQL_INTEGRATION_TAGS ?= mysql_integration
 POSTGRES_INTEGRATION_TAGS ?= postgresql_integration
@@ -35,7 +39,7 @@ define run_required_postgresql_tests
 			}' "$$output"
 endef
 
-.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
+.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-mysql-qualification test-mysql-planbench-live test-mysql-liveix test-mysql-live test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
 
 ci-fast: vet test-offline diff-check
 
@@ -213,6 +217,91 @@ test-mysql-smoke:
 test-mysql-matrix:
 	@test -n "$$SQL_GUNYU_MYSQL_TEST_DSN" || (echo "set SQL_GUNYU_MYSQL_TEST_DSN for MySQL integration tests"; exit 1)
 	$(GO) test -tags $(MYSQL_INTEGRATION_TAGS) $(MYSQL_PACKAGES) -count=1 -v
+
+test-mysql-qualification:
+	@dsn="$${SQL_GUNYU_MYSQL_QUALIFICATION_DSN:-$$SQL_GUNYU_MYSQL_TEST_DSN}"; \
+		ver="$${SQL_GUNYU_PHASE3D_VERSION:-$$SQL_GUNYU_MYSQL_LIVE_VERSION}"; \
+		missing=""; \
+		test -n "$$dsn" || missing="$${missing}  - SQL_GUNYU_MYSQL_QUALIFICATION_DSN or SQL_GUNYU_MYSQL_TEST_DSN (dedicated empty sql_gunyu_phase3d_test schema on loopback)\n"; \
+		test "$$SQL_GUNYU_PHASE3D_MUTATE" = "1" || missing="$${missing}  - SQL_GUNYU_PHASE3D_MUTATE=1\n"; \
+		case "$$ver" in 8.0.*) ;; *) missing="$${missing}  - SQL_GUNYU_PHASE3D_VERSION (or SQL_GUNYU_MYSQL_LIVE_VERSION) exact authorized MySQL 8.0.x patch, e.g. 8.0.45\n" ;; esac; \
+		if [ -n "$$missing" ]; then \
+			printf "missing required environment variables for test-mysql-qualification:\n%b" "$$missing" >&2; \
+			exit 1; \
+		fi; \
+		SQL_GUNYU_MYSQL_TEST_DSN="$$dsn" SQL_GUNYU_PHASE3D_VERSION="$$ver" \
+			$(GO) test -tags $(MYSQL_INTEGRATION_TAGS) ./tests/mysql/mysqlplanbench -run '^TestIndexDesignQualification$$' -count=1 -v || exit $$?; \
+		replay="$${SQL_GUNYU_PHASE3D_REPLAY:-$$SQL_GUNYU_PHASE3D_OUTPUT}"; \
+		if [ -n "$$replay" ]; then \
+			SQL_GUNYU_PHASE3D_REPLAY="$$replay" $(GO) test -tags $(MYSQL_INTEGRATION_TAGS) ./tests/mysql/mysqlplanbench -run '^TestRecordedDesignReplay$$' -count=1 -v; \
+		else \
+			echo "skipping TestRecordedDesignReplay: set SQL_GUNYU_PHASE3D_OUTPUT or SQL_GUNYU_PHASE3D_REPLAY to verify offline replay"; \
+		fi
+
+test-mysql-planbench-live:
+	@test -n "$$SQL_GUNYU_MYSQL_TEST_DSN" || (echo "set SQL_GUNYU_MYSQL_TEST_DSN for MySQL live planbench"; exit 1)
+	$(GO) run ./tests/mysql/mysqlplanbench \
+		-cases "$(MYSQL_LIVE_PLANBENCH_CASES)" \
+		-output "$(MYSQL_LIVE_PLANBENCH_OUT)" \
+		$(MYSQL_LIVE_PLANBENCH_FLAGS)
+
+test-mysql-liveix:
+	@test -n "$$SQL_GUNYU_MYSQL_TEST_DSN" || (echo "set SQL_GUNYU_MYSQL_TEST_DSN for loopback MySQL live index replay"; exit 1)
+	@out="$${LIVE_REPLAY_OUT:-$(MYSQL_LIVEIX_OUT)}"; \
+		ver="$${SQL_GUNYU_LIVEIX_EXPECT_VERSION:-$$SQL_GUNYU_MYSQL_LIVE_VERSION}"; \
+		if [ -n "$$ver" ]; then \
+			LIVE_REPLAY_OUT="$$out" SQL_GUNYU_LIVEIX_EXPECT_VERSION="$$ver" \
+				$(GO) test -tags liveix ./tests/mysql/indexmatrix -run '^TestLiveIndexReplay$$' -count=1 -v; \
+		else \
+			LIVE_REPLAY_OUT="$$out" \
+				$(GO) test -tags liveix ./tests/mysql/indexmatrix -run '^TestLiveIndexReplay$$' -count=1 -v; \
+		fi
+
+# Run all authorized live MySQL integration suites in order.
+# Continues independent suites after a failure (except mysql-init) and exits nonzero if any fails.
+test-mysql-live:
+	@missing=""; \
+		test -n "$$SQL_GUNYU_MYSQL_TEST_DSN" || missing="$${missing}  - SQL_GUNYU_MYSQL_TEST_DSN (disposable test schema on loopback, e.g. test_gunyu)\n"; \
+		test -n "$$SQL_GUNYU_MYSQL_SHADOW_DSN" || missing="$${missing}  - SQL_GUNYU_MYSQL_SHADOW_DSN (disposable shadow schema, e.g. test_gunyu_shadow)\n"; \
+		case "$$SQL_GUNYU_MYSQL_LIVE_VERSION" in 8.0.*) ;; *) missing="$${missing}  - SQL_GUNYU_MYSQL_LIVE_VERSION (exact authorized MySQL 8.0.x patch, e.g. 8.0.45)\n" ;; esac; \
+		test "$$SQL_GUNYU_PHASE3D_MUTATE" = "1" || missing="$${missing}  - SQL_GUNYU_PHASE3D_MUTATE=1 (explicit authorization for sql_gunyu_phase3d_test DDL/DML)\n"; \
+		if [ -n "$$missing" ]; then \
+			printf "missing required environment variables for test-mysql-live:\n%b" "$$missing" >&2; \
+			exit 1; \
+		fi; \
+		qual_dsn="$$SQL_GUNYU_MYSQL_QUALIFICATION_DSN"; \
+		if [ -z "$$qual_dsn" ]; then \
+			qual_dsn=$$(awk 'BEGIN { \
+				dsn = ENVIRON["SQL_GUNYU_MYSQL_TEST_DSN"]; \
+				at = 0; \
+				for (i = 1; i <= length(dsn); i++) { if (substr(dsn, i, 1) == "@") at = i; } \
+				rest = substr(dsn, at + 1); \
+				slash = index(rest, "/"); \
+				if (slash == 0) exit 1; \
+				prefix = substr(dsn, 1, at + slash); \
+				after = substr(rest, slash + 1); \
+				q = index(after, "?"); \
+				params = (q > 0) ? substr(after, q) : ""; \
+				printf "%ssql_gunyu_phase3d_test%s", prefix, params; \
+			}') || { echo "failed to derive sql_gunyu_phase3d_test DSN; set SQL_GUNYU_MYSQL_QUALIFICATION_DSN explicitly" >&2; exit 1; }; \
+		fi; \
+		qual_runtime="$${SQL_GUNYU_PHASE3D_RUNTIME:-1}"; \
+		qual_out="$${SQL_GUNYU_PHASE3D_OUTPUT:-/tmp/sql-gunyu-phase3d-$$(date +%Y%m%d-%H%M%S)-$$$$.json}"; \
+		liveix_ver="$${SQL_GUNYU_LIVEIX_EXPECT_VERSION:-$$SQL_GUNYU_MYSQL_LIVE_VERSION}"; \
+		$(MAKE) mysql-init || exit $$?; \
+		status=0; \
+		$(MAKE) test-mysql-smoke || status=1; \
+		$(MAKE) test-mysql-matrix || status=1; \
+		$(MAKE) test-shadow || status=1; \
+		SQL_GUNYU_MYSQL_QUALIFICATION_DSN="$$qual_dsn" \
+			SQL_GUNYU_PHASE3D_VERSION="$$SQL_GUNYU_MYSQL_LIVE_VERSION" \
+			SQL_GUNYU_PHASE3D_RUNTIME="$$qual_runtime" \
+			SQL_GUNYU_PHASE3D_OUTPUT="$$qual_out" \
+			$(MAKE) test-mysql-qualification || status=1; \
+		$(MAKE) test-mysql-planbench-live || status=1; \
+		SQL_GUNYU_LIVEIX_EXPECT_VERSION="$$liveix_ver" \
+			$(MAKE) test-mysql-liveix || status=1; \
+		exit $$status
 
 test-shadow:
 	@test -n "$$SQL_GUNYU_MYSQL_SHADOW_DSN" || (echo "set SQL_GUNYU_MYSQL_SHADOW_DSN for shadow MySQL integration tests"; exit 1)

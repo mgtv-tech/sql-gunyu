@@ -5,10 +5,12 @@ package optimizer
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
@@ -124,6 +126,21 @@ type ModelPlanEstimate struct {
 	Accesses []ModelAccessSnapshot `json:"accesses,omitempty"`
 	// NeedsSorting reports whether the modeled query contains a sort operator.
 	NeedsSorting bool `json:"needs_sorting,omitempty"`
+	// LooseScanUsesRowMarginal records a conservative lookup-work estimate
+	// without a conditional count of the distinct keys surviving the filter.
+	LooseScanUsesRowMarginal bool `json:"loose_scan_uses_row_marginal,omitempty"`
+	// FirstMatchUsesUnconditionedFanout records a ref estimate that omits
+	// fixed suffix keys used by the probe when costing lookup fanout.
+	FirstMatchUsesUnconditionedFanout bool `json:"first_match_uses_unconditioned_fanout,omitempty"`
+	// CostLower and CostUpper bound TotalCost within recorded operator cost
+	// intervals (such as DuplicateWeedout memory/disk storage uncertainty).
+	// Both are populated only when HasCostInterval is true.
+	CostLower float64 `json:"cost_lower,omitempty"`
+	// CostUpper is the upper bound of TotalCost when HasCostInterval is true.
+	CostUpper float64 `json:"cost_upper,omitempty"`
+	// HasCostInterval reports whether CostLower and CostUpper represent a
+	// recorded operator cost interval for this plan.
+	HasCostInterval bool `json:"has_cost_interval,omitempty"`
 }
 
 // ModelAccessSnapshot describes one relation access in an internal modeled plan.
@@ -306,12 +323,13 @@ const (
 // CandidateSearchSummary describes how much of the bounded physical-design
 // search was evaluated. Detailed per-design traces remain opt-in.
 type CandidateSearchSummary struct {
-	Strategy         CandidateSearchStrategy `json:"strategy"`
-	CandidateLimit   int                     `json:"candidate_limit,omitempty"`
-	DesignLimit      int                     `json:"design_limit,omitempty"`
-	DesignsAttempted int                     `json:"designs_attempted"`
-	DesignsEvaluated int                     `json:"designs_evaluated"`
-	Truncated        bool                    `json:"truncated"`
+	Strategy            CandidateSearchStrategy `json:"strategy"`
+	CandidateLimit      int                     `json:"candidate_limit,omitempty"`
+	DesignLimit         int                     `json:"design_limit,omitempty"`
+	DesignsAttempted    int                     `json:"designs_attempted"`
+	DesignsEvaluated    int                     `json:"designs_evaluated"`
+	Truncated           bool                    `json:"truncated"`
+	PlanSearchTruncated bool                    `json:"plan_search_truncated,omitempty"`
 }
 
 // CandidateEvaluationSummary is the compatibility view of a recorded design.
@@ -495,6 +513,9 @@ type WhatIfEvaluation struct {
 type TableStructure struct {
 	// snapshot is request-local evidence, captured without additional database reads.
 	snapshot *analysis.TableSnapshot
+	// existingIndexes preserves catalog key-part properties (method, direction,
+	// prefix-only width, expressions) for request-local DDL qualification.
+	existingIndexes []*db.VirtualIndex
 
 	Database       string      `json:"database,omitempty"`
 	Table          string      `json:"table"`
@@ -606,7 +627,13 @@ func modelPlanEstimateFromPlan(plan *cost.QueryPlanEstimate) ModelPlanEstimate {
 		OutputRows:   plan.OutputRows,
 		RowsExamined: plan.RowsExamined,
 		PlanDigest:   plan.PlanDigest,
-		NeedsSorting: modelPlanRequiresSorting(plan.Root),
+		CostLower:    plan.TotalCost,
+		CostUpper:    plan.TotalCost,
+	}
+	recordModelPlanProperties(plan.Root, &estimate, 1)
+	if !estimate.HasCostInterval {
+		estimate.CostLower = 0
+		estimate.CostUpper = 0
 	}
 	for _, access := range collectStructuredPlanAccesses(plan.Root) {
 		indexUsed := ""
@@ -635,19 +662,63 @@ func modelPlanEstimateFromPlan(plan *cost.QueryPlanEstimate) ModelPlanEstimate {
 	return estimate
 }
 
-func modelPlanRequiresSorting(root *cost.PlanNode) bool {
+func recordModelPlanProperties(root *cost.PlanNode, estimate *ModelPlanEstimate, executions float64) {
 	if root == nil {
-		return false
+		return
 	}
-	if root.Operator == cost.PlanSort {
-		return true
-	}
-	for _, child := range root.Children {
-		if modelPlanRequiresSorting(child) {
-			return true
+	switch root.Operator {
+	case cost.PlanSort:
+		estimate.NeedsSorting = true
+	case cost.PlanLooseScan:
+		estimate.LooseScanUsesRowMarginal = estimate.LooseScanUsesRowMarginal ||
+			root.Details["lookup_estimate_basis"] == "suffix_row_marginal"
+	case cost.PlanFirstMatch, cost.PlanCorrelatedSubquery:
+		estimate.FirstMatchUsesUnconditionedFanout = estimate.FirstMatchUsesUnconditionedFanout ||
+			root.Details["lookup_estimate_basis"] == "unconditioned_ref_fanout"
+	case cost.PlanDuplicateWeedout, cost.PlanSubqueryMaterialize:
+		lo, lok := root.Details["temp_cost_lower"].(float64)
+		hi, hok := root.Details["temp_cost_upper"].(float64)
+		if lok && hok && !math.IsNaN(lo) && !math.IsNaN(hi) && !math.IsInf(lo, 0) && !math.IsInf(hi, 0) && hi > lo {
+			delta := (hi - lo) * executions
+			estimate.CostLower = math.Max(0, estimate.CostLower-delta)
+			estimate.HasCostInterval = true
+		}
+	case cost.PlanLimit:
+		lo, lok := root.Details["probe_temp_cost_lower"].(float64)
+		hi, hok := root.Details["probe_temp_cost_upper"].(float64)
+		if lok && hok && !math.IsNaN(lo) && !math.IsNaN(hi) && !math.IsInf(lo, 0) && !math.IsInf(hi, 0) && hi > lo {
+			delta := (hi - lo) * executions
+			estimate.CostLower = math.Max(0, estimate.CostLower-delta)
+			estimate.HasCostInterval = true
 		}
 	}
-	return false
+	if delta, ok := root.Details["competing_cost_lower_delta"].(float64); ok && !math.IsNaN(delta) && !math.IsInf(delta, 0) && delta > 0 {
+		estimate.CostLower = math.Max(0, estimate.CostLower-delta*executions)
+		estimate.HasCostInterval = true
+	}
+	for i, child := range root.Children {
+		childExec := executions
+		if i == 1 && (root.Operator == cost.PlanCorrelatedSubquery || root.Operator == cost.PlanFirstMatch) {
+			if n, ok := globalDetailInt64(root.Details["executions"]); ok && n > 0 {
+				childExec = executions * float64(n)
+			}
+		}
+		recordModelPlanProperties(child, estimate, childExec)
+	}
+}
+
+func (m ModelPlanEstimate) lowerBoundCost() float64 {
+	if m.HasCostInterval && !math.IsNaN(m.CostLower) && m.CostLower >= 0 && m.CostLower <= m.TotalCost {
+		return m.CostLower
+	}
+	return m.TotalCost
+}
+
+func (m ModelPlanEstimate) upperBoundCost() float64 {
+	if m.HasCostInterval && !math.IsNaN(m.CostUpper) && m.CostUpper >= m.TotalCost {
+		return m.CostUpper
+	}
+	return m.TotalCost
 }
 
 func predictedChange(baseline, candidate ModelPlanEstimate) PredictedChange {

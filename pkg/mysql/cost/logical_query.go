@@ -28,6 +28,15 @@ type LogicalQuery struct {
 	JoinTree     *LogicalJoinTree
 	DML          *LogicalDML
 	ConstantRows int64
+
+	// Set only on a private planning copy when a mandatory EXISTS is proven false.
+	emptyExistsFilter bool
+	// Distinguishes a full EXISTS build input from its original standalone limited block.
+	existsLimitRemoved bool
+	// Distinguishes an EXISTS block whose ignorable DISTINCT/ORDER BY was normalized away.
+	existsModifiersRemoved bool
+	// Tracks idempotent duplicate positive WHERE EXISTS predicates removed after binding.
+	redundantExistsExprs map[parser.ExprNode]bool
 }
 
 type ColumnRef struct {
@@ -111,6 +120,7 @@ type LogicalSubquery struct {
 	HasResidualCorrelation bool
 	CorrelationExpr        parser.ExprNode
 	OuterTableNames        map[string]bool
+	ReferencedOuterNames   map[string]bool
 	Query                  *LogicalQuery
 	OutputTableID          int
 	OutputColumn           string
@@ -151,11 +161,16 @@ type LogicalWindow struct {
 }
 
 func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*LogicalQuery, error) {
+	return buildLogicalQueryWithAncestors(stmt, root, nil)
+}
+
+func buildLogicalQueryWithAncestors(stmt parser.StmtNode, root *explain.VirtualTable,
+	ancestorNames map[string]bool) (*LogicalQuery, error) {
 	if stmt == nil || root == nil {
 		return nil, fmt.Errorf("missing statement or virtual table")
 	}
 	if setStmt, ok := stmt.(*parser.SetOprStmt); ok {
-		return buildLogicalSetOperation(setStmt, root)
+		return buildLogicalSetOperationWithAncestors(setStmt, root, ancestorNames)
 	}
 	switch stmt.(type) {
 	case *parser.UpdateStmt, *parser.DeleteStmt, *parser.InsertStmt:
@@ -165,7 +180,7 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 		return nil, fmt.Errorf("statement type %T is not supported by the internal what-if model", stmt)
 	}
 	if root.IsCTERef() {
-		return buildSimpleCTELogicalQuery(stmt, root)
+		return buildSimpleCTELogicalQueryWithAncestors(stmt, root, ancestorNames)
 	}
 	var query *LogicalQuery
 	derivedQuery, handledDerived, err := buildLogicalQueryWithDerivedRelations(stmt, root)
@@ -216,10 +231,7 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 			}
 			propagateRootProjectionToRelations(root, tables)
 
-			ctes := make([]*LogicalCTE, 0, len(cteByDef))
-			for _, cte := range cteByDef {
-				ctes = append(ctes, cte)
-			}
+			ctes := sortedLogicalCTEs(cteByDef)
 			if containsOuterJoin(root) {
 				joinTree, outerJoin, err := buildMixedLogicalJoin(root, nameToIDs, nodeToID)
 				if err != nil {
@@ -243,7 +255,7 @@ func BuildLogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*Logic
 		}
 	}
 
-	subqueries, err := buildLogicalSubqueries(root, query.Tables, stmt)
+	subqueries, err := buildLogicalSubqueries(root, query.Tables, stmt, ancestorNames)
 	if err != nil {
 		return nil, err
 	}
@@ -321,10 +333,7 @@ func buildLogicalQueryWithDerivedRelations(stmt parser.StmtNode,
 	}
 	propagateRootProjectionToRelations(root, tables)
 
-	ctes := make([]*LogicalCTE, 0, len(cteByDef))
-	for _, cte := range cteByDef {
-		ctes = append(ctes, cte)
-	}
+	ctes := sortedLogicalCTEs(cteByDef)
 	if len(tables) == 1 {
 		return &LogicalQuery{Statement: stmt, Root: root, Tables: tables, CTEs: ctes}, true, nil
 	}
@@ -554,6 +563,11 @@ func collectJoinTreePredicates(tree *LogicalJoinTree) []LogicalJoinPredicate {
 }
 
 func buildLogicalSetOperation(stmt *parser.SetOprStmt, root *explain.VirtualTable) (*LogicalQuery, error) {
+	return buildLogicalSetOperationWithAncestors(stmt, root, nil)
+}
+
+func buildLogicalSetOperationWithAncestors(stmt *parser.SetOprStmt, root *explain.VirtualTable,
+	ancestorNames map[string]bool) (*LogicalQuery, error) {
 	if stmt == nil || root == nil || !root.IsUnion() || stmt.SelectList == nil {
 		return nil, fmt.Errorf("set operation structure is unavailable")
 	}
@@ -566,7 +580,7 @@ func buildLogicalSetOperation(stmt *parser.SetOprStmt, root *explain.VirtualTabl
 		if child == nil || child.StmtNode == nil {
 			return nil, fmt.Errorf("set operation branch %d is unavailable", i+1)
 		}
-		branch, err := BuildLogicalQuery(child.StmtNode, child)
+		branch, err := buildLogicalQueryWithAncestors(child.StmtNode, child, ancestorNames)
 		if err != nil {
 			return nil, fmt.Errorf("set operation branch %d: %w", i+1, err)
 		}
@@ -658,6 +672,11 @@ func collectLogicalWindows(stmt parser.StmtNode) []LogicalWindow {
 }
 
 func buildSimpleCTELogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable) (*LogicalQuery, error) {
+	return buildSimpleCTELogicalQueryWithAncestors(stmt, root, nil)
+}
+
+func buildSimpleCTELogicalQueryWithAncestors(stmt parser.StmtNode, root *explain.VirtualTable,
+	ancestorNames map[string]bool) (*LogicalQuery, error) {
 	if root == nil || root.CTERef == nil {
 		return nil, fmt.Errorf("CTE reference has no definition")
 	}
@@ -680,7 +699,7 @@ func buildSimpleCTELogicalQuery(stmt parser.StmtNode, root *explain.VirtualTable
 		Root:      root,
 		CTE:       &LogicalCTE{Name: root.GetRealNameL(), Definition: definition, RefCount: 1},
 	}
-	subqueries, err := buildLogicalSubqueries(root, nil, stmt)
+	subqueries, err := buildLogicalSubqueries(root, nil, stmt, ancestorNames)
 	if err != nil {
 		return nil, err
 	}
@@ -862,6 +881,25 @@ func mainRelationLeaves(root *explain.VirtualTable) []*explain.VirtualTable {
 	}
 	visit(root)
 	return result
+}
+
+func sortedLogicalCTEs(cteByDef map[*explain.VirtualTable]*LogicalCTE) []*LogicalCTE {
+	ctes := make([]*LogicalCTE, 0, len(cteByDef))
+	for _, cte := range cteByDef {
+		if cte != nil {
+			ctes = append(ctes, cte)
+		}
+	}
+	sort.Slice(ctes, func(i, j int) bool {
+		if ctes[i].Name != ctes[j].Name {
+			return ctes[i].Name < ctes[j].Name
+		}
+		if len(ctes[i].TableIDs) > 0 && len(ctes[j].TableIDs) > 0 && ctes[i].TableIDs[0] != ctes[j].TableIDs[0] {
+			return ctes[i].TableIDs[0] < ctes[j].TableIDs[0]
+		}
+		return len(ctes[i].TableIDs) < len(ctes[j].TableIDs)
+	})
+	return ctes
 }
 
 func logicalCTEForReference(ref *explain.VirtualTable,
@@ -1204,11 +1242,14 @@ func appendUniqueInt(values []int, value int) []int {
 }
 
 func buildLogicalSubqueries(root *explain.VirtualTable, outerTables []*LogicalTable,
-	statement parser.StmtNode) ([]*LogicalSubquery, error) {
+	statement parser.StmtNode, ancestorNames map[string]bool) ([]*LogicalSubquery, error) {
 	if root == nil || (len(root.SelectSubs) == 0 && len(root.WhereSubs) == 0) {
 		return nil, nil
 	}
-	outerNames := make(map[string]bool)
+	outerNames := cloneStringBoolMap(ancestorNames)
+	if outerNames == nil {
+		outerNames = make(map[string]bool)
+	}
 	for _, table := range outerTables {
 		for _, name := range []string{table.Alias, table.RealName} {
 			if name = strings.ToLower(name); name != "" {
@@ -1217,8 +1258,12 @@ func buildLogicalSubqueries(root *explain.VirtualTable, outerTables []*LogicalTa
 		}
 	}
 	if root.IsCTERef() {
-		outerNames[strings.ToLower(root.GetNameL())] = true
-		outerNames[strings.ToLower(root.GetRealNameL())] = true
+		if name := strings.ToLower(root.GetNameL()); name != "" {
+			outerNames[name] = true
+		}
+		if name := strings.ToLower(root.GetRealNameL()); name != "" {
+			outerNames[name] = true
+		}
 	}
 
 	whereTypes := collectWhereSubqueryTypes(root.WhereExpr)
@@ -1260,7 +1305,7 @@ func buildOneLogicalSubquery(location string, subqueryType SubqueryType, subRoot
 	if subRoot == nil || subRoot.StmtNode == nil {
 		return nil, fmt.Errorf("%s subquery statement is unavailable", location)
 	}
-	innerQuery, err := BuildLogicalQuery(subRoot.StmtNode, subRoot)
+	innerQuery, err := buildLogicalQueryWithAncestors(subRoot.StmtNode, subRoot, outerNames)
 	if err != nil {
 		return nil, fmt.Errorf("%s subquery: %w", location, err)
 	}
@@ -1286,9 +1331,49 @@ func buildOneLogicalSubquery(location string, subqueryType SubqueryType, subRoot
 			correlationExpr = selectStmt.Where
 		}
 	}
-	correlations, hasOuterRef, hasResidualCorrelation, err := extractCorrelationPredicates(correlationExpr, correlationTables, outerNames)
+	correlations, hasOuterRef, hasResidualCorrelation, referencedOuter, err := extractCorrelationPredicates(correlationExpr, correlationTables, outerNames)
 	if err != nil {
 		return nil, err
+	}
+	innerNames := buildInnerTableNameMap(correlationTables)
+	if selectStmt, ok := subRoot.StmtNode.(*parser.SelectStmt); ok && selectStmt.From != nil {
+		onCorrs, onHasOuter, onHasResidual, onOuterRefs, err := extractInnerJoinOnCorrelations(selectStmt.From.TableRefs, correlationTables, innerNames, outerNames)
+		if err != nil {
+			return nil, err
+		}
+		if len(onCorrs) > 0 {
+			correlations = append(correlations, onCorrs...)
+		}
+		hasOuterRef = hasOuterRef || onHasOuter
+		hasResidualCorrelation = hasResidualCorrelation || onHasResidual
+		if len(onOuterRefs) > 0 {
+			if referencedOuter == nil {
+				referencedOuter = make(map[string]bool, len(onOuterRefs))
+			}
+			for name := range onOuterRefs {
+				referencedOuter[name] = true
+			}
+		}
+	}
+	if nonWhereOuter := collectNonWhereOuterRefs(subRoot.StmtNode, innerQuery, innerNames, outerNames); len(nonWhereOuter) > 0 {
+		hasOuterRef = true
+		hasResidualCorrelation = true
+		if referencedOuter == nil {
+			referencedOuter = make(map[string]bool, len(nonWhereOuter))
+		}
+		for name := range nonWhereOuter {
+			referencedOuter[name] = true
+		}
+	}
+	if escapingOuter := collectEscapingSubqueryOuterRefs(innerQuery, innerNames, outerNames); len(escapingOuter) > 0 {
+		hasOuterRef = true
+		hasResidualCorrelation = true
+		if referencedOuter == nil {
+			referencedOuter = make(map[string]bool, len(escapingOuter))
+		}
+		for name := range escapingOuter {
+			referencedOuter[name] = true
+		}
 	}
 	if hasOuterRef && len(correlations) == 0 {
 		var formatted strings.Builder
@@ -1313,6 +1398,7 @@ func buildOneLogicalSubquery(location string, subqueryType SubqueryType, subRoot
 		HasResidualCorrelation: hasResidualCorrelation,
 		CorrelationExpr:        correlationExpr,
 		OuterTableNames:        cloneStringBoolMap(outerNames),
+		ReferencedOuterNames:   referencedOuter,
 		Query:                  innerQuery,
 		OutputTableID:          outputTableID,
 		OutputColumn:           outputColumn,
@@ -1472,10 +1558,12 @@ func collectWhereSubqueryPredicates(expr parser.ExprNode) []parser.ExprNode {
 	return result
 }
 
-func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTable,
-	outerNames map[string]bool) ([]LogicalJoinPredicate, bool, bool, error) {
-	innerNames := make(map[string]int)
+func buildInnerTableNameMap(innerTables []*LogicalTable) map[string]int {
+	innerNames := make(map[string]int, len(innerTables)*2)
 	for _, table := range innerTables {
+		if table == nil {
+			continue
+		}
 		for _, name := range []string{table.Alias, table.RealName} {
 			name = strings.ToLower(name)
 			if name != "" {
@@ -1483,8 +1571,15 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 			}
 		}
 	}
+	return innerNames
+}
+
+func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTable,
+	outerNames map[string]bool) ([]LogicalJoinPredicate, bool, bool, map[string]bool, error) {
+	innerNames := buildInnerTableNameMap(innerTables)
 	var correlations []LogicalJoinPredicate
-	hasOuterRef := expressionReferencesOuterTables(expr, innerNames, outerNames)
+	referencedOuter := collectOuterTableRefs(expr, innerNames, outerNames)
+	hasOuterRef := len(referencedOuter) > 0
 	hasResidualCorrelation := false
 	var visit func(parser.ExprNode) error
 	visit = func(node parser.ExprNode) error {
@@ -1534,29 +1629,37 @@ func extractCorrelationPredicates(expr parser.ExprNode, innerTables []*LogicalTa
 		return nil
 	}
 	if err := visit(expr); err != nil {
-		return nil, hasOuterRef, hasResidualCorrelation, err
+		return nil, hasOuterRef, hasResidualCorrelation, referencedOuter, err
 	}
-	return correlations, hasOuterRef, hasResidualCorrelation, nil
+	return correlations, hasOuterRef, hasResidualCorrelation, referencedOuter, nil
 }
 
-func expressionReferencesTables(expr parser.ExprNode, names map[string]bool) bool {
-	return expressionReferencesOuterTables(expr, nil, names)
-}
-
-func expressionReferencesOuterTables(expr parser.ExprNode, innerNames map[string]int, names map[string]bool) bool {
-	if expr == nil || len(names) == 0 {
-		return false
+// collectOuterTableRefs walks AST expressions and clauses read-only (avoiding
+// parser.Node.Accept's in-place writes to shared AST nodes) and stops at nested
+// query block boundaries so shadowed inner aliases are not misclassified.
+func collectOuterTableRefs(node parser.Node, innerNames map[string]int, outerNames map[string]bool) map[string]bool {
+	if node == nil || len(outerNames) == 0 {
+		return nil
 	}
-	result := false
-	var visit func(parser.ExprNode)
-	visit = func(node parser.ExprNode) {
-		if node == nil || result {
+	var refs map[string]bool
+	var visit func(parser.Node)
+	visit = func(n parser.Node) {
+		if n == nil {
 			return
 		}
-		switch e := node.(type) {
+		switch e := n.(type) {
 		case *parser.ColumnNameExpr:
-			kind, _ := classifyCorrelationColumn(e.Name, innerNames, names)
-			result = kind == "outer"
+			kind, ref := classifyCorrelationColumn(e.Name, innerNames, outerNames)
+			if kind == "outer" {
+				if refs == nil {
+					refs = make(map[string]bool)
+				}
+				refs[strings.ToLower(ref.Table)] = true
+			}
+		case *parser.SubqueryExpr, *parser.ExistsSubqueryExpr, *parser.SelectStmt, *parser.SetOprStmt:
+			// Nested query blocks carry their own lexical scope; their escaping
+			// outer references are collected via collectEscapingSubqueryOuterRefs.
+			return
 		case *parser.BinaryOperationExpr:
 			visit(e.L)
 			visit(e.R)
@@ -1573,10 +1676,272 @@ func expressionReferencesOuterTables(expr parser.ExprNode, innerNames map[string
 			visit(e.Expr)
 			visit(e.Left)
 			visit(e.Right)
+		case *parser.FuncCallExpr:
+			for _, arg := range e.Args {
+				visit(arg)
+			}
+		case *parser.AggregateFuncExpr:
+			for _, arg := range e.Args {
+				visit(arg)
+			}
+		case *parser.WindowFuncExpr:
+			for _, arg := range e.Args {
+				visit(arg)
+			}
+			if e.Spec.PartitionBy != nil {
+				for _, item := range e.Spec.PartitionBy.Items {
+					visit(item)
+				}
+			}
+			if e.Spec.OrderBy != nil {
+				visit(e.Spec.OrderBy)
+			}
+		case *parser.CaseExpr:
+			visit(e.Value)
+			for _, wc := range e.WhenClauses {
+				if wc != nil {
+					visit(wc.Expr)
+					visit(wc.Result)
+				}
+			}
+			visit(e.ElseClause)
+		case *parser.WhenClause:
+			visit(e.Expr)
+			visit(e.Result)
+		case *parser.IsNullExpr:
+			visit(e.Expr)
+		case *parser.IsTruthExpr:
+			visit(e.Expr)
+		case *parser.PatternLikeOrIlikeExpr:
+			visit(e.Expr)
+			visit(e.Pattern)
+		case *parser.PatternRegexpExpr:
+			visit(e.Expr)
+			visit(e.Pattern)
+		case *parser.FuncCastExpr:
+			visit(e.Expr)
+		case *parser.SetCollationExpr:
+			visit(e.Expr)
+		case *parser.RowExpr:
+			for _, v := range e.Values {
+				visit(v)
+			}
+		case *parser.CompareSubqueryExpr:
+			visit(e.L)
+		case *parser.MatchAgainst:
+			for _, col := range e.ColumnNames {
+				if col != nil {
+					kind, ref := classifyCorrelationColumn(col, innerNames, outerNames)
+					if kind == "outer" {
+						if refs == nil {
+							refs = make(map[string]bool)
+						}
+						refs[strings.ToLower(ref.Table)] = true
+					}
+				}
+			}
+			visit(e.Against)
+		case *parser.ValuesExpr:
+			if e.Column != nil {
+				visit(e.Column)
+			}
+		case *parser.FieldList:
+			for _, f := range e.Fields {
+				if f != nil {
+					visit(f.Expr)
+				}
+			}
+		case *parser.SelectField:
+			visit(e.Expr)
+		case *parser.GroupByClause:
+			for _, item := range e.Items {
+				visit(item)
+			}
+		case *parser.HavingClause:
+			visit(e.Expr)
+		case *parser.OrderByClause:
+			for _, item := range e.Items {
+				visit(item)
+			}
+		case *parser.ByItem:
+			visit(e.Expr)
+		case *parser.Limit:
+			visit(e.Count)
+			visit(e.Offset)
+		case *parser.TableRefsClause:
+			visit(e.TableRefs)
+		case *parser.Join:
+			if e.On != nil {
+				visit(e.On.Expr)
+			}
+			visit(e.Left)
+			visit(e.Right)
+		case *parser.OnCondition:
+			visit(e.Expr)
+		case *parser.TableSource:
+			visit(e.Source)
 		}
 	}
-	visit(expr)
-	return result
+	visit(node)
+	return refs
+}
+
+func extractInnerJoinOnCorrelations(node parser.ResultSetNode, innerTables []*LogicalTable,
+	innerNames map[string]int, outerNames map[string]bool) ([]LogicalJoinPredicate, bool, bool, map[string]bool, error) {
+	if node == nil || len(outerNames) == 0 {
+		return nil, false, false, nil, nil
+	}
+	var correlations []LogicalJoinPredicate
+	var hasOuterRef, hasResidual bool
+	var referencedOuter map[string]bool
+	mergeRefs := func(found map[string]bool) {
+		if len(found) == 0 {
+			return
+		}
+		if referencedOuter == nil {
+			referencedOuter = make(map[string]bool, len(found))
+		}
+		for name := range found {
+			referencedOuter[name] = true
+		}
+	}
+	var walk func(parser.ResultSetNode, bool) error
+	walk = func(n parser.ResultSetNode, underOuterJoin bool) error {
+		join, ok := n.(*parser.Join)
+		if !ok || join == nil {
+			return nil
+		}
+		isOuter := join.Tp == parser.LeftJoin || join.Tp == parser.RightJoin
+		if join.On != nil && join.On.Expr != nil {
+			if isOuter || underOuterJoin {
+				if refs := collectOuterTableRefs(join.On.Expr, innerNames, outerNames); len(refs) > 0 {
+					hasOuterRef = true
+					hasResidual = true
+					mergeRefs(refs)
+				}
+			} else {
+				corrs, outer, residual, refs, err := extractCorrelationPredicates(join.On.Expr, innerTables, outerNames)
+				if err != nil {
+					return err
+				}
+				correlations = append(correlations, corrs...)
+				hasOuterRef = hasOuterRef || outer
+				hasResidual = hasResidual || residual
+				mergeRefs(refs)
+			}
+		}
+		if err := walk(join.Left, underOuterJoin || isOuter); err != nil {
+			return err
+		}
+		return walk(join.Right, underOuterJoin || isOuter)
+	}
+	if err := walk(node, false); err != nil {
+		return nil, hasOuterRef, hasResidual, referencedOuter, err
+	}
+	return correlations, hasOuterRef, hasResidual, referencedOuter, nil
+}
+
+func collectNonWhereOuterRefs(stmt parser.StmtNode, innerQuery *LogicalQuery,
+	innerNames map[string]int, outerNames map[string]bool) map[string]bool {
+	if stmt == nil || len(outerNames) == 0 {
+		return nil
+	}
+	var refs map[string]bool
+	merge := func(found map[string]bool) {
+		if len(found) == 0 {
+			return
+		}
+		if refs == nil {
+			refs = make(map[string]bool, len(found))
+		}
+		for name := range found {
+			refs[name] = true
+		}
+	}
+	switch s := stmt.(type) {
+	case *parser.SelectStmt:
+		if s.Fields != nil {
+			merge(collectOuterTableRefs(s.Fields, innerNames, outerNames))
+		}
+		if s.GroupBy != nil {
+			merge(collectOuterTableRefs(s.GroupBy, innerNames, outerNames))
+		}
+		if s.Having != nil {
+			merge(collectOuterTableRefs(s.Having, innerNames, outerNames))
+		}
+		if s.OrderBy != nil {
+			merge(collectOuterTableRefs(s.OrderBy, innerNames, outerNames))
+		}
+		if s.Limit != nil {
+			merge(collectOuterTableRefs(s.Limit, innerNames, outerNames))
+		}
+	case *parser.SetOprStmt:
+		if innerQuery != nil && innerQuery.SetOp != nil {
+			for _, branch := range innerQuery.SetOp.Branches {
+				if branch == nil {
+					continue
+				}
+				branchInner := buildInnerTableNameMap(branch.Tables)
+				if selectBranch, ok := branch.Statement.(*parser.SelectStmt); ok {
+					if selectBranch.Where != nil {
+						merge(collectOuterTableRefs(selectBranch.Where, branchInner, outerNames))
+					}
+					if selectBranch.From != nil {
+						merge(collectOuterTableRefs(selectBranch.From, branchInner, outerNames))
+					}
+				}
+				merge(collectNonWhereOuterRefs(branch.Statement, branch, branchInner, outerNames))
+			}
+		}
+	}
+	return refs
+}
+
+func collectEscapingSubqueryOuterRefs(innerQuery *LogicalQuery,
+	innerNames map[string]int, outerNames map[string]bool) map[string]bool {
+	if innerQuery == nil || len(outerNames) == 0 {
+		return nil
+	}
+	var refs map[string]bool
+	record := func(nested *LogicalSubquery, scopeShadow map[string]int) {
+		if nested == nil {
+			return
+		}
+		for name := range nested.ReferencedOuterNames {
+			if _, shadowed := scopeShadow[name]; shadowed {
+				continue
+			}
+			if outerNames[name] {
+				if refs == nil {
+					refs = make(map[string]bool)
+				}
+				refs[name] = true
+			}
+		}
+	}
+	for _, nested := range innerQuery.Subqueries {
+		record(nested, innerNames)
+	}
+	if innerQuery.SetOp != nil {
+		for _, branch := range innerQuery.SetOp.Branches {
+			if branch == nil {
+				continue
+			}
+			branchShadow := buildInnerTableNameMap(branch.Tables)
+			for _, nested := range branch.Subqueries {
+				record(nested, branchShadow)
+			}
+		}
+	}
+	return refs
+}
+
+func expressionReferencesTables(expr parser.ExprNode, names map[string]bool) bool {
+	return expressionReferencesOuterTables(expr, nil, names)
+}
+
+func expressionReferencesOuterTables(expr parser.ExprNode, innerNames map[string]int, names map[string]bool) bool {
+	return len(collectOuterTableRefs(expr, innerNames, names)) > 0
 }
 
 func classifyCorrelationColumn(column *parser.ColumnName, innerNames map[string]int,

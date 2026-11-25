@@ -9,7 +9,9 @@ import (
 // RecommendationModelVersion identifies recommendation work and access costs.
 const RecommendationModelVersion = "whole-query-work-v4"
 
-func unsupportedWholeQueryWork(query *LogicalQuery) string {
+// wholeQueryWorkScope checks every reachable block before planning a design.
+// The two flags avoid normalizing or collecting session settings for unrelated statements.
+func wholeQueryWorkScope(query *LogicalQuery) (reason string, normalizeMembership, hasWhereExists bool) {
 	seen := make(map[*LogicalQuery]bool)
 	var visit func(*LogicalQuery) string
 	visit = func(q *LogicalQuery) string {
@@ -19,6 +21,11 @@ func unsupportedWholeQueryWork(query *LogicalQuery) string {
 		seen[q] = true
 		if reason := unsupportedWholeQueryBlock(q); reason != "" {
 			return reason
+		}
+		if q.DML != nil {
+			if reason := visit(q.DML.Read); reason != "" {
+				return reason
+			}
 		}
 		for _, table := range q.Tables {
 			if reason := visit(table.SourceQuery); reason != "" {
@@ -33,6 +40,41 @@ func unsupportedWholeQueryWork(query *LogicalQuery) string {
 			}
 		}
 		for _, subquery := range q.Subqueries {
+			if subquery == nil {
+				continue
+			}
+			limit := existsMembershipLimit(subquery)
+			effect := existsLimitEffect(limit)
+			if limit != nil {
+				normalizeMembership = true
+				if effect == existsLimitEmpty {
+					continue // No operator inside the empty input will be executed.
+				}
+			}
+			if subquery.Location == "WHERE" && (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) {
+				stmt, ok := q.Statement.(*parser.SelectStmt)
+				if !ok || !requiredWhereTerm(stmt.Where, subquery.PredicateExpr) {
+					return "whole-query work cannot combine an EXISTS result inside this Boolean expression"
+				}
+				if len(q.Subqueries) > 1 {
+					normalizeMembership = true
+				}
+				if subquery.Query != nil {
+					if innerStmt, ok := subquery.Query.Statement.(*parser.SelectStmt); ok {
+						if innerStmt.Distinct || innerStmt.OrderBy != nil ||
+							(subquery.Query.Root != nil && (subquery.Query.Root.Distinct || subquery.Query.Root.HasOrderBy())) ||
+							(effect == existsLimitPreservesFirst && canStripExistsProjection(subquery.Query, innerStmt) &&
+								existsHasIgnorableProjectionColumns(subquery.Query, innerStmt)) {
+							normalizeMembership = true
+						}
+					}
+				}
+				if existsRowsBeforeLimit(subquery.Query) != membershipUnknown {
+					normalizeMembership = true
+				} else if effect == existsLimitPreservesFirst && (limit == nil || subquery.Correlated) && existsConvertibleBlocks(q, subquery) {
+					hasWhereExists = true
+				}
+			}
 			if reason := visit(subquery.Query); reason != "" {
 				return reason
 			}
@@ -49,11 +91,25 @@ func unsupportedWholeQueryWork(query *LogicalQuery) string {
 		}
 		return ""
 	}
-	return visit(query)
+	reason = visit(query)
+	return reason, normalizeMembership, hasWhereExists
 }
 
 func unsupportedWholeQueryBlock(query *LogicalQuery) string {
 	if stmt, ok := query.Statement.(*parser.SelectStmt); ok {
+		// A set-valued EXISTS has no bound WHERE child in the current virtual
+		// table. Planning only the outer block would silently drop its filter.
+		for _, predicate := range collectWhereSubqueryPredicates(stmt.Where) {
+			exists, ok := predicate.(*parser.ExistsSubqueryExpr)
+			if !ok {
+				continue
+			}
+			if input, ok := exists.Sel.(*parser.SubqueryExpr); ok {
+				if _, set := input.Query.(*parser.SetOprStmt); set {
+					return "whole-query work cannot bind the set operation inside this EXISTS predicate"
+				}
+			}
+		}
 		if reason := unsupportedSelectListSubqueryWork(query, stmt); reason != "" {
 			return reason
 		}

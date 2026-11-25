@@ -50,9 +50,11 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		}
 	}
 
+	cache := ctx.sampleMatchCache()
+
 	// 如果没有可索引的条件，直接返回
-	if !conjunct.HasIndexableConditions() {
-		selectivity := calculateConjunctSelectivityNoIndex(conjunct, tableInfo)
+	if !conjunctHasIndexableConditions(conjunct) {
+		selectivity := calculateConjunctSelectivityNoIndexWithCache(conjunct, tableInfo, cache)
 		return &ConjunctCostResult{
 			Conjunct:         conjunct,
 			CanUseIndex:      false,
@@ -76,9 +78,9 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		// 计算索引选择率（索引扫描的行数）
 		var indexSelectivity float64
 		if ctx.wholeQueryCost {
-			indexSelectivity = workIndexSelectivity(conjunct, match, tableInfo)
+			indexSelectivity = workIndexSelectivityWithCache(conjunct, match, tableInfo, cache)
 		} else {
-			indexSelectivity = calculateIndexSelectivityForConjunct(conjunct, match, tableInfo)
+			indexSelectivity = calculateIndexSelectivityForConjunctWithCache(conjunct, match, tableInfo, cache)
 		}
 
 		// 选择性太差的索引不使用（基于索引选择率判断）
@@ -87,7 +89,13 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		}
 
 		// 计算最终选择率（包括索引无法覆盖的条件）
-		filterSelectivity := calculateUnmatchedConditionsSelectivity(conjunct, match, tableInfo)
+		filterSelectivity := calculateUnmatchedConditionsSelectivityWithCache(conjunct, match, tableInfo, cache)
+		if match.PrefixTruncatedColumn != "" && indexSelectivity > 0 {
+			fullColSel := fullColumnSelectivityForPrefixMatchWithCache(conjunct, match, tableInfo, cache)
+			if fullColSel >= 0 && fullColSel < indexSelectivity {
+				filterSelectivity *= fullColSel / indexSelectivity
+			}
+		}
 		finalSelectivity := math.Min(indexSelectivity*filterSelectivity, 1.0)
 
 		// 判断是否为等值查询
@@ -107,7 +115,7 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		if match.InConditionRanges > 1 {
 			inRanges = match.InConditionRanges
 		}
-		icpSelectivity, useICP := indexConditionPushdownSelectivity(conjunct, match, tableInfo, covering)
+		icpSelectivity, useICP := indexConditionPushdownSelectivityWithCache(conjunct, match, tableInfo, covering, cache)
 		rowsAfterICP := indexRows
 		if useICP {
 			rowsAfterICP = int64(math.Max(float64(indexRows)*icpSelectivity, 1))
@@ -144,7 +152,7 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 
 	// 如果没有找到合适的索引
 	if bestResult == nil {
-		selectivity := calculateConjunctSelectivityNoIndex(conjunct, tableInfo)
+		selectivity := calculateConjunctSelectivityNoIndexWithCache(conjunct, tableInfo, cache)
 		return &ConjunctCostResult{
 			Conjunct:         conjunct,
 			CanUseIndex:      false,
@@ -188,7 +196,7 @@ func evaluateConjunctIndexAccess(ctx *CostContext, conjunct *explain.Conjunct,
 		bestResult.Cost.RowsProducedPerJoin = finalRows
 	}
 
-	intersectionSelectivity := calculateConjunctSelectivityNoIndex(conjunct, tableInfo)
+	intersectionSelectivity := calculateConjunctSelectivityNoIndexWithCache(conjunct, tableInfo, cache)
 	intersectionRows := int64(math.Max(float64(tableRows)*intersectionSelectivity, 1))
 	if indexMergeSwitchEnabled(tableInfo, "intersection") {
 		if intersection := bestConjunctIntersectionCost(ctx, intersectionCandidates, tableInfo,
@@ -254,6 +262,11 @@ func indexCandidatesFromCost(candidates []*IndexCandidate, cost *QueryCost) []*I
 
 func indexConditionPushdownSelectivity(conjunct *explain.Conjunct, match *indexMatched,
 	tableInfo *db.TableInfo, covering bool) (float64, bool) {
+	return indexConditionPushdownSelectivityWithCache(conjunct, match, tableInfo, covering, nil)
+}
+
+func indexConditionPushdownSelectivityWithCache(conjunct *explain.Conjunct, match *indexMatched,
+	tableInfo *db.TableInfo, covering bool, cache *db.SampleMatchCache) (float64, bool) {
 	if covering || conjunct == nil || match == nil || match.Index == nil || tableInfo == nil {
 		return 1, false
 	}
@@ -270,27 +283,30 @@ func indexConditionPushdownSelectivity(conjunct *explain.Conjunct, match *indexM
 	evaluated := make(map[parser.ExprNode]bool)
 	for _, condition := range conjunct.OpConditions.Data() {
 		if condition == nil || condition.Expr == nil || usable[condition.ColumnL] ||
-			!match.Index.ContainsColumn(condition.ColumnL) || evaluated[condition.Expr] {
+			!indexColumnSupportsICP(match.Index, condition.ColumnL) || evaluated[condition.Expr] {
 			continue
 		}
 		evaluated[condition.Expr] = true
-		selectivity *= estimateExprTreeSelectivity(condition.Expr, tableInfo)
+		selectivity *= estimateExprTreeSelectivityWithCache(condition.Expr, tableInfo, cache)
 		matched = true
 	}
 	for _, expression := range conjunct.OtherConditions.Data() {
+		if match.MatchedOtherExprs[expression] {
+			continue
+		}
 		columns := expressionColumnNames(expression)
 		if len(columns) == 0 {
 			continue
 		}
 		covered := true
 		for _, column := range columns {
-			if !match.Index.ContainsColumn(column) {
+			if !indexColumnSupportsICP(match.Index, column) {
 				covered = false
 				break
 			}
 		}
 		if covered {
-			selectivity *= estimateExprTreeSelectivity(expression, tableInfo)
+			selectivity *= estimateExprTreeSelectivityWithCache(expression, tableInfo, cache)
 			matched = true
 		}
 	}
@@ -442,17 +458,89 @@ func matchCompositeIndexForConjunct(conjunct *explain.Conjunct, index *db.Virtua
 	}
 
 	indexTableL := index.TableL
-	// 检查连续的前缀列是否有等值或 IN 条件
+	// 检查连续的前缀列是否有等值、NULL 安全等值、IS NULL 或 IN 条件
 prefix:
 	for i, colL := range index.ColumnsL {
+		part := index.PartOrder(i)
+		if part.Expression {
+			break prefix
+		}
+		if part.Unordered && !indexAllowsHashLookup(index, tableInfo) {
+			break prefix
+		}
+		knownPrefix := part.WidthKnown && !part.FullWidth
 
-		// 1. 检查等值条件
-		eqConds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeEq)
+		// 1. 检查等值条件（仅允许常量字面量或参数占位符，排除 col1 = col2 与 col = NULL）
+		eqConds := indexableEqConditionsForColumn(conjunct, indexTableL, colL)
 		if len(eqConds) > 0 {
 			for _, cond := range eqConds {
 				if numericComparisonOnStringKey(tableInfo, colL, cond.Value) {
 					break prefix
 				}
+			}
+			if knownPrefix {
+				if part.Unordered {
+					break prefix
+				}
+				match.RangeColumn = colL
+				match.PrefixTruncatedColumn = colL
+				match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				break prefix
+			}
+			match.MatchedPrefixLen = i + 1
+			continue prefix
+		}
+
+		// 1b. 检查 IS NULL 与 <=> (NULL-safe equal) 条件
+		otherEqs := otherEqualityConditionsForColumn(conjunct, indexTableL, colL)
+		if len(otherEqs) > 0 {
+			nullMatch := false
+			var nonNullVal any
+			valid := true
+			for _, m := range otherEqs {
+				if m.isNull {
+					nullMatch = true
+					continue
+				}
+				if numericComparisonOnStringKey(tableInfo, colL, m.value) {
+					valid = false
+					break
+				}
+				if nonNullVal == nil && m.value != nil {
+					nonNullVal = m.value
+				}
+			}
+			if !valid {
+				break prefix
+			}
+			if match.MatchedOtherExprs == nil {
+				match.MatchedOtherExprs = make(map[parser.ExprNode]bool, len(otherEqs))
+			}
+			for _, m := range otherEqs {
+				match.MatchedOtherExprs[m.expr] = true
+			}
+			if nullMatch {
+				if match.NullMatchedColumns == nil {
+					match.NullMatchedColumns = make(map[string]bool)
+				}
+				match.NullMatchedColumns[colL] = true
+				match.MatchedPrefixLen = i + 1
+				continue prefix
+			}
+			if nonNullVal != nil {
+				if match.NullSafeEqValues == nil {
+					match.NullSafeEqValues = make(map[string]any)
+				}
+				match.NullSafeEqValues[colL] = nonNullVal
+			}
+			if knownPrefix {
+				if part.Unordered {
+					break prefix
+				}
+				match.RangeColumn = colL
+				match.PrefixTruncatedColumn = colL
+				match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				break prefix
 			}
 			match.MatchedPrefixLen = i + 1
 			continue prefix
@@ -489,6 +577,15 @@ prefix:
 				if probes == 0 {
 					continue
 				}
+				if knownPrefix {
+					if part.Unordered {
+						break prefix
+					}
+					match.RangeColumn = colL
+					match.PrefixTruncatedColumn = colL
+					match.TotalUsableColumns = match.MatchedPrefixLen + 1
+					break prefix
+				}
 				// Count expanded equality tuples. Divide before multiplying
 				// so very large lists cannot overflow the probe count.
 				if probes <= (db.IndexDiveLimit(tableInfo)-1)/match.InConditionRanges {
@@ -497,6 +594,9 @@ prefix:
 					match.InConditionRanges *= probes
 					continue prefix
 				}
+				if part.Unordered {
+					break prefix
+				}
 				match.RangeColumn = colL
 				match.TotalUsableColumns = match.MatchedPrefixLen + 1
 				break
@@ -504,24 +604,32 @@ prefix:
 			break
 		}
 
-		// 3. 检查范围条件（BETWEEN, >, < 等）
-		if conds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeRange); len(conds) > 0 {
-			for _, cond := range conds {
-				lower, upper, _, _ := rangeBoundsForOpCondition(cond, colL)
-				if numericComparisonOnStringKey(tableInfo, colL, lower) || numericComparisonOnStringKey(tableInfo, colL, upper) {
-					break prefix
+		// 3. 检查范围条件（BETWEEN, >, < 等，仅允许有序索引与字面量/参数边界）
+		if !part.Unordered {
+			if conds := indexableRangeConditionsForColumn(conjunct, indexTableL, colL); len(conds) > 0 {
+				for _, cond := range conds {
+					lower, upper, _, _ := rangeBoundsForOpCondition(cond, colL)
+					if numericComparisonOnStringKey(tableInfo, colL, lower) || numericComparisonOnStringKey(tableInfo, colL, upper) {
+						break prefix
+					}
 				}
+				match.RangeColumn = colL
+				if knownPrefix {
+					match.PrefixTruncatedColumn = colL
+				}
+				match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				break prefix // 范围条件后的列无法使用索引
 			}
-			match.RangeColumn = colL
-			match.TotalUsableColumns = match.MatchedPrefixLen + 1
-			break prefix // 范围条件后的列无法使用索引
-		}
 
-		// 4. 检查 LIKE 条件（前缀匹配）
-		if conds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeLike); len(conds) > 0 {
-			match.RangeColumn = colL
-			match.TotalUsableColumns = match.MatchedPrefixLen + 1
-			break
+			// 4. 检查 LIKE 条件（前缀匹配，仅允许有序索引）
+			if conds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeLike); len(conds) > 0 {
+				match.RangeColumn = colL
+				if knownPrefix {
+					match.PrefixTruncatedColumn = colL
+				}
+				match.TotalUsableColumns = match.MatchedPrefixLen + 1
+				break
+			}
 		}
 
 		// 5. 没有匹配的条件，结束
@@ -529,11 +637,251 @@ prefix:
 		break
 	}
 
+	// MEMORY HASH indexes require full-key equality and cannot do partial-prefix or range lookups.
+	if len(index.ColumnsL) > 0 && index.PartOrder(0).Unordered &&
+		(match.MatchedPrefixLen < len(index.ColumnsL) || match.HashRange()) {
+		match.MatchedPrefixLen = 0
+		match.RangeColumn = ""
+		match.PrefixTruncatedColumn = ""
+		match.TotalUsableColumns = 0
+		match.InConditionColumns = nil
+		match.InConditionRanges = 1
+		match.MatchedOtherExprs = nil
+		match.NullMatchedColumns = nil
+		match.NullSafeEqValues = nil
+	}
+
 	// 确保 TotalUsableColumns 有值
 	if match.TotalUsableColumns == 0 {
 		match.TotalUsableColumns = match.MatchedPrefixLen
 	}
 	return match
+}
+
+type otherEqMatch struct {
+	expr   parser.ExprNode
+	value  any
+	isNull bool
+}
+
+func indexAllowsHashLookup(index *db.VirtualIndex, tableInfo *db.TableInfo) bool {
+	if index == nil || tableInfo == nil || tableInfo.Meta == nil {
+		return false
+	}
+	return strings.EqualFold(tableInfo.Meta.Engine, "MEMORY")
+}
+
+func indexColumnSupportsICP(index *db.VirtualIndex, colL string) bool {
+	if index == nil || colL == "" {
+		return false
+	}
+	for i, c := range index.ColumnsL {
+		if !strings.EqualFold(c, colL) {
+			continue
+		}
+		part := index.PartOrder(i)
+		if part.Expression || part.Unordered || (part.WidthKnown && !part.FullWidth) {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func isParamMarkerExpr(expr parser.ExprNode) bool {
+	for expr != nil {
+		switch e := expr.(type) {
+		case *parser.ParenthesesExpr:
+			expr = e.Expr
+		case *parser.ValueExpr:
+			return e.GetFlag()&parser.FlagHasParamMarker != 0
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func unwrapParensExpr(expr parser.ExprNode) parser.ExprNode {
+	for {
+		p, ok := expr.(*parser.ParenthesesExpr)
+		if !ok || p == nil {
+			return expr
+		}
+		expr = p.Expr
+	}
+}
+
+func binaryOtherOperandForColumn(bin *parser.BinaryOperationExpr, colL string) (parser.ExprNode, bool) {
+	if bin == nil {
+		return nil, false
+	}
+	leftCol := parser.ExtractColumnNameL(bin.L)
+	rightCol := parser.ExtractColumnNameL(bin.R)
+	if leftCol == colL && rightCol != colL {
+		return bin.R, true
+	}
+	if rightCol == colL && leftCol != colL {
+		return bin.L, true
+	}
+	return nil, false
+}
+
+func eqConditionIsIndexable(cond *explain.OpCondition, colL string) bool {
+	if cond == nil || cond.Code != explain.OpConditionCodeEq {
+		return false
+	}
+	if cond.Value != nil {
+		return true
+	}
+	bin, ok := unwrapParensExpr(cond.Expr).(*parser.BinaryOperationExpr)
+	if !ok || bin.Op != parser.OpEQ {
+		return false
+	}
+	other, ok := binaryOtherOperandForColumn(bin, colL)
+	return ok && isParamMarkerExpr(other)
+}
+
+func rangeConditionIsIndexable(cond *explain.OpCondition, colL string) bool {
+	if cond == nil || cond.Code != explain.OpConditionCodeRange {
+		return false
+	}
+	lower, upper, _, _ := rangeBoundsForOpCondition(cond, colL)
+	if lower != nil || upper != nil {
+		return true
+	}
+	bin, ok := unwrapParensExpr(cond.Expr).(*parser.BinaryOperationExpr)
+	if !ok {
+		return false
+	}
+	switch bin.Op {
+	case parser.OpGT, parser.OpGE, parser.OpLT, parser.OpLE:
+	default:
+		return false
+	}
+	other, ok := binaryOtherOperandForColumn(bin, colL)
+	return ok && isParamMarkerExpr(other)
+}
+
+func indexableEqConditionsForColumn(conjunct *explain.Conjunct, tableL, colL string) []*explain.OpCondition {
+	raw := conjunctConditionsForColumn(conjunct, tableL, colL, explain.OpConditionCodeEq)
+	if len(raw) == 0 {
+		return nil
+	}
+	var out []*explain.OpCondition
+	for _, cond := range raw {
+		if eqConditionIsIndexable(cond, colL) {
+			out = append(out, cond)
+		}
+	}
+	return out
+}
+
+func indexableRangeConditionsForColumn(conjunct *explain.Conjunct, tableL, colL string) []*explain.OpCondition {
+	raw := conjunctConditionsForColumn(conjunct, tableL, colL, explain.OpConditionCodeRange)
+	if len(raw) == 0 {
+		return nil
+	}
+	var out []*explain.OpCondition
+	for _, cond := range raw {
+		if rangeConditionIsIndexable(cond, colL) {
+			out = append(out, cond)
+		}
+	}
+	return out
+}
+
+func otherEqualityConditionsForColumn(conjunct *explain.Conjunct, tableL, colL string) []otherEqMatch {
+	if conjunct == nil || conjunct.OtherConditions == nil || colL == "" {
+		return nil
+	}
+	var exact, fallback []otherEqMatch
+	appendMatch := func(colTableL string, m otherEqMatch) {
+		if tableL == "" || colTableL == "" || colTableL == tableL {
+			exact = append(exact, m)
+			return
+		}
+		fallback = append(fallback, m)
+	}
+	for _, expr := range conjunct.OtherConditions.Data() {
+		unwrapped := unwrapParensExpr(expr)
+		switch e := unwrapped.(type) {
+		case *parser.IsNullExpr:
+			if e.Not {
+				continue
+			}
+			_, tblL, cL := parser.ExtractColumnSchemaTableNameL(e.Expr)
+			if cL == colL {
+				appendMatch(tblL, otherEqMatch{expr: expr, isNull: true})
+			}
+		case *parser.BinaryOperationExpr:
+			if e.Op != parser.OpNullEQ {
+				continue
+			}
+			_, lTbl, lCol := parser.ExtractColumnSchemaTableNameL(e.L)
+			_, rTbl, rCol := parser.ExtractColumnSchemaTableNameL(e.R)
+			var other parser.ExprNode
+			var tblL string
+			switch {
+			case lCol == colL && rCol == "":
+				other, tblL = e.R, lTbl
+			case rCol == colL && lCol == "":
+				other, tblL = e.L, rTbl
+			default:
+				continue
+			}
+			if isNullValue(other) {
+				appendMatch(tblL, otherEqMatch{expr: expr, isNull: true})
+			} else if val := parser.ExtractValueFromExpr(other); val != nil {
+				appendMatch(tblL, otherEqMatch{expr: expr, value: val})
+			} else if isParamMarkerExpr(other) {
+				appendMatch(tblL, otherEqMatch{expr: expr})
+			}
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	return fallback
+}
+
+func conjunctHasIndexableConditions(conjunct *explain.Conjunct) bool {
+	if conjunct == nil {
+		return false
+	}
+	if conjunct.HasIndexableConditions() {
+		return true
+	}
+	if conjunct.OtherConditions == nil {
+		return false
+	}
+	for _, expr := range conjunct.OtherConditions.Data() {
+		switch e := unwrapParensExpr(expr).(type) {
+		case *parser.IsNullExpr:
+			if !e.Not && parser.ExtractColumnNameL(e.Expr) != "" {
+				return true
+			}
+		case *parser.BinaryOperationExpr:
+			if e.Op != parser.OpNullEQ {
+				continue
+			}
+			lCol := parser.ExtractColumnNameL(e.L)
+			rCol := parser.ExtractColumnNameL(e.R)
+			var other parser.ExprNode
+			switch {
+			case lCol != "" && rCol == "":
+				other = e.R
+			case rCol != "" && lCol == "":
+				other = e.L
+			default:
+				continue
+			}
+			if isNullValue(other) || parser.ExtractValueFromExpr(other) != nil || isParamMarkerExpr(other) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Comparing a string key as a number cannot establish a B-tree key interval.
@@ -580,15 +928,22 @@ func histogramEqualityPrefixSelectivity(conjunct *explain.Conjunct, match *index
 	if conjunct == nil || match == nil || match.Index == nil || tableInfo == nil || match.MatchedPrefixLen <= 0 {
 		return 0, false
 	}
+	if len(match.NullMatchedColumns) > 0 {
+		return 0, false
+	}
 	selectivity := float64(1)
 	matched := 0
 	for i := 0; i < match.MatchedPrefixLen && i < len(match.Index.ColumnsL); i++ {
 		column := match.Index.ColumnsL[i]
-		conditions := conjunctConditionsForColumn(conjunct, match.Index.TableL, column, explain.OpConditionCodeEq)
-		if len(conditions) == 0 || conditions[0].Value == nil {
+		var value any
+		if conditions := indexableEqConditionsForColumn(conjunct, match.Index.TableL, column); len(conditions) > 0 && conditions[0].Value != nil {
+			value = conditions[0].Value
+		} else if val, ok := match.NullSafeEqValues[column]; ok && val != nil {
+			value = val
+		} else {
 			return 0, false
 		}
-		columnSelectivity := getHistogramEqualitySelectivity(column, conditions[0].Value, tableInfo)
+		columnSelectivity := getHistogramEqualitySelectivity(column, value, tableInfo)
 		if columnSelectivity < 0 {
 			return 0, false
 		}
@@ -596,6 +951,106 @@ func histogramEqualityPrefixSelectivity(conjunct *explain.Conjunct, match *index
 		matched++
 	}
 	return math.Min(selectivity, 1), matched == match.MatchedPrefixLen
+}
+
+// prefixSelectivityWithNullMatches estimates prefix selectivity when at least one
+// matched equality prefix column is bound via IS NULL or <=> NULL.
+func prefixSelectivityWithNullMatches(conjunct *explain.Conjunct, match *indexMatched, tableInfo *db.TableInfo) float64 {
+	return prefixSelectivityWithNullMatchesWithCache(conjunct, match, tableInfo, nil)
+}
+
+func prefixSelectivityWithNullMatchesWithCache(conjunct *explain.Conjunct, match *indexMatched, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
+	if match == nil || match.Index == nil || match.MatchedPrefixLen <= 0 {
+		return 1.0
+	}
+	idx := match.Index
+	selectivity := 1.0
+	for i := 0; i < match.MatchedPrefixLen && i < len(idx.ColumnsL); i++ {
+		colL := idx.ColumnsL[i]
+		if match.NullMatchedColumns[colL] {
+			selectivity *= estimateColumnNullSelectivity(colL, tableInfo)
+			continue
+		}
+		if eqConds := indexableEqConditionsForColumn(conjunct, idx.TableL, colL); len(eqConds) > 0 {
+			if eqConds[0].Value != nil {
+				selectivity *= estimateEqualitySelectivityWithIndexWithCache(colL, eqConds[0].Value, tableInfo, cache)
+			} else {
+				selectivity *= estimateEqualitySelectivity57(colL, nil, tableInfo)
+			}
+			continue
+		}
+		if val, ok := match.NullSafeEqValues[colL]; ok && val != nil {
+			selectivity *= estimateEqualitySelectivityWithIndexWithCache(colL, val, tableInfo, cache)
+			continue
+		}
+		if inConds := conjunctConditionsForColumn(conjunct, idx.TableL, colL, explain.OpConditionCodeIn); len(inConds) > 0 {
+			if expr, ok := inConds[0].Expr.(*parser.PatternInExpr); ok {
+				selectivity *= estimateInSelectivityWithCache(expr, tableInfo, cache)
+				continue
+			}
+		}
+		selectivity *= estimateEqualitySelectivity57(colL, nil, tableInfo)
+	}
+	return math.Min(math.Max(selectivity, 0), 1.0)
+}
+
+func prefixTruncatedColumnSelectivityWithCache(conjunct *explain.Conjunct, match *indexMatched, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
+	if match == nil || match.Index == nil || match.PrefixTruncatedColumn == "" {
+		return 1.0
+	}
+	colL := match.PrefixTruncatedColumn
+	pos := match.TotalUsableColumns - 1
+	stats := match.Index.GetStatistics()
+	if stats != nil && pos >= 0 && pos < len(stats.PrefixCardinalities) && stats.PrefixCardinalities[pos] > 0 {
+		if pos == 0 {
+			sel := 1.0 / float64(stats.PrefixCardinalities[0])
+			if inConds := conjunctConditionsForColumn(conjunct, match.Index.TableL, colL, explain.OpConditionCodeIn); len(inConds) > 0 {
+				if vals, ok := inConds[0].Value.([]any); ok && len(vals) > 1 {
+					sel *= float64(len(vals))
+				}
+			}
+			return math.Min(math.Max(sel, 0), 1.0)
+		}
+		if stats.PrefixCardinalities[pos-1] > 0 && stats.PrefixCardinalities[pos] >= stats.PrefixCardinalities[pos-1] {
+			sel := float64(stats.PrefixCardinalities[pos-1]) / float64(stats.PrefixCardinalities[pos])
+			if inConds := conjunctConditionsForColumn(conjunct, match.Index.TableL, colL, explain.OpConditionCodeIn); len(inConds) > 0 {
+				if vals, ok := inConds[0].Value.([]any); ok && len(vals) > 1 {
+					sel *= float64(len(vals))
+				}
+			}
+			return math.Min(math.Max(sel, 0), 1.0)
+		}
+	}
+	if fullSel := fullColumnSelectivityForPrefixMatchWithCache(conjunct, match, tableInfo, cache); fullSel >= 0 {
+		return fullSel
+	}
+	return estimateRangeSelectivityForIndexConjunctWithCache(conjunct, colL, tableInfo, match.Index, cache)
+}
+
+func fullColumnSelectivityForPrefixMatch(conjunct *explain.Conjunct, match *indexMatched, tableInfo *db.TableInfo) float64 {
+	return fullColumnSelectivityForPrefixMatchWithCache(conjunct, match, tableInfo, nil)
+}
+
+func fullColumnSelectivityForPrefixMatchWithCache(conjunct *explain.Conjunct, match *indexMatched, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
+	if conjunct == nil || match == nil || match.Index == nil || match.PrefixTruncatedColumn == "" {
+		return -1
+	}
+	colL := match.PrefixTruncatedColumn
+	if eqConds := indexableEqConditionsForColumn(conjunct, match.Index.TableL, colL); len(eqConds) > 0 {
+		if eqConds[0].Value != nil {
+			return estimateEqualitySelectivityWithIndexWithCache(colL, eqConds[0].Value, tableInfo, cache)
+		}
+		return estimateEqualitySelectivity57(colL, nil, tableInfo)
+	}
+	if val, ok := match.NullSafeEqValues[colL]; ok && val != nil {
+		return estimateEqualitySelectivityWithIndexWithCache(colL, val, tableInfo, cache)
+	}
+	if inConds := conjunctConditionsForColumn(conjunct, match.Index.TableL, colL, explain.OpConditionCodeIn); len(inConds) > 0 {
+		if expr, ok := inConds[0].Expr.(*parser.PatternInExpr); ok {
+			return estimateInSelectivityWithCache(expr, tableInfo, cache)
+		}
+	}
+	return -1
 }
 
 // calculateIndexSelectivityWithMatch 计算索引能过滤的选择率
@@ -608,24 +1063,41 @@ func histogramEqualityPrefixSelectivity(conjunct *explain.Conjunct, match *index
 // 2. 基数估算 - 使用 1/PrefixCardinality（假设均匀分布）
 func calculateIndexSelectivityForConjunct(conjunct *explain.Conjunct, match *indexMatched,
 	tableInfo *db.TableInfo) float64 {
+	return calculateIndexSelectivityForConjunctWithCache(conjunct, match, tableInfo, nil)
+}
+
+func calculateIndexSelectivityForConjunctWithCache(conjunct *explain.Conjunct, match *indexMatched,
+	tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if match == nil {
 		return 1.0
 	}
 
-	// 情况1：没有等值前缀，但有范围条件在第一列
-	// 例如：WHERE age > 80（索引在 age 上）
+	// 情况1：没有等值前缀，但有范围或前缀截断条件在第一列
+	// 例如：WHERE age > 80（索引在 age 上）或前缀索引 name(4) 上 name = 'alice_smith'
 	if match.MatchedPrefixLen == 0 {
+		if match.PrefixTruncatedColumn != "" && match.PrefixTruncatedColumn == match.RangeColumn {
+			return prefixTruncatedColumnSelectivityWithCache(conjunct, match, tableInfo, cache)
+		}
 		if match.HashRange() {
 			// 只有范围条件，使用范围 selectivity
-			return estimateRangeSelectivityForIndexConjunct(conjunct, match.RangeColumn, tableInfo, match.Index)
+			return estimateRangeSelectivityForIndexConjunctWithCache(conjunct, match.RangeColumn, tableInfo, match.Index, cache)
 		}
 		// 没有任何可用条件
 		return 1.0
 	}
 
-	// 情况2：有等值/IN 前缀
+	// 情况2：有等值/IN/IS NULL 前缀
 	idx := match.Index
 	stats := idx.GetStatistics()
+	if len(match.NullMatchedColumns) > 0 {
+		selectivity := prefixSelectivityWithNullMatchesWithCache(conjunct, match, tableInfo, cache)
+		if match.PrefixTruncatedColumn != "" && match.PrefixTruncatedColumn == match.RangeColumn {
+			selectivity *= prefixTruncatedColumnSelectivityWithCache(conjunct, match, tableInfo, cache)
+		} else if match.HashRange() {
+			selectivity *= estimateRangeSelectivityForIndexConjunctWithCache(conjunct, match.RangeColumn, tableInfo, match.Index, cache)
+		}
+		return math.Min(math.Max(selectivity, 0), 1.0)
+	}
 	if stats == nil {
 		return COND_FILTER_EQUALITY
 	}
@@ -644,7 +1116,7 @@ func calculateIndexSelectivityForConjunct(conjunct *explain.Conjunct, match *ind
 	if hypotheticalSel, ok := hypotheticalEqualityPrefixSelectivityForTable(match, tableInfo); ok {
 		selectivity = hypotheticalSel
 		usedHypotheticalEquality = true
-	} else if indexDiveSel := indexDiveEqualForConjunct(conjunct, match, tableInfo); indexDiveSel > 0 {
+	} else if indexDiveSel := indexDiveEqualForConjunctWithCache(conjunct, match, tableInfo, cache); indexDiveSel > 0 {
 		selectivity = indexDiveSel
 	} else if histogramSel, ok := histogramEqualityPrefixSelectivity(conjunct, match, tableInfo); ok {
 		selectivity = histogramSel
@@ -671,14 +1143,16 @@ func calculateIndexSelectivityForConjunct(conjunct *explain.Conjunct, match *ind
 	// 再估算范围条件
 
 	// 如果有范围条件在等值前缀之后的下一列，乘以范围 selectivity
-	if match.HashRange() {
+	if match.PrefixTruncatedColumn != "" && match.PrefixTruncatedColumn == match.RangeColumn {
+		selectivity *= prefixTruncatedColumnSelectivityWithCache(conjunct, match, tableInfo, cache)
+	} else if match.HashRange() {
 		// A future B-tree has no endpoint pages for a LIKE suffix. MySQL's
 		// estimate is then dominated by the sampled records-per-key of the
 		// equality prefix, rather than exact column min/max interpolation.
 		likeRange := len(conjunctConditionsForColumn(conjunct, match.Index.TableL,
 			match.RangeColumn, explain.OpConditionCodeLike)) > 0
 		if !usedHypotheticalEquality || !likeRange {
-			rangeSel := estimateRangeSelectivityForIndexConjunct(conjunct, match.RangeColumn, tableInfo, match.Index)
+			rangeSel := estimateRangeSelectivityForIndexConjunctWithCache(conjunct, match.RangeColumn, tableInfo, match.Index, cache)
 			selectivity *= rangeSel
 		}
 	}
@@ -788,6 +1262,11 @@ func isNumericCostType(dataType string) bool {
 // - <= 0: Index Dive 失败（无采样数据等），调用者应使用基数估算
 func indexDiveEqualForConjunct(conjunct *explain.Conjunct, match *indexMatched,
 	tableInfo *db.TableInfo) float64 {
+	return indexDiveEqualForConjunctWithCache(conjunct, match, tableInfo, nil)
+}
+
+func indexDiveEqualForConjunctWithCache(conjunct *explain.Conjunct, match *indexMatched,
+	tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if conjunct == nil || match == nil || tableInfo == nil ||
 		match.MatchedPrefixLen == 0 ||
 		!tableInfo.HasPageSamples() {
@@ -801,25 +1280,50 @@ func indexDiveEqualForConjunct(conjunct *explain.Conjunct, match *indexMatched,
 
 	indexTableL := idx.TableL
 
-	estimator := db.NewIndexDiveEstimator(tableInfo)
+	estimator := db.NewIndexDiveEstimatorWithCache(tableInfo, cache)
 	// 使用乘法组合多列的选择率：P(A AND B) = P(A) * P(B)（假设独立）
 	selectivity := float64(1.0)
 	matchedCols := 0
 
 	for i := 0; i < match.MatchedPrefixLen; i++ {
 		colL := idx.ColumnsL[i]
+		if match.NullMatchedColumns[colL] {
+			continue
+		}
 
 		// 检查等值条件
-		eqConds := conjunctConditionsForColumn(conjunct, indexTableL, colL, explain.OpConditionCodeEq)
+		eqConds := indexableEqConditionsForColumn(conjunct, indexTableL, colL)
 		if len(eqConds) > 0 {
+			var seenEqValues []any
 			for _, cond := range eqConds {
-				if cond != nil && cond.Value != nil {
-					dive := estimator.EstimateEqualityRows(colL, cond.Value)
-					if dive.Selectivity > 0 {
-						selectivity *= dive.Selectivity
-						matchedCols++
+				if cond == nil || cond.Value == nil {
+					continue
+				}
+				duplicate := false
+				for _, prev := range seenEqValues {
+					if compareValues(cond.Value, prev) == 0 {
+						duplicate = true
+						break
 					}
 				}
+				if duplicate {
+					continue
+				}
+				seenEqValues = append(seenEqValues, cond.Value)
+				dive := estimator.EstimateEqualityRows(colL, cond.Value)
+				if dive.Selectivity > 0 {
+					selectivity *= dive.Selectivity
+					matchedCols++
+				}
+			}
+			continue
+		}
+
+		if val, ok := match.NullSafeEqValues[colL]; ok && val != nil {
+			dive := estimator.EstimateEqualityRows(colL, val)
+			if dive.Selectivity > 0 {
+				selectivity *= dive.Selectivity
+				matchedCols++
 			}
 			continue
 		}
@@ -855,12 +1359,17 @@ func indexDiveEqualForConjunct(conjunct *explain.Conjunct, match *indexMatched,
 
 // calculateConjunctSelectivityNoIndex 在没有索引的情况下计算 selectivity
 func calculateConjunctSelectivityNoIndex(conjunct *explain.Conjunct, tableInfo *db.TableInfo) float64 {
+	return calculateConjunctSelectivityNoIndexWithCache(conjunct, tableInfo, nil)
+}
+
+func calculateConjunctSelectivityNoIndexWithCache(conjunct *explain.Conjunct, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if conjunct == nil {
 		return 1.0
 	}
 
 	selectivity := 1.0
 	evaluatedExprs := make(map[parser.ExprNode]struct{})
+	seenEqByCol := make(map[string][]any)
 
 	for _, cond := range conjunct.OpConditions.Data() {
 		if cond == nil || cond.Expr == nil {
@@ -872,26 +1381,49 @@ func calculateConjunctSelectivityNoIndex(conjunct *explain.Conjunct, tableInfo *
 		evaluatedExprs[cond.Expr] = struct{}{}
 		switch cond.Code {
 		case explain.OpConditionCodeEq:
-			colSel := estimateEqualitySelectivityWithIndex(cond.ColumnL, cond.Value, tableInfo)
+			if cond.Value == nil {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+				continue
+			}
+			duplicate := false
+			for _, prev := range seenEqByCol[cond.ColumnL] {
+				if compareValues(cond.Value, prev) == 0 {
+					duplicate = true
+					break
+				}
+			}
+			if duplicate {
+				continue
+			}
+			seenEqByCol[cond.ColumnL] = append(seenEqByCol[cond.ColumnL], cond.Value)
+			colSel := estimateEqualitySelectivityWithIndexWithCache(cond.ColumnL, cond.Value, tableInfo, cache)
 			selectivity *= colSel
 		case explain.OpConditionCodeRange:
-			rangeSel := estimateExprTreeSelectivity(cond.Expr, tableInfo)
+			rangeSel := estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
 			selectivity *= rangeSel
 		case explain.OpConditionCodeIn:
-			inSel := estimateInSelectivity(cond.Expr.(*parser.PatternInExpr), tableInfo)
-			selectivity *= inSel
+			if inExpr, ok := cond.Expr.(*parser.PatternInExpr); ok {
+				selectivity *= estimateInSelectivityWithCache(inExpr, tableInfo, cache)
+			} else {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+			}
 		case explain.OpConditionCodeLike:
-			likeSel := estimateLikeSelectivity(cond.Value.(*parser.PatternLikeOrIlikeExpr), tableInfo)
-			selectivity *= likeSel
+			if likeExpr, ok := cond.Value.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else if likeExpr, ok := cond.Expr.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+			}
 		default:
-			otherSel := estimateExprTreeSelectivity(cond.Expr, tableInfo)
+			otherSel := estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
 			selectivity *= otherSel
 		}
 	}
 
 	// 其他条件
 	for _, otherExpr := range conjunct.OtherConditions.Data() {
-		otherSel := estimateExprTreeSelectivity(otherExpr, tableInfo)
+		otherSel := estimateExprTreeSelectivityWithCache(otherExpr, tableInfo, cache)
 		selectivity *= otherSel
 	}
 
@@ -900,11 +1432,20 @@ func calculateConjunctSelectivityNoIndex(conjunct *explain.Conjunct, tableInfo *
 
 // estimateColumnConditionSelectivity 估算某列上条件的 selectivity
 func estimateRangeSelectivityForConjunct(conjunct *explain.Conjunct, colL string, tableInfo *db.TableInfo) float64 {
-	return estimateRangeSelectivityForIndexConjunct(conjunct, colL, tableInfo, nil)
+	return estimateRangeSelectivityForIndexConjunctWithCache(conjunct, colL, tableInfo, nil, nil)
+}
+
+func estimateRangeSelectivityForConjunctWithCache(conjunct *explain.Conjunct, colL string, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
+	return estimateRangeSelectivityForIndexConjunctWithCache(conjunct, colL, tableInfo, nil, cache)
 }
 
 func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL string,
 	tableInfo *db.TableInfo, index *db.VirtualIndex) float64 {
+	return estimateRangeSelectivityForIndexConjunctWithCache(conjunct, colL, tableInfo, index, nil)
+}
+
+func estimateRangeSelectivityForIndexConjunctWithCache(conjunct *explain.Conjunct, colL string,
+	tableInfo *db.TableInfo, index *db.VirtualIndex, cache *db.SampleMatchCache) float64 {
 	tableNameL := tableInfo.GetTableNameL()
 
 	// 检查范围条件
@@ -930,7 +1471,7 @@ func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL s
 			}
 		}
 		if (index == nil || index.Exist) && (lower != nil || upper != nil) {
-			dive := db.NewIndexDiveEstimator(tableInfo).EstimateRangeRows(colL, lower, upper, includeLower, includeUpper)
+			dive := db.NewIndexDiveEstimatorWithCache(tableInfo, cache).EstimateRangeRows(colL, lower, upper, includeLower, includeUpper)
 			if dive.UsedIndexDive {
 				return dive.Selectivity
 			}
@@ -968,7 +1509,7 @@ func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL s
 				}
 				evaluatedExprs[cond.Expr] = struct{}{}
 				// @TODO 有的算子已经下沉了，这里还在用Expr计算，
-				selectivity *= estimateExprTreeSelectivity(cond.Expr, tableInfo)
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
 			}
 		}
 		return selectivity
@@ -979,8 +1520,10 @@ func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL s
 	if len(inConds) > 0 {
 		selectivity := 1.0
 		for _, inCond := range inConds {
-			if inCond.Expr != nil {
-				selectivity *= estimateInSelectivity(inCond.Expr.(*parser.PatternInExpr), tableInfo)
+			if inExpr, ok := inCond.Expr.(*parser.PatternInExpr); ok {
+				selectivity *= estimateInSelectivityWithCache(inExpr, tableInfo, cache)
+			} else if inCond.Expr != nil {
+				selectivity *= estimateExprTreeSelectivityWithCache(inCond.Expr, tableInfo, cache)
 			}
 		}
 		return selectivity
@@ -991,8 +1534,12 @@ func estimateRangeSelectivityForIndexConjunct(conjunct *explain.Conjunct, colL s
 	if len(likes) > 0 {
 		selectivity := 1.0
 		for _, likeCond := range likes {
-			if likeCond.Expr != nil {
-				selectivity *= estimateLikeSelectivity(likeCond.Expr.(*parser.PatternLikeOrIlikeExpr), tableInfo)
+			if likeExpr, ok := likeCond.Expr.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else if likeExpr, ok := likeCond.Value.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else if likeCond.Expr != nil {
+				selectivity *= estimateExprTreeSelectivityWithCache(likeCond.Expr, tableInfo, cache)
 			}
 		}
 		return selectivity
@@ -1057,8 +1604,18 @@ func calculateUnmatchedConditionsSelectivity(
 	match *indexMatched,
 	tableInfo *db.TableInfo,
 ) float64 {
+	return calculateUnmatchedConditionsSelectivityWithCache(conjunct, match, tableInfo, nil)
+}
+
+func calculateUnmatchedConditionsSelectivityWithCache(
+	conjunct *explain.Conjunct,
+	match *indexMatched,
+	tableInfo *db.TableInfo,
+	cache *db.SampleMatchCache,
+) float64 {
 	selectivity := 1.0
 	evaluatedExprs := make(map[parser.ExprNode]struct{})
+	seenEqByCol := make(map[string][]any)
 
 	// 收集已匹配的列
 	matchedCols := make(map[string]bool)
@@ -1067,43 +1624,87 @@ func calculateUnmatchedConditionsSelectivity(
 	}
 
 	for _, cond := range conjunct.OpConditions.Data() {
-		if !matchedCols[cond.ColumnL] && cond.Expr != nil {
-			if _, evaluated := evaluatedExprs[cond.Expr]; evaluated {
+		if cond == nil || cond.Expr == nil {
+			continue
+		}
+		if matchedCols[cond.ColumnL] && opConditionConsumedByMatch(cond) {
+			continue
+		}
+		if _, evaluated := evaluatedExprs[cond.Expr]; evaluated {
+			continue
+		}
+		evaluatedExprs[cond.Expr] = struct{}{}
+		switch cond.Code {
+		case explain.OpConditionCodeEq:
+			if cond.Value == nil {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
 				continue
 			}
-			evaluatedExprs[cond.Expr] = struct{}{}
-			switch cond.Code {
-			case explain.OpConditionCodeEq:
-				colSel := estimateEqualitySelectivityWithIndex(cond.ColumnL, cond.Value, tableInfo)
-				selectivity *= colSel
-			case explain.OpConditionCodeRange:
-				// A predicate that is not usable by a hypothetical index is
-				// priced through condition_fanout_filter. MySQL applies its fixed
-				// range default here, not an exact min/max interpolation.
-				stats := tableInfo
-				if match.Index != nil && !match.Index.Exist {
-					stats = nil
+			duplicate := false
+			for _, prev := range seenEqByCol[cond.ColumnL] {
+				if compareValues(cond.Value, prev) == 0 {
+					duplicate = true
+					break
 				}
-				rangeSel := estimateExprTreeSelectivity(cond.Expr, stats)
-				selectivity *= rangeSel
-			case explain.OpConditionCodeIn:
-				inSel := estimateInSelectivity(cond.Expr.(*parser.PatternInExpr), tableInfo)
-				selectivity *= inSel
-			case explain.OpConditionCodeLike:
-				likeSel := estimateLikeSelectivity(cond.Value.(*parser.PatternLikeOrIlikeExpr), tableInfo)
-				selectivity *= likeSel
-			default:
-				otherSel := estimateExprTreeSelectivity(cond.Expr, tableInfo)
-				selectivity *= otherSel
 			}
+			if duplicate {
+				continue
+			}
+			seenEqByCol[cond.ColumnL] = append(seenEqByCol[cond.ColumnL], cond.Value)
+			colSel := estimateEqualitySelectivityWithIndexWithCache(cond.ColumnL, cond.Value, tableInfo, cache)
+			selectivity *= colSel
+		case explain.OpConditionCodeRange:
+			// A predicate that is not usable by a hypothetical index is
+			// priced through condition_fanout_filter. MySQL applies its fixed
+			// range default here, not an exact min/max interpolation.
+			stats := tableInfo
+			if match.Index != nil && !match.Index.Exist {
+				stats = nil
+			}
+			rangeSel := estimateExprTreeSelectivityWithCache(cond.Expr, stats, cache)
+			selectivity *= rangeSel
+		case explain.OpConditionCodeIn:
+			if inExpr, ok := cond.Expr.(*parser.PatternInExpr); ok {
+				selectivity *= estimateInSelectivityWithCache(inExpr, tableInfo, cache)
+			} else {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+			}
+		case explain.OpConditionCodeLike:
+			if likeExpr, ok := cond.Value.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else if likeExpr, ok := cond.Expr.(*parser.PatternLikeOrIlikeExpr); ok {
+				selectivity *= estimateLikeSelectivity(likeExpr, tableInfo)
+			} else {
+				selectivity *= estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+			}
+		default:
+			otherSel := estimateExprTreeSelectivityWithCache(cond.Expr, tableInfo, cache)
+			selectivity *= otherSel
 		}
 	}
 
-	// 其他条件（都未被索引覆盖）
+	// 其他条件（跳过已被索引匹配的 IS NULL / <=> 条件）
 	for _, otherExpr := range conjunct.OtherConditions.Data() {
-		otherSel := estimateExprTreeSelectivity(otherExpr, tableInfo)
+		if match.MatchedOtherExprs[otherExpr] {
+			continue
+		}
+		otherSel := estimateExprTreeSelectivityWithCache(otherExpr, tableInfo, cache)
 		selectivity *= otherSel
 	}
 
 	return selectivity
+}
+
+func opConditionConsumedByMatch(cond *explain.OpCondition) bool {
+	if cond == nil {
+		return false
+	}
+	switch cond.Code {
+	case explain.OpConditionCodeEq:
+		return eqConditionIsIndexable(cond, cond.ColumnL)
+	case explain.OpConditionCodeRange:
+		return rangeConditionIsIndexable(cond, cond.ColumnL)
+	default:
+		return true
+	}
 }

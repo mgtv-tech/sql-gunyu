@@ -29,19 +29,35 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 	sort.SliceStable(whereSubqueries, func(i, j int) bool {
 		return subqueryAttachmentRank(whereSubqueries[i]) < subqueryAttachmentRank(whereSubqueries[j])
 	})
-	for _, subquery := range whereSubqueries {
+	hadWhereSubqueries := len(whereSubqueries) > 0
+	postWhereFinalized := false
+	searchTruncated := outer.SearchTruncated
+	for i, subquery := range whereSubqueries {
 		var innerConfidence float64
 		var innerWarnings []string
+		var innerTruncated bool
 		var err error
-		root, innerConfidence, innerWarnings, err = b.attachOneSubqueryPlan(ctx, query, design, root, subquery, options)
+		finalizeNow := options.WholeQueryCost && i == len(whereSubqueries)-1 && len(rootOperators) == 0
+		root, innerConfidence, innerWarnings, innerTruncated, err = b.attachOneSubqueryPlanWithOptions(
+			ctx, query, design, root, subquery, options, finalizeNow, excludeSelectSubquerySort)
 		if err != nil {
 			return nil, err
 		}
+		if finalizeNow {
+			postWhereFinalized = true
+		}
+		searchTruncated = searchTruncated || innerTruncated
 		confidence = minFloat(confidence, innerConfidence)
 		warnings = append(warnings, innerWarnings...)
+		if options.WholeQueryCost && b.existsEligibility(query, subquery).incomplete() {
+			warnings = append(warnings, existsSessionWarning)
+		}
 	}
-	root, rootOperators = removeSatisfiedJoinSort(query, root, rootOperators, design, options)
-	root = reapplyPostFilterRootOperators(root, rootOperators, excludeSelectSubquerySort)
+	if !postWhereFinalized {
+		root, rootOperators = removeSatisfiedJoinSort(query, root, rootOperators, design, options)
+		root = b.reapplyPostFilterRootOperators(query, root, rootOperators, design, options,
+			excludeSelectSubquerySort, hadWhereSubqueries)
+	}
 	for _, subquery := range query.Subqueries {
 		if subquery == nil || subquery.Query == nil || subquery.Location == "WHERE" {
 			continue
@@ -56,39 +72,37 @@ func (b *InternalWhatIfBackend) attachSubqueryPlans(ctx context.Context, query *
 		confidence = minFloat(confidence, innerConfidence)
 		warnings = append(warnings, innerWarnings...)
 	}
-	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: confidence, Warnings: uniqueCostStrings(warnings)}
+	estimate := &QueryPlanEstimate{Valid: true, Root: root, Confidence: confidence, Warnings: uniqueCostStrings(warnings), SearchTruncated: searchTruncated}
 	finalizePlanEstimate(estimate)
 	return estimate, nil
-}
-
-func subqueryAttachmentRank(subquery *LogicalSubquery) int {
-	if subquery == nil {
-		return 10
-	}
-	switch subquery.Type {
-	case SubqueryTypeExists:
-		return 0
-	case SubqueryTypeIn:
-		return 1
-	case SubqueryTypeNotIn, SubqueryTypeNotExists:
-		return 3
-	default:
-		return 2
-	}
 }
 
 func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query *LogicalQuery,
 	design *PhysicalDesign, root *PlanNode, subquery *LogicalSubquery,
 	options OptimizeOptions) (*PlanNode, float64, []string, error) {
+	plan, confidence, warnings, _, err := b.attachOneSubqueryPlanWithOptions(ctx, query, design, root, subquery, options, false, false)
+	return plan, confidence, warnings, err
+}
+
+func (b *InternalWhatIfBackend) attachOneSubqueryPlanWithOptions(ctx context.Context, query *LogicalQuery,
+	design *PhysicalDesign, root *PlanNode, subquery *LogicalSubquery,
+	options OptimizeOptions, finalizePostWhere, excludeSelectSubquerySort bool) (*PlanNode, float64, []string, bool, error) {
+	finishPostWhere := func(plan *PlanNode) *PlanNode {
+		if plan == nil || !finalizePostWhere {
+			return plan
+		}
+		return b.finishPostWherePlan(query, plan, design, options, excludeSelectSubquerySort)
+	}
 	if options.WholeQueryCost && subquery.Correlated && subquery.Location == "SELECT" {
-		return b.attachSelectListSubqueryWork(ctx, root, subquery, design, options)
+		plan, conf, warns, err := b.attachSelectListSubqueryWork(ctx, query, root, subquery, design, options)
+		return plan, conf, warns, false, err
 	}
 	inner, err := b.Optimize(ctx, subquery.Query, design, options)
 	if err != nil {
-		return root, 0, nil, err
+		return root, 0, nil, false, err
 	}
 	if inner == nil || !inner.Valid || inner.Root == nil {
-		return root, 0, nil, fmt.Errorf("%s subquery could not be optimized", subquery.Location)
+		return root, 0, nil, false, fmt.Errorf("%s subquery could not be optimized", subquery.Location)
 	}
 	confidence := inner.Confidence
 	warnings := append([]string(nil), inner.Warnings...)
@@ -100,23 +114,30 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query
 		innerPlan := inner.Root
 		lookupConfidence := inner.Confidence
 		var lookupWarnings []string
+		var unconditionedFanout bool
 		nestedSubqueryPlan := planContainsSubqueryOperator(inner.Root)
-		if nestedSubqueryPlan && subquery.Type == SubqueryTypeExists {
-			if flattened, flattenedConfidence, flattenedWarnings := b.buildFlattenedNestedExistsPlan(
+		if !options.WholeQueryCost && nestedSubqueryPlan && subquery.Type == SubqueryTypeExists {
+			if flattened, flattenedConfidence, flattenedWarnings := b.buildClassicFlattenedNestedExistsPlan(
 				ctx, query, root, subquery, design, options); flattened != nil {
 				return flattened, minFloat(confidence, flattenedConfidence),
-					append(warnings, flattenedWarnings...), nil
+					append(warnings, flattenedWarnings...), false, nil
 			}
 		}
-		if len(subquery.Query.Tables) == 1 && len(subquery.Correlations) > 0 && !nestedSubqueryPlan {
-			innerPlan, lookupConfidence, lookupWarnings = b.parameterizedLookupPlan(
-				subquery.Query.Tables[0], subquery.Correlations, design, inner.Root, options,
+		directInput := !options.WholeQueryCost || (subquery.Type != SubqueryTypeExists && subquery.Type != SubqueryTypeNotExists) ||
+			(innerPlan.Operator == PlanTableScan || innerPlan.Operator == PlanIndexScan)
+		if directInput && len(subquery.Query.Tables) == 1 && len(subquery.Correlations) > 0 && !nestedSubqueryPlan {
+			var supplied map[string]float64
+			if options.WholeQueryCost && len(query.Tables) == 1 {
+				supplied = b.suppliedRefRows(subquery, query.Tables[0], existenceParentBindings(query.Tables[0]))
+			}
+			innerPlan, lookupConfidence, lookupWarnings, unconditionedFanout = b.chooseBoundRef(
+				subquery.Query.Tables[0], subquery.Correlations, nil, design, inner.Root, options, 0, nil, supplied,
 			)
 		}
 		confidence = minFloat(confidence, lookupConfidence)
 		warnings = append(warnings, lookupWarnings...)
 		if subquery.Location == "SELECT" {
-			return attachSelectListSubqueryForExplainCost(root, innerPlan, subquery), confidence, warnings, nil
+			return attachSelectListSubqueryForExplainCost(root, innerPlan, subquery), confidence, warnings, false, nil
 		}
 		predicateSelectivity := float64(1)
 		if subquery.PredicateExpr != nil {
@@ -124,68 +145,309 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlan(ctx context.Context, query
 			if len(query.Tables) == 1 {
 				outerInfo = b.tableInfoForLogical(query.Tables[0])
 			}
-			predicateSelectivity = estimateExprTreeSelectivity(subquery.PredicateExpr, outerInfo)
+			predicateSelectivity = estimateExprTreeSelectivityWithCache(subquery.PredicateExpr, outerInfo, b.SampleMatchCache())
 		}
 		rowByRow := buildCorrelatedSubqueryPlan(root, innerPlan, executions, predicateSelectivity, subquery)
+		if options.WholeQueryCost && (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) {
+			// Without an ordered existence hit-rate model, correlated EXISTS
+			// probes must not receive ROW_BY_ROW LIMIT early-stop discounting.
+			rowByRow.Details["strategy"] = "DEPENDENT_EXISTS"
+		}
 		if subquery.Type == SubqueryTypeExists && len(innerPlan.UsedIndexes) > 0 {
 			rowByRow = buildFirstMatchSubqueryPlan(root, innerPlan, executions, subquery)
-		}
-		if subquery.HasResidualCorrelation {
-			if len(innerPlan.UsedIndexes) == 0 && (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) {
-				buffered := b.buildResidualCorrelatedSemiJoinPlan(root, inner.Root, subquery)
-				rowByRow = cheapestPlanNode(rowByRow, buffered)
-			}
-			return rowByRow, confidence, warnings, nil
-		}
-		if (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) && len(subquery.Correlations) > 0 {
-			if !nestedSubqueryPlan {
-				if looseScan := b.buildCorrelatedLooseScanSubqueryPlan(query, root, subquery, design, options); looseScan != nil {
-					return cheapestPlanNode(rowByRow, looseScan), confidence, warnings, nil
+			if options.WholeQueryCost && (!b.allowsExistsStrategy(query, subquery, db.SemijoinFirstMatch) || nestedSubqueryPlan) {
+				rowByRow.Operator = PlanCorrelatedSubquery
+				rowByRow.Details["strategy"] = "DEPENDENT_EXISTS"
+				if innerPlan.Operator != PlanParameterizedLookup {
+					// An index inside an independently built subtree does not
+					// prove where the first witness occurs for this binding.
+					rowByRow.RowsExamined = clampRows(float64(root.RowsExamined) + float64(executions)*float64(innerPlan.RowsExamined))
 				}
 			}
-			return cheapestPlanNode(rowByRow, b.buildSemiJoinSubqueryPlan(root, inner.Root, subquery)), confidence, warnings, nil
 		}
-		return rowByRow, confidence, warnings, nil
-	}
-
-	switch subquery.Type {
-	case SubqueryTypeIn, SubqueryTypeNotIn, SubqueryTypeExists, SubqueryTypeNotExists:
-		if subquery.Type == SubqueryTypeIn {
-			if directLookup := b.buildMaterializedInLookupPlanWithOptions(query, root, inner.Root, subquery, design, options); directLookup != nil {
-				return directLookup, confidence, warnings, nil
+		// The standalone driver did not apply its ancestor bindings, and
+		// the ref fanout is a global mean over keys. It does not establish
+		// the mean for the bindings surviving this driver's predicates.
+		if (unconditionedFanout && queryBlockHasExternalBinding(query)) ||
+			(len(subquery.Query.Tables) > 1 && queryBlockHasExternalBinding(subquery.Query) && planContainsUnconditionedRefLookup(innerPlan)) {
+			rowByRow.Details["lookup_estimate_basis"] = "unconditioned_ref_fanout"
+		}
+		if subquery.HasResidualCorrelation {
+			var buffered *PlanNode
+			if len(innerPlan.UsedIndexes) == 0 && (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) &&
+				(!options.WholeQueryCost || !b.compositeSemiJoinInner(subquery) && b.allowsExistsStrategy(query, subquery, db.SemijoinFirstMatch|db.SemijoinBuffer)) {
+				buffered = b.buildResidualCorrelatedSemiJoinPlan(root, inner.Root, subquery)
 			}
+			return cheapestPlanNode(finishPostWhere(rowByRow), finishPostWhere(buffered)), confidence, warnings, false, nil
 		}
-		candidates := []*PlanNode{
-			b.buildMaterializedSubqueryPlan(root, inner.Root, subquery),
-			b.buildSemiJoinSubqueryPlan(root, inner.Root, subquery),
-		}
-		if subquery.Type == SubqueryTypeIn {
-			if duplicateWeedout := b.buildDuplicateWeedoutPlan(root, inner.Root, subquery); duplicateWeedout != nil {
-				candidates = append(candidates, duplicateWeedout)
+		if (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) && len(subquery.Correlations) > 0 {
+			semi := b.buildSemiJoinSubqueryPlan(query, root, inner.Root, subquery, options)
+			// Both plans implement the same semi-join over the same outer
+			// occurrence. Their physical work populations can differ.
+			if options.WholeQueryCost && subquery.Type == SubqueryTypeExists && semi != nil {
+				rowByRow.OutputRows = semi.OutputRows
 			}
-			if looseScan := b.buildLooseScanSubqueryPlan(root, subquery, design, options); looseScan != nil {
-				candidates = append(candidates, looseScan)
+			var detail, loose, reverse *PlanNode
+			var reverseConfidence float64
+			var reverseWarnings []string
+			if !nestedSubqueryPlan && !options.WholeQueryCost {
+				detail = b.buildCorrelatedExistsRangePlan(query, root, inner.Root, subquery, design, options)
+				loose = b.buildCorrelatedLooseScanSubqueryPlan(query, root, subquery, design, options)
+				if loose != nil {
+					best, w := chooseWeedoutAlternative(warnings, rowByRow, detail, loose)
+					return best, confidence, w, false, nil
+				}
 			}
+			observed := b.scopedObservedEvidence(query, options)
+			bound, bounded := b.nestedExistsModelRowBound(query, subquery)
+			var parameterized *PlanNode
+			var paramProbe *existenceProbe
+			var paramTruncated, paramEarlyStopped bool
+			if options.WholeQueryCost && subquery.Type == SubqueryTypeExists {
+				if observed == nil {
+					parameterized, paramProbe, paramTruncated = b.buildParameterizedExistencePlan(
+						query, root, subquery, design, options, rowByRow.OutputRows, bound, bounded)
+				}
+				var innerDetail *PlanNode
+				if !nestedSubqueryPlan {
+					innerDetail = inner.Root
+				}
+				merged := b.buildUnifiedSemiJoinReversePlans(ctx, query, subquery, root, innerDetail, design, options, observed)
+				detail = cheapestPlanNode(detail, merged.weedout)
+				loose = cheapestPlanNode(loose, merged.loose)
+				reverse, reverseConfidence, reverseWarnings = merged.intermediate, merged.intermediateConf, merged.intermediateWarns
+				if err := ctx.Err(); err != nil {
+					return nil, 0, nil, false, err
+				}
+			}
+			finish := func(plan *PlanNode) *PlanNode {
+				if plan == nil {
+					return nil
+				}
+				if observed != nil {
+					// Every legal driver emits the same surviving outer rows.
+					// The full count prices the blocking sort; a prefix count
+					// would lose later matches and understate its work.
+					observed.ApplyLogicalHits(plan)
+				} else if bounded {
+					plan.CostRows = minInt64(planCostRows(plan), bound)
+					plan.OutputRows = minInt64(plan.OutputRows, bound)
+				}
+				return finishPostWhere(plan)
+			}
+			var dependent *PlanNode
+			var dependentWarnings []string
+			if observed != nil && finalizePostWhere {
+				dependent, dependentWarnings = observed.FinishDependent(rowByRow, design)
+			} else {
+				dependent = finish(rowByRow)
+			}
+			if parameterized != nil && finalizePostWhere {
+				parameterized, paramEarlyStopped = b.finishParameterizedExistencePlan(
+					query, parameterized, paramProbe, design, options, excludeSelectSubquerySort)
+			}
+			semi, detail, loose, reverse = finish(semi), finish(detail), finish(loose), finish(reverse)
+			best, warnings := chooseWeedoutAlternative(warnings, dependent, parameterized, semi, detail, loose, reverse)
+			if best != nil && best == reverse {
+				return reverse, minFloat(inner.Confidence, reverseConfidence), append(warnings, reverseWarnings...), false, nil
+			}
+			if best != nil && best == parameterized {
+				confidence = minFloat(confidence, 0.65)
+				if paramEarlyStopped {
+					warnings = append(warnings, parameterizedExistenceWarning)
+				}
+				return best, confidence, warnings, false, nil
+			}
+			if best == dependent {
+				warnings = append(warnings, dependentWarnings...)
+			}
+			if paramTruncated {
+				warnings = append(warnings, existenceProbeDepthTruncatedWarning)
+			}
+			return best, confidence, warnings, paramTruncated, nil
 		}
-		selected := cheapestPlanNode(candidates...)
 		if subquery.Type == SubqueryTypeNotIn {
-			estimatedNull, nullable := b.applyNotInNullSemantics(selected, subquery)
+			estimatedNull, nullable, nullableOuter := b.applyNotInNullSemantics(rowByRow, query, subquery)
 			confidence = minFloat(confidence, 0.55)
 			if estimatedNull {
 				warnings = append(warnings, "NOT IN subquery output is estimated to contain NULL; the model predicts that WHERE discards all UNKNOWN results")
 			} else if nullable {
 				warnings = append(warnings, "NOT IN subquery output is nullable; result cardinality depends on whether the filtered subquery contains NULL")
+			} else if nullableOuter {
+				warnings = append(warnings, "NOT IN outer operand is nullable; rows with NULL outer values evaluate to UNKNOWN and are discarded by WHERE")
 			}
 		}
-		return selected, confidence, warnings, nil
+		return finishPostWhere(rowByRow), confidence, warnings, false, nil
+	}
+
+	switch subquery.Type {
+	case SubqueryTypeIn, SubqueryTypeNotIn, SubqueryTypeExists, SubqueryTypeNotExists:
+		if options.WholeQueryCost && subquery.Location == "WHERE" &&
+			(subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) {
+			if !stableExistsInput(subquery.Query) {
+				each := buildCorrelatedSubqueryPlan(root, inner.Root, planCostRows(root), 1, subquery)
+				each.Details["strategy"] = "REEVALUATE_EXISTS"
+				return finishPostWhere(each), confidence, warnings, false, nil
+			}
+			once := buildScalarSubqueryOncePlan(root, inner.Root, subquery)
+			once.Details["strategy"], once.Details["executions"] = "EXISTS_ONCE", int64(1)
+			semi := b.buildSemiJoinSubqueryPlan(query, root, inner.Root, subquery, options)
+			var materialized *PlanNode
+			if b.allowsExistsStrategy(query, subquery, db.SemijoinMaterialize) {
+				materialized = b.buildMaterializedSubqueryPlan(root, inner.Root, subquery)
+			}
+			return cheapestPlanNode(finishPostWhere(once), finishPostWhere(semi), finishPostWhere(materialized)), confidence, warnings, false, nil
+		}
+		var candidates []*PlanNode
+		if subquery.Type == SubqueryTypeIn {
+			if !options.WholeQueryCost {
+				if directLookup := b.buildMaterializedInLookupPlanWithOptions(query, root, inner.Root, subquery, design, options); directLookup != nil {
+					return finishPostWhere(directLookup), confidence, warnings, false, nil
+				}
+			} else if b.allowsInSemijoinSwitch(query, subquery, db.SemijoinMaterialize) {
+				if directLookup := b.buildMaterializedInLookupPlanWithOptions(query, root, inner.Root, subquery, design, options); directLookup != nil {
+					candidates = append(candidates, directLookup)
+				}
+			}
+		}
+		if !options.WholeQueryCost || subquery.Type != SubqueryTypeIn || b.allowsInSemijoinSwitch(query, subquery, db.SemijoinMaterialize) {
+			candidates = append(candidates, b.buildMaterializedSubqueryPlan(root, inner.Root, subquery))
+		}
+		allowSemiJoin := !options.WholeQueryCost
+		if options.WholeQueryCost {
+			switch subquery.Type {
+			case SubqueryTypeIn:
+				allowSemiJoin = b.allowsInSemijoinSwitch(query, subquery, db.SemijoinFirstMatch|db.SemijoinBuffer)
+			case SubqueryTypeNotIn:
+				// NOT IN with any nullable side (outer or inner) must NEVER
+				// enter pure AntiJoin and must keep three-valued NULL logic.
+				allowSemiJoin = b.notInBothSidesNonNull(query, subquery) &&
+					b.notInAntiJoinVersionSupported(query, subquery) &&
+					b.allowsInSemijoinSwitch(query, subquery, db.SemijoinFirstMatch|db.SemijoinBuffer)
+			default:
+				allowSemiJoin = true
+			}
+		}
+		if allowSemiJoin {
+			if semi := b.buildSemiJoinSubqueryPlan(query, root, inner.Root, subquery, options); semi != nil {
+				candidates = append(candidates, semi)
+			}
+		}
+		if subquery.Type == SubqueryTypeIn {
+			if !options.WholeQueryCost || b.allowsInSemijoinSwitch(query, subquery, db.SemijoinWeedout) {
+				if duplicateWeedout := b.buildDuplicateWeedoutPlan(root, inner.Root, subquery, options); duplicateWeedout != nil {
+					candidates = append(candidates, duplicateWeedout)
+				}
+			}
+			if !options.WholeQueryCost || b.allowsInSemijoinSwitch(query, subquery, db.SemijoinLooseScan) {
+				if looseScan := b.buildLooseScanSubqueryPlan(root, subquery, design, options); looseScan != nil {
+					candidates = append(candidates, looseScan)
+				}
+			}
+		}
+		if len(candidates) == 0 {
+			// Fallback when semijoin switches disable all IN semijoin strategies.
+			candidates = append(candidates, b.buildMaterializedSubqueryPlan(root, inner.Root, subquery))
+		}
+		var estimatedNull, nullable, nullableOuter bool
+		if subquery.Type == SubqueryTypeNotIn {
+			for _, candidate := range candidates {
+				if candidate == nil {
+					continue
+				}
+				est, nul, nulOuter := b.applyNotInNullSemantics(candidate, query, subquery)
+				estimatedNull = estimatedNull || est
+				nullable = nullable || nul
+				nullableOuter = nullableOuter || nulOuter
+			}
+		}
+		for i, candidate := range candidates {
+			candidates[i] = finishPostWhere(candidate)
+		}
+		selected, warnings := chooseWeedoutAlternative(warnings, candidates...)
+		if subquery.Type == SubqueryTypeNotIn {
+			confidence = minFloat(confidence, 0.55)
+			if estimatedNull {
+				warnings = append(warnings, "NOT IN subquery output is estimated to contain NULL; the model predicts that WHERE discards all UNKNOWN results")
+			} else if nullable {
+				warnings = append(warnings, "NOT IN subquery output is nullable; result cardinality depends on whether the filtered subquery contains NULL")
+			} else if nullableOuter {
+				warnings = append(warnings, "NOT IN outer operand is nullable; rows with NULL outer values evaluate to UNKNOWN and are discarded by WHERE")
+			}
+		}
+		return selected, confidence, warnings, false, nil
 	case SubqueryTypeScalar:
-		return buildScalarSubqueryOncePlan(root, inner.Root, subquery), confidence, warnings, nil
+		return finishPostWhere(buildScalarSubqueryOncePlan(root, inner.Root, subquery)), confidence, warnings, false, nil
 	default:
-		return b.buildMaterializedSubqueryPlan(root, inner.Root, subquery), confidence, warnings, nil
+		return finishPostWhere(b.buildMaterializedSubqueryPlan(root, inner.Root, subquery)), confidence, warnings, false, nil
 	}
 }
 
-func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context, outer *PlanNode,
+// A middle row supplies at most one outer primary key. For the modeled table
+// population, ceil(table rows × complete singleton frequency) therefore bounds
+// the surviving outer rows before LIMIT. Take the minimum across mandatory
+// equalities without assuming independence. On InnoDB the catalog row count
+// is estimated and may have been refreshed separately from the histogram.
+func (b *InternalWhatIfBackend) nestedExistsModelRowBound(query *LogicalQuery, subquery *LogicalSubquery) (int64, bool) {
+	if query == nil || subquery == nil || subquery.Query == nil || len(query.Tables) != 1 || len(subquery.Query.Tables) != 1 {
+		return 0, false
+	}
+	if subquery.Query.SetOp != nil || subquery.Query.CTE != nil || subquery.Query.JoinTree != nil || subquery.Query.OuterJoin != nil {
+		return 0, false
+	}
+	stmt, ok := query.Statement.(*parser.SelectStmt)
+	if !ok || !isPositiveExistsConjunct(stmt.Where, subquery) {
+		return 0, false
+	}
+	outer, middle := query.Tables[0], subquery.Query.Tables[0]
+	outerInfo, info := b.tableInfoForLogical(outer), b.tableInfoForLogical(middle)
+	if outerInfo == nil || info == nil || info.Stats == nil || len(info.Stats.Histograms) == 0 {
+		return 0, false
+	}
+	rows := info.GetTableRows()
+	if rows <= 0 || rows > 1<<53 || rows != info.Stats.TotalRows {
+		return 0, false
+	}
+	dnf := middle.Node.GetWhereDNF()
+	if dnf == nil || dnf.Overflow || len(dnf.Conjuncts) != 1 || dnf.Conjuncts[0] == nil {
+		return 0, false
+	}
+	bound, found := rows, false
+	for _, condition := range dnf.Conjuncts[0].OpConditions.Data() {
+		if condition == nil || condition.Code != explain.OpConditionCodeEq ||
+			!fixedOrderKeyValue(info, condition.ColumnL, condition.Value) {
+			continue
+		}
+		eq, ok := condition.Expr.(*parser.BinaryOperationExpr)
+		if !ok || eq.Op != parser.OpEQ {
+			continue
+		}
+		column := parser.ExtractColumn(eq.L)
+		if column == nil {
+			column = parser.ExtractColumn(eq.R)
+		}
+		if !existenceColumnBelongsTo(column, middle) || !strings.EqualFold(column.Name.L, condition.ColumnL) {
+			continue
+		}
+		meta := info.GetColumn(condition.ColumnL)
+		h := info.GetColumnHistogram(condition.ColumnL)
+		if meta.IsNullable || meta.DataTypeClass != db.ColumnDataTypeInt || h == nil || h.SamplingRate != 1 || !validIntegerSingleton(h) {
+			continue
+		}
+		frequency, ok := existenceEqualityFrequency(info, condition.ColumnL, condition.Value)
+		if ok {
+			bound = minInt64(bound, int64(math.Ceil(float64(rows)*frequency)))
+			found = true
+		}
+	}
+	if !found || !existenceCorrelationsBelongTo(subquery.CorrelationExpr, middle, outer) {
+		return 0, false
+	}
+	_, _, unique := nestedDriverReversePredicates(subquery, outer, middle, outerInfo, info)
+	return bound, unique
+}
+
+func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context, outerQuery *LogicalQuery, outer *PlanNode,
 	subquery *LogicalSubquery, design *PhysicalDesign, options OptimizeOptions) (*PlanNode, float64, []string, error) {
 	query := subquery.Query
 	table := query.Tables[0]
@@ -211,11 +473,11 @@ func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context
 		return outer, 0, nil, fmt.Errorf("SELECT subquery could not be optimized")
 	}
 	costCtx := NewCostContext(b.DBCtx)
-	bufferRows := calcSortBufferRows(getSortBufferSize(b.DBCtx), int64(info.GetRowsPerPage()))
+	rowWidth := sortRowSizeBytes(info)
 	finishProbe := func(access *PlanNode, sortNeeded, earlyStop bool) *PlanNode {
 		root := b.applyWorkAggregation(query, access, false, 0)
 		if sortNeeded {
-			root = wrapPlanNode(root, PlanSort, estimateSortCost80(costCtx, root.OutputRows, bufferRows), root.OutputRows, true)
+			root = wrapPlanNode(root, PlanSort, estimateSortCostForOptions(costCtx, root.OutputRows, rowWidth, options), root.OutputRows, true)
 		}
 		if limit != nil {
 			root = buildLimitPlanWithCostPolicy(root, count, offset, earlyStop, earlyStop)
@@ -247,16 +509,11 @@ func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context
 		}
 		sortNeeded := table.Node.HasOrderBy()
 		if sortNeeded {
-			ordering, support := indexOrder(index, table.Node, info, design, options.PlanConstraints, fixed)
-			if support == orderSupported && queryAggregateCount(query) == 0 {
-				lookup.Properties.Ordering = ordering
-				for _, key := range ordering {
-					if !fixed[key.Column] {
-						if key.Direction == "DESC" {
-							lookup.Details["scan_direction"] = "BACKWARD"
-						}
-						break
-					}
+			proof := indexOrderProof(index, table.Node, info, design, options.PlanConstraints, fixed, AccessMethodIndexRef)
+			if proof.support == orderSupported && queryAggregateCount(query) == 0 {
+				lookup.Properties.Ordering = proof.keys
+				if proof.scan != "" {
+					lookup.Details["scan_direction"] = proof.scan
 				}
 				sortNeeded = false
 			}
@@ -270,21 +527,28 @@ func (b *InternalWhatIfBackend) attachSelectListSubqueryWork(ctx context.Context
 		}
 		return finishProbe(lookup, sortNeeded, bound)
 	}
-	probe, confidence, warnings := b.chooseParameterizedLookup(table, subquery.Correlations, nil, design, scan, options, 0, finish)
+	probe, confidence, warnings, unconditioned := b.chooseParameterizedLookup(table, subquery.Correlations, nil, design, scan, options, 0, finish)
 	root := buildSelectListSubqueryWork(outer, probe)
+	if unconditioned && queryBlockHasExternalBinding(outerQuery) {
+		root.Details["lookup_estimate_basis"] = "unconditioned_ref_fanout"
+	}
 	return root, minFloat(inner.Confidence, confidence), append(inner.Warnings, warnings...), nil
 }
 
-func countConjuncts(expr parser.ExprNode) int {
-	switch item := expr.(type) {
-	case *parser.ParenthesesExpr:
-		return countConjuncts(item.Expr)
-	case *parser.BinaryOperationExpr:
-		if item.Op == parser.OpLogicAnd {
-			return countConjuncts(item.L) + countConjuncts(item.R)
+func planContainsUnconditionedRefLookup(root *PlanNode) bool {
+	if root == nil {
+		return false
+	}
+	if (root.Operator == PlanParameterizedLookup || root.Operator == PlanMultiRangeRead) &&
+		root.Details["lookup_estimate_basis"] == "unconditioned_ref_fanout" {
+		return true
+	}
+	for _, child := range root.Children {
+		if planContainsUnconditionedRefLookup(child) {
+			return true
 		}
 	}
-	return 1
+	return false
 }
 
 func buildSelectListSubqueryWork(outer, inner *PlanNode) *PlanNode {
@@ -326,9 +590,15 @@ func planContainsSubqueryOperator(root *PlanNode) bool {
 	return false
 }
 
-func (b *InternalWhatIfBackend) buildFlattenedNestedExistsPlan(ctx context.Context, query *LogicalQuery,
+// buildClassicFlattenedNestedExistsPlan preserves historical native-EXPLAIN
+// calibration for non-WholeQueryCost mode only. WholeQueryCost enumerates all
+// flattened semijoin drivers through buildUnifiedSemiJoinReversePlans.
+func (b *InternalWhatIfBackend) buildClassicFlattenedNestedExistsPlan(ctx context.Context, query *LogicalQuery,
 	outer *PlanNode, subquery *LogicalSubquery, design *PhysicalDesign,
 	options OptimizeOptions) (*PlanNode, float64, []string) {
+	if options.WholeQueryCost {
+		return nil, 0, nil
+	}
 	if query == nil || outer == nil || subquery == nil || subquery.Query == nil ||
 		len(query.Tables) != 1 || len(subquery.Query.Tables) != 1 || len(subquery.Correlations) == 0 ||
 		len(subquery.Query.Subqueries) != 1 {
@@ -402,6 +672,7 @@ func (b *InternalWhatIfBackend) correlatedExistsCoveringScan(table *LogicalTable
 	if info == nil || info.GetTableRows() <= 0 {
 		return nil, 0, nil
 	}
+	// Classic EXPLAIN cost retains its historical covering-scan calibration.
 	selectivity := localPredicateSelectivity(subquery.CorrelationExpr, subquery.OuterTableNames)
 	rows := clampRows(float64(info.GetTableRows()) * selectivity)
 	ctx := NewCostContext(b.DBCtx)
@@ -437,172 +708,6 @@ func (b *InternalWhatIfBackend) correlatedExistsCoveringScan(table *LogicalTable
 	}, 0.75, nil
 }
 
-func splitInnerOuterCorrelation(predicate LogicalJoinPredicate) (ColumnRef, ColumnRef, bool) {
-	if predicate.Left.TableID >= 0 && predicate.Right.TableID < 0 {
-		return predicate.Left, predicate.Right, true
-	}
-	if predicate.Right.TableID >= 0 && predicate.Left.TableID < 0 {
-		return predicate.Right, predicate.Left, true
-	}
-	return ColumnRef{}, ColumnRef{}, false
-}
-
-func detachPostFilterRootOperators(root *PlanNode) (*PlanNode, []*PlanNode) {
-	var operators []*PlanNode
-	for root != nil && isPostFilterRootOperator(root.Operator) && len(root.Children) == 1 {
-		operators = append(operators, root)
-		root = root.Children[0]
-	}
-	return root, operators
-}
-
-func reapplyPostFilterRootOperators(root *PlanNode, operators []*PlanNode, excludeSelectSubquerySort bool) *PlanNode {
-	for i := len(operators) - 1; i >= 0; i-- {
-		original := operators[i]
-		if original.Operator == PlanLimit {
-			count, countOK := planDetailInt64(original.Details, "count")
-			offset, offsetOK := planDetailInt64(original.Details, "offset")
-			if countOK && offsetOK {
-				if foundRows, _ := original.Details["calc_found_rows"].(bool); foundRows {
-					root = buildLimitPlanWithFullInput(root, count, offset)
-				} else if correlatedProbeCostCanStopEarly(root) {
-					root = buildLimitPlanWithCostEarlyStop(root, count, offset)
-				} else {
-					root = buildLimitPlan(root, count, offset)
-				}
-				continue
-			}
-		}
-		originalChild := original.Children[0]
-		operatorCost := math.Max(original.TotalCost-originalChild.TotalCost, 0)
-		if excludeSelectSubquerySort && original.Operator == PlanSort {
-			operatorCost = 0
-		}
-		cloned := *original
-		if unitCost, ok := original.Details["aggregation_unit_cost"].(float64); ok && original.Operator == PlanGroup {
-			// WHERE subqueries run below aggregation. Reprice the work objective
-			// for the filtered input rather than reusing its pre-filter CPU cost.
-			operatorCost = float64(root.OutputRows) * unitCost
-			cloned.Details = make(map[string]any, len(original.Details))
-			for key, value := range original.Details {
-				cloned.Details[key] = value
-			}
-			cloned.Details["input_rows"] = root.OutputRows
-			cloned.Details["operator_cost"] = operatorCost
-			if scalar, _ := original.Details["scalar_aggregate"].(bool); !scalar {
-				cloned.OutputRows = minInt64(original.OutputRows, root.OutputRows)
-			}
-			cloned.CostRows = cloned.OutputRows
-		}
-		cloned.Children = []*PlanNode{root}
-		cloned.TotalCost = root.TotalCost + operatorCost
-		cloned.RowsExamined = root.RowsExamined
-		cloned.UsedIndexes = append([]IndexRef(nil), root.UsedIndexes...)
-		if !original.Pipeline {
-			cloned.StartupCost = cloned.TotalCost
-			cloned.RunCost = 0
-		}
-		root = &cloned
-	}
-	return root
-}
-
-func correlatedProbeCostCanStopEarly(root *PlanNode) bool {
-	if root == nil || root.Operator != PlanCorrelatedSubquery || !root.Pipeline {
-		return false
-	}
-	location, _ := root.Details["location"].(string)
-	strategy, _ := root.Details["strategy"].(string)
-	return location == "WHERE" && strategy == "ROW_BY_ROW"
-}
-
-func orderByUsesSelectSubqueryAlias(stmt parser.StmtNode) bool {
-	selectStmt, ok := stmt.(*parser.SelectStmt)
-	if !ok || selectStmt.Fields == nil || selectStmt.OrderBy == nil {
-		return false
-	}
-	aliases := make(map[string]bool)
-	for _, field := range selectStmt.Fields.Fields {
-		if field == nil || field.AsName.L == "" || !expressionContainsSubquery(field.Expr) {
-			continue
-		}
-		aliases[strings.ToLower(field.AsName.L)] = true
-	}
-	for _, item := range selectStmt.OrderBy.Items {
-		column, ok := item.Expr.(*parser.ColumnNameExpr)
-		if ok && column.Name.Table.L == "" && aliases[strings.ToLower(column.Name.GetColumnNameL())] {
-			return true
-		}
-	}
-	return false
-}
-
-func expressionContainsSubquery(expr parser.ExprNode) bool {
-	if expr == nil {
-		return false
-	}
-	visitor := &subqueryPresenceVisitor{}
-	expr.Accept(visitor)
-	return visitor.found
-}
-
-func expressionContainsSubqueryComparison(expr parser.ExprNode) bool {
-	switch node := expr.(type) {
-	case nil:
-		return false
-	case *parser.PatternInExpr:
-		if node.Sel != nil {
-			return false
-		}
-		if expressionContainsSubqueryComparison(node.Expr) {
-			return true
-		}
-		for _, item := range node.List {
-			if expressionContainsSubqueryComparison(item) {
-				return true
-			}
-		}
-		return false
-	case *parser.ExistsSubqueryExpr:
-		return false
-	case *parser.CompareSubqueryExpr, *parser.SubqueryExpr:
-		return true
-	case *parser.BinaryOperationExpr:
-		return expressionContainsSubqueryComparison(node.L) || expressionContainsSubqueryComparison(node.R)
-	case *parser.UnaryOperationExpr:
-		return expressionContainsSubqueryComparison(node.V)
-	case *parser.ParenthesesExpr:
-		return expressionContainsSubqueryComparison(node.Expr)
-	default:
-		return false
-	}
-}
-
-type subqueryPresenceVisitor struct {
-	found bool
-}
-
-func (v *subqueryPresenceVisitor) Enter(node parser.Node) (parser.Node, bool) {
-	if _, ok := node.(*parser.SubqueryExpr); ok {
-		v.found = true
-		return node, true
-	}
-	return node, v.found
-}
-
-func (v *subqueryPresenceVisitor) Leave(node parser.Node) (parser.Node, bool) {
-	return node, true
-}
-
-func isPostFilterRootOperator(operator PlanOperator) bool {
-	switch operator {
-	case PlanLimit, PlanSort, PlanDistinct, PlanGroup, PlanWindow:
-		return true
-	default:
-		return false
-	}
-}
-
 func (b *InternalWhatIfBackend) buildResidualCorrelatedSemiJoinPlan(outer, inner *PlanNode,
 	subquery *LogicalSubquery) *PlanNode {
 	model := NewCostContext(b.DBCtx).Cost
@@ -632,36 +737,95 @@ func (b *InternalWhatIfBackend) buildResidualCorrelatedSemiJoinPlan(outer, inner
 	}
 }
 
-func (b *InternalWhatIfBackend) applyNotInNullSemantics(plan *PlanNode, subquery *LogicalSubquery) (bool, bool) {
-	if plan == nil || subquery == nil || subquery.Query == nil || subquery.OutputTableID < 0 ||
-		subquery.OutputTableID >= len(subquery.Query.Tables) || subquery.OutputColumn == "" {
-		return false, false
+func (b *InternalWhatIfBackend) notInAntiJoinVersionSupported(query *LogicalQuery, subquery *LogicalSubquery) bool {
+	if b == nil {
+		return false
 	}
-	table := subquery.Query.Tables[subquery.OutputTableID]
-	info := b.tableInfoForLogical(table)
-	if info == nil || subqueryOutputRejectsNull(subquery) {
-		return false, false
+	if b.DBCtx != nil && b.DBCtx.HasOnlineSession() {
+		return mysqlExistsVersion(b.DBCtx.Version, 17)
 	}
-	column := info.GetColumn(subquery.OutputColumn)
-	stats := info.GetColumnStats(subquery.OutputColumn)
-	nullable := column != nil && column.IsNullable
-	estimatedNull := stats != nil && stats.NullCount > 0
-	if !nullable && !estimatedNull {
-		return false, false
+	for _, block := range []*LogicalQuery{query, subquery.Query} {
+		if block == nil {
+			continue
+		}
+		for _, table := range block.Tables {
+			info := b.tableInfoForLogical(table)
+			if info != nil && info.Stats != nil && info.Stats.MySQLVersion.Major > 0 {
+				if !mysqlExistsVersion(info.Stats.MySQLVersion, 17) {
+					return false
+				}
+			}
+		}
 	}
-	if plan.Details == nil {
-		plan.Details = make(map[string]any)
+	return true
+}
+
+func (b *InternalWhatIfBackend) applyNotInNullSemantics(plan *PlanNode, query *LogicalQuery, subquery *LogicalSubquery) (bool, bool, bool) {
+	if plan == nil || subquery == nil || subquery.Query == nil {
+		return false, false, false
 	}
-	plan.Details["null_aware"] = true
-	plan.Details["nullable_output"] = true
-	if estimatedNull {
-		// MySQL's three-valued logic makes x NOT IN (.., NULL, ..)
-		// UNKNOWN for every non-matching x. The filtered subquery's NULL
-		// presence is a statistical prediction, so keep confidence conservative.
-		plan.OutputRows = 0
-		plan.Details["known_null_rows"] = stats.NullCount
+	var estimatedNull, nullableInner, nullableOuter bool
+	if subquery.OutputTableID >= 0 && subquery.OutputTableID < len(subquery.Query.Tables) && subquery.OutputColumn != "" {
+		table := subquery.Query.Tables[subquery.OutputTableID]
+		info := b.tableInfoForLogical(table)
+		if info != nil && !subqueryOutputRejectsNull(subquery) {
+			column := info.GetColumn(subquery.OutputColumn)
+			stats := info.GetColumnStats(subquery.OutputColumn)
+			nullable := column != nil && column.IsNullable
+			estNull := stats != nil && stats.NullCount > 0
+			if nullable || estNull {
+				if plan.Details == nil {
+					plan.Details = make(map[string]any)
+				}
+				plan.Details["null_aware"] = true
+				plan.Details["nullable_output"] = true
+				nullableInner = true
+				estimatedNull = estNull
+				if estNull {
+					// MySQL's three-valued logic makes x NOT IN (.., NULL, ..)
+					// UNKNOWN for every non-matching x. The filtered subquery's NULL
+					// presence is a statistical prediction, so keep confidence conservative.
+					plan.OutputRows = 0
+					plan.CostRows = 0
+					plan.Details["known_null_rows"] = stats.NullCount
+				}
+			}
+		}
 	}
-	return estimatedNull, true
+	// Check outer left-hand operand nullability: NULL NOT IN (...) evaluates to
+	// UNKNOWN for NULL outer rows even when the subquery output is NOT NULL.
+	if query != nil {
+		if inExpr, ok := subquery.PredicateExpr.(*parser.PatternInExpr); ok && inExpr != nil {
+			if outerCol := parser.ExtractColumn(inExpr.Expr); outerCol != nil {
+				for _, tbl := range query.Tables {
+					if tbl == nil || !existenceColumnBelongsTo(outerCol, tbl) {
+						continue
+					}
+					outerInfo := b.tableInfoForLogical(tbl)
+					if outerInfo == nil || tableColumnRejectsNull(tbl, outerCol.Name.L) {
+						break
+					}
+					nonNullFrac, outerNullable := columnNonNullFraction(outerInfo, outerCol.Name.L)
+					if outerNullable || nonNullFrac < 1 {
+						nullableOuter = true
+						if plan.Details == nil {
+							plan.Details = make(map[string]any)
+						}
+						plan.Details["null_aware"] = true
+						plan.Details["nullable_outer"] = true
+						if !estimatedNull && nonNullFrac < 1 {
+							plan.OutputRows = clampRows(float64(plan.OutputRows) * nonNullFrac)
+							if plan.CostRows > 0 {
+								plan.CostRows = clampRows(float64(plan.CostRows) * nonNullFrac)
+							}
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+	return estimatedNull, nullableInner, nullableOuter
 }
 
 func subqueryOutputRejectsNull(subquery *LogicalSubquery) bool {
@@ -716,154 +880,6 @@ func localPredicateSelectivity(expr parser.ExprNode, outerNames map[string]bool)
 	return clampSelectivity(estimateExprTreeSelectivity(expr, nil))
 }
 
-func (b *InternalWhatIfBackend) buildCorrelatedLooseScanSubqueryPlan(query *LogicalQuery, outer *PlanNode,
-	subquery *LogicalSubquery, design *PhysicalDesign, options OptimizeOptions) *PlanNode {
-	if query == nil || outer == nil || subquery == nil || subquery.Type != SubqueryTypeExists ||
-		len(query.Tables) != 1 || subquery.Query == nil || len(subquery.Query.Tables) != 1 || len(subquery.Correlations) == 0 {
-		return nil
-	}
-	innerTable := subquery.Query.Tables[0]
-	correlation := subquery.Correlations[0]
-	if correlation.Left.TableID != innerTable.ID || correlation.Left.Column == "" || correlation.Right.Column == "" {
-		return nil
-	}
-
-	localEqualities := make(map[string]bool)
-	if innerTable.Node != nil && innerTable.Node.GetWhereDNF() != nil {
-		for _, conjunct := range innerTable.Node.GetWhereDNF().Conjuncts {
-			if conjunct == nil || conjunct.OpConditions == nil {
-				continue
-			}
-			for _, condition := range conjunct.OpConditions.Data() {
-				if condition == nil || condition.Code != explain.OpConditionCodeEq || condition.Value == nil {
-					continue
-				}
-				column := strings.ToLower(condition.ColumnL)
-				if column != correlation.Left.Column {
-					localEqualities[column] = true
-				}
-			}
-		}
-	}
-	// With no suffix filter, FirstMatch is the classic correlated-EXISTS path.
-	if len(localEqualities) == 0 {
-		return nil
-	}
-
-	var innerIndex *db.VirtualIndex
-	innerIndexes, err := resolveLogicalTableIndexes(design, innerTable, IndexScopeJoin, options.PlanConstraints)
-	if err != nil {
-		return nil
-	}
-	for _, index := range innerIndexes.Indexes {
-		if index == nil || len(index.ColumnsL) < 2 || !strings.EqualFold(index.ColumnsL[0], correlation.Left.Column) {
-			continue
-		}
-		matchedSuffix := 0
-		for _, column := range index.ColumnsL[1:] {
-			if !localEqualities[column] {
-				break
-			}
-			matchedSuffix++
-		}
-		if matchedSuffix == len(localEqualities) {
-			innerIndex = index
-			break
-		}
-	}
-	if innerIndex == nil {
-		return nil
-	}
-
-	outerTable := query.Tables[0]
-	var outerIndex *db.VirtualIndex
-	outerIndexes, err := resolveLogicalTableIndexes(design, outerTable, IndexScopeJoin, options.PlanConstraints)
-	if err != nil {
-		return nil
-	}
-	for _, index := range outerIndexes.Indexes {
-		if index != nil && len(index.ColumnsL) > 0 && strings.EqualFold(index.ColumnsL[0], correlation.Right.Column) &&
-			(index.IsPrimary || index.IsUnique) {
-			outerIndex = index
-			break
-		}
-	}
-	if outerIndex == nil {
-		return nil
-	}
-
-	info := b.tableInfoForLogical(innerTable)
-	if info == nil || info.GetTableRows() <= 0 {
-		return nil
-	}
-	tableRows := info.GetTableRows()
-	rowsPerGroup := estimateRowsPerLookup(info, innerIndex, 1, tableRows)
-	if rowsPerGroup <= 0 || rowsPerGroup == math.MaxInt64 {
-		return nil
-	}
-	localFilter := localPredicateSelectivity(subquery.CorrelationExpr, subquery.OuterTableNames)
-	distinctRows := clampRows(float64(tableRows) * localFilter / float64(rowsPerGroup))
-	groupRows := clampRows(float64(tableRows) / float64(rowsPerGroup))
-	model := NewCostContext(b.DBCtx).Cost
-	indexReadCost := indexOnlyReadCost80(NewCostContext(b.DBCtx), innerIndex, tableRows)
-	// MySQL LooseScan evaluates one representative row per distinct leading
-	// key group before applying suffix predicates. EXPLAIN prefix_cost thus
-	// charges all groups, while rows_produced_per_join reflects the filtered
-	// distinct rows.
-	looseScanCost := indexReadCost + float64(groupRows)*model.RowEvaluateCost
-	outerLookupCost := float64(distinctRows) * (model.IOBlockReadCost + model.RowEvaluateCost)
-	total := looseScanCost + outerLookupCost
-	treeHeight := 1
-	if innerIndex.Statistics != nil && innerIndex.Statistics.TreeHeight > 0 {
-		treeHeight = innerIndex.Statistics.TreeHeight
-	}
-	startup := float64(treeHeight)*model.MemoryBlockReadCost + model.IOBlockReadCost + model.RowEvaluateCost
-	lookupMethod := AccessMethodIndexRef
-	if len(outerIndex.ColumnsL) == 1 {
-		lookupMethod = AccessMethodIndexEqRef
-	}
-	return &PlanNode{
-		Operator: PlanLooseScan,
-		Children: []*PlanNode{
-			{
-				Operator: PlanIndexScan, TotalCost: looseScanCost, RunCost: looseScanCost,
-				OutputRows: distinctRows, CostRows: distinctRows, RowsExamined: tableRows,
-				UsedIndexes: []IndexRef{{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name}},
-				Details: boundAccessDetails(map[string]any{
-					"database": innerTable.Relation.Database, "table": innerTable.RealName, "alias": innerTable.Alias,
-					"index_used": innerIndex.Name, "access_method": "index", "loosescan": true,
-				}, innerTable.Node),
-				Pipeline: true,
-			},
-			// Record one probe; the parent already charges it once per distinct key.
-			{
-				Operator: PlanParameterizedLookup, StartupCost: model.IOBlockReadCost,
-				RunCost: model.RowEvaluateCost, TotalCost: model.IOBlockReadCost + model.RowEvaluateCost,
-				OutputRows: 1, CostRows: 1, RowsExamined: 1,
-				Properties:  PhysicalProperties{ParameterizedBy: []string{correlation.Left.Table + "." + correlation.Left.Column}},
-				UsedIndexes: []IndexRef{{Relation: outerTable.Relation, Table: outerTable.RealName, Name: outerIndex.Name}},
-				Details: boundAccessDetails(map[string]any{
-					"database": outerTable.Relation.Database, "table": outerTable.RealName, "alias": outerTable.Alias,
-					"index_used": outerIndex.Name, "access_method": string(lookupMethod), "rows_per_lookup": int64(1),
-				}, outerTable.Node),
-				Pipeline: true,
-			},
-		},
-		StartupCost: startup, RunCost: math.Max(total-startup, 0), TotalCost: total,
-		OutputRows: outer.OutputRows, CostRows: distinctRows,
-		RowsExamined: clampRows(float64(tableRows) + float64(distinctRows)),
-		UsedIndexes: []IndexRef{
-			{Relation: innerTable.Relation, Table: innerTable.RealName, Name: innerIndex.Name},
-			{Relation: outerTable.Relation, Table: outerTable.RealName, Name: outerIndex.Name},
-		},
-		Details: map[string]any{
-			"location": subquery.Location, "strategy": "LOOSE_SCAN",
-			"distinct_rows": distinctRows, "groups_examined": groupRows, "outer_lookup_index": outerIndex.Name,
-		},
-		Pipeline: true,
-	}
-}
-
 func attachSelectListSubqueryForExplainCost(outer, inner *PlanNode, subquery *LogicalSubquery) *PlanNode {
 	return &PlanNode{
 		Operator:     PlanCorrelatedSubquery,
@@ -898,13 +914,17 @@ func (b *InternalWhatIfBackend) buildMaterializedInLookupPlanWithOptions(query *
 		return nil
 	}
 	table := query.Tables[0]
+	tableInfo := b.tableInfoForLogical(table)
 	var lookupIndex *db.VirtualIndex
 	resolved, err := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
 	if err != nil {
 		return nil
 	}
 	for _, index := range resolved.Indexes {
-		if index == nil || len(index.ColumnsL) == 0 || !strings.EqualFold(index.ColumnsL[0], outerColumn) {
+		if index == nil || len(index.ColumnsL) != 1 || !strings.EqualFold(index.ColumnsL[0], outerColumn) {
+			continue
+		}
+		if tableInfo != nil && !tableInfo.IndexPartCoversValue(index, 0) {
 			continue
 		}
 		if index.IsPrimary || index.IsUnique {
@@ -1022,6 +1042,7 @@ func buildScalarSubqueryOncePlan(outer, inner *PlanNode, subquery *LogicalSubque
 		OutputRows:   outer.OutputRows,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(inner.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, inner.UsedIndexes),
+		Properties:   PhysicalProperties{Ordering: append([]OrderKey(nil), outer.Properties.Ordering...)},
 		Details:      map[string]any{"location": subquery.Location, "strategy": "ONCE"},
 		Pipeline:     outer.Pipeline,
 	}
@@ -1048,22 +1069,9 @@ func buildCorrelatedSubqueryPlan(outer, inner *PlanNode, executions int64, predi
 		CostRows:     outputRows,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(executions)*float64(inner.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, inner.UsedIndexes),
+		Properties:   PhysicalProperties{Ordering: append([]OrderKey(nil), outer.Properties.Ordering...)},
 		Details:      map[string]any{"location": subquery.Location, "strategy": "ROW_BY_ROW", "executions": executions},
 		Pipeline:     outer.Pipeline,
-	}
-}
-
-func planDetailInt64(details map[string]any, key string) (int64, bool) {
-	if details == nil {
-		return 0, false
-	}
-	switch value := details[key].(type) {
-	case int64:
-		return value, true
-	case int:
-		return int64(value), true
-	default:
-		return 0, false
 	}
 }
 
@@ -1091,14 +1099,51 @@ func (b *InternalWhatIfBackend) buildMaterializedSubqueryPlan(outer, inner *Plan
 	}
 }
 
-func (b *InternalWhatIfBackend) buildSemiJoinSubqueryPlan(outer, inner *PlanNode, subquery *LogicalSubquery) *PlanNode {
+func (b *InternalWhatIfBackend) hashProbeBindsOuterPrimaryKey(query *LogicalQuery, outer *PlanNode, subquery *LogicalSubquery) bool {
+	if outer.Operator != PlanTableScan && outer.Operator != PlanIndexScan {
+		return false
+	}
+	stmt, ok := simpleExistsSelect(query)
+	if !ok || !isPositiveExistsConjunct(stmt.Where, subquery) || subquery.Query == nil || len(subquery.Query.Tables) != 1 {
+		return false
+	}
+	probe, build := query.Tables[0], subquery.Query.Tables[0]
+	probeInfo, buildInfo := b.tableInfoForLogical(probe), b.tableInfoForLogical(build)
+	if probeInfo == nil || buildInfo == nil || !existenceCorrelationsBelongTo(subquery.CorrelationExpr, build, probe) {
+		return false
+	}
+	_, _, unique := nestedDriverReversePredicates(subquery, probe, build, probeInfo, buildInfo)
+	return unique
+}
+
+func (b *InternalWhatIfBackend) buildSemiJoinSubqueryPlan(query *LogicalQuery, outer, inner *PlanNode,
+	subquery *LogicalSubquery, options OptimizeOptions) *PlanNode {
+	if options.WholeQueryCost && (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) &&
+		(!b.allowsExistsStrategy(query, subquery, db.SemijoinFirstMatch|db.SemijoinBuffer) || b.compositeSemiJoinInner(subquery)) {
+		return nil
+	}
 	model := NewCostContext(b.DBCtx).Cost
-	buildCost := float64(inner.OutputRows) * (model.RowEvaluateCost + model.KeyCompareCost)
-	probeCost := float64(outer.OutputRows) * model.KeyCompareCost
+	buildRows, probeRows := inner.OutputRows, outer.OutputRows
+	var costRows int64
+	if options.WholeQueryCost {
+		buildRows, probeRows = planCostRows(inner), planCostRows(outer)
+		costRows = probeRows
+		// A detail-driven plan can supply an upper estimate of surviving
+		// build rows. Each such witness can match at
+		// most one outer row when its bindings cover the outer primary key.
+		// Only the output shrinks: hash every build row and probe every
+		// outer row, including misses.
+		if upper, ok := inner.Details["lookup_output_upper_estimate"].(int64); ok && upper > 0 &&
+			upper < probeRows && b.hashProbeBindsOuterPrimaryKey(query, outer, subquery) {
+			costRows = upper
+		}
+	}
+	buildCost := float64(buildRows) * (model.RowEvaluateCost + model.KeyCompareCost)
+	probeCost := float64(probeRows) * model.KeyCompareCost
 	total := outer.TotalCost + inner.TotalCost + buildCost + probeCost
 	startup := inner.TotalCost + buildCost + outer.StartupCost
 	strategy := "HASH_SEMI_JOIN"
-	if subquery.Type == SubqueryTypeNotExists {
+	if subquery.Type == SubqueryTypeNotExists || (options.WholeQueryCost && subquery.Type == SubqueryTypeNotIn) {
 		strategy = "HASH_ANTI_JOIN"
 	}
 	return &PlanNode{
@@ -1110,23 +1155,39 @@ func (b *InternalWhatIfBackend) buildSemiJoinSubqueryPlan(outer, inner *PlanNode
 		OutputRows:   outer.OutputRows,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(inner.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, inner.UsedIndexes),
-		Details:      map[string]any{"location": subquery.Location, "strategy": strategy, "build_rows": inner.OutputRows},
-		Pipeline:     true,
+		CostRows:     costRows,
+		Details:      map[string]any{"location": subquery.Location, "strategy": strategy, "build_rows": buildRows},
+		Pipeline:     outer.Pipeline,
 	}
 }
 
 func (b *InternalWhatIfBackend) buildDuplicateWeedoutPlan(outer, inner *PlanNode,
-	subquery *LogicalSubquery) *PlanNode {
+	subquery *LogicalSubquery, options OptimizeOptions) *PlanNode {
 	ndv, _, _ := b.subqueryOutputNDV(subquery)
 	if ndv <= 0 || ndv >= float64(inner.OutputRows) {
 		return nil
 	}
 	model := NewCostContext(b.DBCtx).Cost
-	dedupCost := float64(inner.OutputRows) * model.KeyCompareCost
-	buildCost := ndv * model.RowEvaluateCost
-	probeCost := float64(outer.OutputRows) * model.KeyCompareCost
-	total := outer.TotalCost + inner.TotalCost + dedupCost + buildCost + probeCost
-	startup := inner.TotalCost + dedupCost + buildCost + outer.StartupCost
+	distinct := clampRows(ndv)
+	details := map[string]any{"location": subquery.Location, "strategy": "DUPLICATE_WEEDOUT", "distinct_rows": distinct}
+	// Classic native-plan replay calibrates the projected-value deduplication
+	// as comparisons plus row evaluations. Whole-query work prices temp I/O.
+	buildCost := float64(inner.OutputRows)*model.KeyCompareCost + ndv*model.RowEvaluateCost
+	tempCost := buildCost + float64(outer.OutputRows)*model.KeyCompareCost
+	if options.WholeQueryCost {
+		// IN stores its inner projection, not the identity of an outer row.
+		table := subquery.Query.Tables[subquery.OutputTableID]
+		width := weedoutINWidth(b.tableInfoForLogical(table), subquery.OutputColumn)
+		work := weedoutWork{probes: uint64(inner.OutputRows) + uint64(outer.OutputRows), maxKeys: distinct, keyBytes: width, heapBytes: b.weedoutHeapBytes()}
+		charge := work.charge(model)
+		work.record(details, charge)
+		details["temp_key_column"] = subquery.OutputColumn
+		tempCost = charge.upper
+		work.probes = uint64(inner.OutputRows)
+		buildCost = work.charge(model).upper
+	}
+	total := outer.TotalCost + inner.TotalCost + tempCost
+	startup := inner.TotalCost + buildCost + outer.StartupCost
 	return &PlanNode{
 		Operator:     PlanDuplicateWeedout,
 		Children:     []*PlanNode{outer, inner},
@@ -1136,27 +1197,49 @@ func (b *InternalWhatIfBackend) buildDuplicateWeedoutPlan(outer, inner *PlanNode
 		OutputRows:   outer.OutputRows,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + float64(inner.RowsExamined)),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, inner.UsedIndexes),
-		Details:      map[string]any{"location": subquery.Location, "strategy": "DUPLICATE_WEEDOUT", "distinct_rows": clampRows(ndv)},
+		Details:      details,
 		Pipeline:     false,
 	}
 }
 
 func (b *InternalWhatIfBackend) buildLooseScanSubqueryPlan(outer *PlanNode,
 	subquery *LogicalSubquery, design *PhysicalDesign, options OptimizeOptions) *PlanNode {
-	if subquery == nil || subquery.OutputTableID < 0 || subquery.OutputTableID >= len(subquery.Query.Tables) || subquery.OutputColumn == "" {
+	if subquery == nil || subquery.Query == nil || subquery.OutputTableID < 0 || subquery.OutputTableID >= len(subquery.Query.Tables) || subquery.OutputColumn == "" {
 		return nil
 	}
+	if len(subquery.Query.Tables) != 1 || subquery.Query.SetOp != nil || len(subquery.Query.Windows) > 0 || queryAggregateCount(subquery.Query) > 0 {
+		return nil
+	}
+	if subStmt, ok := subquery.Query.Statement.(*parser.SelectStmt); ok {
+		if subStmt.GroupBy != nil || subStmt.Having != nil || logicalQueryLimit(subStmt) != nil {
+			return nil
+		}
+		// This unparameterized LooseScan cost uses table-wide OutputColumn NDV
+		// without applying inner WHERE filters; reject filtered inner blocks so
+		// unmodeled predicates cannot produce an artificially cheap scan.
+		if options.WholeQueryCost && subStmt.Where != nil {
+			return nil
+		}
+	}
 	table := subquery.Query.Tables[subquery.OutputTableID]
+	tableInfo := b.tableInfoForLogical(table)
 	var selected *db.VirtualIndex
 	resolved, err := resolveLogicalTableIndexes(design, table, IndexScopeJoin, options.PlanConstraints)
 	if err != nil {
 		return nil
 	}
 	for _, index := range resolved.Indexes {
-		if index != nil && len(index.ColumnsL) > 0 && strings.EqualFold(index.ColumnsL[0], subquery.OutputColumn) {
-			selected = index
-			break
+		if index == nil || len(index.ColumnsL) == 0 || !strings.EqualFold(index.ColumnsL[0], subquery.OutputColumn) {
+			continue
 		}
+		if index.PartOrder(0).Unordered {
+			continue
+		}
+		if tableInfo != nil && !tableInfo.IndexPartCoversValue(index, 0) {
+			continue
+		}
+		selected = index
+		break
 	}
 	if selected == nil {
 		return nil
@@ -1198,7 +1281,7 @@ func (b *InternalWhatIfBackend) buildLooseScanSubqueryPlan(outer *PlanNode,
 		RowsExamined: clampRows(float64(outer.RowsExamined) + ndv),
 		UsedIndexes:  mergeIndexRefs(outer.UsedIndexes, loose.UsedIndexes),
 		Details:      map[string]any{"location": subquery.Location, "strategy": "LOOSE_SCAN", "distinct_rows": clampRows(ndv)},
-		Pipeline:     true,
+		Pipeline:     outer.Pipeline,
 	}
 }
 

@@ -1,6 +1,14 @@
 [
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_frequency_sampling_test.go",
+    "source_id": "TestAgentSQ09BUsesOrdinaryWindowsWhenValuesAreMissing",
+    "classification": "mysql_only",
+    "reason": "Asserts the MySQL 5.7.44 40-window sampling protocol and warm reuse, plus the internal model fallback and below-threshold publication when a sampled binding value is absent.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/agent_index_matrix_test.go",
     "source_id": "TestAgentIndexRecommendationMatrix",
     "classification": "out_of_scope",
@@ -73,6 +81,24 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_population_test.go",
+    "source_id": "TestUnparameterizedScanPopulationDefersExternalBindings",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that standalone MySQL scan estimates apply local predicates, defer outer bindings, and decline ref or range access that needs an unavailable key.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_population_test.go",
+    "source_id": "TestUnparameterizedScanPopulationKeepsOverflowFallback",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that MySQL DNF overflow preserves the full scan population, warns, and omits predicate-driven index paths.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/cost/composite_access_regression_test.go",
     "source_id": "TestInLiteralSelectivityIgnoresNull",
     "classification": "out_of_scope",
@@ -87,6 +113,51 @@
     "classification": "out_of_scope",
     "scope_boundary": "internal_cost_model",
     "reason": "Counts equality probes in MySQL internal composite index access estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conditional_group_evidence_test.go",
+    "source_id": "TestCorrelatedLooseScanKeepsMarginalBoundWithoutConditionalGroupEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the conservative suffix-row marginal, lookup count and read work when joint evidence cannot establish the qualifying group count for MySQL LooseScan.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_exists_range_test.go",
+    "source_id": "TestCorrelatedExistsKeepsFilteredDetailDriver",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL detail-first DuplicateWeedout candidate, one parent lookup per qualifying detail row including duplicates, unchanged output, and fallback without a covering key or a bound conjunction.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedLooseScanPricesQualifyingGroupsAndLookupResidual",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks separate MySQL LooseScan scan and parent lookup charges, including residual evaluation and a conservative probe count when duplicate qualifying keys are possible.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedLooseScanRequiresBoundConjunctionAndUniqueLookup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that the MySQL LooseScan model declines disjunctions, unsupported residuals, missing suffix evidence and incomplete unique parent keys.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedLooseScanRequiresClusteredNonNullKeys",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that the MySQL LooseScan implementation rejects nullable correlation keys and a nonclustered parent primary key.",
     "pg_tests": []
   },
   {
@@ -118,6 +189,83 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestWholeQueryExistsLimitCacheIsolation",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that removing a redundant membership LIMIT cannot share cached plans with a standalone limited block.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestWholeQueryExistsProvenInputRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks empty or single-row membership derived from aggregate or no-FROM input, including OFFSET and unknown LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestWholeQueryExistsRowLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks logical row bounds and binding-local OFFSET in MySQL whole-query EXISTS costing.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_strategy_eligibility_test.go",
+    "source_id": "TestExistsNativeStrategyEligibility",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL version and session eligibility for native correlated EXISTS strategies and their dependent fallback.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_strategy_eligibility_test.go",
+    "source_id": "TestExistsStrategiesRespectQueryBlockBoundaries",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL semijoin eligibility across Boolean boundaries, SELECT STRAIGHT_JOIN and aggregation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_strategy_eligibility_test.go",
+    "source_id": "TestExistsStrategyCacheAndIndependentSwitches",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Separates cached MySQL plans across session permissions and verifies the effect of each semijoin strategy switch.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_strategy_eligibility_test.go",
+    "source_id": "TestNotExistsNativeVersionBoundaries",
+    "classification": "mysql_only",
+    "reason": "Checks the MySQL 8.0.17 antijoin and 8.0.20 hash execution boundaries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_strategy_eligibility_test.go",
+    "source_id": "TestUncorrelatedExistsEvaluationScope",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the execution count and cost for stable versus volatile uncorrelated EXISTS membership inputs in the MySQL model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/flattened_semijoin_test.go",
+    "source_id": "TestFlattenedSemiJoinUsesOuterIdentity",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL LooseScan eligibility and the row identity that DuplicateWeedout preserves across merged semijoin nests.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/cost/index_review_access_test.go",
     "source_id": "TestIndexRecommendationReviewAccessEvidence",
     "classification": "out_of_scope",
@@ -141,6 +289,123 @@
     "classification": "out_of_scope",
     "scope_boundary": "internal_cost_model",
     "reason": "Checks that the MySQL internal parameterized lookup does not consume numeric bounds on a string key.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/nested_exists_driver_test.go",
+    "source_id": "TestNestedExistsComparesCompleteDrivers",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Compares complete MySQL model plans with different driving tables under one index design and ordered row goal.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/nested_exists_semantics_test.go",
+    "source_id": "TestNestedExistsDriverPreservesRowOccurrences",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks binding ownership and outer row identity in the MySQL order-driven semi-join model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/nested_exists_semantics_test.go",
+    "source_id": "TestScalarLookupDoesNotBindOuterColumnAsLocalConstant",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that the MySQL parameterized lookup binds index key parts only from supplied correlated values and true constants.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestOrderedProbeRequiresMatchingPopulationAndLookup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks snapshot, correlated binding and physical key order for conditional MySQL probe observations.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/ordered_probe_work_test.go",
+    "source_id": "TestOrderedExistsChargesObservedPrefixAndMisses",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL ordered EXISTS work for early and late matches, empty seeks and LIMIT with OFFSET.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/selectivity_test.go",
+    "source_id": "TestEqualityPageSampleMissAndCompleteHistogramAbsence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Distinguishes a MySQL page-sample miss from a proven absence in a complete histogram when estimating equality rows and bound-value frequency.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/selectivity_test.go",
+    "source_id": "TestEqualitySelectivityUsesEvidenceAfterPageSampleMiss",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL equality estimator fallback across index prefixes, histograms, column NDV and the default when page sampling supplies no hit.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_population_test.go",
+    "source_id": "TestCorrelatedLooseScanBoundsRowsEmittedFromUniqueLookups",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL LooseScan bound on rows emitted after a unique parent lookup while retaining the cost of all attempted lookups.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_population_test.go",
+    "source_id": "TestHashSemiJoinConsumesPhysicalInputPopulations",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that MySQL hash semi-join work uses physical build and probe populations, preserves logical output, and falls back to logical input when no separate work population is available.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_population_test.go",
+    "source_id": "TestHashSemiJoinBoundsSortInputByUniqueProbeKey",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks sort cardinality and full hash probe charges in the internal MySQL semi-join model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_population_test.go",
+    "source_id": "TestNestedExistsUsesFullPopulationBeforeBlockingSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that a matched census supplies the complete sort input and the logical output after OFFSET.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/sq09_version_evidence_test.go",
+    "source_id": "TestSQ09BOrderedProbeVersionEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL version and index-extension ordering, bound frequency eligibility, and equal-output baseline and candidate costs for ordered EXISTS probes versus the hash fallback.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/ordered_probe_profile_test.go",
+    "source_id": "TestOrderedProbeProfileRequestIsolation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks isolation, validation and deterministic identity of MySQL lookup-population observations.",
     "pg_tests": []
   },
   {
@@ -260,6 +525,14 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/semijoin_switches_test.go",
+    "source_id": "TestPinnedSemijoinSwitchesSeparateRequestsAndUnknownCapture",
+    "classification": "mysql_only",
+    "reason": "Checks sampling and reuse of MySQL optimizer_switch on the pinned request connection, including missing session evidence.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/explain/predicate_pushdown_regression_test.go",
     "source_id": "TestPushdownFollowsDerivedColumnToItsOwnSource",
     "classification": "out_of_scope",
@@ -300,11 +573,102 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestFirstMatchIndexPublicationRequiresConditionalProbeEvidence",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL has independent native action attribution. A matched PostgreSQL case for preserving a beneficial comparison but withholding executable DDL when conditional probe evidence is insufficient remains open.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "Preserves independent native comparisons, exact submitted and adopted actions, and advisory output without attributing a combination cost to a single index."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestLooseScanIndexPublicationRequiresConditionalKeyEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the evidence used to quantify MySQL LooseScan grouping in the internal model and publish an index action.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestSQ09FrozenIndexPublication",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL preserves separate native evaluations and advisory recommendations. The equivalent public review-only behavior for a candidate justified only by marginal lookup evidence remains open.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "Preserves independent native comparisons, exact submitted and adopted actions, and advisory output without attributing a combination cost to a single index."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestSparseNestedExistsPublishesFilterLeadingDetailKey",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL tracks exact scenario and adoption identities. Filter-leading coverage and exact quantified publication for this nested EXISTS shape still need PostgreSQL native evidence.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_recording_test.go",
+        "test": "TestHypoPGScenarioBenefitAttribution",
+        "assertion": "Preserves independent native comparisons, exact submitted and adopted actions, and advisory output without attributing a combination cost to a single index."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
     "source_id": "TestWholeQueryIndexRecommendationMatrix",
     "classification": "out_of_scope",
     "scope_boundary": "internal_cost_model",
     "reason": "Exercises the internal MySQL what-if plan and decision contract with synthetic workloads.",
     "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_opportunity_issue_test.go",
+    "source_id": "TestFirstMatchPublicationNoticeLanguage",
+    "classification": "mysql_only",
+    "reason": "Checks the English and Chinese limitation messages for the MySQL FirstMatch unconditioned lookup-fanout notice.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestModelPlanEstimateRecordsFirstMatchLookupEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks which internal MySQL FirstMatch plan nodes set a publication restriction for unconditioned ref fanout.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestModelPlanEstimateRecordsLooseScanLookupEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that MySQL plan snapshots retain sorting and mark suffix-row marginal evidence only on LooseScan nodes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestCandidateIndexesKeepLocalEqualityBeforeCorrelatedKey",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL has a correlated EXISTS candidate case. Evidence for a local-equality-leading alternative on the detail relation and the operand-order and local-binding controls remains open.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_plan_matrix_test.go",
+        "test": "TestIndexRecommendationPlanMatrix/PG-IDX-Q2-01",
+        "assertion": "The correlated EXISTS case binds the outer and inner references and asserts the exact candidate key order per relation OID."
+      }
+    ]
   },
   {
     "source_kind": "go_test",
@@ -338,6 +702,1024 @@
     "source_id": "TestSampledStatisticsUpgradeDoesNotInventMissingEvidence",
     "classification": "mysql_only",
     "reason": "Checks the MySQL page-sampling upgrade and index-prefix statistics when no rows are sampled.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/analysis_snapshot_identity_test.go",
+    "source_id": "TestAnalysisSnapshotsFollowSampleOwnership",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks content identity, stale census rejection and cached plan misses after a mutable working sample changes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestExistingIndexOrderKeyEvidence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks when catalog evidence for the width and ordering of an existing MySQL index can avoid a sort.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestExistingOrderEvidenceCacheAndMethod",
+    "classification": "mysql_only",
+    "reason": "Tests MySQL physical index order, access method and plan-cache separation across catalog snapshots.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestExistingOrderUncompetitiveUnknown",
+    "classification": "mysql_only",
+    "reason": "Verifies that a MySQL index with unknown order cannot invalidate a cheaper proved primary-key lookup.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestInnoDBImplicitPrimaryOrder",
+    "classification": "mysql_only",
+    "reason": "Tests the direction of the InnoDB primary key appended to secondary indexes and the index-extension switch.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestOrderMethodAndPartitionBoundaries",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL ordered methods and partitioned InnoDB prefix-index restrictions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_prefix_whatif_test.go",
+    "source_id": "TestExistingPrefixAndProposedFullKeyCompete",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL same-column full-width hypothetical index adoption against a known prefix index while deduplicating identical definitions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestCensusMatchesLogicalIdentityIndependentlyOfInnerStorage",
+    "classification": "mysql_only",
+    "reason": "Checks that MySQL nested EXISTS census cardinality uses logical outer identity independently of the storage constraints for witness order.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestObservedLookupRequiresAscendingWitnessOrder",
+    "classification": "mysql_only",
+    "reason": "Verifies that a measured MySQL first-witness prefix needs the same physical traversal, including implicit primary-key order.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestOrderedCensusPricesOrdinaryDependentCandidate",
+    "classification": "mysql_only",
+    "reason": "Exercises MySQL dependent subquery calls under a census with a finite stopping rank.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestOrderedProbeEvidenceScopes",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks independent reuse of complete EXISTS populations, observed outer ranks and path-specific first-witness work.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAnalysisLocalSampleCopiesCannotMemoizeVirtualIndexes",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that sample-derived virtual index statistics track edits to writable MySQL table copies.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestConcurrentBorrowedAnalysisFingerprints",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks concurrent request-local registration and reuse of immutable statistics views.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_order_evidence_test.go",
+    "source_id": "TestCatalogKeyWidthPrecedesStatisticalCopy",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL INFORMATION_SCHEMA index-width evidence takes precedence over copied index statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/fixture_index_order_test.go",
+    "source_id": "TestReplayFixtureCatalogIndexPartOrder",
+    "classification": "mysql_only",
+    "reason": "Checks lossless MySQL planbench index-order capture and conservative restoration of historical captures.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_boundary_test.go",
+    "source_id": "TestGroupPredicateBoundsRespectSQLComparisonDomains",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL grouped-key upper bounds across signedness, precision, collation, NULL and parameter markers.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestCompleteFilteredGroupHistogram",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL grouped cardinality against sparse, complete singleton histograms, partial coverage and malformed buckets.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestCompositeGroupUnknownCoordinateAndOverflow",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL grouped-row fallback for an unknown tuple component and saturating multiplication for large NDVs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestFilteredGroupCardinality",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Compares filtered GROUP BY output before LIMIT under existing and hypothetical MySQL index designs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestGroupEstimateClassicAndTemporaryWork",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Separates MySQL classic group estimates from whole-query temporary group work and prices the filtered group output.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestGroupHistogramBindingSeparatesSharedPlans",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks MySQL shared plan identities for a histogram with a conflicting column binding while preserving the public statistics identity.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestJoinedGroupUsesOnlyTheSameBoundOccurrence",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that a self-join predicate restricts the grouped MySQL relation occurrence it actually names.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestBoundRefFractionalFanoutAndAlternativeReadWork",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Compares MySQL parameterized ref access paths using fractional fanout, index reads and candidate statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestBoundRefFullWidthAndNullableEquality",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL ref lookup fanout when indexed values are truncated or equality operands may be NULL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestBoundRefPricesSuppliedValueInsteadOfKeyAverage",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL ref lookup costs for a bound literal with value-specific statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestBoundRefUsesCompleteEqualityPrefix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL parameterized ref fanout across reordered equalities, appended key parts and incompletely bound prefixes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestRefReadCostAtExtremeStats",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL ref read cost arithmetic with extreme cardinality and cost inputs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWeedoutCardinalityRangeAndUnknownWidth",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the range of MySQL weedout costs when the retained key cardinality or identity width is uncertain.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWeedoutKeyWidthsAndIntervalComparison",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks clustered row identity widths and temporary cost comparisons for competing MySQL weedout paths.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWeedoutSessionIdentityAndCensus",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks MySQL shared plan isolation across temporary-table budgets and reuse of the same semijoin census.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWeedoutTempWorkAtSessionBoundary",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks memory and disk temporary-table rates at the captured MySQL heap limit on two weedout construction paths.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWholeQueryInDedupChargesInnerProjection",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks temporary-table probes and writes for deduplication of the projected inner key of a MySQL IN subquery.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_ref_test.go",
+    "source_id": "TestNestedPlanRequiresBoundOrder",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL model sorting and LIMIT work against the full order of the bound outer relation, including constant keys and scan direction.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedLooseScanCompetesWithSemiJoinAndOrdersIndexes",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL correlated LooseScan competition with hash semi-join and order-independent covering index selection.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parent_order_evidence_test.go",
+    "source_id": "TestGroupedStreamingPreservesOrderWithMultipleCountsAndResidualFilters",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL streaming GROUP BY retention with multiple COUNT projections and trailing residual filters versus variable middle key columns.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestParameterizedExistsNormalizesModifiersSiblingsAndDepthBudget",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL EXISTS normalization of ignorable DISTINCT/ORDER BY, idempotent duplicates, distinct siblings, OFFSET barrier, and nesting depth budget truncation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestObservedMaterializationUsesLocalIndexAndRejectsExternalOnlyRef",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL independent materialized build path enumeration with local filter indexes while rejecting external-only ref access.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/index_matrix_test.go",
+    "source_id": "TestTwoSidedBenefitPublicationRequiresBothSidesEvidenceAndConservativeGain",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL two-sided baseline and candidate benefit publication gating for missing conditional evidence and conservative cost-interval thresholds.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/access_population_test.go",
+    "source_id": "TestMultiTableCorrelatedSubqueryMarksUnconditionedRefFanout",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal access-population tracking marks unconditioned ref fanout inside multi-table correlated subqueries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/concurrency_determinism_regression_test.go",
+    "source_id": "TestApplyOptimizerSwitchesDeterministicOrder",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks deterministic application order of MySQL optimizer_switch settings in the internal cost model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/concurrency_determinism_regression_test.go",
+    "source_id": "TestBuildLogicalQueryCTEsAndWeedoutFingerprintDeterministic",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks deterministic logical-query CTE and weedout cache fingerprint generation in the MySQL internal cost model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/concurrency_determinism_regression_test.go",
+    "source_id": "TestExpressionContainsSubqueryReadOnlyVariants",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks read-only subquery detection over MySQL AST expressions inside the internal cost model.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/concurrency_determinism_regression_test.go",
+    "source_id": "TestSharedLogicalQueryConcurrentOptimizeIsRaceFree",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks concurrent Optimize calls sharing an immutable MySQL LogicalQuery remain race-free.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestConjunctMatchAndCoveringRespectPrefixAndUnorderedIndexes",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal conjunct matching and covering rules reject prefix-only and unordered HASH indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestConjunctMatchRejectsNonLiteralEqualitiesAndAllowsParamMarker",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal conjunct matching rejects non-literal equalities while admitting bound parameter markers.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestConjunctMatchSupportsIsNullAndNullSafeEqual",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal conjunct matching handles IS NULL and null-safe <=> predicates.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestIndexCanOptimizeOrderGroupGuardsAndDirections",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal ORDER BY / GROUP BY index optimization guards and mixed ASC/DESC direction rules.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestNonWorkOrderedSingleTablePlanSortPreservation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal single-table plan retains required sort when non-work ordered access cannot satisfy ORDER BY.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_exists_range_test.go",
+    "source_id": "TestCorrelatedExistsRangeNonCoveringAndImplicitPK",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal correlated EXISTS range probing with non-covering secondary indexes and implicit InnoDB PK.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedExistsSupportsStringLocalEqualityAndCompositePrimaryKey",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal correlated EXISTS LooseScan supports string local equality predicates and composite primary keys.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistenceCompositePrimaryKeyConstantFoldingEnablesEarlyStop",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS constant folding on composite primary keys enables early-stop probe estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistenceDomainOverlapScalesByInnerMass",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS domain-overlap selectivity scales by inner mass evidence.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistencePrefixIndexRejectedFromExactMatchedPrefix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS lookup rejects prefix-only index columns from exact matched-prefix equality.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestWhereSubqueryMultiPartitionRetainsSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost model retains sort over multi-partition WHERE subquery scans.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_index_order_test.go",
+    "source_id": "TestWhereSubqueryOrderUnknownGate",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost model gates order-preserving assumptions when index order evidence is unknown.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existing_prefix_whatif_test.go",
+    "source_id": "TestExistingNonEquivalentIndexWithSameNameDoesNotSuppressProposedFullKey",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal what-if physical design does not let a same-name non-equivalent existing index suppress a proposed full-width key.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_generalization_test.go",
+    "source_id": "TestDeduplicateIdempotentExistsGeneralization",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal generalization of idempotent duplicate EXISTS predicate deduplication.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_generalization_test.go",
+    "source_id": "TestExistsProjectionNormalizationBoundaries",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS SELECT-list projection normalization and boundary guards.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_generalization_test.go",
+    "source_id": "TestWholeQueryExistsConstantWhereFolding",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal whole-query EXISTS constant WHERE folding during cost estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestDeduplicateIdempotentExistsSemantics",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal idempotent EXISTS deduplication preserves non-duplicate and semantic boundaries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestExistsModifierNormalizationCoveringAndRedundantPropagation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS modifier normalization, covering propagation, and redundant-clause pruning.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/flattened_semijoin_test.go",
+    "source_id": "TestFlattenedSemiJoinKeepsTighterCompositeIndex",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal flattened semi-join retains the tighter composite index during access enumeration.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestGroupedCardinalityDistinctOneAndNullGroup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal grouped-cardinality estimation for single-distinct and NULL groups.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/group_domain_test.go",
+    "source_id": "TestJoinOrderByLimitKeepsSortCostInWholeQueryCostAndHandlesOverflow",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal JOIN ORDER BY LIMIT preserves sort cost in whole-query totals and guards against arithmetic overflow.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_order_cte_regression_test.go",
+    "source_id": "TestCostTimeSecondsIsIndependentOfHostTimezone",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal datetime cost conversion is independent of host local timezone.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_order_cte_regression_test.go",
+    "source_id": "TestJoinAccessOrderingRejectsUnorderedMixedDirectionPrefixAndMultiPartition",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal join access-order elimination rejects HASH, mixed-direction, prefix-only, and multi-partition indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_order_cte_regression_test.go",
+    "source_id": "TestReapplyPostFilterRootOperatorsDoesNotSortAboveLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal post-filter root operator reapplication preserves ORDER BY below LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_order_cte_regression_test.go",
+    "source_id": "TestSharedCTEMaterializationPreservedInJoinSubqueryComparison",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal shared CTE materialization cost is preserved when comparing join and subquery plans.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/observed_nested_probe_test.go",
+    "source_id": "TestObservedMaterializationTempTableHeapBoundaryAndInterval",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal observed-materialization temp-table heap boundary and competing cost interval.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/ordered_probe_profile_test.go",
+    "source_id": "TestObservedProbeBufferPoolIOAndGeneralization",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal observed-probe buffer-pool IO charging and cold-table/warm-index generalization.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/ordered_probe_profile_test.go",
+    "source_id": "TestTwoLevelObservedMaterializationAndBuildValidation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal two-level observed materialization and build-side validation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestCacheFingerprintDistinguishesGeometryAndNodeFlags",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks MySQL internal optimization cache fingerprints distinguish PageConfig, histogram collations, and access node flags.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestJoinOrderingBKAAndCalcFoundRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal join-ordering BKA guards, constant ORDER BY skipping, and SQL_CALC_FOUND_ROWS full-scan preservation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestLooseScanUnorderedGuardAndExistsProjectionAliasFold",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal LooseScan rejects unordered HASH indexes and EXISTS projection folding handles case-insensitive aliases.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/selectivity_test.go",
+    "source_id": "TestSelectivityRefWeedoutGroupDomainAndWorkFallback",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal histogram open/closed bounds, NULL comparisons, clustered PK refReadCost, weedout clamping, and group-domain fallbacks.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/conjunct_and_order_group_regression_test.go",
+    "source_id": "TestCountConjunctsLimitZeroAndMalformedConjuncts",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost helper nil safety, LIMIT 0 StartupCost clamping, and plan detail cloning.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestExistsDedupCharsetIntroducerDistinct",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS deduplication preserves distinctness across charset introducer literals.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/exists_limit_test.go",
+    "source_id": "TestStableExistsInputAndConstantExistsRedundant",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal EXISTS input ordering stability and constant EXISTS redundancy handling.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestWeedoutColumnWidths",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal weedout column-width estimation for temp-table budgeting.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestOptimizationCacheDetailsIsolationAndAtomicCounters",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks MySQL internal optimization cache PlanNode Details isolation, typed persistence, and atomic counters.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestParameterizedExistsGeneralizesBeyondSingleTableOrderLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal parameterized EXISTS costing generalizes beyond single-table ORDER BY LIMIT shapes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestExistsWithOrderByWithoutLimitEliminatesPlanSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost model eliminates redundant sort when an ordered index satisfies ORDER BY with EXISTS.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestExistsWithOrderByWithoutLimitPrefersOrderedIndexOverCheaperFilterIndex",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost model compares ordered index vs filter-plus-sort for EXISTS with ORDER BY without LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestHashSemiJoinLimitDoesNotDiscountBlockingBuildRowsExamined",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal hash semi-join under LIMIT does not discount blocking build-side rows examined.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestOrDisjunctionExistsIsNotFlattenedAndKeepsSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal cost model does not flatten OR-disjoined EXISTS and preserves required sorting.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestOuterJoinCompetingUnorderedIndexStillPreservesOrderedExistsPlan",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal outer-join optimizer retains ordered EXISTS candidate alongside competing unordered indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestOuterJoinExistsEarlyStopsUnderLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal outer-join with EXISTS models early-stop work under ORDER BY LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestParallelExistsPreservesOuterOrderAndEarlyStopsUnderLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal parallel sibling EXISTS preserves outer scan order and models LIMIT early-stop.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestParallelExistsWithSelectiveWeedoutStillPrefersOrderedEarlyStop",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal parallel EXISTS compares selective weedout against ordered early-stop under LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestReapplyPostFilterSortRepricesUsingFilteredRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal post-filter sort reapplication reprices sort work from post-filter row counts.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestSiblingExistsPreservedOrderOmitsSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal sibling EXISTS omits redundant sort when outer scan order is preserved.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestSiblingExistsRestoresPlanSortWhenOrderIsLost",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal sibling EXISTS restores sort when join/semi-join execution loses outer order.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestSingleLevelExistsPreservedOrderOmitsSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal single-level EXISTS omits sort when driver index satisfies ORDER BY.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestSingleLevelExistsReverseDriverRestoresRequiredPlanSort",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal single-level EXISTS restores sort when flattened driver reorders output rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestTwoTableFlattenedWeedoutIsReachableInOptimizeForNonCoveringLeafIndex",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal two-table flattened weedout remains reachable in Optimize for non-covering leaf indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/statistics_fingerprint_test.go",
+    "source_id": "TestPlanningCacheDistinguishesBufferPoolSwitchesAndCollations",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks MySQL internal planning cache keys distinguish buffer pool sizes, optimizer switches, and column collations.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/structural_generalization_test.go",
+    "source_id": "TestFlattenedSemiJoinThreeLevelNestedExistsAndCompositeKeys",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal flattened semi-join generalization across three-level nested EXISTS and composite keys.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/structural_generalization_test.go",
+    "source_id": "TestGeneralizedIntermediateExistsDriversMultiLevelAndBoundaries",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal multi-level intermediate EXISTS driver generalization and boundary counterexamples.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/structural_generalization_test.go",
+    "source_id": "TestNestedExistsDriverCompositeKeyDatetimeOrderAndCounterexamples",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal nested EXISTS driver selection with composite keys, datetime ordering, and counterexamples.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/structural_generalization_test.go",
+    "source_id": "TestNonNumericCompositeGroupByAndPrefixIndexCounterexample",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal non-numeric composite GROUP BY costing and prefix-index counterexample.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/structural_generalization_test.go",
+    "source_id": "TestParameterizedExistsThreeLevelCompositeAndTypeCounterexample",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal three-level parameterized EXISTS with composite keys and type-mismatch counterexamples.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/weedout_cost_test.go",
+    "source_id": "TestChooseWeedoutAlternativePreservesCompetingLowerBound",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal weedout alternative selection preserves competing-plan lower-bound cost delta.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_order_evidence_test.go",
+    "source_id": "TestCatalogPartSnapshotPreservesExpressionIndexType",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL catalog index-part snapshots preserve expression/functional index type metadata.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_order_evidence_test.go",
+    "source_id": "TestWithCatalogPartSnapshotPreservesExistingFullWidthAndNormalizesCase",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL catalog index-part snapshot merging preserves existing full-width evidence and normalizes column case.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_order_evidence_test.go",
+    "source_id": "TestWithCatalogPartSnapshotRestoresStatsFullWidth",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL catalog index-part snapshot merging restores full-width markers on index statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/semijoin_switches_test.go",
+    "source_id": "TestReadOptimizerSessionFallsBackPerVariable",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL session optimizer_switch/buffer variable collection falls back independently per server variable.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/indexmatrix/data_test.go",
+    "source_id": "TestVersionDerivedOptimizerSwitchesAreUniformAcrossMatrix",
+    "classification": "out_of_scope",
+    "scope_boundary": "workload_design",
+    "reason": "Checks MySQL version-derived optimizer_switch fixtures remain uniform across the MySQL index-matrix workload.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestConservativeIntervalThresholdUsesEfficiencyImprovementMetric",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal conservative cost-interval gating evaluates efficiency-improvement metrics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestModelPlanEstimatePropagatesCompetingAndMaterializeCostIntervals",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal model plan projection propagates competing-plan and materialization cost intervals.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/result_model_test.go",
+    "source_id": "TestPublicationGateFieldsSurviveOptimizeResultJSONRoundTrip",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal publication-gate interval fields survive OptimizeResult JSON round-trip.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestCorrelatedExistsDriverRolesByQueryBlockOwnership",
+    "classification": "capability_gap",
+    "reason": "Verifies correlated EXISTS candidate driver-role extraction respects query-block ownership; equivalent PostgreSQL multi-block correlated EXISTS driver-role test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/structural_generalization_test.go",
+    "source_id": "TestPrefixAndDescIndexEquivalenceEndToEnd",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL prefix-length sub_part and DESC index equivalence in what-if evaluation and DDL suppression.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/structural_generalization_test.go",
+    "source_id": "TestSameNameNonEquivalentExistingIndexEndToEndRecommendationAndDDL",
+    "classification": "capability_gap",
+    "reason": "Verifies a same-name non-equivalent existing index does not suppress a proposed full-width recommendation or emit a colliding DDL name; equivalent PostgreSQL end-to-end test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/structural_generalization_test.go",
+    "source_id": "TestWhatIfLooseScanSuffixMarginalCounterexampleBlocksQuantifiedPublish",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal LooseScan suffix-marginal fallback counterexample restricts quantified benefit publication.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/structural_generalization_test.go",
+    "source_id": "TestWhatIfNonNumericCompositeGroupByAndPrefixIndexCounterexample",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal what-if evaluation for non-numeric composite GROUP BY with an existing prefix-index counterexample.",
     "pg_tests": []
   }
 ]

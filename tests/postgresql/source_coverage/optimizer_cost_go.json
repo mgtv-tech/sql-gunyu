@@ -2142,5 +2142,224 @@
       "单一顶层场景；所有断言的迁移范围见 reason。"
     ],
     "scope_boundary": "internal_cost_model"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/candidate_scenarios_public_test.go",
+    "source_id": "TestCandidateScenarioProjectionAppliesRecommendationThresholdToIntervals",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal candidate-scenario projection applies recommendation thresholds to modeled cost intervals.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchBreaksEqualCostTiesByStandaloneUtilityAndForwardOrder",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global index combination search breaks equal-cost ties deterministically by standalone utility and forward order.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchComplementaryPairMustMeetMarginalGainOverSimplerSingleIndex",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search requires complementary index pairs to meet marginal gain over simpler single indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchFreeRiderDoesNotShadowBetterSingleCandidate",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search prevents a free-rider combination from shadowing a better single-index candidate.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchGreedyEvaluatesMissingSubsetForFourActionCombination",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal greedy global search evaluates missing leave-one-out subsets for four-action combinations.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchGreedyIndependentOfCandidateIDOrder",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal greedy global search outcomes are independent of candidate ID ordering.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchLabelsBudgetTruncatedLowerCostCandidateDistinctly",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search labels budget-truncated lower-cost candidates distinctly.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchMarginalThresholdBoundary",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search marginal-gain threshold boundaries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchRejectsCombinationWithInvalidLeaveOneOutSubset",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search rejects combinations whose leave-one-out subset evaluation is invalid.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchRejectsFreeRiderCombination",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search rejects combinations containing a free-rider action.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchRetainsTrueSynergyAndPrunesThirdFreeRider",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search retains synergistic pairs while pruning an unbeneficial third free-rider.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchReverifiesMarginalThresholdAfterUnusedCandidatePruning",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global search re-verifies marginal thresholds after pruning unused actions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestWhatIfExcludesRedundantPermutedIndexInJoinVariant",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal what-if search excludes redundant permuted indexes in join variants.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/table_structure_test.go",
+    "source_id": "TestCapturePublicTablePreservesPrefixMarkerForFallbackDDLGuard",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL public table snapshot preserves prefix-only key markers so fallback DDL guards do not suppress full-width indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_naming_and_truncation_test.go",
+    "source_id": "TestGlobalSearchDoesNotAbortOnSinglePlanSearchTruncated",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global design search does not abort when a single candidate hits internal plan-search truncation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchSubThresholdSingleDoesNotBlockEligibleCombination",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global design search does not let a sub-threshold single index block an eligible multi-index combination.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_public_projection_test.go",
+    "source_id": "TestProjectIndexStatementsSkipsPublicationRestrictedProposal",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal report projector omits executable CREATE INDEX statements on benefit-publication-restricted proposals.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_i18n_test.go",
+    "source_id": "TestPublicReportProjectorUsesResolvedRequestLanguage",
+    "classification": "capability_gap",
+    "reason": "Verifies public report projection applies request-level Chinese overrides to issues, limitations, and shared common locale keys; equivalent PostgreSQL full-key projection test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestCorrelatedExistsDriverRolesBoundaries",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL VirtualTable correlated EXISTS driver-role extraction fails closed on nil root and admits nullable correlated columns.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_marginal_test.go",
+    "source_id": "TestGlobalSearchTieBreakIsOrderIndependent",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global design search resolves equal-cost ties deterministically regardless of input group order.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/optimizer_i18n_test.go",
+    "source_id": "TestPublicNativePlanLocalization",
+    "classification": "capability_gap",
+    "reason": "Verifies EN/ZH localization of unbound native EXPLAIN access limitation diagnostics; equivalent PostgreSQL native-plan limitation localization test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_selected_design_test.go",
+    "source_id": "TestDowngradedMultiActionSelectedDesignCombinesWithoutUnevaluatedNotice",
+    "classification": "capability_gap",
+    "reason": "Verifies downgraded multi-action selected designs combine actions cleanly without spurious unevaluated-combination notices; equivalent PostgreSQL HypoPG report test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/whatif_diagnostics_test.go",
+    "source_id": "TestWhatIfNewDiagnosticsLocalizeForZhAndRequestLanguageOverride",
+    "classification": "capability_gap",
+    "reason": "Verifies EN/ZH localization and request-level language override for what-if diagnostic references; PostgreSQL what-if diagnostics use HypoPG limitation codes without direct parity coverage.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_naming_and_truncation_test.go",
+    "source_id": "TestDisambiguatedCandidateIndexNameStaysUnder64CharsAndSyncsDDL",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global design candidate collection disambiguates colliding index names within MySQL's 64-char limit and syncs back to Suggestion.Index.Name and CREATE INDEX DDL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/global_search_naming_and_truncation_test.go",
+    "source_id": "TestPlanSearchTruncatedDoesNotMarkGlobalSearchIncomplete",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks MySQL internal global design search records PlanSearchTruncated without marking completed global searches as SearchSummary.Truncated.",
+    "pg_tests": []
   }
 ]

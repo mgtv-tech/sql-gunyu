@@ -26,7 +26,7 @@ func TestMySQLConnectedAuditSmoke(t *testing.T) {
 			Suggestions: []*optimizer.Suggestion{{
 				Actions: []*optimizer.SugAction{{
 					Type: optimizer.SugCreateIndex,
-					SQL:  "CREATE INDEX idx_users_city_name ON users (city, name)",
+					SQL:  expectedCreateIndexSQL(env.schema, "idx_users_city_name", "users", "city", "name"),
 				}},
 			}},
 		}},

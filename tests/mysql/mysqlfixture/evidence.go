@@ -18,7 +18,7 @@ const partitionQuery = `SELECT PARTITION_NAME, PARTITION_METHOD, PARTITION_EXPRE
  WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY PARTITION_ORDINAL_POSITION`
 const columnQuery = "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE = 'YES' as is_nullable, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, COLUMN_KEY, EXTRA, PRIVILEGES, COLUMN_COMMENT, GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ORDINAL_POSITION"
 const indexQuery = `SELECT INDEX_NAME, COLUMN_NAME, NON_UNIQUE = 0 as is_unique,
- INDEX_NAME = 'PRIMARY' as is_primary, SEQ_IN_INDEX, CARDINALITY, SUB_PART IS NULL AS full_width
+ INDEX_NAME = 'PRIMARY' as is_primary, SEQ_IN_INDEX, CARDINALITY, SUB_PART IS NULL AS full_width, COLLATION AS key_direction, INDEX_TYPE, IS_VISIBLE
  FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
  ORDER BY INDEX_NAME, SEQ_IN_INDEX`
 const metricsQuery = `SELECT AVG_ROW_LENGTH, DATA_LENGTH, TABLE_ROWS FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
@@ -66,14 +66,14 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 		}
 		estimate := *d.Statistics.Tables[table.Database+"."+table.Name].RowEstimate
 		if s.Input.Fault == "metadata_permission" {
-			// Binding, fallback collection, and candidate checks retry this boundary.
-			for i := 0; i < 6; i++ {
+			// Binding, primary collection, and base fallback hit this boundary once per stage.
+			for i := 0; i < 4; i++ {
 				m.ExpectQuery(tableQuery).WithArgs(table.Database, table.Name).WillReturnError(PermissionDenied)
 			}
 			continue
 		}
-		// Wildcard binding collects base metadata. Two richer requests each try
-		// upgrading it and then retry collection before retaining the base evidence.
+		// Wildcard binding collects base metadata. Analysis collection tries
+		// upgrading it once, then reuses cached stats or retains base evidence.
 		expectMetadata(m, table, estimate, true)
 		if s.Input.Execution == "base_only" || s.Input.Execution == "base_native" {
 			continue
@@ -83,15 +83,17 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 			expectSampledStatistics(m, table, stats)
 			continue
 		}
-		for i := 0; i < 2; i++ {
-			// Sampling treats a zero row estimate as an empty table and returns
-			// before reading index bounds. A positive estimate reaches that query.
-			if estimate > 0 {
-				m.ExpectQuery("SELECT MIN(`id`) as min_val, MAX(`id`) as max_val FROM `" + table.Database + "`.`" + table.Name + "`").WillReturnError(PermissionDenied)
-			}
-			expectMetadata(m, table, estimate, false)
-			expectUnavailableStatistics(m, table)
+		if estimate <= 0 {
+			// Empty tables degrade sampling cleanly to (nil, nil) with zero
+			// sampling SQL, collect session statistics once, and cache the result.
+			expectPostSamplingStatistics(m, table, func() {
+				m.ExpectQuery("SELECT @@innodb_buffer_pool_size").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(134217728)).RowsWillBeClosed()
+			})
+			continue
 		}
+		// A positive estimate reaches MIN/MAX once and fails fast on PermissionDenied
+		// without re-sampling or re-fetching base metadata and page config.
+		m.ExpectQuery("SELECT MIN(`id`) as min_val, MAX(`id`) as max_val FROM `" + table.Database + "`.`" + table.Name + "`").WillReturnError(PermissionDenied)
 	}
 	if !agent && (s.Input.Execution == "no_explain" || s.Input.Execution == "base_only") {
 		return
@@ -109,18 +111,10 @@ func ExpectEvidence(r *IO, s testkit.Scenario, d testkit.Dataset, agent bool) {
 	default:
 		query.WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(string(s.Input.Explain))).RowsWillBeClosed()
 	}
-	// Candidate evaluation reads both cost catalogs twice. Empty results keep
-	// the built-in defaults. Scenarios that stop earlier must not declare them.
+	// Candidate evaluation reuses immutable cost constants loaded once per request.
+	// Empty results keep the built-in defaults. Scenarios that stop earlier must not declare them.
 	if s.Input.Fault == "" && hasTag(s, "candidate") {
-		reads := 2
-		for _, stats := range d.Statistics.Tables {
-			if stats.Distribution == "sampled" {
-				// Sampled inputs reach per-index estimation and merge scoring.
-				reads = 5
-				break
-			}
-		}
-		expectCostConstants(m, reads)
+		expectCostConstants(m, 1)
 	}
 }
 
@@ -145,7 +139,13 @@ func expectSchema(m sqlmock.Sqlmock, database string) {
 }
 
 func expectMetadata(m sqlmock.Sqlmock, t testkit.Table, estimate int64, definition bool) {
-	m.ExpectQuery(tableQuery).WithArgs(t.Database, t.Name).WillReturnRows(sqlmock.NewRows([]string{"table_catalog", "table_schema", "table_name", "table_type", "engine", "table_rows", "table_collation"}).AddRow("def", t.Database, t.Name, "BASE TABLE", "InnoDB", estimate, "utf8mb4_bin")).RowsWillBeClosed()
+	rows := sqlmock.NewRows([]string{"table_catalog", "table_schema", "table_name", "table_type", "engine", "table_rows", "table_collation"}).
+		AddRow("def", t.Database, t.Name, "BASE TABLE", "InnoDB", estimate, "utf8mb4_bin")
+	expectMetadataWithTableRow(m, t, rows, definition)
+}
+
+func expectMetadataWithTableRow(m sqlmock.Sqlmock, t testkit.Table, rows *sqlmock.Rows, definition bool) {
+	m.ExpectQuery(tableQuery).WithArgs(t.Database, t.Name).WillReturnRows(rows).RowsWillBeClosed()
 	m.ExpectQuery(partitionQuery).WithArgs(t.Database, t.Name).WillReturnRows(sqlmock.NewRows([]string{"partition_name"})).RowsWillBeClosed()
 	columns := sqlmock.NewRows([]string{"table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type", "column_type", "column_key", "character_set_name", "collation_name"})
 	for i, c := range t.Columns {
@@ -165,7 +165,6 @@ func expectMetadata(m sqlmock.Sqlmock, t testkit.Table, estimate int64, definiti
 		columns.AddRow(t.Database, t.Name, c.Name, i+1, *c.Nullable, dataType, c.Type, key, charset, collation)
 	}
 	m.ExpectQuery(columnQuery).WithArgs(t.Database, t.Name).WillReturnRows(columns).RowsWillBeClosed()
-	m.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("innodb_stats_persistent", "OFF")).RowsWillBeClosed()
 	indexes := sqlmock.NewRows([]string{"index_name", "column_name", "is_unique", "is_primary", "seq_in_index", "cardinality", "full_width"})
 	for _, idx := range t.Indexes {
 		for i, name := range idx.Columns {
@@ -196,10 +195,4 @@ func expectMetadata(m sqlmock.Sqlmock, t testkit.Table, estimate int64, definiti
 		ddl := "CREATE TABLE `" + t.Name + "` (" + strings.Join(parts, ", ") + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin"
 		m.ExpectQuery("SHOW CREATE TABLE `" + t.Database + "`.`" + t.Name + "`").WillReturnRows(sqlmock.NewRows([]string{"Table", "Create Table"}).AddRow(t.Name, ddl)).RowsWillBeClosed()
 	}
-}
-
-func expectUnavailableStatistics(m sqlmock.Sqlmock, t testkit.Table) {
-	m.ExpectQuery("SELECT @@innodb_page_size").WillReturnRows(sqlmock.NewRows([]string{"@@innodb_page_size"}).AddRow(16384)).RowsWillBeClosed()
-	m.ExpectQuery("SELECT @@innodb_fill_factor").WillReturnRows(sqlmock.NewRows([]string{"@@innodb_fill_factor"}).AddRow(94)).RowsWillBeClosed()
-	m.ExpectQuery(metricsQuery).WithArgs(t.Database, t.Name).WillReturnError(PermissionDenied)
 }

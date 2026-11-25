@@ -84,3 +84,66 @@ func TestPublicIndependentAndSelectedDesigns(t *testing.T) {
 		}
 	}
 }
+
+func TestCandidateScenarioProjectionAppliesRecommendationThresholdToIntervals(t *testing.T) {
+	f := selectedDesignFacts()
+	f.WhatIf.Baseline = ModelPlanEstimate{
+		TotalCost:       1000,
+		CostLower:       900,
+		CostUpper:       1000,
+		HasCostInterval: true,
+	}
+	f.WhatIf.Candidate = ModelPlanEstimate{
+		TotalCost: 500,
+		CostLower: 500,
+		CostUpper: 500,
+	}
+	f.WhatIf.CandidateOutcome.RecommendationThresholdPercent = 5.2631578947368425
+	// First independent scenario: point cost 880 (13.64% point efficiency gain), but conservative
+	// efficiency gain = (900/880 - 1)*100 = 2.27% > 0 and < 5.263% -> MUST report threshold crossing.
+	f.WhatIf.CandidateOutcome.Candidates[0].IndependentEvaluation.Plan = &ModelPlanEstimate{
+		TotalCost:       880,
+		CostLower:       880,
+		CostUpper:       880,
+		HasCostInterval: true,
+	}
+	// Second independent scenario: conservative efficiency gain = (900/800 - 1)*100 = 12.50% >= 5.263% -> MUST pass.
+	f.WhatIf.CandidateOutcome.Candidates[1].IndependentEvaluation.Plan = &ModelPlanEstimate{
+		TotalCost:       800,
+		CostLower:       800,
+		CostUpper:       800,
+		HasCostInterval: true,
+	}
+
+	r := BuildPublicReport(f, analysis.AnalysisContext{Mode: "CONNECTED", Language: "en"}, analysis.RequestOptions{}, nil)
+	if err := r.ValidateReferences(); err != nil {
+		t.Fatal(err)
+	}
+	var sawCrossing, sawPassing bool
+	for _, e := range r.Assessment.Evaluations {
+		if !e.Scenario.IndependentEvaluation || e.Candidate == nil || e.Candidate.Plan == nil {
+			continue
+		}
+		hasNotice := false
+		for _, n := range e.Limitations {
+			if n.Code == costIntervalCrossesThresholdCode {
+				hasNotice = true
+			}
+		}
+		switch e.Candidate.Plan.Summary.TotalCost {
+		case 880:
+			sawCrossing = true
+			if !hasNotice {
+				t.Fatalf("independent scenario with 2.27%% conservative efficiency gain (< 5.263%%) missed %s: %+v", costIntervalCrossesThresholdCode, e.Limitations)
+			}
+		case 800:
+			sawPassing = true
+			if hasNotice {
+				t.Fatalf("independent scenario with 12.50%% conservative efficiency gain (>= 5.263%%) should not report %s: %+v", costIntervalCrossesThresholdCode, e.Limitations)
+			}
+		}
+	}
+	if !sawCrossing || !sawPassing {
+		t.Fatalf("missing expected independent evaluations: sawCrossing=%v sawPassing=%v", sawCrossing, sawPassing)
+	}
+}

@@ -20,9 +20,17 @@ type joinAnalysisTarget struct {
 	explainLine int
 }
 
-func (r *JoinRule) Name() string { return "join" }
-func (r *JoinRule) SubRules() []string {
-	return []string{"full_scan", "driver_table", "buffer", "no_index"}
+func (r *JoinRule) Name() string       { return "join" }
+func (r *JoinRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *JoinRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "full_scan", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "driver_table", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "buffer", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "no_index", Requires: RequiresExplain | RequiresMetadata},
+	}
 }
 func (r *JoinRule) Requires() AnalyzerRequires { return RequiresExplain }
 

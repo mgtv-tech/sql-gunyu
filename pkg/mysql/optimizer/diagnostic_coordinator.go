@@ -7,6 +7,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
@@ -415,6 +416,11 @@ func applyWhereCoordination(ctx *AnalyzeContext, issues []*Issue, facts []condit
 	if len(facts) == 0 && len(assessments) == 0 {
 		return issues, false
 	}
+	for i := range facts {
+		if !facts[i].Bound {
+			rebindConditionFact(ctx, &facts[i])
+		}
+	}
 	changed := false
 	assessmentByFact := matchAssessments(facts, assessments)
 	drop := map[*Issue]bool{}
@@ -494,6 +500,50 @@ func matchAssessments(facts []conditionFact, assessments []accessAssessment) map
 		}
 	}
 	return out
+}
+
+// rebindConditionFact refreshes a static where_audit condition fact against the
+// online EXPLAIN-mapped physical table when where_audit ran before schema or
+// EXPLAIN binding completed. Ambiguous or unmapped relations stay unbound.
+func rebindConditionFact(ctx *AnalyzeContext, fact *conditionFact) {
+	if ctx == nil || fact == nil || fact.QueryBlockID <= 0 || len(ctx.AllPhyTables) == 0 {
+		return
+	}
+	factTable := strings.TrimSpace(fact.RelationKey.Table)
+	if factTable == "" && fact.Issue != nil {
+		factTable = strings.TrimSpace(fact.Issue.Table)
+	}
+	factAlias := strings.TrimSpace(fact.Alias)
+	var matched *explain.VirtualTable
+	for _, pt := range ctx.AllPhyTables {
+		if pt == nil || queryBlockID(pt) != fact.QueryBlockID {
+			continue
+		}
+		if factAlias != "" && !strings.EqualFold(relationAlias(pt), factAlias) {
+			continue
+		}
+		ptKey := relationKeyOf(pt)
+		if ptKey.Empty() {
+			continue
+		}
+		if fact.RelationKey == ptKey || (fact.RelationKey.Database == "" && factTable != "" && strings.EqualFold(factTable, ptKey.Table)) {
+			if matched != nil {
+				return
+			}
+			matched = pt
+		}
+	}
+	if matched == nil {
+		return
+	}
+	fact.RelationKey = relationKeyOf(matched)
+	fact.Bound = relationBindingComplete(matched)
+	if info := ctx.TableInfoOf(matched); info != nil && fact.Column != "" && isIndexColumn(info, strings.ToLower(fact.Column)) {
+		fact.ExistingIndexColumns = existingIndexNamesForColumn(info, fact.Column)
+	}
+	if fact.Issue != nil {
+		bindWhereIssue(fact.Issue, matched)
+	}
 }
 
 func factKey(fact conditionFact) string {

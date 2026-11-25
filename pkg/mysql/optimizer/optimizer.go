@@ -1,12 +1,15 @@
 package optimizer
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -14,6 +17,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 // Optimizer SQL 优化分析器
@@ -330,18 +334,46 @@ func (o *Optimizer) AnalyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 }
 
 func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions, prepared *PreparedAnalysis) (*OptimizeResult, error) {
-	if stmt == nil {
-		return nil, fmt.Errorf("analyze prepared SQL: statement is nil")
+	ctx, fallback, err := o.prepareOnlineContext(dbCtx, sql, stmt, a, prepared, nil)
+	if err != nil {
+		return nil, err
 	}
+	if fallback {
+		return o.analyzeUnsupportedOnline(dbCtx, sql, stmt, a)
+	}
+	return o.finishPreparedOnlineContext(ctx, sql, prepared)
+}
+
+func (o *Optimizer) analyzeUnsupportedOnline(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions) (*OptimizeResult, error) {
+	explainSafetyErr := explain.ValidateExplainSQL(sql)
+	result, err := o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a, nil)
+	if err != nil || result == nil {
+		return result, err
+	}
+	var unsupported []string
 	if !supportsExplainAnalysis(stmt) {
-		result, err := o.analyzeASTStmtWithOptions(sql, stmt, dbCtxLanguage(dbCtx), dbCtxCatalog(dbCtx), a, nil)
-		if err != nil || result == nil {
-			return result, err
-		}
-		unsupported := []string{fmt.Sprintf("statement type %T does not support connected whole-query what-if analysis", stmt)}
-		evaluation := notEvaluableWhatIfEvaluation(nil, StatusNotEvaluableUnsupported, nil, unsupported)
-		result.WhatIf = finalizeCandidateOutcome(nil, collectEvaluationInputs(result.Issues, nil), evaluation, candidateOutcomeState{})
-		return result, nil
+		unsupported = []string{fmt.Sprintf("statement type %T does not support connected whole-query what-if analysis", stmt)}
+	} else {
+		unsupported = []string{fmt.Sprintf("SQL is not eligible for read-only native EXPLAIN execution: %v", explainSafetyErr)}
+	}
+	evaluation := notEvaluableWhatIfEvaluation(nil, StatusNotEvaluableUnsupported, nil, unsupported)
+	result.WhatIf = finalizeCandidateOutcome(nil, collectEvaluationInputs(result.Issues, nil), evaluation, candidateOutcomeState{})
+	return result, nil
+}
+
+type precollectedExplain struct {
+	done   bool
+	result *explain.ExplainResult
+	err    error
+}
+
+func (o *Optimizer) prepareOnlineContext(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, a *analyzeOptions, prepared *PreparedAnalysis, precollected *precollectedExplain) (*AnalyzeContext, bool, error) {
+	if stmt == nil {
+		return nil, false, fmt.Errorf("analyze prepared SQL: statement is nil")
+	}
+	explainSafetyErr := explain.ValidateExplainSQL(sql)
+	if !supportsExplainAnalysis(stmt) || explainSafetyErr != nil {
+		return nil, true, nil
 	}
 
 	requestDefault := ""
@@ -349,9 +381,9 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 		requestDefault = a.defaultDatabase
 	}
 	// 1. 准备完整上下文（包含 AST + EXPLAIN + TableInfo + Cost）
-	ctx, err := o.prepareExplainContextWithStmt(dbCtx, sql, stmt, requestDefault)
+	ctx, err := o.prepareExplainContextWithStmtAndExplain(dbCtx, sql, stmt, requestDefault, precollected)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if prepared != nil {
 		prepared.onlineContext = ctx
@@ -367,7 +399,7 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 	if a != nil && a.ruleFilter != nil {
 		rs, e := NewRuleSetFromFilter("request", *a.ruleFilter)
 		if e != nil {
-			return nil, e
+			return nil, false, e
 		}
 		ctx.EnabledRules = map[string]bool{}
 		for _, n := range rs.Rules {
@@ -375,6 +407,213 @@ func (o *Optimizer) analyzePreparedWithOptions(dbCtx *db.DBContext, sql string, 
 		}
 	}
 
+	return ctx, false, nil
+}
+
+// collectOnlineMetadata loads table metadata and statistics on the unpinned
+// pool for any pending rule check or static-result enrichment that requires
+// metadata, before the caller freezes metadata DB access for offline compute.
+func (o *Optimizer) collectOnlineMetadata(ctx *AnalyzeContext, prepared *PreparedAnalysis) {
+	if ctx == nil || ctx.DBCtx == nil {
+		return
+	}
+	rules := o.registry.executableRules()
+	needExplain := false
+	needMetadata := prepared.needsMetadataEnrichment()
+	for _, rule := range rules {
+		requirements, pending := enableRuleChecks(ctx, rule)
+		if len(pending) == 0 {
+			continue
+		}
+		if requirements&RequiresExplain != 0 {
+			needExplain = true
+		}
+		if requirements&RequiresMetadata != 0 {
+			needMetadata = true
+		}
+	}
+	if needExplain && dbContextErr(ctx.DBCtx) == nil {
+		ctx.EnsureExplainJSON()
+	}
+	if needMetadata && dbContextErr(ctx.DBCtx) == nil {
+		ctx.EnsureTableInfos()
+	}
+}
+
+func (o *Optimizer) hasPendingMetadataOrDynamicRules(a *analyzeOptions, completedChecks map[string]bool) bool {
+	probe := &AnalyzeContext{
+		RulePolicy:      o.rulePolicy,
+		completedChecks: completedChecks,
+	}
+	if a != nil && a.ruleSet != nil {
+		probe.EnabledRules = map[string]bool{}
+		for _, n := range a.ruleSet.Rules {
+			probe.EnabledRules[n] = true
+		}
+	}
+	if a != nil && a.ruleFilter != nil {
+		rs, err := NewRuleSetFromFilter("request", *a.ruleFilter)
+		if err != nil {
+			return true
+		}
+		probe.EnabledRules = map[string]bool{}
+		for _, n := range rs.Rules {
+			probe.EnabledRules[n] = true
+		}
+	}
+	for _, rule := range o.registry.executableRules() {
+		requirements, pending := enableRuleChecks(probe, rule)
+		if len(pending) > 0 && requirements&(RequiresExplain|RequiresMetadata) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+type optimizerSessionScan struct {
+	needsOptimizerSession bool
+	version               util.MySQLVersion
+	dbCtx                 *db.DBContext
+	defaultSchema         string
+}
+
+func (v *optimizerSessionScan) Enter(node parser.Node) (parser.Node, bool) {
+	if v.needsOptimizerSession {
+		return node, true
+	}
+	switch n := node.(type) {
+	case *parser.PatternInExpr:
+		if n.Sel != nil {
+			if !n.Not {
+				v.needsOptimizerSession = true
+				return node, true
+			}
+			// MySQL 8.0.17+ supports NOT IN anti-join when both sides are
+			// non-null; prefetch session switches unless cached metadata
+			// already proves the NOT IN subquery output is nullable.
+			if mysqlPatchAtLeast(v.version, 17) && !notInProvablyNullableFromCache(n, v.dbCtx, v.defaultSchema) {
+				v.needsOptimizerSession = true
+				return node, true
+			}
+		}
+	case *parser.ExistsSubqueryExpr:
+		if mysqlPatchAtLeast(v.version, 16) {
+			v.needsOptimizerSession = true
+			return node, true
+		}
+	}
+	return node, false
+}
+
+func (v *optimizerSessionScan) Leave(node parser.Node) (parser.Node, bool) {
+	return node, true
+}
+
+func mysqlPatchAtLeast(version util.MySQLVersion, patch int) bool {
+	return version.IsMySQL() && (version.Major > 8 || (version.Major == 8 && (version.Minor > 0 || version.Patch >= patch)))
+}
+
+// stmtNeedsOptimizerSession reports whether stmt may read session-scoped
+// @@optimizer_switch or @@SESSION.max_heap_table_size during cost evaluation.
+func stmtNeedsOptimizerSession(stmt parser.StmtNode, dbCtx *db.DBContext, defaultSchema string) bool {
+	if stmt == nil || dbCtx == nil {
+		return false
+	}
+	scan := optimizerSessionScan{
+		version:       dbCtx.Version,
+		dbCtx:         dbCtx,
+		defaultSchema: defaultSchema,
+	}
+	stmt.Accept(&scan)
+	return scan.needsOptimizerSession
+}
+
+// notInProvablyNullableFromCache returns true when cached metadata (zero DB
+// I/O) already proves that a NOT IN subquery's selected column can produce
+// NULL and no inner WHERE predicate can reject NULLs. In that case MySQL and
+// the cost model must keep NULL-aware evaluation and never enter AntiJoin, so
+// reading @@optimizer_switch is unnecessary.
+func notInProvablyNullableFromCache(inExpr *parser.PatternInExpr, dbCtx *db.DBContext, defaultSchema string) bool {
+	if inExpr == nil || !inExpr.Not || inExpr.Sel == nil || dbCtx == nil {
+		return false
+	}
+	inner, ok := inExpr.Sel.Query.(*parser.SelectStmt)
+	if !ok || inner == nil || inner.Where != nil || inner.Fields == nil || len(inner.Fields.Fields) != 1 || inner.Fields.Fields[0] == nil {
+		return false
+	}
+	col := parser.ExtractColumn(inner.Fields.Fields[0].Expr)
+	if col == nil || inner.From == nil || inner.From.TableRefs == nil {
+		return false
+	}
+	var sources []*parser.TableSource
+	collectFromTableSources(inner.From.TableRefs, &sources)
+	var matched *parser.TableName
+	colTableL := col.Table.L
+	for _, src := range sources {
+		if src == nil {
+			continue
+		}
+		tn, ok := src.Source.(*parser.TableName)
+		if !ok || tn == nil {
+			continue
+		}
+		if colTableL == "" {
+			if len(sources) == 1 {
+				matched = tn
+				break
+			}
+			continue
+		}
+		if src.AsName.L != "" {
+			if src.AsName.L == colTableL {
+				matched = tn
+				break
+			}
+		} else if tn.Name.L == colTableL {
+			matched = tn
+			break
+		}
+	}
+	if matched == nil {
+		return false
+	}
+	schema := matched.Schema.O
+	if schema == "" {
+		schema = defaultSchema
+	}
+	if schema == "" {
+		schema = dbCtx.Schema
+	}
+	if schema == "" {
+		return false
+	}
+	info, ok := dbCtx.GetCachedTableInfo(schema, matched.Name.O)
+	if !ok || info == nil {
+		return false
+	}
+	if meta := info.GetColumn(col.Name.L); meta != nil && meta.IsNullable {
+		return true
+	}
+	if stats := info.GetColumnStats(col.Name.L); stats != nil && stats.NullCount > 0 {
+		return true
+	}
+	return false
+}
+
+func collectFromTableSources(node parser.ResultSetNode, out *[]*parser.TableSource) {
+	if node == nil {
+		return
+	}
+	switch n := node.(type) {
+	case *parser.TableSource:
+		*out = append(*out, n)
+	case *parser.Join:
+		collectFromTableSources(n.Left, out)
+		collectFromTableSources(n.Right, out)
+	}
+}
+
+func (o *Optimizer) finishPreparedOnlineContext(ctx *AnalyzeContext, sql string, prepared *PreparedAnalysis) (*OptimizeResult, error) {
 	// 2. 运行所有规则（AST + EXPLAIN）
 	// 调度器负责兑现规则声明的依赖，避免 EXPLAIN 懒加载结果取决于规则顺序。
 	results := runConnectedRules(ctx, o.registry.executableRules())
@@ -458,6 +697,13 @@ func runConnectedRules(ctx *AnalyzeContext, rules []Rule) []*RuleResult {
 	return results
 }
 
+func dbContextErr(dbCtx *db.DBContext) error {
+	if dbCtx == nil || dbCtx.Context == nil {
+		return nil
+	}
+	return dbCtx.Context.Err()
+}
+
 func enabledRuleNames(ctx *AnalyzeContext) []string {
 	if ctx == nil || ctx.EnabledRules == nil {
 		return nil
@@ -473,6 +719,10 @@ func enabledRuleNames(ctx *AnalyzeContext) []string {
 }
 
 func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, requestDefault string) (*AnalyzeContext, error) {
+	return o.prepareExplainContextWithStmtAndExplain(dbCtx, sql, stmt, requestDefault, nil)
+}
+
+func (o *Optimizer) prepareExplainContextWithStmtAndExplain(dbCtx *db.DBContext, sql string, stmt parser.StmtNode, requestDefault string, precollected *precollectedExplain) (*AnalyzeContext, error) {
 	schema := strings.TrimSpace(requestDefault)
 	if schema == "" {
 		schema = dbCtx.Schema
@@ -514,7 +764,7 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 		metadataSeen := make(map[relation.Key]bool, len(allPhyTables))
 		var metadataWarnings []Diagnostic
 		for _, pt := range allPhyTables {
-			if err := dbCtx.Context.Err(); err != nil {
+			if err := dbContextErr(dbCtx); err != nil {
 				return tableInfos, err
 			}
 			key := relationKeyOf(pt)
@@ -531,6 +781,9 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 				tableName = key.Table
 			}
 			info, collectionStatus := collectAnalysisTableInfo(dbCtx, database, tableName)
+			if err := dbContextErr(dbCtx); err != nil {
+				return tableInfos, err
+			}
 			if collectionStatus != tableInfoCollectionComplete {
 				message := "full relation statistics or samples are unavailable"
 				if collectionStatus == tableInfoCollectionUnavailable {
@@ -562,7 +815,15 @@ func (o *Optimizer) prepareExplainContextWithStmt(dbCtx *db.DBContext, sql strin
 	}
 
 	ctx.fetchExplainFn = func() (*explain.ExplainResult, error) {
-		explainResult, err := executeExplainJSON(dbCtx, sql)
+		var (
+			explainResult *explain.ExplainResult
+			err           error
+		)
+		if precollected != nil && precollected.done {
+			explainResult, err = precollected.result, precollected.err
+		} else {
+			explainResult, err = executeExplainJSON(dbCtx, sql)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("execute EXPLAIN failed: %w", err)
 		}
@@ -593,21 +854,35 @@ const (
 )
 
 type analysisTableInfoSource interface {
-	GetTableInfoWithSamples(schemaName, tableName string) (*db.TableInfo, error)
-	GetTableInfo(schemaName, tableName string) (*db.TableInfo, error)
+	GetTableInfoForAnalysis(schemaName, tableName string) (*db.TableInfo, error)
+	GetCachedTableInfo(schemaName, tableName string) (*db.TableInfo, bool)
 	GetTableInfoBase(schemaName, tableName string) (*db.TableInfo, error)
 }
 
+func analysisSourceContextErr(source analysisTableInfoSource) error {
+	ctxProvider, ok := source.(interface{ GetCtx() context.Context })
+	if !ok {
+		return nil
+	}
+	if ctx := ctxProvider.GetCtx(); ctx != nil {
+		return ctx.Err()
+	}
+	return nil
+}
+
 // collectAnalysisTableInfo preserves schema evidence when expensive statistics
-// or row sampling cannot be collected.
+// or row sampling cannot be collected, without re-triggering sampling on
+// fallback.
 func collectAnalysisTableInfo(source analysisTableInfoSource, database, table string) (*db.TableInfo, tableInfoCollectionStatus) {
 	if source == nil {
 		return nil, tableInfoCollectionUnavailable
 	}
-	if info, err := source.GetTableInfoWithSamples(database, table); err == nil && info != nil {
+	if info, err := source.GetTableInfoForAnalysis(database, table); err == nil && info != nil {
 		return info, tableInfoCollectionComplete
+	} else if errors.Is(err, db.ErrTableNotFound) || analysisSourceContextErr(source) != nil {
+		return nil, tableInfoCollectionUnavailable
 	}
-	if info, err := source.GetTableInfo(database, table); err == nil && info != nil {
+	if info, ok := source.GetCachedTableInfo(database, table); ok && info != nil {
 		return info, tableInfoCollectionPartial
 	}
 	if info, err := source.GetTableInfoBase(database, table); err == nil && info != nil {
@@ -641,6 +916,9 @@ func dbCtxCatalog(dbCtx *db.DBContext) *sqli18n.Catalog {
 
 // executeExplainJSON 执行 EXPLAIN FORMAT=JSON 并解析结果
 func executeExplainJSON(dbCtx *db.DBContext, sql string) (*explain.ExplainResult, error) {
+	if err := explain.ValidateExplainSQL(sql); err != nil {
+		return nil, fmt.Errorf("validate EXPLAIN FORMAT=JSON SQL: %w: %v", sqlgunyu.ErrExplainUnsupported, err)
+	}
 	explainSQL := fmt.Sprintf("EXPLAIN FORMAT=JSON %s", sql)
 	var jsonStr string
 	err := dbCtx.GetDB().Raw(explainSQL).Scan(&jsonStr).Error
@@ -757,6 +1035,7 @@ func buildTableStructure(key relation.Key, info *db.TableInfo) TableStructure {
 	}
 	snapshot := capturePublicTable(database, table, info)
 	structure.snapshot = &snapshot
+	structure.existingIndexes = captureExistingCatalogIndexes(info)
 	structure.CreateTableSQL = info.CreateTableSQL
 	if structure.CreateTableSQL != "" {
 		structure.Status = "AVAILABLE"

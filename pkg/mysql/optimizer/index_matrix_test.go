@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -390,6 +392,10 @@ func absRows(v int64) int64 {
 }
 
 func (r *indexMatrixRun) syntheticRuleEvaluation() (*WhatIfEvaluation, *analysis.AnalyzeResult) {
+	return r.syntheticRuleEvaluationForDesign(nil)
+}
+
+func (r *indexMatrixRun) syntheticRuleEvaluationForDesign(allow func(*Suggestion) bool) (*WhatIfEvaluation, *analysis.AnalyzeResult) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	// Synthetic protocol-shaped evidence is only used to drive rule admission.
@@ -419,7 +425,11 @@ func (r *indexMatrixRun) syntheticRuleEvaluation() (*WhatIfEvaluation, *analysis
 	opportunities := collectRuleOpportunities(results)
 	// The connected optimizer resolves issue occurrences before projecting them.
 	populateIssueRelations(ctx, issues)
-	whatIf := computeWhatIfEvaluation(ctx, collectEvaluationInputs(issues, opportunities))
+	inputs := collectEvaluationInputs(issues, opportunities)
+	if allow != nil {
+		inputs = slices.DeleteFunc(inputs, func(input evaluationInput) bool { return !allow(input.Suggestion) })
+	}
+	whatIf := computeWhatIfEvaluation(ctx, inputs)
 	if whatIf == nil || whatIf.CandidateOutcome == nil {
 		t.Fatal("missing rule-generated candidate decisions")
 	}
@@ -437,6 +447,568 @@ func (r *indexMatrixRun) syntheticRuleEvaluation() (*WhatIfEvaluation, *analysis
 		t.Errorf("public report references: %v", err)
 	}
 	return whatIf, report
+}
+
+func TestSQ09FrozenIndexPublication(t *testing.T) {
+	for _, s := range indexmatrix.Select(t, "SQ09", false) {
+		t.Run(s.ID, func(t *testing.T) {
+			r := newIndexMatrixRun(t, s)
+			order, detail := r.keys[0], r.keys[1]
+			if s.ID == "SQ09-B" {
+				onlyOrders := r.plan("new order key", order)
+				_, independent := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+					return s != nil && s.Index != nil && s.Index.Table == order.Table && slices.Equal(s.IndexColumns, order.Columns)
+				})
+				r.checkSQ09PublishedDesign(independent, onlyOrders, order)
+
+				// Both column orders bind the same detail tuple and have the same
+				// full-width secondary B-tree column multiset, so the permuted
+				// hypothetical index must not invent a lower physical read cost
+				// or piggyback into the published SQ09-B design.
+				reversed := *detail
+				reversed.Columns = []string{"sku_id", "order_id"}
+				idx, err := r.ctx.TableInfos[detail.Relation].BuildVirtualIndex(detail.Table, reversed.Columns, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reversed.Index = idx
+				both := r.plan("orders and reverse detail key", order, &reversed)
+				if both.OutputRows != onlyOrders.OutputRows || both.RowsExamined != onlyOrders.RowsExamined ||
+					math.Abs(both.TotalCost-onlyOrders.TotalCost) > 1e-9 {
+					t.Fatalf("permuted same-multiset detail key must have identical logical work and physical read cost: %.8f / %.8f", onlyOrders.TotalCost, both.TotalCost)
+				}
+				_, report := r.syntheticRuleEvaluation()
+				r.checkSQ09PublishedDesign(report, onlyOrders, order)
+				return
+			}
+			_, report := r.syntheticRuleEvaluation()
+			reversedDetail := *detail
+			reversedDetail.Columns = []string{"sku_id", "order_id"}
+			revIdx, err := r.ctx.TableInfos[detail.Relation].BuildVirtualIndex(detail.Table, reversedDetail.Columns, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reversedDetail.Index = revIdx
+			r.checkSQ09PublishedDesign(report, r.plan("both keys with filter-leading detail", order, &reversedDetail), order, &reversedDetail)
+			// With buffer-pool-aware refReadCost parity, an in-memory customers table
+			// makes leaf-driven DuplicateWeedout (driving_table=i) cheaper than full-
+			// scanning orders when only order_items(order_id, sku_id) is added, so the
+			// single detail key stays below threshold without DDL. Under a disk-bound
+			// buffer pool, orders-driven FirstMatch wins when enabled and is still held
+			// to review-only (ADVISE) by the baseline weedout cost interval.
+			t.Run("in-memory customers keeps single detail key below threshold", func(t *testing.T) {
+				r := newIndexMatrixRun(t, s)
+				detail := r.keys[1]
+				single := r.plan("new detail key", detail)
+				weedout := findPlanNode(single.Root, cost.PlanDuplicateWeedout)
+				if weedout == nil || fmt.Sprint(weedout.Details["row_identity"]) != "[c.id]" ||
+					weedout.Details["driving_table"] != "i" || findPlanNode(single.Root, cost.PlanLooseScan) != nil {
+					t.Fatalf("expected leaf-driven DuplicateWeedout on in-memory customers: %s", indexMatrixTree(single.Root))
+				}
+				w, report := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+					return s != nil && s.Index != nil && s.Index.Table == detail.Table && slices.Equal(s.IndexColumns, detail.Columns)
+				})
+				if w.Status != StatusEvaluatedLowImprovement || len(report.Recommendations) != 0 {
+					t.Fatalf("expected below-threshold evaluation without DDL, got status=%s recs=%d", w.Status, len(report.Recommendations))
+				}
+			})
+			for _, enabled := range []bool{true, false} {
+				name := "all captured strategies"
+				if !enabled {
+					name = "inner FirstMatch disabled"
+				}
+				t.Run(name, func(t *testing.T) {
+					r := newIndexMatrixRun(t, s)
+					// With fair buffer-pool-aware refReadCost parity, orders-driven
+					// FirstMatch genuinely beats leaf-driven covering scan when orders
+					// is smaller relative to order_items; keep order_items 490k while
+					// scaling orders to 40k so enabled=true tests the orders-driven
+					// interval-crossing ADVISE gate and enabled=false flips to leaf i.
+					for _, info := range r.ctx.TableInfos {
+						if info != nil && info.Meta != nil && info.Meta.Name == "orders" {
+							info.Meta.Rows = 195000
+							info.Stats.TotalRows = 195000
+							info.Stats.TotalPages = 1950
+							if info.PageConfig != nil {
+								info.PageConfig.TotalRows = 195000
+								info.PageConfig.EstimatedPages = 1950
+							}
+						}
+					}
+					detail := r.keys[1]
+					if !enabled {
+						for _, info := range r.ctx.TableInfos {
+							info.Stats.OptimizerSwitches = db.ParseOptimizerSwitch(s.SemijoinSwitches() + ",firstmatch=off")
+						}
+					}
+					r.base = nil
+					r.base = r.plan("baseline with smaller orders table")
+					single := r.plan("new detail key", detail)
+					weedout := findPlanNode(single.Root, cost.PlanDuplicateWeedout)
+					if weedout == nil || fmt.Sprint(weedout.Details["row_identity"]) != "[c.id]" ||
+						findPlanNode(single.Root, cost.PlanLooseScan) != nil {
+						t.Fatalf("single detail key must deduplicate customers: %s", indexMatrixTree(single.Root))
+					}
+					r.used(single, 1, true)
+					w, report := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+						return s != nil && s.Index != nil && s.Index.Table == detail.Table && slices.Equal(s.IndexColumns, detail.Columns)
+					})
+					if w.Candidate.PlanDigest != single.PlanDigest || w.Candidate.OutputRows != 50 ||
+						w.Candidate.TotalCost != single.TotalCost || single.TotalCost >= w.Baseline.TotalCost {
+						t.Fatal("the separate detail-key evaluation must use the independently priced plan")
+					}
+					e := report.Assessment.Evaluations[0]
+					if e.Status != "COMPLETE" || !e.Scenario.IndependentEvaluation || !e.Comparable() ||
+						*e.Candidate.Plan.Summary.RowsExamined != float64(single.RowsExamined) {
+						t.Fatal("the single-index comparison must retain its own work estimates")
+					}
+					if enabled {
+						if w.Status != StatusEvaluatedImproved || e.Decision.ReasonCode != "EVALUATED_IMPROVED" || weedout.Details["driving_table"] != "o" {
+							t.Fatalf("expected the above-threshold orders-driven plan, got %s, %s, %v", w.Status, e.Decision.ReasonCode, weedout.Details)
+						}
+						// Without captured max_heap_table_size, the baseline DuplicateWeedout
+						// cost interval lowers baseline below the candidate cost, so conservative
+						// publication keeps the comparable evaluation review-only without DDL.
+						if !slices.ContainsFunc(e.Limitations, func(n analysis.Notice) bool { return n.Code == costIntervalCrossesThresholdCode }) {
+							t.Fatalf("expected %s limitation when baseline weedout interval crosses threshold: %+v", costIntervalCrossesThresholdCode, e.Limitations)
+						}
+						if len(report.Recommendations) != 1 || report.Recommendations[0].Decision.Outcome != "ADVISE" ||
+							report.Recommendations[0].Benefit.Status != "QUALITATIVE" || len(report.Recommendations[0].Benefit.Assessments) != 0 ||
+							report.Recommendations[0].Actions[0].Execution.Availability != "ADVISORY_ONLY" ||
+							report.Recommendations[0].Actions[0].Execution.SQL != "" {
+							t.Fatalf("interval-crossing single detail key must stay review-only without DDL: %+v", report.Recommendations)
+						}
+					} else if w.Status != StatusEvaluatedLowImprovement || e.Decision.ReasonCode != "EVALUATED_LOW_IMPROVEMENT" ||
+						len(report.Recommendations) != 0 || weedout.Details["driving_table"] != "i" {
+						t.Fatalf("expected the below-threshold detail scan, got %s, %s, %v", w.Status, e.Decision.ReasonCode, weedout.Details)
+					}
+				})
+			}
+		})
+	}
+}
+
+// With a single EXISTS, the detail key can group by the order identity.
+// The singleton frequency establishes qualifying rows but not their distinct keys.
+func TestLooseScanIndexPublicationRequiresConditionalKeyEvidence(t *testing.T) {
+	s := indexmatrix.Select(t, "SQ09-A", false)[0]
+	s.SQL = "SELECT o.id FROM orders o WHERE o.status='PAID' AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.sku_id=9001)"
+	r := newIndexMatrixRun(t, s)
+	detail := r.keys[1]
+	info := r.ctx.TableInfos[detail.Relation]
+	// Make the base table wide enough that a covering LooseScan improves over
+	// a full-table DuplicateWeedout baseline above the recommendation threshold,
+	// so the loose-scan conditional-key publication gate is exercised.
+	info.Meta.DataLength = 20000 * 16384
+	info.Stats.TotalPages = 20000
+	info.Stats.PageSamples = nil
+	info.Stats.Histograms["sku_id"] = &db.Histogram{HistogramType: "singleton", DataType: "numeric", SamplingRate: 1,
+		Buckets: []db.HistogramBucket{
+			{LowerBound: int64(9001), UpperBound: int64(9001), DistinctCount: 1, Frequency: 100 / float64(info.GetTableRows())},
+			{LowerBound: int64(9002), UpperBound: int64(9002), DistinctCount: 1, Frequency: 1},
+		}}
+	idx, err := info.BuildVirtualIndex(detail.Table, detail.Columns, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail.Index = idx
+	r.base = r.plan("single EXISTS baseline")
+	single := r.plan("single EXISTS detail key", detail)
+	loose := findPlanNode(single.Root, cost.PlanLooseScan)
+	if loose == nil || loose.Details["lookup_estimate_basis"] != "suffix_row_marginal" {
+		t.Fatal("the frozen single-index plan must price lookups from the suffix row marginal")
+	}
+	r.used(single, 1, true)
+	w, report := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+		return s != nil && s.Index != nil && s.Index.Table == detail.Table && slices.Equal(s.IndexColumns, detail.Columns)
+	})
+	if w.Status != StatusEvaluatedImproved || w.Candidate.TotalCost != single.TotalCost ||
+		w.Candidate.OutputRows != r.base.OutputRows || w.Candidate.PlanDigest != single.PlanDigest {
+		t.Fatalf("the projection must preserve the independent model result: %+v", w)
+	}
+	e := report.Assessment.Evaluations[0]
+	if e.Status != "COMPLETE" || !e.Scenario.IndependentEvaluation || !e.Comparable() ||
+		e.Decision.ReasonCode != "EVALUATED_IMPROVED" || !slices.ContainsFunc(e.Limitations, func(n analysis.Notice) bool {
+		return n.Code == looseScanPublicationCode
+	}) ||
+		e.Candidate.Plan.Summary.TotalCost != single.TotalCost ||
+		*e.Candidate.Plan.Summary.RowsExamined != float64(single.RowsExamined) {
+		t.Fatalf("the independently evaluated scenario lost its model evidence: %+v", e)
+	}
+	if len(report.Recommendations) != 1 || len(report.Recommendations[0].Actions) != 1 {
+		t.Fatalf("expected one design for review: %+v", report.Recommendations)
+	}
+	rec := report.Recommendations[0]
+	action := rec.Actions[0]
+	if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != looseScanPublicationCode ||
+		rec.Benefit.Status == "QUANTIFIED" || len(rec.Benefit.Assessments) != 0 {
+		t.Errorf("row marginal must not qualify a benefit: %s, %s, %d assessments",
+			rec.Decision.Outcome, rec.Benefit.Status, len(rec.Benefit.Assessments))
+	}
+	if action.Execution.Availability != "ADVISORY_ONLY" || action.Execution.SQL != "" || action.Statement != nil {
+		t.Error("row marginal must not qualify CREATE INDEX SQL")
+	}
+	for _, issue := range report.Issues {
+		if issue.Code == string(IssueIndexDesignImprovement) {
+			t.Error("row marginal must not qualify an index design improvement finding")
+		}
+	}
+}
+
+func TestFirstMatchIndexPublicationRequiresConditionalProbeEvidence(t *testing.T) {
+	const limitation = "FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING"
+	s := indexmatrix.Select(t, "SQ09-A", false)[0]
+	// Use different bindings and a row goal from the recorded case. Dropping
+	// value-specific detail evidence retains only the average two-part ref
+	// fanout. STRAIGHT_JOIN keeps evaluation dependent on the customer.
+	s.SQL = strings.NewReplacer("SELECT c.id", "SELECT STRAIGHT_JOIN c.id", " AS i", " AS li", "i.", "li.", "LIMIT 50", "LIMIT 25").Replace(s.SQL)
+	r := newIndexMatrixRun(t, s)
+	detail := r.keys[1]
+	info := r.ctx.TableInfos[detail.Relation]
+	delete(info.Stats.Histograms, "sku_id")
+	info.Stats.PageSamples = nil
+	// Keep the scanned order population small enough that repeated ref probes
+	// beat building the inner hash from a full detail scan.
+	orders := r.ctx.TableInfos[r.keys[0].Relation]
+	orders.Stats.Histograms["status"] = &db.Histogram{HistogramType: "singleton", DataType: "string",
+		CharsetName: "utf8mb4", CollationName: "utf8mb4_bin", Buckets: []db.HistogramBucket{
+			{LowerBound: "CANCELLED", UpperBound: "CANCELLED", Frequency: 0.9, DistinctCount: 1},
+			{LowerBound: "PAID", UpperBound: "PAID", Frequency: 1, DistinctCount: 1},
+		}}
+	index, err := info.BuildVirtualIndex(detail.Table, detail.Columns, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail.Index = index
+	base := r.plan("baseline")
+	single := r.plan("detail key", detail)
+	lookup := findPlanNode(single.Root, cost.PlanParameterizedLookup)
+	if lookup == nil || lookup.Details["alias"] != "li" || lookup.Details["matched_prefix"] != 2 ||
+		!planHasOperator(single.Root, cost.PlanFirstMatch) || planHasOperator(single.Root, cost.PlanLooseScan) ||
+		single.OutputRows != 25 || single.OutputRows != base.OutputRows || single.TotalCost >= base.TotalCost {
+		t.Fatal("the test must use a beneficial FirstMatch plan with the detail suffix bound")
+	}
+	r.used(single, 1, true)
+	w, report := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+		return s != nil && s.Index != nil && s.Index.Table == detail.Table && slices.Equal(s.IndexColumns, detail.Columns)
+	})
+	if w.Status != StatusEvaluatedImproved || w.Candidate.PlanDigest != single.PlanDigest || len(report.Assessment.Evaluations) != 1 {
+		t.Fatal("the independent model result must survive publication")
+	}
+	e := report.Assessment.Evaluations[0]
+	if e.Status != "COMPLETE" || !e.Scenario.IndependentEvaluation || !e.Comparable() ||
+		e.Decision.ReasonCode != "EVALUATED_IMPROVED" || e.Candidate.Plan.Summary.TotalCost != single.TotalCost ||
+		*e.Candidate.Plan.Summary.RowsExamined != float64(single.RowsExamined) {
+		t.Fatalf("independent evaluation lost the plan or its comparison: %+v", e)
+	}
+	if !slices.ContainsFunc(e.Limitations, func(n analysis.Notice) bool { return n.Code == limitation }) {
+		t.Error("the evaluated plan must carry the missing conditional probe evidence notice")
+	}
+	if len(report.Recommendations) != 1 || len(report.Recommendations[0].Actions) != 1 {
+		t.Fatal("the detail index definition must remain available for review")
+	}
+	rec := report.Recommendations[0]
+	action := rec.Actions[0]
+	if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != limitation || rec.Benefit.Status != "QUALITATIVE" ||
+		len(rec.Benefit.Assessments) != 0 || action.Execution.Availability != "ADVISORY_ONLY" ||
+		action.Execution.SQL != "" || action.Statement != nil || action.Definition.Index == nil {
+		t.Errorf("the selected detail key must be review only: %s / %s / %s",
+			rec.Decision.Code, rec.Benefit.Status, action.Execution.Availability)
+	}
+}
+
+func TestSparseNestedExistsPublishesFilterLeadingDetailKey(t *testing.T) {
+	scenario := indexmatrix.Select(t, "SQ09-B", false)[0]
+	r := newIndexMatrixRun(t, scenario)
+	order, detail := r.keys[0], r.keys[1]
+	info := r.ctx.TableInfos[detail.Relation]
+	const matching = 100
+	info.Stats.PageSamples = nil
+	info.Stats.Histograms["sku_id"] = &db.Histogram{HistogramType: "singleton", DataType: "numeric", SamplingRate: 1,
+		Buckets: []db.HistogramBucket{
+			{LowerBound: int64(9001), UpperBound: int64(9001), DistinctCount: 1, Frequency: matching / float64(info.GetTableRows())},
+			{LowerBound: int64(9002), UpperBound: int64(9002), DistinctCount: 1, Frequency: 1},
+		}}
+	r.base = nil
+	r.base = r.plan("sparse detail baseline")
+	columns := []string{"sku_id", "order_id"}
+	idx, err := info.BuildVirtualIndex(detail.Table, columns, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reversed := *detail
+	reversed.Index, reversed.Columns, reversed.SuggestionID = idx, columns, "filtered_detail"
+	plan := r.plan("independent filtered detail", &reversed)
+	if !planHasOperator(plan.Root, cost.PlanDuplicateWeedout) || plan.TotalCost >= r.base.TotalCost {
+		t.Fatalf("filter-leading key did not enable cheaper detail-driven duplicate weedout: %s", plan.Root)
+	}
+	_, report := r.syntheticRuleEvaluationForDesign(func(s *Suggestion) bool {
+		return s != nil && s.Index != nil &&
+			(s.Index.Table == order.Table && slices.Equal(s.IndexColumns, order.Columns) ||
+				s.Index.Table == detail.Table && slices.Equal(s.IndexColumns, columns))
+	})
+	r.checkSQ09PublishedDesign(report, plan, &reversed)
+}
+
+func TestTwoSidedBenefitPublicationRequiresBothSidesEvidenceAndConservativeGain(t *testing.T) {
+	t.Run("baseline missing conditional key evidence blocks quantification even with clean candidate", func(t *testing.T) {
+		s := indexmatrix.Select(t, "SQ09-B", false)[0]
+		s.SQL = "SELECT o.id FROM orders o WHERE o.status='PAID' AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.sku_id=9001)"
+		r := newIndexMatrixRun(t, s)
+		detail := r.keys[1]
+		info := r.ctx.TableInfos[detail.Relation]
+		info.Stats.PageSamples = nil
+		info.Stats.Histograms["sku_id"] = &db.Histogram{HistogramType: "singleton", DataType: "numeric", SamplingRate: 1,
+			Buckets: []db.HistogramBucket{
+				{LowerBound: int64(9001), UpperBound: int64(9001), DistinctCount: 1, Frequency: 100 / float64(info.GetTableRows())},
+				{LowerBound: int64(9002), UpperBound: int64(9002), DistinctCount: 1, Frequency: 1},
+			}}
+		// Set max_heap_table_size so candidate's DuplicateWeedout has no storage interval uncertainty.
+		for _, ti := range r.ctx.TableInfos {
+			ti.Stats.MaxHeapTableSize = 16 * 1024 * 1024
+		}
+		r.base = nil
+		r.base = r.plan("baseline with LooseScan on existing detail key")
+		loose := findPlanNode(r.base.Root, cost.PlanLooseScan)
+		if loose == nil || loose.Details["lookup_estimate_basis"] != "suffix_row_marginal" {
+			t.Fatalf("baseline must use LooseScan with suffix_row_marginal, got %s", indexMatrixTree(r.base.Root))
+		}
+		columns := []string{"sku_id", "order_id"}
+		idx, err := info.BuildVirtualIndex(detail.Table, columns, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reversed := *detail
+		reversed.Index, reversed.Columns = idx, columns
+		cand := r.plan("candidate with covering detail driver", &reversed)
+		if !planHasOperator(cand.Root, cost.PlanDuplicateWeedout) || planHasOperator(cand.Root, cost.PlanLooseScan) || cand.TotalCost >= r.base.TotalCost {
+			t.Fatalf("candidate must switch to cheaper non-LooseScan plan, got %s", indexMatrixTree(cand.Root))
+		}
+		for _, lang := range []string{"en", "zh"} {
+			r.ctx.Language = lang
+			var catalog *sqli18n.Catalog
+			if lang == "zh" {
+				catalog = sqli18n.NewCatalog()
+				if err := catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "common", "zh.toml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			type access map[string]any
+			var blocks []access
+			for _, pt := range r.ctx.VTable.AllPhysicalTables() {
+				rows := int64(1000)
+				if info := r.ctx.TableInfoOf(pt); info != nil && info.GetTableRows() > 0 {
+					rows = info.GetTableRows()
+				}
+				a := access{"table_name": pt.Name.O, "access_type": "ALL", "rows_examined_per_scan": rows, "rows_produced_per_join": rows / 10, "filtered": "10.00"}
+				blocks = append(blocks, access{"query_block": access{"select_id": pt.QueryBlockID, "table": a}})
+			}
+			wire := access{"query_block": access{"union_result": access{"query_specifications": blocks}}}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			native := parseNativeExplainJSON(t, string(raw))
+			r.ctx.fetchExplainFn = func() (*explain.ExplainResult, error) {
+				r.ctx.VTable.MapToExplain(*native)
+				return native, nil
+			}
+			results := runConnectedRules(r.ctx, []Rule{&TableIndexRule{}})
+			issues := flattenRuleResults(results)
+			opportunities := collectRuleOpportunities(results)
+			populateIssueRelations(r.ctx, issues)
+			inputs := collectEvaluationInputs(issues, opportunities)
+			inputs = slices.DeleteFunc(inputs, func(input evaluationInput) bool {
+				sg := input.Suggestion
+				return !(sg != nil && sg.Index != nil && sg.Index.Table == detail.Table && slices.Equal(sg.IndexColumns, columns))
+			})
+			w := computeWhatIfEvaluation(r.ctx, inputs)
+			facts := &OptimizeResult{SQL: r.ctx.SQL, Language: lang, Database: r.ctx.Schema, Status: AnalysisStatusComplete,
+				Issues: issues, opportunities: opportunities, WhatIf: w, TableStructures: buildTableStructures(r.ctx),
+				TablesAnalyzed: extractRelationRefs(r.ctx)}
+			retainWhatIfSelectedIndexSuggestions(facts.Issues, w)
+			report := BuildPublicReport(facts, analysis.AnalysisContext{Mode: "CONNECTED", Language: lang, EngineVersion: indexmatrix.Version},
+				analysis.RequestOptions{}, catalog)
+			if w.Status != StatusEvaluatedImproved || len(report.Assessment.Evaluations) != 1 {
+				t.Fatalf("lang=%s: expected comparable evaluation, got status=%s evals=%d", lang, w.Status, len(report.Assessment.Evaluations))
+			}
+			e := report.Assessment.Evaluations[0]
+			if e.Status != "COMPLETE" || !e.Comparable() {
+				t.Fatalf("lang=%s: evaluation must stay comparable for review: %+v", lang, e)
+			}
+			if !slices.ContainsFunc(e.Limitations, func(n analysis.Notice) bool {
+				return n.Code == baselineLooseScanPublicationCode
+			}) {
+				t.Fatalf("lang=%s: missing baseline LooseScan limitation in %+v", lang, e.Limitations)
+			}
+			if len(report.Recommendations) != 1 || len(report.Recommendations[0].Actions) != 1 {
+				t.Fatalf("lang=%s: expected one review-only recommendation, got %+v", lang, report.Recommendations)
+			}
+			rec := report.Recommendations[0]
+			action := rec.Actions[0]
+			if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != baselineLooseScanPublicationCode ||
+				rec.Benefit.Status == "QUANTIFIED" || len(rec.Benefit.Assessments) != 0 {
+				t.Fatalf("lang=%s: baseline uncertainty must close quantified benefit: outcome=%s code=%s benefit=%s",
+					lang, rec.Decision.Outcome, rec.Decision.Code, rec.Benefit.Status)
+			}
+			if action.Execution.Availability != "ADVISORY_ONLY" || action.Execution.SQL != "" || action.Statement != nil {
+				t.Fatalf("lang=%s: baseline uncertainty must close executable DDL: %+v", lang, action.Execution)
+			}
+			if lang == "zh" && !strings.Contains(rec.Decision.Message.Text, "基线") {
+				t.Fatalf("expected Chinese baseline notice, got %q", rec.Decision.Message.Text)
+			}
+		}
+	})
+
+	t.Run("cost interval crossing threshold closes quantification while both-sided conservative pass keeps it", func(t *testing.T) {
+		projectFor := func(base, cand ModelPlanEstimate) *analysis.AnalyzeResult {
+			s := indexmatrix.Select(t, "SQ09-B", false)[0]
+			r := newIndexMatrixRun(t, s)
+			order := r.keys[0]
+			// Reuse syntheticRuleEvaluationForDesign's EXPLAIN setup to build valid rule issues + opportunities.
+			type access map[string]any
+			var blocks []access
+			for _, pt := range r.ctx.VTable.AllPhysicalTables() {
+				rows := int64(1000)
+				if info := r.ctx.TableInfoOf(pt); info != nil && info.GetTableRows() > 0 {
+					rows = info.GetTableRows()
+				}
+				a := access{"table_name": pt.Name.O, "access_type": "ALL", "rows_examined_per_scan": rows, "rows_produced_per_join": rows / 10, "filtered": "10.00"}
+				blocks = append(blocks, access{"query_block": access{"select_id": pt.QueryBlockID, "table": a}})
+			}
+			wire := access{"query_block": access{"union_result": access{"query_specifications": blocks}}}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			native := parseNativeExplainJSON(t, string(raw))
+			r.ctx.fetchExplainFn = func() (*explain.ExplainResult, error) {
+				r.ctx.VTable.MapToExplain(*native)
+				return native, nil
+			}
+			results := runConnectedRules(r.ctx, []Rule{&TableIndexRule{}})
+			issues := flattenRuleResults(results)
+			opportunities := collectRuleOpportunities(results)
+			populateIssueRelations(r.ctx, issues)
+			inputs := collectEvaluationInputs(issues, opportunities)
+			inputs = slices.DeleteFunc(inputs, func(input evaluationInput) bool {
+				sg := input.Suggestion
+				return !(sg != nil && sg.Index != nil && sg.Index.Table == order.Table && slices.Equal(sg.IndexColumns, order.Columns))
+			})
+			w := computeWhatIfEvaluation(r.ctx, inputs)
+			w.Baseline.StartupCost = 0
+			w.Baseline.TotalCost = base.TotalCost
+			w.Baseline.CostLower = base.CostLower
+			w.Baseline.CostUpper = base.CostUpper
+			w.Baseline.HasCostInterval = base.HasCostInterval
+			w.Baseline.LooseScanUsesRowMarginal = base.LooseScanUsesRowMarginal
+			w.Baseline.FirstMatchUsesUnconditionedFanout = base.FirstMatchUsesUnconditionedFanout
+			w.Candidate.StartupCost = 0
+			w.Candidate.TotalCost = cand.TotalCost
+			w.Candidate.CostLower = cand.CostLower
+			w.Candidate.CostUpper = cand.CostUpper
+			w.Candidate.HasCostInterval = cand.HasCostInterval
+			w.Candidate.LooseScanUsesRowMarginal = cand.LooseScanUsesRowMarginal
+			w.Candidate.FirstMatchUsesUnconditionedFanout = cand.FirstMatchUsesUnconditionedFanout
+			if w.CandidateOutcome != nil && w.CandidateOutcome.SelectedDesign != nil && w.CandidateOutcome.SelectedDesign.Plan != nil {
+				w.CandidateOutcome.SelectedDesign.Plan.StartupCost = 0
+				w.CandidateOutcome.SelectedDesign.Plan.TotalCost = cand.TotalCost
+			}
+			facts := &OptimizeResult{SQL: r.ctx.SQL, Language: "en", Database: r.ctx.Schema, Status: AnalysisStatusComplete,
+				Issues: issues, opportunities: opportunities, WhatIf: w, TableStructures: buildTableStructures(r.ctx),
+				TablesAnalyzed: extractRelationRefs(r.ctx)}
+			retainWhatIfSelectedIndexSuggestions(facts.Issues, w)
+			return BuildPublicReport(facts, analysis.AnalysisContext{Mode: "CONNECTED", Language: "en", EngineVersion: indexmatrix.Version},
+				analysis.RequestOptions{}, nil)
+		}
+
+		// Candidate-only missing evidence closes quantification and DDL.
+		candMissing := projectFor(
+			ModelPlanEstimate{TotalCost: 1000, CostLower: 1000, CostUpper: 1000},
+			ModelPlanEstimate{TotalCost: 200, CostLower: 200, CostUpper: 200, LooseScanUsesRowMarginal: true},
+		)
+		if candMissing.Recommendations[0].Decision.Outcome != "ADVISE" ||
+			candMissing.Recommendations[0].Decision.Code != looseScanPublicationCode ||
+			candMissing.Recommendations[0].Benefit.Status == "QUANTIFIED" ||
+			candMissing.Recommendations[0].Actions[0].Execution.Availability != "ADVISORY_ONLY" {
+			t.Fatalf("candidate missing evidence must close quantification and DDL: %+v", candMissing.Recommendations[0])
+		}
+
+		// Point efficiency gain is (1000/880 - 1)*100 = 13.64% > 5.26%, but conservative
+		// (baseLower/candUpper - 1)*100 = (900/880 - 1)*100 = 2.27% < 5.26%.
+		crossing := projectFor(
+			ModelPlanEstimate{TotalCost: 1000, CostLower: 900, CostUpper: 1000, HasCostInterval: true},
+			ModelPlanEstimate{TotalCost: 880, CostLower: 880, CostUpper: 880, HasCostInterval: true},
+		)
+		e := crossing.Assessment.Evaluations[0]
+		if e.Status != "COMPLETE" || !e.Comparable() {
+			t.Fatalf("interval crossing must keep comparable evaluation: %+v", e)
+		}
+		if !slices.ContainsFunc(e.Limitations, func(n analysis.Notice) bool {
+			return n.Code == "MODEL_BENEFIT_INTERVAL_CROSSES_THRESHOLD"
+		}) {
+			t.Fatalf("missing interval threshold limitation: %+v", e.Limitations)
+		}
+		rec := crossing.Recommendations[0]
+		if rec.Decision.Outcome != "ADVISE" || rec.Benefit.Status == "QUANTIFIED" || len(rec.Benefit.Assessments) != 0 ||
+			rec.Actions[0].Execution.Availability != "ADVISORY_ONLY" || rec.Actions[0].Execution.SQL != "" {
+			t.Fatalf("interval crossing threshold must close quantification and DDL: %+v", rec)
+		}
+
+		// Conservative (baseLower/candUpper - 1)*100 = (900/800 - 1)*100 = 12.50% >= 5.26%.
+		passing := projectFor(
+			ModelPlanEstimate{TotalCost: 1000, CostLower: 900, CostUpper: 1000, HasCostInterval: true},
+			ModelPlanEstimate{TotalCost: 780, CostLower: 780, CostUpper: 800, HasCostInterval: true},
+		)
+		recPass := passing.Recommendations[0]
+		if recPass.Decision.Outcome != "RECOMMEND" || recPass.Benefit.Status != "QUANTIFIED" || len(recPass.Benefit.Assessments) != 1 ||
+			recPass.Benefit.Assessments[0].Attribution != "EXACT_ACTION_SET" || recPass.Actions[0].Execution.Availability != "AVAILABLE" ||
+			recPass.Actions[0].Execution.SQL == "" {
+			t.Fatalf("conservative gain above threshold must publish quantified recommendation and DDL: %+v", recPass)
+		}
+	})
+}
+
+func (r *indexMatrixRun) checkSQ09PublishedDesign(report *analysis.AnalyzeResult, plan *cost.QueryPlanEstimate, keys ...*globalIndexCandidate) {
+	t := r.t
+	t.Helper()
+	if len(report.Recommendations) != 1 {
+		t.Fatalf("expected one recommendation, got %d", len(report.Recommendations))
+	}
+	rec := report.Recommendations[0]
+	if rec.Benefit.Status != "QUANTIFIED" || len(rec.Benefit.Assessments) != 1 || len(rec.Actions) != len(keys) {
+		t.Fatalf("design lost its exact benefit: status=%s, assessments=%d, actions=%d", rec.Benefit.Status, len(rec.Benefit.Assessments), len(rec.Actions))
+	}
+	benefit := rec.Benefit.Assessments[0]
+	idx := slices.IndexFunc(report.Assessment.Evaluations, func(e analysis.EvaluationReport) bool { return e.ID == benefit.EvaluationID })
+	if idx < 0 || benefit.Attribution != "EXACT_ACTION_SET" || len(benefit.ActionIDs) != len(keys) {
+		t.Fatalf("missing exact evaluated scenario: %+v", benefit)
+	}
+	e := report.Assessment.Evaluations[idx]
+	summary := e.Candidate.Plan.Summary
+	if math.Abs(summary.TotalCost-plan.TotalCost) > 1e-9 || *summary.OutputRows != float64(plan.OutputRows) ||
+		*summary.RowsExamined != float64(plan.RowsExamined) || !slices.Equal(benefit.ActionIDs, e.Scenario.ActionIDs) {
+		t.Fatalf("benefit is attributed to the wrong model plan: %+v, expected %s", summary, plan.Root)
+	}
+	for _, key := range keys {
+		access := slices.ContainsFunc(e.Candidate.Plan.Accesses, func(a analysis.EstimatedAccess) bool {
+			return a.Target.TableID == tableID(key.Database, key.Table) && slices.Contains(a.UsedIndexes, key.Index.Name)
+		})
+		action := slices.ContainsFunc(rec.Actions, func(a analysis.RecommendedAction) bool {
+			if a.Target.TableID != tableID(key.Database, key.Table) || a.Definition.Index == nil ||
+				a.Execution.Availability != "AVAILABLE" || !slices.Contains(benefit.ActionIDs, a.ID) {
+				return false
+			}
+			var columns []string
+			for _, part := range a.Definition.Index.Keys {
+				columns = append(columns, part.Column)
+			}
+			return slices.Equal(columns, key.Columns)
+		})
+		if !access || !action {
+			t.Errorf("missing adopted index or exact executable action for %s(%v): access=%t action=%t", key.Table, key.Columns, access, action)
+		}
+	}
 }
 
 func (r *indexMatrixRun) checkORGeneration(positive bool) {

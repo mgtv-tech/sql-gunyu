@@ -31,27 +31,31 @@ func selectParentAccessPath(paths []*AccessPathEstimate, score func(*AccessPathE
 }
 
 type groupedAccessWork struct {
-	info      *db.TableInfo
-	model     *costModel
-	key       string
-	fixedKeys map[string]bool
-	keyRange  bool
+	info        *db.TableInfo
+	model       *costModel
+	keys        []string
+	keySet      map[string]bool
+	varyingKeys map[string]bool
+	fixedKeys   map[string]bool
+	rangeKeys   map[string]bool
+	aggregates  int
 }
 
-// newGroupedAccessWork limits the comparison to a single full-width numeric
-// group key and direct COUNT of a non-NULL constant (including COUNT(*)).
+// newGroupedAccessWork models single-table GROUP BY with streaming-compatible
+// non-DISTINCT aggregates (or pure deduplicating GROUP BY without aggregates)
+// across one or more full-width columns of any ordered data type.
 // Both strategies below consume all input. The model assumes in-memory group
 // state and makes no claim about startup or a parent LIMIT.
 func newGroupedAccessWork(query *LogicalQuery, info *db.TableInfo, options OptimizeOptions, model *costModel) *groupedAccessWork {
 	if !options.WholeQueryCost || !query.Table.HasGroupBy() || len(query.Subqueries) != 0 ||
 		!query.Table.IsPhysical() || info.Meta == nil || !strings.EqualFold(info.Meta.Engine, "InnoDB") ||
 		len(info.Meta.Partitions) != 0 || info.Stats == nil ||
-		!info.Stats.MySQLVersion.IsMySQL() || info.Stats.MySQLVersion.Major != 8 ||
+		!info.Stats.MySQLVersion.GEV8() ||
 		(options.PlanConstraints != nil && len(options.PlanConstraints.IndexHints) != 0) {
 		return nil
 	}
 	stmt, ok := query.Statement.(*parser.SelectStmt)
-	if !ok || stmt.GroupBy == nil || stmt.GroupBy.Rollup || len(stmt.GroupBy.Items) != 1 ||
+	if !ok || stmt.GroupBy == nil || stmt.GroupBy.Rollup || len(stmt.GroupBy.Items) == 0 ||
 		stmt.Fields == nil || stmt.Distinct || stmt.Having != nil || stmt.OrderBy != nil ||
 		stmt.Limit != nil || queryCalculatesFoundRows(query) || stmt.LockInfo != nil {
 		return nil
@@ -60,13 +64,23 @@ func newGroupedAccessWork(query *LogicalQuery, info *db.TableInfo, options Optim
 		return nil
 	}
 	fields := query.Table.GroupFields.All()
-	if len(fields) != 1 || fields[0].IsExpr {
+	if len(fields) == 0 || len(fields) != len(stmt.GroupBy.Items) {
 		return nil
 	}
-	key := fields[0].Name()
-	column := info.GetColumn(key)
-	if column == nil || !isNumericCostType(column.DataType) {
-		return nil
+	keys := make([]string, 0, len(fields))
+	keySet := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if field == nil || field.IsExpr {
+			return nil
+		}
+		key := strings.ToLower(field.Name())
+		if key == "" || info.GetColumn(key) == nil {
+			return nil
+		}
+		if !keySet[key] {
+			keySet[key] = true
+			keys = append(keys, key)
+		}
 	}
 	counts := 0
 	for _, field := range stmt.Fields.Fields {
@@ -75,52 +89,96 @@ func newGroupedAccessWork(query *LogicalQuery, info *db.TableInfo, options Optim
 		}
 		switch expr := field.Expr.(type) {
 		case *parser.AggregateFuncExpr:
-			if !strings.EqualFold(expr.F, "count") || expr.Distinct || len(expr.Args) != 1 {
-				return nil
-			}
-			arg, ok := expr.Args[0].(*parser.ValueExpr)
-			if !ok || arg.IsNull() {
+			if !supportedGroupedAggregate(expr, info) {
 				return nil
 			}
 			counts++
 		case *parser.ColumnNameExpr:
-			if expr.Name == nil || !strings.EqualFold(expr.Name.Name.L, key) {
+			if expr.Name == nil || !keySet[strings.ToLower(expr.Name.Name.L)] {
 				return nil
 			}
 		default:
 			return nil
 		}
 	}
-	if counts != 1 {
-		return nil
-	}
 	fixed := fixedOrderColumns(query.Table, info)
-	return &groupedAccessWork{info: info, model: model, key: key, fixedKeys: fixed,
-		keyRange: singleGroupKeyInterval(query.Table.GetWhereDNF(), key, fixed)}
+	varying := make(map[string]bool, len(keys))
+	rangeKeys := make(map[string]bool, len(keys))
+	dnf := query.Table.GetWhereDNF()
+	for _, key := range keys {
+		if !fixed[key] {
+			varying[key] = true
+		}
+		if singleGroupKeyInterval(dnf, key, fixed) {
+			rangeKeys[key] = true
+		}
+	}
+	return &groupedAccessWork{
+		info:        info,
+		model:       model,
+		keys:        keys,
+		keySet:      keySet,
+		varyingKeys: varying,
+		fixedKeys:   fixed,
+		rangeKeys:   rangeKeys,
+		aggregates:  counts,
+	}
 }
 
-// A conjunction of bounds on the grouping key and fixed equalities describes
-// one interval after any fixed index prefix. IN lists and unions need separate
+func supportedGroupedAggregate(expr *parser.AggregateFuncExpr, info *db.TableInfo) bool {
+	if expr == nil || expr.Distinct || len(expr.Args) != 1 {
+		return false
+	}
+	fn := strings.ToLower(expr.F)
+	switch arg := expr.Args[0].(type) {
+	case *parser.ValueExpr:
+		return fn == "count" && !arg.IsNull()
+	case *parser.ColumnNameExpr:
+		if arg.Name == nil || info.GetColumn(arg.Name.Name.L) == nil {
+			return false
+		}
+		switch fn {
+		case "count", "sum", "min", "max", "avg":
+			return true
+		}
+	}
+	return false
+}
+
+// A conjunction with a single range (or fixed equality) on the grouping key
+// describes one contiguous interval after any fixed index prefix. Residual
+// filters on other columns filter that ordered stream without breaking group
+// contiguity. Multi-branch DNFs and IN lists on the grouping key need separate
 // ordering evidence for their individual traversals.
 func singleGroupKeyInterval(dnf *explain.DNFResult, key string, fixed map[string]bool) bool {
 	if dnf == nil || dnf.Overflow || len(dnf.Conjuncts) != 1 || dnf.Conjuncts[0] == nil {
 		return false
 	}
 	conjunct := dnf.Conjuncts[0]
-	hasBound := false
+	hasBound := fixed[key]
 	for _, cond := range conjunct.OpConditions.Data() {
-		switch {
-		case cond == nil:
+		if cond == nil {
 			return false
-		case cond.Code == explain.OpConditionCodeRange && cond.ColumnL == key && cond.Value != nil:
-			hasBound = true
-		case cond.Code == explain.OpConditionCodeEq && fixed[cond.ColumnL]:
+		}
+		if cond.ColumnL != key {
 			continue
+		}
+		switch cond.Code {
+		case explain.OpConditionCodeRange:
+			if cond.Value == nil {
+				return false
+			}
+			hasBound = true
+		case explain.OpConditionCodeEq:
+			if cond.Value == nil {
+				return false
+			}
+			hasBound = true
 		default:
 			return false
 		}
 	}
-	return hasBound && conjunct.OtherConditions.Len() == 0
+	return hasBound
 }
 
 func (work *groupedAccessWork) cost(path *AccessPathEstimate, groups int64) (operatorCost float64, streaming bool) {
@@ -128,7 +186,8 @@ func (work *groupedAccessWork) cost(path *AccessPathEstimate, groups int64) (ope
 		return 0, false
 	}
 	inputRows := float64(path.OutputRows)
-	operatorCost = inputRows * (work.model.RowEvaluateCost + work.model.KeyCompareCost)
+	aggUpdates := float64(max(work.aggregates, 1))
+	operatorCost = inputRows * (aggUpdates*work.model.RowEvaluateCost + work.model.KeyCompareCost)
 	streaming = work.suppliesGroup(path)
 	if !streaming {
 		operatorCost += work.model.MemoryTempTableCreateCost +
@@ -138,34 +197,57 @@ func (work *groupedAccessWork) cost(path *AccessPathEstimate, groups int64) (ope
 }
 
 func (work *groupedAccessWork) suppliesGroup(path *AccessPathEstimate) bool {
+	isRange := false
 	switch path.AccessMethod {
 	case AccessMethodIndexScan, AccessMethodIndexRef, AccessMethodIndexEqRef, AccessMethodConstRow:
 	case AccessMethodIndexRangeScan:
-		if !work.keyRange {
-			return false
-		}
+		isRange = true
 	default:
 		return false
 	}
 	if len(path.UsedIndexes) != 1 {
 		return false
 	}
-	// An index can have any direction for this single-key grouping.
-	for _, key := range path.Properties.Ordering {
-		if key.Column == work.key {
-			return true
-		}
-		if !work.fixedKeys[key.Column] {
-			return false
-		}
+	// An index can use any permutation/direction of the varying grouping keys,
+	// provided every preceding and grouping key part is full-width, ordered,
+	// and any preceding non-grouping column is fixed by a single equality.
+	var index *db.VirtualIndex
+	if len(path.indexes) == 1 {
+		index = path.indexes[0]
 	}
-	return false
+	matchedVarying := make(map[string]bool, len(work.varyingKeys))
+	hasContiguousRange := false
+	for i, key := range path.Properties.Ordering {
+		if index != nil {
+			if index.PartOrder(i).Unordered || !work.info.IndexPartCoversValue(index, i) {
+				return false
+			}
+		}
+		col := strings.ToLower(key.Column)
+		if work.varyingKeys[col] {
+			matchedVarying[col] = true
+			if work.rangeKeys[col] {
+				hasContiguousRange = true
+			}
+			if len(matchedVarying) == len(work.varyingKeys) {
+				return !isRange || hasContiguousRange
+			}
+			continue
+		}
+		if work.fixedKeys[col] {
+			if len(work.varyingKeys) == 0 && work.keySet[col] {
+				return !isRange || work.rangeKeys[col]
+			}
+			continue
+		}
+		return false
+	}
+	return len(work.varyingKeys) == 0 && (!isRange || len(work.rangeKeys) > 0)
 }
 
 func (work *groupedAccessWork) selectPlan(query *LogicalQuery, paths []*AccessPathEstimate) (*AccessPathEstimate, *PlanNode) {
-	groups := func(path *AccessPathEstimate) int64 {
-		return estimateGroupedRows(query.Table, work.info, path.OutputRows)
-	}
+	cardinality := groupedCardinality(query.Table, work.info)
+	groups := func(path *AccessPathEstimate) int64 { return cardinality.rows(path.OutputRows) }
 	path := selectParentAccessPath(paths, func(path *AccessPathEstimate) float64 {
 		operatorCost, _ := work.cost(path, groups(path))
 		return path.TotalCost + operatorCost
@@ -187,5 +269,6 @@ func (work *groupedAccessWork) selectPlan(query *LogicalQuery, paths []*AccessPa
 	plan.Details = map[string]any{
 		"strategy": strategy, "input_rows": path.OutputRows, "operator_cost": operatorCost,
 	}
+	cardinality.describe(plan)
 	return path, plan
 }

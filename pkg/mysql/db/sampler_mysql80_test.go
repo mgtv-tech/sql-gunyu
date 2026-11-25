@@ -38,6 +38,13 @@ func TestEstimateDistinctFromSampleFrequencies(t *testing.T) {
 			t.Fatalf("distinct=%d, want table-row bound 10000", got)
 		}
 	})
+
+	t.Run("high coverage skewed domain with single rare value and zero doubletons", func(t *testing.T) {
+		frequencies := map[string]int{"North": 1, "South": 989}
+		if got := estimateDistinctFromSampleFrequencies(frequencies, 100000); got != 2 {
+			t.Fatalf("distinct=%d, want 2 (lone singleton in high-coverage sample must not jump to totalRows)", got)
+		}
+	})
 }
 
 func itoaForSamplerTest(value int) string {
@@ -99,4 +106,137 @@ func TestDecimalStringsUseNumericOrderingAndRangeDive(t *testing.T) {
 	if !dive.UsedIndexDive || dive.SampledMatches != 2 || dive.TotalSampled != 4 || dive.Selectivity != 0.5 {
 		t.Fatalf("decimal range dive=%#v, want 2/4 numeric matches", dive)
 	}
+}
+
+func TestCalculateColumnStatsWithHistogramStaleRowEstimateDoesNotTruncateDistinct(t *testing.T) {
+	t.Run("stale TABLE_ROWS smaller than observed rows preserves observed distinct count and null count", func(t *testing.T) {
+		columns := []*TableColumnMeta{
+			{Name: "user_id", NameL: "user_id", DataType: "bigint", DataTypeClass: ColumnDataTypeInt},
+		}
+		rows := make([]map[string]any, 0, 100)
+		// 80 distinct non-null values (70 singletons + 10 repeated twice = 90 non-null) + 10 NULLs = 100 observed rows.
+		for i := 1; i <= 70; i++ {
+			rows = append(rows, map[string]any{"user_id": int64(i)})
+		}
+		for i := 71; i <= 80; i++ {
+			rows = append(rows, map[string]any{"user_id": int64(i)})
+			rows = append(rows, map[string]any{"user_id": int64(i)})
+		}
+		for i := 0; i < 10; i++ {
+			rows = append(rows, map[string]any{"user_id": nil})
+		}
+		samples := []*PageSample{{Rows: rows, RecordCount: len(rows)}}
+
+		// totalPages * rowsPerPage = 10, far below observedRows = 100 and observedDistinct = 80.
+		stats, _ := CalculateColumnStatsWithHistogram(samples, columns, 1, 1, 10, &HistogramConfig{NumBuckets: 100})
+		if len(stats) != 1 {
+			t.Fatalf("got %d column stats, want 1", len(stats))
+		}
+		if stats[0].DistinctCount != 80 {
+			t.Fatalf("DistinctCount=%d, want >= observed distinct 80 (must not truncate to stale totalPages*rowsPerPage=10)", stats[0].DistinctCount)
+		}
+		if stats[0].NullCount != 10 {
+			t.Fatalf("NullCount=%d, want 10", stats[0].NullCount)
+		}
+	})
+
+	t.Run("zero estimated total rows still preserves observed distinct count", func(t *testing.T) {
+		columns := []*TableColumnMeta{
+			{Name: "code", NameL: "code", DataType: "varchar", DataTypeClass: ColumnDataTypeString},
+		}
+		rows := make([]map[string]any, 0, 50)
+		for i := 0; i < 25; i++ {
+			val := "k" + itoaForSamplerTest(i)
+			rows = append(rows, map[string]any{"code": val}, map[string]any{"code": val})
+		}
+		samples := []*PageSample{{Rows: rows, RecordCount: len(rows)}}
+
+		stats, _ := CalculateColumnStatsWithHistogram(samples, columns, 0, 1, 0, &HistogramConfig{NumBuckets: 100})
+		if len(stats) != 1 || stats[0].DistinctCount != 25 {
+			t.Fatalf("stats=%+v, want DistinctCount=25", stats)
+		}
+	})
+
+	t.Run("counterexample: when estimated total rows exceeds observed rows, unique extrapolation uses row bound", func(t *testing.T) {
+		columns := []*TableColumnMeta{
+			{Name: "order_no", NameL: "order_no", DataType: "varchar", DataTypeClass: ColumnDataTypeString},
+		}
+		rows := make([]map[string]any, 0, 100)
+		for i := 0; i < 100; i++ {
+			rows = append(rows, map[string]any{"order_no": "ORD-" + itoaForSamplerTest(i)})
+		}
+		samples := []*PageSample{{Rows: rows, RecordCount: len(rows)}}
+
+		stats, _ := CalculateColumnStatsWithHistogram(samples, columns, 100, 1, 100, &HistogramConfig{NumBuckets: 100})
+		if len(stats) != 1 || stats[0].DistinctCount != 10000 {
+			t.Fatalf("stats=%+v, want DistinctCount=10000", stats)
+		}
+	})
+}
+
+// P1-12: Histogram bucket cumulative frequencies must represent unconditional
+// full-table probabilities (including NULL rows in the denominator), matching
+// MySQL 8.0's null-values + cumulative_frequency = 1.0 contract.
+func TestBuildHistogramNormalizesFrequencyOverAllObservedRows(t *testing.T) {
+	col := &TableColumnMeta{Name: "k", NameL: "k", DataType: "bigint", DataTypeClass: ColumnDataTypeInt, IsNullable: true}
+
+	t.Run("singleton histogram with 90 NULLs and 10 copies of 7 reports 0.1 full-table frequency", func(t *testing.T) {
+		rows := make([]map[string]any, 0, 100)
+		for i := 0; i < 90; i++ {
+			rows = append(rows, map[string]any{"k": nil})
+		}
+		for i := 0; i < 10; i++ {
+			rows = append(rows, map[string]any{"k": int64(7)})
+		}
+		pages := []*PageSample{{Rows: rows, RecordCount: len(rows)}}
+		hist := buildHistogram(col, pages, DefaultHistogramConfig())
+		if hist == nil || hist.HistogramType != "singleton" || len(hist.Buckets) != 1 {
+			t.Fatalf("unexpected histogram: %+v", hist)
+		}
+		if diff := hist.Buckets[0].Frequency - 0.1; diff < -1e-9 || diff > 1e-9 {
+			t.Fatalf("bucket[0].Frequency = %v, want 0.1 (10 non-NULL out of 100 observed rows)", hist.Buckets[0].Frequency)
+		}
+		if got := EstimateSelectivityWithHistogram(hist, "=", int64(7)); got < 0.099 || got > 0.101 {
+			t.Fatalf("EstimateSelectivityWithHistogram(=7) = %v, want 0.1", got)
+		}
+		if got := EstimateSelectivityWithHistogram(hist, ">=", int64(7)); got < 0.099 || got > 0.101 {
+			t.Fatalf("EstimateSelectivityWithHistogram(>=7) = %v, want 0.1", got)
+		}
+		if got := EstimateSelectivityWithHistogram(hist, ">", int64(7)); got != 0 {
+			t.Fatalf("EstimateSelectivityWithHistogram(>7) = %v, want 0", got)
+		}
+		if got := EstimateSelectivityWithHistogram(hist, "<=", int64(7)); got < 0.099 || got > 0.101 {
+			t.Fatalf("EstimateSelectivityWithHistogram(<=7) = %v, want 0.1", got)
+		}
+	})
+
+	t.Run("equi-height histogram with 50% NULLs caps cumulative mass at 0.5", func(t *testing.T) {
+		rows := make([]map[string]any, 0, 100)
+		for i := 0; i < 50; i++ {
+			rows = append(rows, map[string]any{"k": nil})
+		}
+		for i := 1; i <= 50; i++ {
+			rows = append(rows, map[string]any{"k": int64(i)})
+		}
+		pages := []*PageSample{{Rows: rows, RecordCount: len(rows)}}
+		hist := buildHistogram(col, pages, &HistogramConfig{NumBuckets: 5})
+		if hist == nil || hist.HistogramType != "equi-height" || len(hist.Buckets) != 5 {
+			t.Fatalf("unexpected equi-height histogram: %+v", hist)
+		}
+		lastFreq := hist.Buckets[len(hist.Buckets)-1].Frequency
+		if diff := lastFreq - 0.5; diff < -1e-9 || diff > 1e-9 {
+			t.Fatalf("last equi-height bucket Frequency = %v, want 0.5", lastFreq)
+		}
+		if got := EstimateSelectivityWithHistogram(hist, ">=", int64(1)); got < 0.499 || got > 0.501 {
+			t.Fatalf("EstimateSelectivityWithHistogram(>=1) = %v, want 0.5", got)
+		}
+	})
+
+	t.Run("counterexample: zero NULLs still sums to 1.0", func(t *testing.T) {
+		rows := []map[string]any{{"k": int64(1)}, {"k": int64(1)}, {"k": int64(2)}, {"k": int64(2)}}
+		hist := buildHistogram(col, []*PageSample{{Rows: rows, RecordCount: len(rows)}}, DefaultHistogramConfig())
+		if hist == nil || len(hist.Buckets) != 2 || hist.Buckets[1].Frequency != 1.0 {
+			t.Fatalf("expected non-null histogram cumulative mass 1.0, got %+v", hist)
+		}
+	})
 }

@@ -696,20 +696,6 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/agent_session_test.go",
-    "source_id": "TestSQLExplainResultDatabaseJSONContract",
-    "classification": "ported",
-    "pg_tests": [
-      {
-        "file": "pkg/postgresql/report_wire_test.go",
-        "test": "TestExplainDatabaseWire",
-        "assertion": "共享analysis.ExplainResult在Database非空时精确序列化database字段、空值omitempty，反序列化保留database/SQL。"
-      }
-    ],
-    "reason": "源仅检查公开Explain DTO的database JSON契约，不涉及USE。PG直接适配共享ExplainResult已有Database字段；不声称本测试验证连接数据库选择或Agent.Explain填充该字段。"
-  },
-  {
-    "source_kind": "go_test",
-    "source_file": "pkg/mysql/agent_session_test.go",
     "source_id": "TestResolveSessionDatabaseRejectsInvalidExplicitDatabaseDespiteDefault",
     "classification": "mysql_only",
     "pg_tests": [],
@@ -1757,5 +1743,29 @@
     "classification": "capability_gap",
     "pg_tests": [],
     "reason": "源要求native逐访问/逐字段的binding状态、field analysis及severity wire；PG当前公共summary未保留同等逐节点访问证据，不能用普通report severity测试代替。"
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_i18n_test.go",
+    "source_id": "TestPublicExplainDiagnosticLocalization",
+    "classification": "mysql_only",
+    "reason": "Verifies EN/ZH localization of MySQL traditional EXPLAIN limitation message; PostgreSQL always uses EXPLAIN (FORMAT JSON) with native whole-query cost.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_ruleset_test.go",
+    "source_id": "TestAnalyzeStaticHonorsEmptyRequestRuleSetAndZeroMatchFilter",
+    "classification": "capability_gap",
+    "reason": "Verifies explicit empty request RuleSet and zero-match RuleFilter execute zero rules without falling back to Agent defaults; equivalent PostgreSQL request-override boundary test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/readonly_walk_test.go",
+    "source_id": "TestWalkReadOnlyCoversWindowsDerivedCTEsAndSetOps",
+    "classification": "mysql_only",
+    "reason": "Verifies read-only column walking over custom MySQL/TiDB AST nodes (windows, derived tables, CTEs, UNION ORDER BY); PostgreSQL uses native pg_query_go AST and binder.",
+    "pg_tests": []
   }
 ]

@@ -20,13 +20,16 @@ func (b *InternalWhatIfBackend) optimizeSimpleCTE(ctx context.Context, query *Lo
 	if err != nil {
 		return nil, err
 	}
+	if definition != nil && definition.UnsupportedScope {
+		return definition, nil
+	}
 	if definition == nil || !definition.Valid || definition.Root == nil {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{fmt.Sprintf("CTE %s definition could not be optimized", query.CTE.Name)}}, nil
 	}
 	model := NewCostContext(b.DBCtx).Cost
 	filterCost := float64(0)
 	outputRows := definition.OutputRows
-	if query.Root.GetWhereExpr() != nil {
+	if query.Root.GetWhereExpr() != nil && (!options.WholeQueryCost || definition.OutputRows > 0) {
 		filterCost = float64(definition.OutputRows) * model.RowEvaluateCost
 		outputRows = clampRows(float64(definition.OutputRows) * COND_FILTER_EQUALITY)
 	}

@@ -2,7 +2,6 @@ package mysql
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -355,24 +354,6 @@ func TestAnalyzeStaticConcurrentWithUseDatabaseSeesCompleteSnapshot(t *testing.T
 	close(errCh)
 	for err := range errCh {
 		t.Fatal(err)
-	}
-}
-
-func TestSQLExplainResultDatabaseJSONContract(t *testing.T) {
-	withDB, err := json.Marshal(&SQLExplainResult{SQL: "SELECT 1", Database: "db_a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(withDB), `"database":"db_a"`) {
-		t.Fatalf("SQLExplainResult JSON missing database: %s", withDB)
-	}
-
-	omitted, err := json.Marshal(&SQLExplainResult{SQL: "SELECT 1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(omitted), `"database"`) {
-		t.Fatalf("empty SQLExplainResult.Database must omitempty, got %s", omitted)
 	}
 }
 

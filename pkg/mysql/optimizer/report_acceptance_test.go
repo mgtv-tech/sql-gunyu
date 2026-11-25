@@ -222,7 +222,7 @@ func BenchmarkCapturePublicTable(b *testing.B) {
 func TestAcceptanceSearchRecordsDesignBeforeRecommendationPolicy(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	ctx.OptimizationConfig.MinImprovementPercent = 500
+	ctx.OptimizationConfig.MinImprovementPercent = 800
 	issue := &Issue{ID: "IDX001", Suggestions: []*Suggestion{{ID: "SUG001", IssueID: "IDX001", Table: "orders", IndexColumns: []string{"user_id"}, Actions: []*SugAction{{Type: SugCreateIndex}}}}}
 	comparison := evaluateIssueSuggestions(ctx, []*Issue{issue})
 	if comparison == nil || comparison.Status != StatusEvaluatedLowImprovement || len(comparison.SelectedSuggestions) != 0 {

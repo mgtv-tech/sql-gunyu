@@ -16,6 +16,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	mysqlparser "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
@@ -45,6 +46,10 @@ type Agent struct {
 	defaultDatabase   string
 	canonicalizer     relation.Canonicalizer
 	canonicalizerSet  bool
+
+	// Package-private test synchronization hooks; nil in production.
+	onBeforeMetadata     func(context.Context)
+	onBeforeFinishOnline func(context.Context)
 }
 
 // NewAgent validates and freezes local configuration without opening a connection.
@@ -372,10 +377,10 @@ func (a *Agent) analyzeOptions(req analysisRequest) []optimizer.AnalyzeOption {
 		options = append(options, optimizer.WithAnalyzeUnprobedServer())
 	}
 
-	if len(req.options.RuleNames) > 0 {
+	if req.options.RuleNames != nil {
 		options = append(options, optimizer.WithAnalyzeRuleSet(&optimizer.RuleSet{
 			Name:  "request",
-			Rules: append([]string(nil), req.options.RuleNames...),
+			Rules: append([]string{}, req.options.RuleNames...),
 		}))
 	} else if a != nil && a.opts != nil && a.opts.ruleSet != nil {
 		options = append(options, optimizer.WithAnalyzeRuleSet(a.opts.ruleSet))
@@ -419,13 +424,14 @@ func (a *Agent) InvalidateTableCacheAll(schemaName, tableName string) {
 
 // newDBContext creates a request context around the callback's pinned connection.
 func (a *Agent) newDBContext(ctx context.Context, conn *gorm.DB, req analysisRequest) (*db.DBContext, error) {
+	analysisContext := analysisctx.WithSharedSamples(ctx)
 	version := util.ParseVersion(a.ServerVersion().Raw)
 	var dbCtx *db.DBContext
 	if version.IsValid() {
-		dbCtx = db.NewDBContextForRequestWithVersion(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache, version)
+		dbCtx = db.NewDBContextForRequestWithVersion(analysisContext, conn, req.requestDefault, req.canonicalizer, a.tableCache, version)
 	} else {
 		// Legacy package-local Agents may attach a pool without initialization.
-		dbCtx = db.NewDBContextForRequest(ctx, conn, req.requestDefault, req.canonicalizer, a.tableCache)
+		dbCtx = db.NewDBContextForRequest(analysisContext, conn, req.requestDefault, req.canonicalizer, a.tableCache)
 	}
 	dbCtx.Language = req.language
 	dbCtx.SetLocaleCatalog(a.catalog)
@@ -485,16 +491,4 @@ func buildLocaleCatalog(options *agentOptions) (*sqli18n.Catalog, error) {
 		}
 	}
 	return catalog, nil
-}
-
-// SQLExplainResult contains normalized rows returned by traditional EXPLAIN.
-type SQLExplainResult struct {
-	// SQL is the original statement supplied by the caller.
-	SQL string `json:"sql"`
-	// Database is the request default database used for this request.
-	Database string `json:"database,omitempty"`
-	// ExplainRowHeaders contains localized column labels for ExplainRows.
-	ExplainRowHeaders []string `json:"explainRowHeaders"`
-	// ExplainRows contains normalized native EXPLAIN rows in execution order.
-	ExplainRows []optimizer.ExplainRow `json:"explainRows"`
 }

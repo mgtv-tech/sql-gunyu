@@ -10,7 +10,6 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
 	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
-	"github.com/DATA-DOG/go-sqlmock"
 )
 
 func TestAgentDiagnosesPredicatesNotCandidateDesigns(t *testing.T) {
@@ -38,15 +37,6 @@ func TestAgentDiagnosesPredicatesNotCandidateDesigns(t *testing.T) {
 				}
 				io := mysqlfixture.NewIO(t)
 				mysqlfixture.ExpectEvidence(io, scenario, data, true)
-				// Each additional DNF conjunct records its own quick-cost inputs.
-				extra := 1
-				if !tc.missing {
-					extra = 3
-				}
-				for i := 0; i < extra; i++ {
-					io.Mock.ExpectQuery("SELECT cost_name, cost_value, default_value FROM mysql.server_cost").WillReturnRows(sqlmock.NewRows([]string{"cost_name", "cost_value", "default_value"}))
-					io.Mock.ExpectQuery("SELECT engine_name, cost_name, cost_value, default_value FROM mysql.engine_cost WHERE engine_name IN ('default', 'InnoDB') ORDER BY engine_name DESC").WillReturnRows(sqlmock.NewRows([]string{"engine_name", "cost_name", "cost_value", "default_value"}))
-				}
 				catalog, err := buildLocaleCatalog(nil)
 				if err != nil {
 					t.Fatal(err)

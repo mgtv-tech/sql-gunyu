@@ -168,7 +168,7 @@ func reviewExplain(s indexmatrix.Scenario) []reviewExplainBlock {
 	return []reviewExplainBlock{root}
 }
 
-func expectIndexReviewExplain(t *testing.T, io *mysqlfixture.IO, s indexmatrix.Scenario, infos []*db.TableInfo) {
+func expectIndexReviewExplain(t *testing.T, io *mysqlfixture.IO, s indexmatrix.Scenario, infos []*db.TableInfo, version string) {
 	t.Helper()
 	rows := map[string]int64{}
 	for _, info := range infos {
@@ -257,7 +257,7 @@ func expectIndexReviewExplain(t *testing.T, io *mysqlfixture.IO, s indexmatrix.S
 		}
 		root = object{"union_result": object{"using_temporary_table": s.Review.Alternate, "table_name": "<union1,2>", "access_type": "ALL", "query_specifications": union}}
 	}
-	mysqlfixture.ExpectIndexMatrixPlan(io, indexmatrix.Database, indexmatrix.Version, s.SQL, root, tabular)
+	mysqlfixture.ExpectIndexMatrixPlan(io, indexmatrix.Database, version, s.SQL, root, tabular)
 }
 
 func withReviewFilesort(body map[string]any) map[string]any {
@@ -400,7 +400,7 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 				t.Errorf("DDL target disagrees with actual base table and ordered key: %q target=%+v", ddl, a.Target)
 			}
 			if s.ID == "J10-B" && reviewHasKey(a.Definition.Index, "tenant_id", "user_id", "occurred_at") ||
-				s.ID == "SQ09-B" && table == "order_items" && reviewHasKey(a.Definition.Index, "order_id", "sku_id") ||
+				s.ID == "SQ09-B" && table == "order_items" && (reviewHasKey(a.Definition.Index, "order_id", "sku_id") || reviewHasKey(a.Definition.Index, "sku_id", "order_id")) ||
 				s.ID == "G01-A" && reviewHasKey(a.Definition.Index, "tenant_id", "customer_id") {
 				t.Errorf("duplicate recommendation for known existing physical index: %s", ddl)
 			}
@@ -428,7 +428,7 @@ func checkAgentIndexReview(t *testing.T, s indexmatrix.Scenario, r *analysis.Ana
 					if s.Review.Group == "SQ09" && table == "orders" &&
 						reviewHasKey(a.Definition.Index, "customer_id", "tenant_id", "status") {
 						checkedSQ09Benefit = true
-						if e.Baseline == nil || e.Baseline.Plan == nil || !sq09PrefixBenefit(e.Baseline.Plan, e.Candidate.Plan) {
+						if e.Baseline == nil || e.Baseline.Plan == nil || !sq09PrefixBenefit(s.ID, e.Baseline.Plan, e.Candidate.Plan) {
 							t.Errorf("%s expected two bound probes and lower LIMIT work in the recommended evaluation", s.ID)
 						}
 					}
@@ -602,7 +602,7 @@ func reviewReportTable(r *analysis.AnalyzeResult, target analysis.SQLTarget) str
 	return ""
 }
 
-func sq09PrefixBenefit(before, after *analysis.EstimatedPlan) bool {
+func sq09PrefixBenefit(scenarioID string, before, after *analysis.EstimatedPlan) bool {
 	if after.Summary.RootOperator != "LIMIT" ||
 		publicHasOperator(after.Root, "SORT") || before.Summary.RowsExamined == nil ||
 		after.Summary.RowsExamined == nil || after.Summary.OutputRows == nil ||
@@ -615,8 +615,13 @@ func sq09PrefixBenefit(before, after *analysis.EstimatedPlan) bool {
 				slices.Contains(access.UsedIndexes, index)
 		})
 	}
-	return uses("2", "idx_orders_customer_id_tenant_id_status") &&
-		(uses("3", "existing_item_order_sku") || uses("3", "idx_order_items_order_id_sku_id"))
+	if !uses("2", "idx_orders_customer_id_tenant_id_status") {
+		return false
+	}
+	if scenarioID == "SQ09-B" {
+		return uses("3", "existing_item_order_sku")
+	}
+	return uses("3", "idx_order_items_order_id_sku_id") || uses("3", "idx_order_items_sku_id_order_id")
 }
 
 func indexReviewPlanAdopts(p *analysis.EstimatedPlan, tableID, virtualName string) bool {

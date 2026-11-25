@@ -25,6 +25,35 @@ const (
 	Version = "8.0.45"
 )
 
+// DefaultOptimizerSwitchString returns the official default MySQL
+// optimizer_switch settings relevant to version (semijoin strategies,
+// InnoDB index extensions, and index visibility).
+func DefaultOptimizerSwitchString(version util.MySQLVersion) string {
+	parts := []string{
+		"semijoin=on",
+		"firstmatch=on",
+		"loosescan=on",
+		"duplicateweedout=on",
+		"materialization=on",
+	}
+	if version.Major < 8 || (version.Major == 8 && version.Minor == 0) {
+		parts = append(parts, "block_nested_loop=on")
+	}
+	if version.Major > 5 || (version.Major == 5 && (version.Minor > 6 || (version.Minor == 6 && version.Patch >= 9))) {
+		parts = append(parts, "use_index_extensions=on")
+	}
+	if version.Major >= 8 {
+		parts = append(parts, "use_invisible_indexes=off")
+	}
+	return strings.Join(parts, ",")
+}
+
+// SemijoinSwitches returns the version-derived default optimizer_switch
+// session string for the matrix catalog version.
+func (s Scenario) SemijoinSwitches() string {
+	return DefaultOptimizerSwitchString(util.ParseVersion(Version))
+}
+
 // Key describes a physical index in key order, independent of generated names.
 type Key struct {
 	Table   string
@@ -424,8 +453,10 @@ func Infos(s Scenario) []*db.TableInfo {
 		info := db.NewTableInfo(meta)
 		info.PageConfig = &db.PageConfig{PageSize: 16384, FillFactor: 0.9375, AvgRowLength: stats.width, DataLength: pages * 16384,
 			TotalRows: rows, UsableSpace: 15360, RowsPerPage: rpp, EstimatedPages: pages}
+		version := util.ParseVersion(Version)
 		info.Stats = &db.TableStats{Database: Database, Table: t.name, TotalRows: rows, TotalPages: pages, RowsPerPage: rpp,
-			MySQLVersion: util.ParseVersion(Version), Histograms: map[string]*db.Histogram{}}
+			MySQLVersion: version, Histograms: map[string]*db.Histogram{},
+			OptimizerSwitches: db.ParseOptimizerSwitchFor(s.SemijoinSwitches(), &version)}
 		for i, c := range t.columns {
 			columnType := c.typ
 			class := db.ColumnDataTypeInt
@@ -463,12 +494,12 @@ func Infos(s Scenario) []*db.TableInfo {
 			}
 		}
 		info.Stats.InitColumnsMap()
-		addIndex(info, "PRIMARY", []string{"id"}, []int64{stats.rows}, true)
+		addIndex(info, "PRIMARY", []string{"id"}, []int64{stats.rows}, true, true)
 		if keys := p.index(t); len(keys) > 0 {
-			addIndex(info, "existing_"+strings.Join(keys, "_"), keys, stats.prefix[0], false)
+			addIndex(info, "existing_"+strings.Join(keys, "_"), keys, stats.prefix[0], false, true)
 		}
 		for i, idx := range p.reviewIndexes(t.name) {
-			addIndex(info, idx.name, strings.Split(idx.columns, ","), stats.prefix[i], false)
+			addIndex(info, idx.name, strings.Split(idx.columns, ","), stats.prefix[i], false, false)
 			if idx.unique {
 				index := info.Indexes[len(info.Indexes)-1]
 				index.Stats.IsUnique = true
@@ -480,16 +511,10 @@ func Infos(s Scenario) []*db.TableInfo {
 		if s.Review != nil && s.Review.Group == "P03" {
 			info.Stats.EqRangeIndexDiveLimit = 4
 		}
-		if s.Review != nil && s.Review.Group == "P15" {
-			info.Stats.OptimizerSwitches = &db.OptimizerSwitches{UseInvisibleIndexes: false}
-		}
-		if s.Review != nil && s.Review.Group == "SQ09" && t.name == "customers" {
-			info.Stats.OptimizerSwitches = db.ParseOptimizerSwitch("use_index_extensions=on")
-		}
 		if hasMatrixSamples(s) {
 			for off := 0; off < len(stats.samples); off += 64 {
 				part := stats.samples[off:min(off+64, len(stats.samples))]
-				page := &db.PageSample{PageNumber: off / 64, RecordCount: len(part), ApproxBytes: int64(len(part)) * stats.width}
+				page := &db.PageSample{PageNumber: off / 64, RecordCount: len(part), ApproxBytes: int64(len(part)) * stats.width, PageSource: db.PageSampleSourceCalibratedProxy}
 				for _, values := range part {
 					row := make(map[string]any, len(values))
 					for i, v := range values {
@@ -510,7 +535,7 @@ func Infos(s Scenario) []*db.TableInfo {
 	return infos
 }
 
-func addIndex(info *db.TableInfo, name string, columns []string, prefix []int64, primary bool) {
+func addIndex(info *db.TableInfo, name string, columns []string, prefix []int64, primary, withCatalogParts bool) {
 	m := &db.TableIndexMeta{Name: name, Table: info.Meta.Name}
 	s := &db.IndexStats{Name: name, IsPrimary: primary, IsUnique: primary, PrefixCardinalities: slices.Clone(prefix),
 		Cardinality: prefix[len(prefix)-1], KeyLength: int64(8 * len(columns)), TreeHeight: 2}
@@ -520,15 +545,26 @@ func addIndex(info *db.TableInfo, name string, columns []string, prefix []int64,
 		s.LeafPages = (info.Stats.Indexes[0].Cardinality + 511) / 512
 	}
 	s.IndexPages = s.LeafPages + 1
+	var parts map[string]db.CatalogIndexPart
+	fullWidth := true
+	if withCatalogParts {
+		parts = make(map[string]db.CatalogIndexPart, len(columns))
+	}
 	for i, col := range columns {
 		m.Columns = append(m.Columns, &db.IndexColMeta{IndexName: name, ColumnName: col, ColumnNameL: col, IsPrimary: primary,
 			IsUnique: primary, SeqInIndex: i + 1, Cardinality: prefix[i]})
 		s.Columns = append(s.Columns, &db.IndexColumn{Name: col, NameL: col, Position: i + 1})
+		if withCatalogParts {
+			parts[col] = db.CatalogIndexPart{FullWidth: &fullWidth, Collation: "A", IndexType: "BTREE"}
+		}
 	}
 	index := &db.TableIndexInfo{Meta: m, Stats: s}
-	info.Meta.Indexes.Set(name, m)
+	if withCatalogParts {
+		index = index.WithCatalogPartSnapshot(parts)
+	}
+	info.Meta.Indexes.Set(name, index.Meta)
 	info.Indexes = append(info.Indexes, index)
-	info.Stats.Indexes = append(info.Stats.Indexes, s)
+	info.Stats.Indexes = append(info.Stats.Indexes, index.Stats)
 	info.FirstColIndexes[columns[0]] = append(info.FirstColIndexes[columns[0]], index)
 	for _, col := range columns {
 		info.ColIndexes[col] = append(info.ColIndexes[col], index)

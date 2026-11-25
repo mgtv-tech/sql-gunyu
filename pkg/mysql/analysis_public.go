@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	"gorm.io/gorm"
 )
@@ -73,6 +75,11 @@ func (a *Agent) Capabilities() []analysis.CapabilityStatus {
 
 // Explain returns only native plan evidence and never invokes analysis rules.
 func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) (*analysis.ExplainResult, error) {
+	trace := reqtrace.FromContext(ctx)
+	if trace != nil {
+		trace.SetEntry("Explain")
+		defer trace.RecordParentCtx(ctx)
+	}
 	if err := a.accept(ctx); err != nil {
 		return nil, err
 	}
@@ -113,35 +120,45 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 		execution.Status = analysis.ExecutionStatusFailed
 		return &analysis.ExplainResult{SQL: sql, Engine: analysis.EngineMySQL, Status: analysis.AnalysisStatusPartial, Execution: execution}, &analysis.AnalysisError{Code: analysis.ErrExplain, Engine: analysis.EngineMySQL, Stage: analysis.StageExplain, Message: "Native EXPLAIN unavailable", Cause: err}
 	}
-	result := a.publicExplain(facts)
+	result := a.publicExplain(facts, req.language)
 	result.Execution = execution
 	return result, nil
 }
 
-func (a *Agent) publicExplain(facts *SQLExplainResult) *analysis.ExplainResult {
+type sqlExplainFacts struct {
+	sql         string
+	database    string
+	explainRows []optimizer.ExplainRow
+}
+
+func (a *Agent) publicExplain(facts *sqlExplainFacts, lang string) *analysis.ExplainResult {
 	version := a.ServerVersion().Raw
 	result := &analysis.ExplainResult{
-		SQL: facts.SQL, Database: facts.Database, Engine: analysis.EngineMySQL,
+		SQL: facts.sql, Database: facts.database, Engine: analysis.EngineMySQL,
 		EngineVersion: version, Profile: a.VersionProfile(), Capabilities: a.Capabilities(),
 		Status: analysis.AnalysisStatusPartial,
 		NativeExplain: &analysis.NativeExplainSummary{
 			Engine: analysis.EngineMySQL, EngineVersion: version,
 			Relations: []analysis.NativeRelationAccess{},
 			Limitations: []analysis.Diagnostic{{
-				Code: analysis.DiagnosticNotEvaluablePlan, Stage: analysis.StageExplain,
+				Code:    analysis.DiagnosticNotEvaluablePlan,
+				Stage:   analysis.StageExplain,
 				Feature: "traditional_explain",
-				Message: "Traditional EXPLAIN does not record a whole-query native cost or verified physical bindings.",
+				Message: analysisreport.Render(a.catalog, lang, analysis.MessageRef{
+					ID:      "report.explain.traditional_no_whole_query_cost",
+					Default: "Traditional EXPLAIN does not record a whole-query native cost or verified physical bindings.",
+				}),
 			}},
 		},
 	}
-	for _, row := range facts.ExplainRows {
+	for _, row := range facts.explainRows {
 		result.Rows = append(result.Rows, publicExplainRow(row))
 	}
 	result.Canonicalize()
 	return result
 }
 
-func (a *Agent) explainFacts(ctx context.Context, sql string, req analysisRequest, stages []analysis.ExecutionStage) (*SQLExplainResult, error) {
+func (a *Agent) explainFacts(ctx context.Context, sql string, req analysisRequest, stages []analysis.ExecutionStage) (*sqlExplainFacts, error) {
 	set := func(i int, status, reason string) { stages[i].Status, stages[i].ReasonCode = status, reason }
 	if err := checkExplainCapability(sql); err != nil {
 		for _, i := range []int{0, 2, 3} {
@@ -173,8 +190,20 @@ func (a *Agent) explainFacts(ctx context.Context, sql string, req analysisReques
 		set(2, analysis.ExecutionStatusFailed, "DATABASE_REQUIRED")
 		return nil, err
 	}
-	var result *SQLExplainResult
+	var result *sqlExplainFacts
+	trace := reqtrace.FromContext(ctx)
+	enteredConn := false
+	var connAcquireStart time.Time
+	if trace != nil {
+		connAcquireStart = time.Now()
+	}
 	err := a.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		enteredConn = true
+		if trace != nil {
+			trace.RecordPoolWait(time.Since(connAcquireStart))
+			holdStart := time.Now()
+			defer func() { trace.RecordConnHold(time.Since(holdStart)) }()
+		}
 		if err := useDatabase(conn, req.sessionDatabase); err != nil {
 			set(2, analysis.ExecutionStatusFailed, "ONLINE_SETUP_FAILED")
 			return fmt.Errorf("switch database %q: %w: %w", req.sessionDatabase, ErrDatabaseSwitchFailed, err)
@@ -191,13 +220,16 @@ func (a *Agent) explainFacts(ctx context.Context, sql string, req analysisReques
 			return err
 		}
 		set(3, analysis.ExecutionStatusCompleted, "")
-		result = &SQLExplainResult{
-			SQL: sql, Database: req.requestDefault,
-			ExplainRowHeaders: optimizer.ExplainRowHeaders(dbCtx),
-			ExplainRows:       rows,
+		result = &sqlExplainFacts{
+			sql:         sql,
+			database:    req.requestDefault,
+			explainRows: rows,
 		}
 		return nil
 	})
+	if !enteredConn && err != nil && trace != nil {
+		trace.RecordPoolWait(time.Since(connAcquireStart))
+	}
 	return result, err
 }
 

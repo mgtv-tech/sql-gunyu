@@ -13,15 +13,23 @@ import (
 // SubqueryRule 子查询规则
 type SubqueryRule struct{}
 
-func (r *SubqueryRule) Name() string { return "subquery" }
+func (r *SubqueryRule) Name() string       { return "subquery" }
+func (r *SubqueryRule) SubRules() []string { return checkNames(r.Checks()) }
 
-func (r *SubqueryRule) SubRules() []string {
-	return []string{
-		"dependent", "materialize", "to_join",
-		"no_scalar_subquery",
-		"max_nested",
-		"max_count",
-		"not_in_null"}
+// Checks declares execution dependencies for each selectable check. Pure AST
+// checks remain executable offline under AnalyzeStatic, while metadata- and
+// EXPLAIN-backed checks declare RequiresMetadata so connected analysis loads
+// table metadata before freezing the database handle.
+func (r *SubqueryRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "dependent", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "materialize", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "to_join", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "no_scalar_subquery", Requires: RequiresAST},
+		{Name: "max_nested", Requires: RequiresAST},
+		{Name: "max_count", Requires: RequiresAST},
+		{Name: "not_in_null", Requires: RequiresAST | RequiresMetadata},
+	}
 }
 
 func (r *SubqueryRule) Requires() AnalyzerRequires { return RequiresExplain }
@@ -258,6 +266,10 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 				Detail:      ctx.Localize(OptWhereScalarSubqueryDetail, args),
 				DetailRef:   NewMessageRef(OptWhereScalarSubqueryDetail, args),
 			}
+			if offset := subqueryStartOffset(item.subquery, 0); offset > 0 {
+				issue.StartOffset = offset
+				issue.EndOffset = offset + 1
+			}
 			issues = append(issues, issue)
 
 			actionSQL := ctx.Localize(OptSugWhereScalarSubqueryActionSQL, map[string]any{
@@ -313,6 +325,10 @@ func (r *SubqueryRule) checkNoScalarSubquery(ctx *AnalyzeContext) []*Issue {
 					MessageRef:  NewMessageRef(OptSelectScalarSubqueryMessage, args),
 					Detail:      ctx.Localize(OptSelectScalarSubqueryDetail, args),
 					DetailRef:   NewMessageRef(OptSelectScalarSubqueryDetail, args),
+				}
+				if offset := subqueryStartOffset(sub, field.Offset); offset > 0 {
+					issue.StartOffset = offset
+					issue.EndOffset = offset + 1
 				}
 				issues = append(issues, issue)
 
@@ -1071,6 +1087,7 @@ func (v *nestedSubqueryDepthVisitor) Leave(node parser.Node) (parser.Node, bool)
 
 // scalarSubqueryInfo 记录 WHERE 中标量子查询的具体位置信息
 type scalarSubqueryInfo struct {
+	subquery     *parser.SubqueryExpr
 	subqueryText string // 子查询的原始 SQL 片段
 	op           string // 比较操作符字面量, 如 "=", ">", "<"
 }
@@ -1088,12 +1105,14 @@ func (v *scalarSubqueryCollector) Enter(node parser.Node) (parser.Node, bool) {
 			opLit := n.Op.Literal()
 			if sub, ok := n.L.(*parser.SubqueryExpr); ok {
 				v.items = append(v.items, scalarSubqueryInfo{
+					subquery:     sub,
 					subqueryText: subquerySQLText(sub),
 					op:           opLit,
 				})
 			}
 			if sub, ok := n.R.(*parser.SubqueryExpr); ok {
 				v.items = append(v.items, scalarSubqueryInfo{
+					subquery:     sub,
 					subqueryText: subquerySQLText(sub),
 					op:           opLit,
 				})
@@ -1108,6 +1127,26 @@ func (v *scalarSubqueryCollector) Enter(node parser.Node) (parser.Node, bool) {
 
 func (v *scalarSubqueryCollector) Leave(node parser.Node) (parser.Node, bool) {
 	return node, true
+}
+
+func subqueryStartOffset(sub *parser.SubqueryExpr, fallback int) int {
+	if sub != nil {
+		if pos := sub.OriginTextPosition(); pos > 0 {
+			return pos
+		}
+		if sel, ok := sub.Query.(*parser.SelectStmt); ok {
+			if pos := sel.OriginTextPosition(); pos > 0 {
+				return pos
+			}
+			if sel.Fields != nil && len(sel.Fields.Fields) > 0 && sel.Fields.Fields[0] != nil && sel.Fields.Fields[0].Offset > 0 {
+				return sel.Fields.Fields[0].Offset
+			}
+		}
+	}
+	if fallback > 0 {
+		return fallback
+	}
+	return 0
 }
 
 // subquerySQLText returns the complete SQL body without the expression wrapper.

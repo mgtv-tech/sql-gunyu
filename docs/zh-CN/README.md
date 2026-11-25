@@ -28,6 +28,7 @@
   - [MySQL 优化器架构备忘](mysql/mysql_optimizer_architecture.md)
   - [MySQL 成本模型与统计采样机制](mysql/sql_gunyu_mysql_cost_and_sampling.md)
   - [MySQL 优化器执行逻辑实现](mysql/sql_gunyu_mysql_optimizer_implementation.md)
+  - [MySQL 整句优化器与代价驱动索引推荐重构专题](../changes/whole-query-optimizer-refactor/README.md)
 - **PostgreSQL 专项治理与验证**：
   - PostgreSQL 自建成本模型及其历史校准报告保存在 `dev/pg_cost_model` 实验分支。
   - [PostgreSQL 与 MySQL 基线评估对应表](postgresql/mysql_rules_postgresql_assessment.md)

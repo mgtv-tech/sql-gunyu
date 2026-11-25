@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -40,6 +41,71 @@ func TestWhereCoordinationCoveringIndexDoesNotFabricateScan(t *testing.T) {
 	fact := requireIssue(t, after, IssueWhereOpOnColumn, "users", "users", 1, "DATE(a)")
 	requireSeverity(t, fact, analysis.SeverityWarning)
 	requireDetailRef(t, fact, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_a"})
+
+	t.Run("where_audit before lazy EXPLAIN mapping still upgrades after rebind", func(t *testing.T) {
+		lazyCtx := coordinationContext(t, "SELECT id FROM users WHERE YEAR(created_at) = 2024",
+			[]string{"id", "created_at"}, map[string][]string{"idx_users_created_at": {"created_at"}}, "index")
+		savedBindings := make([]*explain.ExplainRelationBinding, len(lazyCtx.AllPhyTables))
+		for i, table := range lazyCtx.AllPhyTables {
+			table.TableAccess.RawKey = "idx_users_created_at"
+			table.TableAccess.UsingIndex = true
+			savedBindings[i] = table.ExplainBinding
+			table.ExplainBinding = nil // simulate where_audit running before EnsureExplainJSON
+		}
+		whereRes := (&WhereAuditRule{}).Analyze(lazyCtx)
+		for i, table := range lazyCtx.AllPhyTables {
+			table.ExplainBinding = savedBindings[i] // simulate lazy EnsureExplainJSON during table_index
+		}
+		indexRes := (&TableIndexRule{}).Analyze(lazyCtx)
+		coordinated := (&diagnosticCoordinator{}).Process(lazyCtx, []*RuleResult{whereRes, indexRes})
+		requireNoIssueType(t, coordinated, IssueFullTableScan)
+		upgraded := requireIssue(t, coordinated, IssueWhereOpOnColumn, "users", "users", 1, "YEAR(created_at) = 2024")
+		requireSeverity(t, upgraded, analysis.SeverityWarning)
+		requireDetailRef(t, upgraded, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_users_created_at"})
+	})
+
+	t.Run("PreparedAnalysis static condition facts rebind to online schema and EXPLAIN", func(t *testing.T) {
+		const q = "SELECT id FROM users WHERE YEAR(created_at) = 2024"
+		opt := NewOptimizer()
+		prepared, err := opt.PrepareAnalysis(context.Background(), q, "en")
+		if err != nil {
+			t.Fatalf("PrepareAnalysis failed: %v", err)
+		}
+		onlineCtx := coordinationContext(t, q,
+			[]string{"id", "created_at"}, map[string][]string{"idx_users_created_at": {"created_at"}}, "index")
+		for _, table := range onlineCtx.AllPhyTables {
+			table.TableAccess.RawKey = "idx_users_created_at"
+			table.TableAccess.UsingIndex = true
+		}
+		enriched := prepared.enrichStaticResults(onlineCtx)
+		indexRes := (&TableIndexRule{}).Analyze(onlineCtx)
+		coordinated := (&diagnosticCoordinator{}).Process(onlineCtx, append(enriched, indexRes))
+		requireNoIssueType(t, coordinated, IssueFullTableScan)
+		upgraded := requireIssue(t, coordinated, IssueWhereOpOnColumn, "users", "users", 1, "YEAR(created_at) = 2024")
+		requireSeverity(t, upgraded, analysis.SeverityWarning)
+		requireDetailRef(t, upgraded, OptWhereBlockedExistingIndexDetail.ID, map[string]string{"Index": "idx_users_created_at"})
+	})
+
+	t.Run("counterexample unmapped EXPLAIN binding stays at Notice after rebind", func(t *testing.T) {
+		const q = "SELECT id FROM users WHERE YEAR(created_at) = 2024"
+		opt := NewOptimizer()
+		prepared, err := opt.PrepareAnalysis(context.Background(), q, "en")
+		if err != nil {
+			t.Fatalf("PrepareAnalysis failed: %v", err)
+		}
+		onlineCtx := coordinationContext(t, q,
+			[]string{"id", "created_at"}, map[string][]string{"idx_users_created_at": {"created_at"}}, "index")
+		for _, table := range onlineCtx.AllPhyTables {
+			table.TableAccess.RawKey = "idx_users_created_at"
+			table.TableAccess.UsingIndex = true
+			table.ExplainBinding = &explain.ExplainRelationBinding{Status: explain.ExplainRelationMissing}
+		}
+		enriched := prepared.enrichStaticResults(onlineCtx)
+		indexRes := (&TableIndexRule{}).Analyze(onlineCtx)
+		coordinated := (&diagnosticCoordinator{}).Process(onlineCtx, append(enriched, indexRes))
+		kept := requireIssue(t, coordinated, IssueWhereOpOnColumn, "users", "users", 1, "YEAR(created_at) = 2024")
+		requireSeverity(t, kept, analysis.SeverityNotice)
+	})
 }
 
 // W-6.5 force_index / hint: a forced index is reported as the chosen key, so the

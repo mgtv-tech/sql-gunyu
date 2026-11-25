@@ -173,12 +173,20 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 | `WithCollation(collation string)` | 覆盖默认排序规则。 |
 | `WithAgentConfig(config AgentConfig)` | 统一传入不可变的诊断策略、规则策略与优化算法参数。 |
 | `WithResolvedAgentConfig(config AgentConfig)` | 传入已通过 `config.Resolve()` 校验的配置快照。 |
-| `WithTableInfoCacheConfig(cfg)` | 配置表元数据与统计信息的两级缓存（Base 层与 Sample 层）。 |
+| `WithTableInfoCacheConfig(cfg)` | 覆盖两级表统计缓存配置。Agent 默认的单表原始样本上限跨版本统一为 20,000 行（20 个窗口，受 `DefaultMaxSampledRows = 20000` 约束）。传入 `nil` 关闭缓存。 |
 | `WithOptimizationCacheConfig(cfg)` | 配置代价模型与虚拟索引计划的内存缓存。`PersistencePath` 在文件存在时会被加载；`Close` 会删除该文件。 |
 | `WithRuleSet(rs *optimizer.RuleSet)` | 显式指定允许执行的规则白名单。 |
 | `WithBuiltinRuleSet(name string)` | 指定内置规则集配置文件（如 `"all"`、`"static"`、`"dynamic"`）。 |
 | `WithLocaleCatalog(cat *sqli18n.Catalog)` | 注入外部构建的多语言文案目录，完全接管多语言翻译源。 |
 | `WithTranslationFiles(files ...string)` | 追加加载自定义的 TOML 翻译文件，覆盖内置的默认文案。 |
+
+### 有序探测观测
+
+回放 MySQL 正向 `EXISTS` 链时，可将 `cost.WithOrderedProbeProfile(ctx, profile)` 返回的上下文传给 `Agent.Analyze`。调用方在同一份不可变数据上独立采证，采集时保存 `cost.OrderedProbeStatisticsIdentity(infos)`。统计指纹只能核对目录和样本，底表数据的一致性仍需由采集方保证。
+
+`cost.OrderedProbeProfile` 记录可变长度（`len(Levels) >= 2`）线性关系链、带类型的本地等值、直接父层关联、唯一（支持复合列）外侧顺序（`OuterKey []string`）、中间层遍历键（`MiddleKey []string` 或 `Levels[i].OrderKey`）和 `OFFSET + LIMIT`，并在接入时统一做列名小写归一化。`Full` 覆盖所有合格外行，`Prefix` 覆盖到目标命中或耗尽为止。每个外行内按中间层唯一键升序访问，首次明细命中即停止。采集时核实物理键序及原生列比较语义。两组计数分别登记外行、成功外行、未找到任何合格中间行的空查找（两层链固定为 0）及全部明细探测。边界说明：精确的内层物理探测计数与可选 `Build` 计数目前适用于 2 层（外层 -> 末级）和 3 层（外层 -> 中层 -> 末级）链；4 层及以上链保留外层观测基数与前缀排名，内层探测代价回退到模型估算。常规分析沿用原有采样预算。缺少完整、适用的观测时，规划器沿用已有估算。
+
+可选字段 `Build`（仅适用于 2 层或 3 层链）描述独立的内侧构建。对中层关系应用本层谓词和沿等值绑定传入的外层常量，保留没有对应外行的键。`EligibleRows` 统计合格中层行，`MatchingRows` 统计其中有合格明细的行，`JoinedRows` 统计全部匹配行对，`DistinctKeys` 统计匹配行对中完整中外关联元组的不同值数。构建消费全部行对，外侧有序查找可消费观测前缀。此估算假设临时键在内存中，要求直接、类型兼容的非空整数绑定、覆盖外主键的匹配及完整的末级等值索引。省略 `Build` 可独立使用前缀。
 
 ### 数据库切换与缓存管理
 
@@ -385,9 +393,9 @@ config.RulePolicy.MaxWhereInItems = 50     // IN 谓词元素最大数量
 控制整查询 what-if 代价模型的搜索范围与建议阈值：
 
 ```go
-config.OptimizationConfig.MaxGlobalCandidates = 6     // 全局候选索引上限
-config.OptimizationConfig.MaxCandidatesPerTable = 3   // 单表候选索引上限
-config.OptimizationConfig.SearchBudget = 100          // 搜索尝试预算
+config.OptimizationConfig.MaxGlobalCandidates = 8     // 全局候选索引上限 (默认 8)
+config.OptimizationConfig.MaxNewIndexesPerTable = 3   // 单表候选索引上限 (默认 3)
+config.OptimizationConfig.MaxGlobalDesigns = 4096     // 物理设计组合评估上限 (默认 4096)
 config.OptimizationConfig.MinImprovementPercent = 10  // 推荐方案最低改善百分比 (如 10%)
 config.OptimizationConfig.EnableOptimizationTrace = false
 ```
@@ -477,6 +485,10 @@ EXPLAIN 失败也不会丢失。原生估算仍是规划器估算，不补充自
   - `action.Kind`：`INDEX`（新增索引）、`REWRITE`（改写语句）、`OPERATIONAL`（运维调整）。
   - `action.Execution.Availability`：`AVAILABLE`（已生成可执行 SQL）、`ADVISORY_ONLY`（仅建议，无自动 SQL）。
   - `action.Execution.SQL`：可执行的 DDL 语句，例如：`CREATE INDEX idx_a_b ON t (a, b)`。
+
+当 MySQL 的 FirstMatch 驱动侧仍有未应用的外层绑定，且非唯一 `ref` 查找只有平均扇出或回退估计、缺少实际传入键的分布证据时，评估会记录 `FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING` 并保留独立对比。命中该限制的选中方案输出 `ADVISE`、`QUALITATIVE` 和 `ADVISORY_ONLY`，省略可执行与审阅用建索引 SQL。
+
+当 MySQL 计划携带算子成本区间（`has_cost_interval`、`cost_lower`、`cost_upper`）或查找证据标志（`loose_scan_uses_row_marginal`、`first_match_uses_unconditioned_fanout`）时，这些字段会随 `ModelPlanEstimate` 一并序列化，确保反序列化后的报告投影仍严格执行发布门禁。成本区间门禁使用保守效率提升 `(基线成本下界 / 候选成本上界 - 1) * 100` 与 `recommendation_threshold_percent` 比较，低于阈值时记录 `MODEL_BENEFIT_INTERVAL_CROSSES_THRESHOLD` 并降级为仅建议。
 
 ### 代价评估 (Assessment) 与方案对比
 

@@ -1,6 +1,9 @@
 package db
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -11,6 +14,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var errEmptySamplingBounds = errors.New("sampling index has no non-null boundaries")
+
 // MySQL 8.0+ 采样逻辑
 // MySQL 8.0 引入了持久化直方图统计和改进的采样算法
 
@@ -18,8 +23,9 @@ const (
 	// MySQL 8.0 默认直方图桶数
 	DefaultHistogramBuckets = 100
 
-	// MySQL 8.0 使用更多的采样页
-	MySQL80SamplePages = 100
+	// MySQL80SamplePages is the number of application sampling windows for MySQL 8.0+.
+	// Together with DefaultSampleRangeSize, it stays within DefaultMaxSampledRows.
+	MySQL80SamplePages = 20
 )
 
 // HistogramConfig holds histogram generation configuration
@@ -40,7 +46,30 @@ func DefaultHistogramConfig() *HistogramConfig {
 
 // NewHistogramConfigFromDB 从 MySQL 获取特定表的直方图配置
 func NewHistogramConfigFromDB(db *gorm.DB, schema, table string) *HistogramConfig {
+	return NewHistogramConfigFromDBWithContext(samplingContext(nil, db), db, schema, table)
+}
+
+// NewHistogramConfigFromDBWithContext loads histogram configuration for schema.table
+// using ctx (falling back to DefaultSamplingTimeout when ctx has no deadline).
+func NewHistogramConfigFromDBWithContext(ctx context.Context, db *gorm.DB, schema, table string) *HistogramConfig {
+	ctx, cancel := samplingContextWithTimeout(ctx, db)
+	defer cancel()
+	config, _ := queryHistogramConfigFromDB(ctx, db, schema, table)
+	if config == nil {
+		return DefaultHistogramConfig()
+	}
+	return config
+}
+
+func queryHistogramConfigFromDB(ctx context.Context, db *gorm.DB, schema, table string) (*HistogramConfig, error) {
 	config := DefaultHistogramConfig()
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if db == nil {
+		return config, nil
+	}
 
 	var result struct {
 		BucketsSpecified string `gorm:"column:buckets_specified"`
@@ -56,88 +85,235 @@ func NewHistogramConfigFromDB(db *gorm.DB, schema, table string) *HistogramConfi
 		LIMIT 1
 	`
 
-	err := db.Raw(query, schema, table).Scan(&result).Error
+	err := db.WithContext(ctx).Raw(query, schema, table).Scan(&result).Error
+	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return config, nil
+	}
 
-	if err == nil && result.BucketsSpecified != "" {
+	if result.BucketsSpecified != "" {
 		if val, err := strconv.Atoi(result.BucketsSpecified); err == nil && val > 0 {
 			config.NumBuckets = val
-			return config
+			return config, nil
 		}
 	}
 
-	return config
+	return config, nil
 }
 
-func queryColMinMax(db *gorm.DB, table string, index *SamplingIndex) (int64, int64, float64, float64, error) {
-	var err error
-	// Get index boundaries
-	var minInt, maxInt int64
-	var minFlt, maxFlt float64
+type samplingBounds struct {
+	minInt   int64
+	maxInt   int64
+	minUint  uint64
+	maxUint  uint64
+	isUint64 bool
+	minFlt   float64
+	maxFlt   float64
+}
+
+func parseBoundInt64(raw any) (int64, bool, error) {
+	switch v := raw.(type) {
+	case int64:
+		return v, true, nil
+	case int:
+		return int64(v), true, nil
+	case int32:
+		return int64(v), true, nil
+	case int16:
+		return int64(v), true, nil
+	case int8:
+		return int64(v), true, nil
+	case uint64:
+		if v > math.MaxInt64 {
+			return 0, false, nil
+		}
+		return int64(v), true, nil
+	case uint:
+		if uint64(v) > math.MaxInt64 {
+			return 0, false, nil
+		}
+		return int64(v), true, nil
+	case uint32:
+		return int64(v), true, nil
+	case uint16:
+		return int64(v), true, nil
+	case uint8:
+		return int64(v), true, nil
+	case []byte:
+		s := strings.TrimSpace(string(v))
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, true, nil
+		} else if errors.Is(err, strconv.ErrRange) {
+			if _, uerr := strconv.ParseUint(s, 10, 64); uerr == nil {
+				return 0, false, nil
+			}
+			return 0, false, err
+		} else {
+			return 0, false, err
+		}
+	case string:
+		s := strings.TrimSpace(v)
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, true, nil
+		} else if errors.Is(err, strconv.ErrRange) {
+			if _, uerr := strconv.ParseUint(s, 10, 64); uerr == nil {
+				return 0, false, nil
+			}
+			return 0, false, err
+		} else {
+			return 0, false, err
+		}
+	default:
+		return 0, false, fmt.Errorf("unsupported integer bound type %T", raw)
+	}
+}
+
+func parseBoundUint64(raw any) (uint64, error) {
+	switch v := raw.(type) {
+	case uint64:
+		return v, nil
+	case uint:
+		return uint64(v), nil
+	case uint32:
+		return uint64(v), nil
+	case uint16:
+		return uint64(v), nil
+	case uint8:
+		return uint64(v), nil
+	case int64:
+		if v < 0 {
+			return 0, fmt.Errorf("negative unsigned bound: %d", v)
+		}
+		return uint64(v), nil
+	case int:
+		if v < 0 {
+			return 0, fmt.Errorf("negative unsigned bound: %d", v)
+		}
+		return uint64(v), nil
+	case []byte:
+		return strconv.ParseUint(strings.TrimSpace(string(v)), 10, 64)
+	case string:
+		return strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+	default:
+		return 0, fmt.Errorf("unsupported unsigned integer bound type %T", raw)
+	}
+}
+
+func queryColMinMax(ctx context.Context, db *gorm.DB, table string, index *SamplingIndex) (int64, int64, float64, float64, error) {
+	b, err := queryColMinMaxBounds(ctx, db, table, index)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	return b.minInt, b.maxInt, b.minFlt, b.maxFlt, nil
+}
+
+func queryColMinMaxBounds(ctx context.Context, db *gorm.DB, table string, index *SamplingIndex) (samplingBounds, error) {
+	var zero samplingBounds
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	if index == nil || len(index.Columns) == 0 || index.Column1 == nil {
+		return zero, fmt.Errorf("sampling index is missing leading column")
+	}
+	if index.isUnindexed() {
+		return zero, nil
+	}
 	indexCol, quoteErr := relation.QuoteIdentifier(index.Columns[0])
 	if quoteErr != nil {
-		return 0, 0, 0, 0, fmt.Errorf("quote sampling index column: %w", quoteErr)
+		return zero, fmt.Errorf("quote sampling index column: %w", quoteErr)
 	}
-	if index.LeadingColType() == ColumnDataTypeInt {
-		err = db.Raw(fmt.Sprintf("SELECT MIN(%s) as min_val, MAX(%s) as max_val FROM %s",
-			indexCol, indexCol, table)).Row().Scan(&minInt, &maxInt)
-	} else if index.LeadingColType() == ColumnDataTypeFloat {
-		err = db.Raw(fmt.Sprintf("SELECT MIN(%s) as min_val, MAX(%s) as max_val FROM %s",
-			indexCol, indexCol, table)).Row().Scan(&minFlt, &maxFlt)
-	} else {
+	colType := index.LeadingColType()
+	if colType != ColumnDataTypeInt && colType != ColumnDataTypeFloat {
+		return zero, nil
 	}
-	if err != nil {
-		return 0, 0, 0, 0, fmt.Errorf("failed to get index boundaries: %w", err)
+	if db == nil {
+		return zero, fmt.Errorf("sampling database handle is nil")
 	}
-	return minInt, maxInt, minFlt, maxFlt, nil
+
+	query := fmt.Sprintf("SELECT MIN(%s) as min_val, MAX(%s) as max_val FROM %s", indexCol, indexCol, table)
+	tx := db.WithContext(ctx).Raw(query)
+	row := tx.Row()
+	if row == nil {
+		if ctxErr := contextFailure(ctx, tx.Error); ctxErr != nil {
+			return zero, ctxErr
+		}
+		if tx.Error != nil {
+			return zero, fmt.Errorf("failed to get index boundaries: %w", tx.Error)
+		}
+		return zero, fmt.Errorf("failed to get index boundaries: empty row handle")
+	}
+
+	switch colType {
+	case ColumnDataTypeInt:
+		var minRaw, maxRaw any
+		if err := row.Scan(&minRaw, &maxRaw); err != nil {
+			if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+				return zero, ctxErr
+			}
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		if minRaw == nil || maxRaw == nil {
+			return zero, errEmptySamplingBounds
+		}
+		minInt, minFits, err := parseBoundInt64(minRaw)
+		if err != nil {
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		maxInt, maxFits, err := parseBoundInt64(maxRaw)
+		if err != nil {
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		if minFits && maxFits {
+			return samplingBounds{minInt: minInt, maxInt: maxInt}, nil
+		}
+		minUint, err := parseBoundUint64(minRaw)
+		if err != nil {
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		maxUint, err := parseBoundUint64(maxRaw)
+		if err != nil {
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		return samplingBounds{minUint: minUint, maxUint: maxUint, isUint64: true}, nil
+
+	case ColumnDataTypeFloat:
+		var minVal, maxVal sql.NullFloat64
+		if err := row.Scan(&minVal, &maxVal); err != nil {
+			if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+				return zero, ctxErr
+			}
+			return zero, fmt.Errorf("failed to get index boundaries: %w", err)
+		}
+		if !minVal.Valid || !maxVal.Valid {
+			return zero, errEmptySamplingBounds
+		}
+		if math.IsNaN(minVal.Float64) || math.IsInf(minVal.Float64, 0) ||
+			math.IsNaN(maxVal.Float64) || math.IsInf(maxVal.Float64, 0) {
+			return zero, fmt.Errorf("non-finite float index boundaries: min=%v max=%v", minVal.Float64, maxVal.Float64)
+		}
+		return samplingBounds{minFlt: minVal.Float64, maxFlt: maxVal.Float64}, nil
+	}
+	return zero, nil
 }
 
-// sampleTablePages80WithMethod implements MySQL 8.0+ sampling with configurable method
-// Key differences from 5.7:
-// 1. Samples more intervals than 5.7 (100 vs 20)
-// 2. Each interval covers fixed range (1000 rows)
-// 3. Can utilize persistent statistics if available
-func sampleTablePages80WithMethod(db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, method SamplingMethod) ([]*PageSample, error) {
-	numPages := MySQL80SamplePages
-
-	tableName, err := relation.QuoteQualified(metadata.Schema, metadata.Name)
-	if err != nil {
-		return nil, fmt.Errorf("quote sampling table: %w", err)
-	}
-	totalRows := metadata.Rows
-
-	if totalRows == 0 {
-		return nil, fmt.Errorf("table is empty")
-	}
-
-	minInt, maxInt, minFlt, maxFlt, err := queryColMinMax(db, tableName, samplingIndex)
+// sampleTablePages80WithMethod implements MySQL 8.0+ sampling with configurable method.
+// Samples up to MySQL80SamplePages intervals (each up to DefaultSampleRangeSize rows,
+// capped at DefaultMaxSampledRows total rows) and follows the same empty-sample
+// contract as MySQL 5.7 sampling: empty tables (Rows <= 0), all-NULL / empty
+// MIN/MAX bounds (errEmptySamplingBounds), and zero sampled rows degrade cleanly
+// to (nil, nil) so catalog-only metadata remains available.
+func sampleTablePages80WithMethod(ctx context.Context, db *gorm.DB, metadata *TableMeta, samplingIndex *SamplingIndex, method SamplingMethod) ([]*PageSample, error) {
+	pageSamples, err := performSampling(ctx, db, metadata, samplingIndex, MySQL80SamplePages, method)
 	if err != nil {
 		return nil, err
 	}
-
-	indexCol := samplingIndex.Columns[0]
-	// Use specified sampling method
-	switch method {
-	case SamplingMethodRandom:
-		if samplingIndex.LeadingColType() == ColumnDataTypeInt {
-			return randomSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
-		} else if samplingIndex.LeadingColType() == ColumnDataTypeFloat {
-			return randomSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
-		} else {
-			return randomSamplingOffset(db, tableName, totalRows, numPages)
-		}
-
-	case SamplingMethodSystematic:
-		if samplingIndex.LeadingColType() == ColumnDataTypeInt {
-			return systematicSamplingInteger(db, tableName, indexCol, minInt, maxInt, numPages)
-		} else if samplingIndex.LeadingColType() == ColumnDataTypeFloat {
-			return systematicSamplingFloat(db, tableName, indexCol, minFlt, maxFlt, numPages)
-		} else {
-			return systematicSamplingOffset(db, tableName, totalRows, numPages)
-		}
-
-	default:
-		return nil, fmt.Errorf("unknown sampling method: %s", method)
+	if len(pageSamples) == 0 {
+		return nil, nil
 	}
+	return pageSamples, nil
 }
 
 // buildHistogram creates a histogram from sampled data (MySQL 8.0 feature).
@@ -150,27 +326,34 @@ func buildHistogram(colMeta *TableColumnMeta, pageSamples []*PageSample, config 
 
 	columnName := colMeta.Name
 
-	// Collect all values
+	// Collect all observed values (tracking NULL rows in totalObserved so
+	// bucket frequencies represent unconditional full-table probabilities).
 	var values []interface{}
+	totalObserved := 0
 	for _, page := range pageSamples {
 		if page == nil {
 			continue
 		}
 		for _, row := range page.Rows {
-			if val, exists := sampledColumnValue(row, columnName); exists && val != nil {
+			val, exists := sampledColumnValue(row, columnName)
+			if !exists {
+				continue
+			}
+			totalObserved++
+			if val != nil {
 				values = append(values, val)
 			}
 		}
 	}
 
-	if len(values) == 0 {
+	if len(values) == 0 || totalObserved == 0 {
 		return nil
 	}
 
 	// Count distinct values
 	distinctValues := make(map[string]interface{})
 	for _, val := range values {
-		key := fmt.Sprintf("%v", val)
+		key := histogramValueKey(val)
 		if _, exists := distinctValues[key]; !exists {
 			distinctValues[key] = val
 		}
@@ -186,13 +369,14 @@ func buildHistogram(colMeta *TableColumnMeta, pageSamples []*PageSample, config 
 	*/
 	var histogram *Histogram
 	if len(distinctValues) <= config.NumBuckets {
-		histogram = buildSingletonHistogram(columnName, values, distinctValues)
+		histogram = buildSingletonHistogram(columnName, values, distinctValues, totalObserved)
 	} else {
-		histogram = buildEquiHeightHistogram(columnName, values, config.NumBuckets)
+		histogram = buildEquiHeightHistogram(columnName, values, config.NumBuckets, totalObserved)
 	}
 
-	// Set type and collation info
+	// Set type, null fraction, and collation info
 	if histogram != nil {
+		histogram.NullValuesFraction = float64(totalObserved-len(values)) / float64(totalObserved)
 		histogram.DataType = dataType
 		histogram.CharsetName = colMeta.CharacterSetName
 		histogram.CollationName = colMeta.CollationName
@@ -257,13 +441,44 @@ func inferHistogramDataType(mysqlType string) string {
 	}
 }
 
-// buildSingletonHistogram creates a singleton histogram (one bucket per distinct value)
-func buildSingletonHistogram(columnName string, values []interface{}, distinctValues map[string]interface{}) *Histogram {
+// histogramValueKey converts a sampled column value into a canonical map key
+// without formatting []byte slices as space-delimited decimal byte arrays.
+func histogramValueKey(val any) string {
+	switch v := val.(type) {
+	case string:
+		return "s:" + v
+	case []byte:
+		return "s:" + string(v)
+	case int64:
+		return "i:" + strconv.FormatInt(v, 10)
+	case int:
+		return "i:" + strconv.FormatInt(int64(v), 10)
+	case uint64:
+		return "u:" + strconv.FormatUint(v, 10)
+	case float64:
+		return "f:" + strconv.FormatFloat(v, 'g', -1, 64)
+	case float32:
+		return "f:" + strconv.FormatFloat(float64(v), 'g', -1, 32)
+	case bool:
+		if v {
+			return "b:1"
+		}
+		return "b:0"
+	default:
+		return fmt.Sprintf("%T:%v", val, val)
+	}
+}
+
+// buildSingletonHistogram creates a singleton histogram (one bucket per distinct value).
+// Bucket cumulative frequencies are normalized over totalObserved (including NULL rows).
+func buildSingletonHistogram(columnName string, values []interface{}, distinctValues map[string]interface{}, totalObserved int) *Histogram {
+	if totalObserved < len(values) {
+		totalObserved = len(values)
+	}
 	// Count frequency of each value
 	valueCounts := make(map[string]int)
 	for _, val := range values {
-		// @TODO @optimize
-		key := fmt.Sprintf("%v", val)
+		key := histogramValueKey(val)
 		valueCounts[key]++
 	}
 
@@ -299,7 +514,7 @@ func buildSingletonHistogram(columnName string, values []interface{}, distinctVa
 			BucketNumber:  i,
 			LowerBound:    vf.value,
 			UpperBound:    vf.value, // Singleton: lower = upper
-			Frequency:     float64(cumulativeFreq) / float64(len(values)),
+			Frequency:     float64(cumulativeFreq) / float64(totalObserved),
 			DistinctCount: 1, // Singleton: always 1
 		}
 		histogram.Buckets = append(histogram.Buckets, bucket)
@@ -308,8 +523,12 @@ func buildSingletonHistogram(columnName string, values []interface{}, distinctVa
 	return histogram
 }
 
-// buildEquiHeightHistogram creates an equi-height histogram
-func buildEquiHeightHistogram(columnName string, values []interface{}, numBuckets int) *Histogram {
+// buildEquiHeightHistogram creates an equi-height histogram.
+// Bucket cumulative frequencies are normalized over totalObserved (including NULL rows).
+func buildEquiHeightHistogram(columnName string, values []interface{}, numBuckets int, totalObserved int) *Histogram {
+	if totalObserved < len(values) {
+		totalObserved = len(values)
+	}
 	// Build equi-height histogram
 	histogram := &Histogram{
 		ColumnName:    columnName,
@@ -349,7 +568,7 @@ func buildEquiHeightHistogram(columnName string, values []interface{}, numBucket
 			BucketNumber:  i,
 			LowerBound:    bucketValues[0],
 			UpperBound:    bucketValues[len(bucketValues)-1],
-			Frequency:     float64(endIdx) / float64(len(values)),
+			Frequency:     float64(endIdx) / float64(totalObserved),
 			DistinctCount: distinctCount,
 		}
 
@@ -370,8 +589,7 @@ func sortValues(values []interface{}) {
 func countDistinct(values []interface{}) int {
 	seen := make(map[string]bool)
 	for _, val := range values {
-		key := fmt.Sprintf("%v", val)
-		seen[key] = true
+		seen[histogramValueKey(val)] = true
 	}
 	return len(seen)
 }
@@ -409,7 +627,8 @@ func estimateSelectivitySingleton(histogram *Histogram, operator string, value i
 		return 0.0
 
 	case ">", ">=":
-		// Sum frequencies of all buckets >= value
+		// Sum frequencies of all buckets >= value (bounded by total non-NULL mass)
+		totalFreq := histogram.NonNullMass()
 		selectivity := 0.0
 		for i, bucket := range histogram.Buckets {
 			cmp := compareValues(bucket.LowerBound, value)
@@ -419,7 +638,7 @@ func estimateSelectivitySingleton(histogram *Histogram, operator string, value i
 				if i > 0 {
 					prevFreq = histogram.Buckets[i-1].Frequency
 				}
-				selectivity = 1.0 - prevFreq
+				selectivity = math.Max(totalFreq-prevFreq, 0)
 				break
 			}
 		}
@@ -465,7 +684,8 @@ func estimateSelectivityEquiHeight(histogram *Histogram, operator string, value 
 		return 1.0 / float64(len(histogram.Buckets)*10) // Conservative estimate
 
 	case ">", ">=":
-		// For range queries, sum frequencies of qualifying buckets
+		// For range queries, sum frequencies of qualifying buckets (bounded by non-NULL mass)
+		totalFreq := histogram.NonNullMass()
 		selectivity := 0.0
 		for i, bucket := range histogram.Buckets {
 			if compareValues(bucket.LowerBound, value) >= 0 {
@@ -474,7 +694,7 @@ func estimateSelectivityEquiHeight(histogram *Histogram, operator string, value 
 				if i > 0 {
 					prevFreq = histogram.Buckets[i-1].Frequency
 				}
-				selectivity = 1.0 - prevFreq
+				selectivity = math.Max(totalFreq-prevFreq, 0)
 				break
 			} else if compareValues(bucket.UpperBound, value) >= 0 {
 				// Value is in this bucket, estimate partial bucket
@@ -484,8 +704,8 @@ func estimateSelectivityEquiHeight(histogram *Histogram, operator string, value 
 				}
 				bucketRange := bucket.Frequency - prevFreq
 				// Assume uniform distribution within bucket
-				selectivity = bucketRange * 0.5         // Conservative: assume half the bucket
-				selectivity += (1.0 - bucket.Frequency) // Plus all following buckets
+				selectivity = bucketRange * 0.5                        // Conservative: assume half the bucket
+				selectivity += math.Max(totalFreq-bucket.Frequency, 0) // Plus all following buckets
 				break
 			}
 		}
@@ -529,12 +749,38 @@ func findBucket(histogram *Histogram, value interface{}) *HistogramBucket {
 	return nil
 }
 
+// provenMinTableRows returns the tightest lower bound on total table rows that
+// holds even when multiple PageSamples overlap:
+//   - every individual PageSample comes from a single scan, so the table has at
+//     least maxPageObserved rows and at least maxPageNulls NULL rows;
+//   - distinct non-NULL values form a set union across all windows, and NULL
+//     rows are disjoint from non-NULL rows, so the table also has at least
+//     observedDistinct + maxPageNulls rows.
+//
+// Summing observed rows across windows is intentionally not used as a lower
+// bound because overlapping windows repeat the same physical rows.
+func provenMinTableRows(maxPageObserved, maxPageNulls, observedDistinct int64) int64 {
+	minRows := maxPageObserved
+	if distinctPlusNulls := observedDistinct + maxPageNulls; distinctPlusNulls > minRows {
+		minRows = distinctPlusNulls
+	}
+	return minRows
+}
+
 // CalculateColumnStatsWithHistogram calculates statistics using histogram (MySQL 8.0)
 func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*TableColumnMeta,
 	totalPages, sampledPages, rowsPerPage int64, histogramConfig *HistogramConfig) ([]*ColumnStats, map[string]*Histogram) {
+	return calculateColumnStatsWithHistogramForRows(pageSamples, columns, totalPages*rowsPerPage, histogramConfig)
+}
+
+func calculateColumnStatsWithHistogramForRows(pageSamples []*PageSample, columns []*TableColumnMeta,
+	estimatedTotalRows int64, histogramConfig *HistogramConfig) ([]*ColumnStats, map[string]*Histogram) {
 
 	if histogramConfig == nil {
 		histogramConfig = DefaultHistogramConfig()
+	}
+	if estimatedTotalRows < 0 {
+		estimatedTotalRows = 0
 	}
 
 	stats := make([]*ColumnStats, 0, len(columns))
@@ -554,6 +800,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 
 		// Calculate statistics (similar to 5.7 but with histogram enhancement)
 		totalNulls, observedRows := 0, 0
+		maxPageObserved, maxPageNulls := 0, 0
 		globalFrequencies := make(map[string]int)
 		var minVal, maxVal interface{}
 
@@ -561,6 +808,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 			if page == nil {
 				continue
 			}
+			pageObserved := 0
 			pageNulls := 0
 
 			for _, row := range page.Rows {
@@ -569,6 +817,7 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 					continue
 				}
 				observedRows++
+				pageObserved++
 				if val == nil {
 					pageNulls++
 					continue
@@ -590,7 +839,17 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 				}
 			}
 
+			if pageObserved > maxPageObserved {
+				maxPageObserved = pageObserved
+			}
+			if pageNulls > maxPageNulls {
+				maxPageNulls = pageNulls
+			}
 			totalNulls += pageNulls
+		}
+
+		if observedRows == 0 {
+			continue
 		}
 
 		// Extrapolating "distinct values per page" linearly makes any repeated
@@ -598,28 +857,41 @@ func CalculateColumnStatsWithHistogram(pageSamples []*PageSample, columns []*Tab
 		// coverage instead; this behaves like MySQL's sampled n_diff_pfx stats:
 		// saturated enum domains stay small, repeated foreign keys converge to
 		// their domain size, and truly unique columns approach the row count.
-		totalRows := totalPages * rowsPerPage
-		colStats.DistinctCount = estimateDistinctFromSampleFrequencies(globalFrequencies, totalRows)
-		if col.DataTypeClass == ColumnDataTypeInt {
-			colStats.DistinctCount = adjustDistinctForDenseIntegerRange(
-				colStats.DistinctCount, int64(len(globalFrequencies)), minVal, maxVal, totalRows,
-			)
+		// Bound by max(estimatedTotalRows, provenMinRows) so a lagging TABLE_ROWS
+		// estimate never truncates observed single-window rows or distinct values,
+		// without treating summed overlapping observations as a table-row floor.
+		observedDistinct := int64(len(globalFrequencies))
+		provenMinRows := provenMinTableRows(int64(maxPageObserved), int64(maxPageNulls), observedDistinct)
+		rowBound := estimatedTotalRows
+		if rowBound < provenMinRows {
+			rowBound = provenMinRows
 		}
-
-		// Bounds checking
-		if colStats.DistinctCount < int64(len(globalFrequencies)) {
-			colStats.DistinctCount = int64(len(globalFrequencies))
-		}
-		if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
-			colStats.DistinctCount = (totalPages * rowsPerPage)
-		}
-
-		// Calculate null count
-		if observedRows == 0 {
-			continue
-		}
+		// Calculate null count first so non-NULL distinct estimation is bounded
+		// by the non-NULL population (rowBound - NullCount), never exceeding the
+		// number of non-NULL rows in the table.
 		nullRatio := float64(totalNulls) / float64(observedRows)
-		colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
+		colStats.NullCount = int(math.Round(nullRatio * float64(rowBound)))
+
+		if observedDistinct > 0 {
+			nonNullRowBound := rowBound - int64(colStats.NullCount)
+			if nonNullRowBound < observedDistinct {
+				nonNullRowBound = observedDistinct
+			}
+			colStats.DistinctCount = estimateDistinctFromSampleFrequencies(globalFrequencies, nonNullRowBound)
+			if col.GetType() == ColumnDataTypeInt {
+				colStats.DistinctCount = adjustDistinctForDenseIntegerRange(
+					colStats.DistinctCount, observedDistinct, minVal, maxVal, nonNullRowBound,
+				)
+			}
+
+			// Bounds checking
+			if colStats.DistinctCount < observedDistinct {
+				colStats.DistinctCount = observedDistinct
+			}
+			if colStats.DistinctCount > nonNullRowBound {
+				colStats.DistinctCount = nonNullRowBound
+			}
+		}
 
 		colStats.MinValue = minVal
 		colStats.MaxValue = maxVal
@@ -692,12 +964,18 @@ func estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, t
 		estimate = math.Max(estimate, float64(observed)/coverage)
 	}
 	if doubletons > 0 {
-		chao := float64(observed) + float64(singletons*singletons)/(2*float64(doubletons))
+		chao := float64(observed) + float64(singletons)*float64(singletons)/(2*float64(doubletons))
 		estimate = math.Max(estimate, chao)
-	} else {
+	} else if coverage <= 0.01 {
 		// A sample consisting almost entirely of singletons is indistinguishable
 		// from a unique column; let the table-row bound provide the safe limit.
 		estimate = float64(totalRows)
+	} else {
+		// Bias-corrected Chao1 for f2 == 0 with high sample coverage:
+		// S_obs + f1*(f1 - 1) / 2. A lone rare value in a saturated sample
+		// must not be mistaken for a unique column.
+		chaoBC := float64(observed) + float64(singletons)*float64(singletons-1)/2.0
+		estimate = math.Max(estimate, chaoBC)
 	}
 	if estimate > float64(totalRows) {
 		estimate = float64(totalRows)

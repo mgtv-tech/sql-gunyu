@@ -656,22 +656,20 @@ func quickValidateCandidate(ctx *AdvisorContext, c *candidateIndex,
 
 	tableNameL := pt.GetRealNameL()
 
-	// 检查候选索引是否被现有索引覆盖（候选是现有索引的前缀或完全匹配）
+	// 检查候选索引是否与现有全宽升序 B-tree 索引完全重复
 	candidateColsL := toLowerSlice(c.columnNames)
-	for _, idx := range existingIndexes {
-		if columnsEqual(candidateColsL, idx.ColumnsL) {
-			reason := CandidateReason{
-				Code: "EXISTING_INDEX_COVERS", Stage: "FAST_VALIDATION",
-				Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE",
-				Columns: append([]string(nil), candidateColsL...), ExistingIndex: idx.Name,
-				NextAction: "KEEP_EXISTING_INDEX",
-			}
-			setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateExistingIndexCovers, map[string]any{
-				"Table": pt.GetRealNameO(), "Columns": strings.Join(candidateColsL, ", "),
-			})
-			recordCandidateReason(ctx.AnalyzeContext, pt, reason)
-			return false
+	if existingIndex := existingCoveringIndex(existingIndexes, candidateColsL); existingIndex != "" {
+		reason := CandidateReason{
+			Code: "EXISTING_INDEX_COVERS", Stage: "FAST_VALIDATION",
+			Disposition: CandidateDispositionNoOpportunity, Rule: "table_index", Clause: "WHERE",
+			Columns: append([]string(nil), candidateColsL...), ExistingIndex: existingIndex,
+			NextAction: "KEEP_EXISTING_INDEX",
 		}
+		setCandidateReasonMessage(ctx.AnalyzeContext, &reason, OptCandidateExistingIndexCovers, map[string]any{
+			"Table": pt.GetRealNameO(), "Columns": strings.Join(candidateColsL, ", "),
+		})
+		recordCandidateReason(ctx.AnalyzeContext, pt, reason)
+		return false
 	}
 
 	if c.deferCost || c.candidateType == "PATTERN" {
@@ -1093,7 +1091,10 @@ func buildIndexSuggestion(ctx *AdvisorContext, tableNameO string,
 		return nil
 	}
 	identity := ctx.relationIdentity(key)
-	indexName := generateIndexName(identity.DisplayTable, indexCols)
+	if tableInfo == nil {
+		tableInfo = ctx.TableInfo(key)
+	}
+	indexName := generateUniqueIndexName(identity.DisplayTable, indexCols, tableInfo)
 	actionSQL, err := renderCreateIndexSQL(identity, indexName, indexCols)
 	if err != nil {
 		return nil

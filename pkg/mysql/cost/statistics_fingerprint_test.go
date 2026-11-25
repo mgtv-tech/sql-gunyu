@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -64,6 +66,16 @@ func TestPlanningStatsFingerprintPreservesSampleEvidence(t *testing.T) {
 				t.Fatal("changing the last populated sampled row must invalidate the fingerprint")
 			}
 			sample.Rows[1]["n"] = int64(1)
+			sample.PageSource = db.PageSampleSourceLogicalWindow
+			if got := planningStatsFingerprint(infos, includeWorkMetadata); got == want {
+				t.Fatal("changing PageSample.PageSource must invalidate the fingerprint")
+			}
+			sample.PageSource = db.PageSampleSourceUnknown
+			stats.Histograms["k"].NullValuesFraction = 0.5
+			if got := planningStatsFingerprint(infos, includeWorkMetadata); got == want {
+				t.Fatal("changing Histogram.NullValuesFraction must invalidate the fingerprint")
+			}
+			stats.Histograms["k"].NullValuesFraction = 0
 		})
 	}
 }
@@ -121,6 +133,22 @@ func TestPlanningCacheDistinguishesSampleCells(t *testing.T) {
 	infos, sample := fingerprintSampleTable(1)
 	backend := NewInternalWhatIfBackend(nil, infos)
 	design := NewPhysicalDesign(infos)
+	t.Run("string sample collation", func(t *testing.T) {
+		binding := &db.TableColumnMeta{Name: "value", NameL: "value", DataType: "varchar", ColumnType: "varchar(64)",
+			DataTypeClass: db.ColumnDataTypeString, CharacterSetName: "utf8mb4", CollationName: "utf8mb4_bin"}
+		infos[key].Meta = &db.TableMeta{Columns: []*db.TableColumnMeta{binding}}
+		legacy := planningStatsFingerprint(infos, true)
+		work := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions())
+		leaf := backend.joinAccessPathCacheKey(table, design, nil)
+		binding.CollationName = "utf8mb4_0900_bin"
+		if planningStatsFingerprint(infos, true) != legacy {
+			t.Fatal("legacy metadata encoding changed")
+		}
+		if work == "" || work == backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) ||
+			leaf == "" || leaf == backend.joinAccessPathCacheKey(table, design, nil) {
+			t.Fatal("plan caches must distinguish PAD SPACE from NO PAD for the same string samples")
+		}
+	})
 	sample.Rows[0]["unsupported"] = struct{}{}
 	if backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) != "" || backend.joinAccessPathCacheKey(table, design, nil) != "" {
 		t.Fatal("unsupported sample values must bypass plan and leaf caches")
@@ -185,6 +213,73 @@ func TestPlanningStatsFingerprintSeparatesSingletonEvidence(t *testing.T) {
 	}
 }
 
+func TestPlanningCacheDistinguishesBufferPoolSwitchesAndCollations(t *testing.T) {
+	key := relation.Key{Database: "app", Table: "events"}
+	query := buildDerivedTestLogicalQuery(t, "SELECT id FROM users")
+	query.Statement.SetText("SELECT id FROM users")
+	table := &LogicalTable{RealName: key.Table, Relation: key}
+
+	newBase := func() (map[relation.Key]*db.TableInfo, *InternalWhatIfBackend, *PhysicalDesign) {
+		infos, _ := fingerprintSampleTable(1)
+		info := infos[key]
+		info.Stats.BufferPoolSize = 128 << 20
+		info.Stats.OptimizerSwitches = db.DefaultOptimizerSwitches()
+		info.Stats.Histograms = map[string]*db.Histogram{
+			"code": {
+				HistogramType: "equi-height",
+				DataType:      "string",
+				CharsetName:   "utf8mb4",
+				CollationName: "utf8mb4_0900_ai_ci",
+				SamplingRate:  0.5,
+				Buckets: []db.HistogramBucket{{
+					BucketNumber: 1, LowerBound: "a", UpperBound: "m", Frequency: 0.5, DistinctCount: 10,
+				}},
+			},
+		}
+		info.Meta = &db.TableMeta{
+			Columns: []*db.TableColumnMeta{
+				{Name: "code", NameL: "code", DataType: "char", ColumnType: "char(8)", DataTypeClass: db.ColumnDataTypeString, CharacterSetName: "utf8mb4", CollationName: "utf8mb4_0900_ai_ci"},
+				{Name: "note", NameL: "note", DataType: "text", ColumnType: "text", DataTypeClass: db.ColumnDataTypeString, CharacterSetName: "utf8mb4", CollationName: "utf8mb4_0900_ai_ci"},
+			},
+		}
+		return infos, NewInternalWhatIfBackend(nil, infos), NewPhysicalDesign(infos)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*db.TableInfo)
+	}{
+		{"BufferPoolSize", func(info *db.TableInfo) { info.Stats.BufferPoolSize = 512 << 20 }},
+		{"IndexConditionPushdown", func(info *db.TableInfo) { info.Stats.OptimizerSwitches.IndexConditionPushdown = false }},
+		{"IndexMergeIntersection", func(info *db.TableInfo) { info.Stats.OptimizerSwitches.IndexMergeIntersection = false }},
+		{"ConditionFanoutFilter", func(info *db.TableInfo) { info.Stats.OptimizerSwitches.ConditionFanoutFilter = false }},
+		{"equi-height histogram collation", func(info *db.TableInfo) { info.Stats.Histograms["code"].CollationName = "utf8mb4_0900_bin" }},
+		{"CHAR column collation", func(info *db.TableInfo) { info.Meta.Columns[0].CollationName = "utf8mb4_bin" }},
+		{"TEXT column collation", func(info *db.TableInfo) { info.Meta.Columns[1].CollationName = "utf8mb4_bin" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infos, backend, design := newBase()
+			beforeWhole := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions())
+			beforeLeaf := backend.joinAccessPathCacheKey(table, design, nil)
+			beforeClassic := backend.optimizationCacheKey(query, design, DefaultGlobalOptimizeOptions())
+
+			tc.mutate(infos[key])
+
+			if afterWhole := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()); afterWhole == beforeWhole {
+				t.Fatalf("%s change must invalidate whole-query optimizationCacheKey", tc.name)
+			}
+			if afterLeaf := backend.joinAccessPathCacheKey(table, design, nil); afterLeaf == beforeLeaf {
+				t.Fatalf("%s change must invalidate joinAccessPathCacheKey", tc.name)
+			}
+			if tc.name == "BufferPoolSize" || tc.name == "IndexConditionPushdown" || tc.name == "IndexMergeIntersection" || tc.name == "ConditionFanoutFilter" {
+				if afterClassic := backend.optimizationCacheKey(query, design, DefaultGlobalOptimizeOptions()); afterClassic == beforeClassic {
+					t.Fatalf("%s change must also invalidate classic optimizationCacheKey", tc.name)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkPlanningStatsFingerprintSamples(b *testing.B) {
 	infos, _ := fingerprintSampleTable(512)
 	for _, tc := range []struct {
@@ -197,5 +292,75 @@ func BenchmarkPlanningStatsFingerprintSamples(b *testing.B) {
 				cacheStatsFingerprint(infos, tc.wholeQuery)
 			}
 		})
+	}
+}
+
+// Cache fingerprints must distinguish PageConfig, classic histogram collations,
+// and accessNodeFingerprint Distinct / HasWildcardProjection / OrderFields direction.
+func TestCacheFingerprintDistinguishesGeometryAndNodeFlags(t *testing.T) {
+	key := relation.Key{Database: "app", Table: "orders"}
+	mkInfo := func(pageSize int64, collation string) *db.TableInfo {
+		ti := db.NewTableInfo(&db.TableMeta{
+			Schema: "app", Name: "orders", Engine: "InnoDB", Rows: 10000,
+			Columns: []*db.TableColumnMeta{{Name: "code", NameL: "code", DataType: "varchar", CharacterSetName: "utf8mb4", CollationName: collation}},
+		})
+		ti.PageConfig = &db.PageConfig{PageSize: pageSize, FillFactor: 0.9375, RowsPerPage: 100, EstimatedPages: 100}
+		ti.Stats = &db.TableStats{
+			TotalRows: 10000, TotalPages: 100, RowsPerPage: 100,
+			Histograms: map[string]*db.Histogram{
+				"code": {HistogramType: "singleton", DataType: "varchar", CharsetName: "utf8mb4", CollationName: collation, SamplingRate: 1,
+					Buckets: []db.HistogramBucket{{LowerBound: "a", UpperBound: "a", Frequency: 1, DistinctCount: 1}}},
+			},
+		}
+		return ti
+	}
+	fp8k := cacheStatsFingerprint(map[relation.Key]*db.TableInfo{key: mkInfo(8192, "utf8mb4_bin")}, false)
+	fp16k := cacheStatsFingerprint(map[relation.Key]*db.TableInfo{key: mkInfo(16384, "utf8mb4_bin")}, false)
+	fpCollation := cacheStatsFingerprint(map[relation.Key]*db.TableInfo{key: mkInfo(8192, "utf8mb4_0900_ai_ci")}, false)
+	if fp8k == fp16k {
+		t.Fatalf("classic cache fingerprint must distinguish PageConfig")
+	}
+	if fp8k == fpCollation {
+		t.Fatalf("classic cache fingerprint must distinguish histogram/column collation")
+	}
+
+	mkNode := func(distinct, wildcard bool, desc bool) *explain.VirtualTable {
+		vt := explain.NewVirtualTable(parser.NewCIStr("orders"), explain.VTablePhysical, nil)
+		vt.Distinct = distinct
+		vt.HasWildcardProjection = wildcard
+		ft := explain.VFieldOrder
+		if desc {
+			ft = explain.VFieldOrderDesc
+		}
+		vt.OrderFields.Add(&explain.VirtualField{
+			Column:    &parser.ColumnName{Name: parser.NewCIStr("created_at")},
+			FieldType: ft,
+		})
+		return vt
+	}
+	baseFP, ok := accessNodeFingerprint(mkNode(false, false, false))
+	if !ok {
+		t.Fatalf("expected base accessNodeFingerprint to succeed")
+	}
+	distinctFP, ok := accessNodeFingerprint(mkNode(true, false, false))
+	if !ok {
+		t.Fatalf("expected distinct accessNodeFingerprint to succeed")
+	}
+	wildcardFP, ok := accessNodeFingerprint(mkNode(false, true, false))
+	if !ok {
+		t.Fatalf("expected wildcard accessNodeFingerprint to succeed")
+	}
+	descFP, ok := accessNodeFingerprint(mkNode(false, false, true))
+	if !ok {
+		t.Fatalf("expected desc accessNodeFingerprint to succeed")
+	}
+	if baseFP == distinctFP {
+		t.Fatalf("accessNodeFingerprint must distinguish Distinct")
+	}
+	if baseFP == wildcardFP {
+		t.Fatalf("accessNodeFingerprint must distinguish HasWildcardProjection")
+	}
+	if baseFP == descFP {
+		t.Fatalf("accessNodeFingerprint must distinguish ORDER BY direction")
 	}
 }

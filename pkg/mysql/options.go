@@ -28,6 +28,7 @@ type agentOptions struct {
 	agentConfig       AgentConfig
 	agentConfigErr    error
 	tableCache        *db.TableInfoCacheConfig
+	disableTableCache bool
 	optimizationCache *cost.OptimizationCacheConfig
 	ruleSet           *optimizer.RuleSet
 	ruleSetErr        error
@@ -96,14 +97,6 @@ func (config AgentConfig) Resolve() (AgentConfig, error) {
 	}, nil
 }
 
-type resolvedRequestOptions struct {
-	language   string
-	database   string
-	ruleSet    *optimizer.RuleSet
-	ruleFilter *optimizer.RuleFilter
-	ruleSetErr error
-}
-
 // WithRuleSet sets the Agent default rule set. Pass optimizer.BuiltinRuleSet
 // or a custom NewRuleSet result; nil restores running every registered rule.
 func WithRuleSet(rs *optimizer.RuleSet) Option {
@@ -114,6 +107,8 @@ func WithRuleSet(rs *optimizer.RuleSet) Option {
 }
 
 // WithRequestRuleSet overrides the Agent default rule set for one request.
+// Passing a non-nil empty RuleSet explicitly selects zero rules; passing nil
+// clears any prior request-level selection so the Agent default applies.
 func WithRequestRuleSet(rs *optimizer.RuleSet) analysis.RequestOption {
 	return func(o *analysis.RequestOptions) {
 		o.RuleNames = nil
@@ -165,7 +160,6 @@ func defaultOptions() *agentOptions {
 	return &agentOptions{
 		language:          "en",
 		agentConfig:       DefaultAgentConfig(),
-		tableCache:        db.DefaultTableInfoCacheConfig(),
 		optimizationCache: cost.DefaultOptimizationCacheConfig(),
 	}
 }
@@ -213,13 +207,18 @@ func WithLanguage(lang string) Option {
 
 // WithTranslationFiles loads translation files into an agent-scoped catalog.
 // Files are loaded after built-in common/mysql locale files and can override them.
+// WithTranslationFiles loads additional TOML translation files into the
+// agent-scoped catalog. Ignored when WithLocaleCatalog supplies an explicit
+// caller-owned catalog.
 func WithTranslationFiles(files ...string) Option {
 	return func(o *agentOptions) {
 		o.translationFiles = append(o.translationFiles, files...)
 	}
 }
 
-// WithLocaleCatalog sets a prebuilt locale catalog for the agent.
+// WithLocaleCatalog sets a prebuilt caller-owned locale catalog for the agent.
+// When non-nil, it takes precedence over WithTranslationFiles so the caller's
+// catalog is never mutated by the agent.
 func WithLocaleCatalog(catalog *sqli18n.Catalog) Option {
 	return func(o *agentOptions) {
 		o.localeCatalog = catalog
@@ -270,10 +269,12 @@ func WithResolvedAgentConfig(config AgentConfig) Option {
 	}
 }
 
-// WithTableInfoCacheConfig sets shared layered table statistics cache behavior.
+// WithTableInfoCacheConfig overrides the Agent's default table cache configuration.
+// Passing nil disables the table cache.
 func WithTableInfoCacheConfig(cfg *db.TableInfoCacheConfig) Option {
 	return func(o *agentOptions) {
 		o.tableCache = cfg
+		o.disableTableCache = cfg == nil
 	}
 }
 

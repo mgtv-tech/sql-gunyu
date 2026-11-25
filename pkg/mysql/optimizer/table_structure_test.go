@@ -31,3 +31,72 @@ func TestBuildTableStructuresReturnsDefinitionAndUnavailableDiagnostic(t *testin
 		t.Fatalf("unavailable structure = %#v", got[1])
 	}
 }
+
+// capturePublicTable preserves prefix-only key markers so public fallback does not suppress full-width DDL.
+func TestCapturePublicTablePreservesPrefixMarkerForFallbackDDLGuard(t *testing.T) {
+	info := db.NewTableInfo(&db.TableMeta{
+		Schema: "app",
+		Name:   "orders",
+		Engine: "InnoDB",
+		Columns: []*db.TableColumnMeta{
+			{Name: "status", NameL: "status", DataType: "varchar", ColumnType: "varchar(32)"},
+			{Name: "region", NameL: "region", DataType: "varchar", ColumnType: "varchar(64)"},
+		},
+	})
+	prefixCol := &db.IndexColMeta{
+		IndexName:   "idx_status_region_prefix",
+		ColumnName:  "region",
+		ColumnNameL: "region",
+		SeqInIndex:  2,
+	}
+	// Construct a snapshot with a real prefix-only key via db.TableInfo snapshot path.
+	fullCol := &db.IndexColMeta{
+		IndexName:   "idx_status_region_prefix",
+		ColumnName:  "status",
+		ColumnNameL: "status",
+		SeqInIndex:  1,
+	}
+	rawMeta := &db.TableIndexMeta{
+		Table:   "orders",
+		Name:    "idx_status_region_prefix",
+		Columns: []*db.IndexColMeta{fullCol, prefixCol},
+	}
+	fullWidthTrue := true
+	fullWidthFalse := false
+	info.Indexes = []*db.TableIndexInfo{(&db.TableIndexInfo{Meta: rawMeta}).WithCatalogPartSnapshot(map[string]db.CatalogIndexPart{
+		"status": {FullWidth: &fullWidthTrue, Collation: "A", IndexType: "BTREE"},
+		"region": {FullWidth: &fullWidthFalse, Collation: "A", IndexType: "BTREE"},
+	})}
+
+	snapshot := capturePublicTable("app", "orders", info)
+	if len(snapshot.Structure.Indexes) != 1 || len(snapshot.Structure.Indexes[0].Keys) != 2 {
+		t.Fatalf("unexpected captured indexes: %+v", snapshot.Structure.Indexes)
+	}
+	if snapshot.Structure.Indexes[0].Keys[0].PrefixUnit != "" {
+		t.Fatalf("full-width key must not set PrefixUnit: %+v", snapshot.Structure.Indexes[0].Keys[0])
+	}
+	if snapshot.Structure.Indexes[0].Keys[1].PrefixUnit == "" {
+		t.Fatalf("prefix-only key must preserve PrefixUnit in public snapshot: %+v", snapshot.Structure.Indexes[0].Keys[1])
+	}
+	if existingPublicIndexCovers(snapshot.Structure.Indexes, []string{"status", "region"}) {
+		t.Fatalf("prefix-only captured index must not cover full-width (status, region) candidate in public fallback")
+	}
+
+	// Counterexample: full-width ascending index in public snapshot DOES cover.
+	infoFull := db.NewTableInfo(info.Meta)
+	infoFull.Indexes = []*db.TableIndexInfo{(&db.TableIndexInfo{Meta: &db.TableIndexMeta{
+		Table: "orders",
+		Name:  "idx_status_region_full",
+		Columns: []*db.IndexColMeta{
+			{IndexName: "idx_status_region_full", ColumnName: "status", ColumnNameL: "status", SeqInIndex: 1},
+			{IndexName: "idx_status_region_full", ColumnName: "region", ColumnNameL: "region", SeqInIndex: 2},
+		},
+	}}).WithCatalogPartSnapshot(map[string]db.CatalogIndexPart{
+		"status": {FullWidth: &fullWidthTrue, Collation: "A", IndexType: "BTREE"},
+		"region": {FullWidth: &fullWidthTrue, Collation: "A", IndexType: "BTREE"},
+	})}
+	fullSnapshot := capturePublicTable("app", "orders", infoFull)
+	if !existingPublicIndexCovers(fullSnapshot.Structure.Indexes, []string{"status", "region"}) {
+		t.Fatalf("full-width ascending captured index must cover (status, region) candidate")
+	}
+}

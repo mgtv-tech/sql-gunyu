@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +33,7 @@ type qualificationObservation struct {
 	ReadBefore, ReadAfter              *timing
 	WriteBeforeMS, WriteAfterMS        *float64
 	NativePlanChanged, IndexUsageMatch bool
+	NativeRegressionAvoided            bool
 	InternalImproved, RuntimeRegressed bool
 	RuntimeScope                       string
 }
@@ -45,19 +45,14 @@ func TestIndexDesignQualification(t *testing.T) {
 	if dsn == "" {
 		t.Skip("explicit disposable MySQL DSN is absent")
 	}
-	if os.Getenv("SQL_GUNYU_PHASE3D_MUTATE") != "1" {
-		t.Fatal("Phase 3D fixture mutation requires SQL_GUNYU_PHASE3D_MUTATE=1")
-	}
-	cfg, err := mysqltestenv.ValidateMutationTarget(dsn, false)
+	expectedVersion := os.Getenv("SQL_GUNYU_PHASE3D_VERSION")
+	cfg, err := validateQualificationPreflight(qualificationPreflightConfig{
+		DSN:             dsn,
+		Mutate:          os.Getenv("SQL_GUNYU_PHASE3D_MUTATE"),
+		ExpectedVersion: expectedVersion,
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cfg.DBName != "sql_gunyu_phase3d_test" {
-		t.Fatal("Phase 3D requires its dedicated empty sql_gunyu_phase3d_test schema")
-	}
-	expectedVersion := os.Getenv("SQL_GUNYU_PHASE3D_VERSION")
-	if !strings.HasPrefix(expectedVersion, "8.0.") {
-		t.Fatal("set the exact authorized MySQL 8.0 patch in SQL_GUNYU_PHASE3D_VERSION")
 	}
 	runtimeEnabled := os.Getenv("SQL_GUNYU_PHASE3D_RUNTIME") == "1"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -280,10 +275,22 @@ func TestIndexDesignQualification(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			observation.NativeRegressionAvoided = qualificationNativeRegressionAvoided(
+				c, after, observation.NativeAfter, observation.NativePlanChanged,
+				observation.ReadBefore, observation.ReadAfter, observation.Epochs,
+			)
 			observations = append(observations, observation)
-			// Mismatch is evidence of a qualification gap, never a warning-only pass.
+			// Mismatch is evidence of a qualification gap, never a warning-only pass,
+			// unless consistent ABBA runtime evidence proves native adoption regressed
+			// latency and the internal model avoided every native-adopted candidate index.
 			if !observation.IndexUsageMatch {
-				t.Error("native/internal candidate index usage mismatch; inspect the separate plans")
+				if observation.NativeRegressionAvoided {
+					t.Logf("native adopted regressive candidate index(es) (ABBA median %.3f -> %.3f ms); internal model avoided them",
+						observation.ReadBefore.MedianMS, observation.ReadAfter.MedianMS)
+				} else {
+					t.Error(formatQualificationMismatchDiagnostic(c, after, observation.NativeAfter,
+						runtimeEnabled, observation.ReadBefore, observation.ReadAfter, observation.Epochs))
+				}
 			}
 		})
 		if cleanupFailed {

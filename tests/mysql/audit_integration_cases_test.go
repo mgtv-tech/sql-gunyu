@@ -19,7 +19,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 				Suggestions: []*optimizer.Suggestion{{
 					Actions: []*optimizer.SugAction{{
 						Type: optimizer.SugCreateIndex,
-						SQL:  "CREATE INDEX idx_users_city_name ON users (city, name)",
+						SQL:  expectedCreateIndexSQL(env.schema, "idx_users_city_name", "users", "city", "name"),
 					}},
 				}},
 			}},
@@ -62,7 +62,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 					Suggestions: []*optimizer.Suggestion{{
 						Actions: []*optimizer.SugAction{{
 							Type: optimizer.SugCreateIndex,
-							SQL:  "CREATE INDEX idx_users_age ON users (age)",
+							SQL:  expectedCreateIndexSQL(env.schema, "idx_users_age", "users", "age"),
 						}},
 					}},
 				},
@@ -97,7 +97,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 				Suggestions: []*optimizer.Suggestion{{
 					Actions: []*optimizer.SugAction{{
 						Type: optimizer.SugCreateIndex,
-						SQL:  "CREATE INDEX idx_users_city_age ON users (city, age)",
+						SQL:  expectedCreateIndexSQL(env.schema, "idx_users_city_age", "users", "city", "age"),
 					}},
 				}},
 			}},
@@ -138,7 +138,10 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 				Suggestions: []*optimizer.Suggestion{{
 					Actions: []*optimizer.SugAction{{
 						Type: optimizer.SugCreateIndex,
-						SQL:  "CREATE INDEX idx_users_city_age ON users (city, age)",
+						// With idx_rt_users_age_or_cross (age) already present, a single-column
+						// index on (city) enables index_merge union(age, city) without appending
+						// sibling OR columns (see TestORIndexSuggestionsDoNotAppendSiblingPredicateColumns).
+						SQL: expectedCreateIndexSQL(env.schema, "idx_users_city", "users", "city"),
 					}},
 				}},
 			}},
@@ -157,13 +160,13 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 						{
 							Actions: []*optimizer.SugAction{{
 								Type: optimizer.SugCreateIndex,
-								SQL:  "CREATE INDEX idx_users_city ON users (city)",
+								SQL:  expectedCreateIndexSQL(env.schema, "idx_users_city", "users", "city"),
 							}},
 						},
 						{
 							Actions: []*optimizer.SugAction{{
 								Type: optimizer.SugCreateIndex,
-								SQL:  "CREATE INDEX idx_users_age ON users (age)",
+								SQL:  expectedCreateIndexSQL(env.schema, "idx_users_age", "users", "age"),
 							}},
 						},
 					},
@@ -197,7 +200,9 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 						{
 							Actions: []*optimizer.SugAction{{
 								Type: optimizer.SugCreateIndex,
-								SQL:  "CREATE INDEX idx_users_age_created_at ON users (age, created_at)",
+								// Covering columns are restricted to explicit SELECT projections (id is PK),
+								// so non-sargable YEAR(created_at) is not appended to the (age) index.
+								SQL: expectedCreateIndexSQL(env.schema, "idx_users_age", "users", "age"),
 							}},
 						},
 					},
@@ -218,7 +223,7 @@ func runMySQLAuditIndexWhereCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 						{
 							Actions: []*optimizer.SugAction{{
 								Type: optimizer.SugCreateIndex,
-								SQL:  "CREATE INDEX idx_users_name ON users (name)",
+								SQL:  expectedCreateIndexSQL(env.schema, "idx_users_name", "users", "name"),
 							}},
 						},
 					},
@@ -395,17 +400,10 @@ func runMySQLAuditSubqueryCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 			SQL:  "WITH c AS (SELECT user_id FROM orders WHERE amount > 1000) SELECT COUNT(*) FROM c",
 			ExpectIssue: []*optimizer.Issue{
 				{Type: optimizer.IssueCTESingleRefMaterialize},
-				{Type: optimizer.IssueFullTableScan,
-					Suggestions: []*optimizer.Suggestion{
-						{
-							Actions: []*optimizer.SugAction{
-								{
-									SQL: "CREATE INDEX idx_orders_amount ON orders (amount)",
-								},
-							},
-						},
-					},
-				},
+				// On the init.sql dataset orders.amount is uniform in [0, 9999.9], so
+				// amount > 1000 matches ~90% of rows; whole-query what-if properly rejects
+				// creating idx_orders_amount as below the recommendation threshold.
+				{Type: optimizer.IssueFullTableScan},
 				{Type: optimizer.IssueWhereNoWhere, Table: "c"},
 			},
 		}

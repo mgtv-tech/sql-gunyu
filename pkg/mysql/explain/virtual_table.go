@@ -179,7 +179,14 @@ type VirtualTable struct {
 	CTERef         *VirtualTable   // 指向 CTE 定义体（Type == VTableCTERef 时有值）
 	IsRecursiveCTE bool            // 是否递归 CTE
 
-	canonicalizer relation.Canonicalizer
+	canonicalizer    relation.Canonicalizer
+	inPositiveExists bool
+}
+
+// InPositiveExists reports whether this VirtualTable was constructed inside a
+// positive conjunctive WHERE EXISTS subquery block.
+func (vt *VirtualTable) InPositiveExists() bool {
+	return vt != nil && vt.inPositiveExists
 }
 
 func (vt *VirtualTable) addToSelectFields(fields *VirtualFieldSet) {
@@ -214,8 +221,11 @@ func (vt *VirtualTable) OrderGroupSameColumns() bool {
 	ords := vt.OrderFields.All()
 	grps := vt.GroupFields.All()
 	for i, ord := range ords {
-		// @TODO 检查order by 方向
+		// Compares column sequence only (used to check whether a blocking
+		// GROUP BY filesort can satisfy ORDER BY in a single sort); index
+		// direction compatibility is verified against physical key parts in cost.
 		if i >= len(grps) ||
+			ord.IsExpr || grps[i].IsExpr ||
 			ord.Table() != grps[i].Table() || ord.Name() != grps[i].Name() ||
 			ord.Column == nil || grps[i].Column == nil {
 			match = false

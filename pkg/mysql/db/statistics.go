@@ -3,8 +3,10 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -13,6 +15,18 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
+
+var errNoSamplingIndex = errors.New("no suitable index found for sampling")
+
+func contextFailure(ctx context.Context, err error) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return nil
+}
 
 // CollectTableStatsWithVersion collects statistics with specific MySQL version algorithm
 // Uses Random sampling method by default (MySQL's approach)
@@ -27,14 +41,18 @@ func CollectTableInfoWithOptions(ctx context.Context, db *gorm.DB, database, tab
 
 // CollectTableStatsWithHistogramConfig collects statistics with custom histogram configuration
 func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, database, table string, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Get table metadata
 	tableMeta, err := getTableMeta(ctx, db, database, table, &version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
 	indexMetaMap := tableMeta.Indexes
-	indexMeta := indexMetaMap.Values()
-	pageConfig, err := getPageConfig(ctx, db, database, table, tableMeta.Rows, &version)
+	indexMeta := sortedIndexMetasFromMap(indexMetaMap)
+	pageConfig, serverPageSize, err := getPageConfig(ctx, db, database, table, tableMeta.Rows, &version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get page config: %w", err)
 	}
@@ -42,7 +60,7 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	// Select best sampling index
 	samplingIndex := selectBestIndex(tableMeta, indexMeta)
 	if samplingIndex == nil {
-		return nil, fmt.Errorf("no suitable index found for sampling")
+		return nil, errNoSamplingIndex
 	}
 
 	// Estimate total pages using dynamic calculation
@@ -61,15 +79,24 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	// Use different sampling and calculation algorithms based on version
 	if version.GEV8() {
 		// MySQL 8.0+ sampling
-		pageSamples, err = sampleTablePages80WithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePages80WithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Get histogram configuration
 		// Use provided config, or read from database, or use defaults
 		if histogramConfig == nil {
-			histogramConfig = NewHistogramConfigFromDB(db, database, table)
+			histogramConfig, err = queryHistogramConfigFromDB(ctx, db, database, table)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Calculate statistics with histogram support
@@ -77,14 +104,17 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 			rowsPerPage = pageConfig.RowsPerPage
 		}
-		columnStats, histograms = CalculateColumnStatsWithHistogram(
-			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage, histogramConfig)
+		columnStats, histograms = calculateColumnStatsWithHistogramForRows(
+			pageSamples, tableMeta.Columns, columnStatsEstimatedTotalRows(tableMeta, totalPages, rowsPerPage), histogramConfig)
 
 	} else {
 		// MySQL 5.7 sampling
-		pageSamples, err = sampleTablePagesWithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePagesWithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Calculate statistics without histogram
@@ -92,8 +122,8 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 			rowsPerPage = pageConfig.RowsPerPage
 		}
-		columnStats = calculateColumnStatsFromPages(
-			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage)
+		columnStats = calculateColumnStatsFromPagesForRows(
+			pageSamples, tableMeta.Columns, columnStatsEstimatedTotalRows(tableMeta, totalPages, rowsPerPage))
 		histograms = nil
 	}
 
@@ -104,9 +134,29 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	}
 
 	// Get server/session cost inputs used by access-path selection.
-	bufferPoolSize := getBufferPoolSize(ctx, db)
-	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
-	diveLimit := eqRangeIndexDiveLimit(ctx, db, &version)
+	bufferPoolSize, err := queryBufferPoolSize(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	// Keep sample extrapolation on its existing geometry. The clustered
+	// allocation estimates scan work over the complete table, before filters.
+	if hasClusteredAllocation(tableMeta, version) {
+		if pages := clusteredAllocationPages(tableMeta.DataLength, serverPageSize); pages > 0 {
+			totalPages = pages
+		}
+	}
+	joinBufferSize, readRndBufferSize, err := getJoinAndMRRBufferSizes(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	diveLimit, err := queryEqRangeIndexDiveLimit(ctx, db, &version)
+	if err != nil {
+		return nil, err
+	}
+	session, err := readOptimizerSessionWithErr(ctx, db, &version)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build result
 	stats := &TableStats{
@@ -126,7 +176,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		columnsMap:            collections.NewMap[string, *ColumnStats](),
 		Histograms:            histograms,
 		PageSamples:           pageSamples, // Save raw samples for composite index cardinality calculation
-		OptimizerSwitches:     GetOptimizerSwitchesFor(db, &version),
+		samplesCollected:      true,
+		OptimizerSwitches:     session.switches,
+		MaxHeapTableSize:      session.heapBytes,
 	}
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
@@ -155,7 +207,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	}
 
 	info := buildTableInfo(tableMeta, stats, pageConfig, columns, indexes)
-	collectCreateTableDefinition(ctx, db, database, table, info)
+	if err := collectCreateTableDefinition(ctx, db, database, table, info); err != nil {
+		return nil, err
+	}
 	return info, nil
 }
 
@@ -166,6 +220,10 @@ func CollectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 }
 
 func collectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, table string, version *util.MySQLVersion) (*TableInfo, error) {
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Get table metadata
 	tableMeta, err := getTableMeta(ctx, db, database, table, version)
 	if err != nil {
@@ -181,33 +239,51 @@ func collectTableInfoWithoutStats(ctx context.Context, db *gorm.DB, database, ta
 		})
 	}
 
-	indexes := make([]*TableIndexInfo, 0)
-	tableMeta.Indexes.Each(func(key string, value *TableIndexMeta) {
+	sortedIndexes := sortedIndexMetasFromMap(tableMeta.Indexes)
+	indexes := make([]*TableIndexInfo, 0, len(sortedIndexes))
+	for _, value := range sortedIndexes {
 		indexes = append(indexes, &TableIndexInfo{
 			Meta: value,
 		})
-	})
+	}
 
 	info := buildTableInfo(tableMeta, nil, nil, columns, indexes)
-	collectCreateTableDefinition(ctx, db, database, table, info)
+	if err := collectCreateTableDefinition(ctx, db, database, table, info); err != nil {
+		return nil, err
+	}
 	return info, nil
 }
 
 func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *gorm.DB, meta *TableInfo, version util.MySQLVersion, samplingMethod SamplingMethod, histogramConfig *HistogramConfig) (*TableInfo, error) {
+	if meta == nil || meta.Meta == nil {
+		return nil, fmt.Errorf("table metadata is nil")
+	}
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	tableMeta := meta.Meta
 	pageConfig := meta.PageConfig
+	if pageConfig == nil || pageConfig.RowsPerPage <= 0 {
+		if pageConfig != nil && pageConfig.PageSize > 0 {
+			pageConfig = pageConfigWithPageSize(pageConfig, tableMeta, pageConfig.PageSize)
+		} else {
+			pageConfig, _ = getPageConfigFromTableMeta(ctx, db, tableMeta, &version)
+		}
+	}
 	indexMeta := []*TableIndexMeta{}
 	indexMetaMap := *collections.NewMap[string, *TableIndexMeta]()
 	for _, idx := range meta.Indexes {
 		indexMeta = append(indexMeta, idx.Meta)
 		indexMetaMap.Set(idx.Meta.Name, idx.Meta)
 	}
+	sortTableIndexMetas(indexMeta)
 
 	// Select best sampling index
 	samplingIndex := selectBestIndex(tableMeta, indexMeta)
 	if samplingIndex == nil {
-		return nil, fmt.Errorf("no suitable index found for sampling")
+		return nil, errNoSamplingIndex
 	}
 
 	// Estimate total pages using dynamic calculation
@@ -227,15 +303,24 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	// Use different sampling and calculation algorithms based on version
 	if version.GEV8() {
 		// MySQL 8.0+ sampling
-		pageSamples, err = sampleTablePages80WithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePages80WithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Get histogram configuration
 		// Use provided config, or read from database, or use defaults
 		if histogramConfig == nil {
-			histogramConfig = NewHistogramConfigFromDB(db, meta.Meta.Schema, meta.Meta.Name)
+			histogramConfig, err = queryHistogramConfigFromDB(ctx, db, meta.Meta.Schema, meta.Meta.Name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Calculate statistics with histogram support
@@ -243,14 +328,17 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 			rowsPerPage = pageConfig.RowsPerPage
 		}
-		columnStats, histograms = CalculateColumnStatsWithHistogram(
-			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage, histogramConfig)
+		columnStats, histograms = calculateColumnStatsWithHistogramForRows(
+			pageSamples, tableMeta.Columns, columnStatsEstimatedTotalRows(tableMeta, totalPages, rowsPerPage), histogramConfig)
 
 	} else {
 		// MySQL 5.7 sampling
-		pageSamples, err = sampleTablePagesWithMethod(db, tableMeta, samplingIndex, samplingMethod)
+		pageSamples, err = sampleTablePagesWithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
 			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		// Calculate statistics without histogram
@@ -258,19 +346,58 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 			rowsPerPage = pageConfig.RowsPerPage
 		}
-		columnStats = calculateColumnStatsFromPages(
-			pageSamples, tableMeta.Columns, totalPages, int64(len(pageSamples)), rowsPerPage)
+		columnStats = calculateColumnStatsFromPagesForRows(
+			pageSamples, tableMeta.Columns, columnStatsEstimatedTotalRows(tableMeta, totalPages, rowsPerPage))
 		histograms = nil
 	}
 
-	// Get dynamic rows per page
+	// Read InnoDB storage geometry alongside buffer pool size in a single query
+	// when clustered allocation applies or when the cold upgrade lacks a prior
+	// PageConfig (e.g. MySQL 5.6/5.7 or partitioned uncompressed InnoDB tables).
+	var bufferPoolSize int64
+	needPageSize := hasClusteredAllocation(tableMeta, version) ||
+		(meta.PageConfig == nil && tableMeta != nil && strings.EqualFold(tableMeta.Engine, "InnoDB") && tableMeta.DataLength > 0 && !strings.EqualFold(tableMeta.RowFormat, "Compressed"))
+	if needPageSize {
+		var pageSize int64
+		bufferPoolSize, pageSize, err = getInnoDBStorageSettings(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if pageSize > 0 {
+			pageConfig = pageConfigWithPageSize(pageConfig, tableMeta, pageSize)
+			if hasClusteredAllocation(tableMeta, version) {
+				if pages := clusteredAllocationPages(tableMeta.DataLength, pageSize); pages > 0 {
+					totalPages = pages
+				} else if pageConfig != nil && pageConfig.EstimatedPages > 0 {
+					totalPages = pageConfig.EstimatedPages
+				}
+			} else if pageConfig != nil && pageConfig.EstimatedPages > 0 {
+				totalPages = pageConfig.EstimatedPages
+			}
+		}
+	} else {
+		bufferPoolSize, err = queryBufferPoolSize(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Get dynamic rows per page after observed page geometry is finalized.
 	rowsPerPage := int64(DefaultRowsPerPage)
 	if pageConfig != nil && pageConfig.RowsPerPage > 0 {
 		rowsPerPage = pageConfig.RowsPerPage
 	}
-	bufferPoolSize := getBufferPoolSize(ctx, db)
-	joinBufferSize, readRndBufferSize := getJoinAndMRRBufferSizes(ctx, db)
-	diveLimit := eqRangeIndexDiveLimit(ctx, db, &version)
+	joinBufferSize, readRndBufferSize, err := getJoinAndMRRBufferSizes(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	diveLimit, err := queryEqRangeIndexDiveLimit(ctx, db, &version)
+	if err != nil {
+		return nil, err
+	}
+	session, err := readOptimizerSessionWithErr(ctx, db, &version)
+	if err != nil {
+		return nil, err
+	}
 	stats := &TableStats{
 		Database:     meta.Meta.Schema,
 		Table:        meta.Meta.Name,
@@ -288,7 +415,9 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 		columnsMap:            collections.NewMap[string, *ColumnStats](),
 		Histograms:            histograms,
 		PageSamples:           pageSamples, // Save raw samples for composite index cardinality calculation
-		OptimizerSwitches:     GetOptimizerSwitchesFor(db, &version),
+		samplesCollected:      true,
+		OptimizerSwitches:     session.switches,
+		MaxHeapTableSize:      session.heapBytes,
 	}
 
 	for _, col := range columnStats {
@@ -322,28 +451,57 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	return info, nil
 }
 
-func collectCreateTableDefinition(ctx context.Context, database *gorm.DB, schema, table string, info *TableInfo) {
+func collectCreateTableDefinition(ctx context.Context, database *gorm.DB, schema, table string, info *TableInfo) error {
 	if info == nil || database == nil {
-		return
+		return nil
+	}
+	ctx = samplingContext(ctx, database)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	definition, err := ShowCreateTableSQL(ctx, database, schema, table)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return ctxErr
+		}
 		info.CreateTableError = err.Error()
-		return
+		return nil
 	}
 	if strings.TrimSpace(definition) == "" {
 		info.CreateTableError = "SHOW CREATE TABLE returned no definition"
-		return
+		return nil
 	}
 	info.CreateTableSQL = definition
+	return nil
 }
 
-// calculateColumnStatsFromPages computes statistics by simulating MySQL's algorithm:
-// For each column, cardinality = avg_distinct_per_page * total_pages
-// This matches the formula: V * (P1 + P2 + ... + PN) / N
-// where V = total_pages, Pi = distinct values in page i, N = sampled pages
+// columnStatsEstimatedTotalRows selects the table-row population for column
+// statistics extrapolation. Preferring TableMeta.Rows keeps extrapolated counts
+// (such as NullCount) on the same population scale as TableStats.TotalRows and
+// TableInfo.GetTableRows() instead of rounding small narrow tables up to full
+// page capacity (EstimatedPages * RowsPerPage).
+func columnStatsEstimatedTotalRows(tableMeta *TableMeta, totalPages, rowsPerPage int64) int64 {
+	if tableMeta != nil && tableMeta.Rows > 0 {
+		return tableMeta.Rows
+	}
+	if totalPages > 0 && rowsPerPage > 0 {
+		return totalPages * rowsPerPage
+	}
+	return 0
+}
+
+// calculateColumnStatsFromPages computes column statistics from sampled pages
+// using Good-Turing / Chao distinct-value estimation bounded by estimated total
+// rows, avoiding linear page-count extrapolation that inflates low-NDV columns.
 func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableColumnMeta, totalPages, sampledPages, rowsPerPage int64) []*ColumnStats {
+	return calculateColumnStatsFromPagesForRows(pageSamples, columns, totalPages*rowsPerPage)
+}
+
+func calculateColumnStatsFromPagesForRows(pageSamples []*PageSample, columns []*TableColumnMeta, estimatedTotalRows int64) []*ColumnStats {
 	stats := make([]*ColumnStats, 0, len(columns))
+	if estimatedTotalRows < 0 {
+		estimatedTotalRows = 0
+	}
 
 	for _, col := range columns {
 		colStats := &ColumnStats{
@@ -351,38 +509,32 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 			DataType: col.DataType,
 		}
 
-		// Track per-page distinct counts
-		pageDistinctCounts := make([]int, 0, len(pageSamples))
 		totalNulls, observedRows := 0, 0
-		globalDistinct := make(map[string]bool) // For min/max tracking
+		maxPageObserved, maxPageNulls := 0, 0
+		frequencies := make(map[string]int)
 		var minVal, maxVal any
 
-		// Process each page sample
 		for _, page := range pageSamples {
 			if page == nil {
 				continue
 			}
-			before := observedRows
-			pageDistinct := make(map[string]bool)
+			pageObserved := 0
 			pageNulls := 0
-
 			for _, row := range page.Rows {
 				val, exists := sampledColumnValue(row, col.Name)
 				if !exists {
 					continue
 				}
 				observedRows++
+				pageObserved++
 				if val == nil {
 					pageNulls++
 					continue
 				}
 
-				// Track distinct values in this page
 				valStr := fmt.Sprintf("%v", val)
-				pageDistinct[valStr] = true
-				globalDistinct[valStr] = true
+				frequencies[valStr]++
 
-				// Track min/max
 				if minVal == nil {
 					minVal = val
 					maxVal = val
@@ -395,43 +547,39 @@ func calculateColumnStatsFromPages(pageSamples []*PageSample, columns []*TableCo
 					}
 				}
 			}
-
-			if observedRows > before {
-				pageDistinctCounts = append(pageDistinctCounts, len(pageDistinct))
+			if pageObserved > maxPageObserved {
+				maxPageObserved = pageObserved
+			}
+			if pageNulls > maxPageNulls {
+				maxPageNulls = pageNulls
 			}
 			totalNulls += pageNulls
 		}
 
-		// MySQL's cardinality estimation formula:
-		// cardinality = (sum of distinct values in each page / number of pages) * total pages
-		sumDistinct := 0
-		for _, count := range pageDistinctCounts {
-			sumDistinct += count
-		}
-
-		// Estimate total distinct count
-		if len(pageDistinctCounts) > 0 {
-			avgDistinctPerPage := float64(sumDistinct) / float64(len(pageDistinctCounts))
-			estimatedDistinct := avgDistinctPerPage * float64(totalPages)
-			colStats.DistinctCount = int64(math.Round(estimatedDistinct))
-
-			// Cap at reasonable bounds
-			if colStats.DistinctCount < int64(len(globalDistinct)) {
-				colStats.DistinctCount = int64(len(globalDistinct))
-			}
-			if int64(colStats.DistinctCount) > totalPages*rowsPerPage {
-				colStats.DistinctCount = (totalPages * rowsPerPage)
-			}
-		} else {
-			colStats.DistinctCount = int64(len(globalDistinct))
-		}
-
-		// Calculate null count proportion
 		if observedRows == 0 {
 			continue
 		}
+
+		observedDistinct := int64(len(frequencies))
+		provenMinRows := provenMinTableRows(int64(maxPageObserved), int64(maxPageNulls), observedDistinct)
+		rowBound := estimatedTotalRows
+		if rowBound < provenMinRows {
+			rowBound = provenMinRows
+		}
 		nullRatio := float64(totalNulls) / float64(observedRows)
-		colStats.NullCount = int(math.Round(nullRatio * float64(totalPages*rowsPerPage)))
+		colStats.NullCount = int(math.Round(nullRatio * float64(rowBound)))
+
+		if observedDistinct > 0 {
+			nonNullRowBound := rowBound - int64(colStats.NullCount)
+			if nonNullRowBound < observedDistinct {
+				nonNullRowBound = observedDistinct
+			}
+			estimatedDistinct := estimateDistinctFromSampleFrequencies(frequencies, nonNullRowBound)
+			if col.GetType() == ColumnDataTypeInt {
+				estimatedDistinct = adjustDistinctForDenseIntegerRange(estimatedDistinct, observedDistinct, minVal, maxVal, nonNullRowBound)
+			}
+			colStats.DistinctCount = estimatedDistinct
+		}
 
 		// Set min/max values
 		colStats.MinValue = minVal
@@ -533,9 +681,8 @@ func unsafeBytesToString(b []byte) string {
 	return *(*string)(unsafe.Pointer(&b))
 }
 
-// Older catalog snapshots may omit SUB_PART. These MySQL types cannot be
-// prefix-indexed, so their stored key part still covers the full column.
-func indexKeyAlwaysFullWidth(column *TableColumnMeta) bool {
+// IndexKeyAlwaysFullWidth reports whether MySQL disallows a prefix length for this type.
+func (column *TableColumnMeta) IndexKeyAlwaysFullWidth() bool {
 	if column == nil {
 		return false
 	}
@@ -546,6 +693,13 @@ func indexKeyAlwaysFullWidth(column *TableColumnMeta) bool {
 		return true
 	}
 	return false
+}
+
+func (part *IndexColMeta) coversColumn(column *TableColumnMeta) bool {
+	if part == nil || part.IsExpression() {
+		return false
+	}
+	return part.fullWidth || !part.prefixOnly && column.IndexKeyAlwaysFullWidth()
 }
 
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
@@ -564,14 +718,14 @@ func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableSta
 		first := indexCols.Columns[0]
 		fullWidthPrefix := 0
 		for _, part := range indexCols.Columns {
-			if !part.fullWidth && !indexKeyAlwaysFullWidth(meta.GetColumn(strings.ToLower(part.ColumnName))) {
+			if !part.coversColumn(meta.GetColumn(strings.ToLower(part.ColumnName))) {
 				break
 			}
 			fullWidthPrefix++
 		}
 		indexStats := calculateIndexStatistics(indexCols.Name, columns, tableStats, first.IsUnique, fullWidthPrefix)
-		for i := 0; i < fullWidthPrefix; i++ {
-			indexStats.Columns[i].fullWidth = true
+		for i, part := range indexCols.Columns {
+			indexStats.Columns[i].fullWidth = part.coversColumn(meta.GetColumn(strings.ToLower(part.ColumnName)))
 		}
 		indexStats.IsPrimary = first.IsPrimary || strings.EqualFold(indexCols.Name, "PRIMARY")
 		indexStats.IsUnique = indexStats.IsUnique || indexStats.IsPrimary
@@ -589,25 +743,80 @@ func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableSta
 		}
 		indexes = append(indexes, &indexStats)
 	}
+	sortIndexStats(indexes)
 	return indexes
 }
+
+const defaultBufferPoolSize = 100 * 1024 * 1024
 
 // getBufferPoolSize 获取 InnoDB buffer pool size（字节数）
 // MySQL 使用此值来估算表/索引在内存中的缓存比例
 // Reference: handler.cc:5993-5994
 func getBufferPoolSize(ctx context.Context, db *gorm.DB) int64 {
-	const defaultBufferPoolSize = 100 * 1024 * 1024 // 100MB default
+	size, _ := queryBufferPoolSize(ctx, db)
+	return size
+}
 
+func queryBufferPoolSize(ctx context.Context, db *gorm.DB) (int64, error) {
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return defaultBufferPoolSize, err
+	}
 	if db == nil {
-		return defaultBufferPoolSize
+		return defaultBufferPoolSize, nil
 	}
 
 	var bufferPoolSize int64
 	tx := db.WithContext(ctx).Raw("SELECT @@innodb_buffer_pool_size")
-	if err := scanSQLRowInt64(tx.Row(), tx.Error, &bufferPoolSize); err != nil || bufferPoolSize <= 0 {
-		return defaultBufferPoolSize
+	if err := scanSQLRowInt64(tx.Row(), tx.Error, &bufferPoolSize); err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return defaultBufferPoolSize, ctxErr
+		}
+		return defaultBufferPoolSize, nil
 	}
-	return bufferPoolSize
+	if bufferPoolSize <= 0 {
+		return defaultBufferPoolSize, nil
+	}
+	return bufferPoolSize, nil
+}
+
+// SHOW returns available settings independently. A missing page size must
+// leave scan page evidence unknown without losing a valid buffer pool size.
+func getInnoDBStorageSettings(ctx context.Context, db *gorm.DB) (bufferPoolSize, pageSize int64, err error) {
+	bufferPoolSize = defaultBufferPoolSize
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return bufferPoolSize, 0, err
+	}
+	if db == nil {
+		return bufferPoolSize, 0, nil
+	}
+	var settings []struct {
+		Name  string `gorm:"column:Variable_name"`
+		Value string `gorm:"column:Value"`
+	}
+	err = db.WithContext(ctx).Raw(
+		"SHOW GLOBAL VARIABLES WHERE Variable_name IN ('innodb_buffer_pool_size', 'innodb_page_size')",
+	).Scan(&settings).Error
+	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return bufferPoolSize, 0, ctxErr
+		}
+		return bufferPoolSize, 0, nil
+	}
+	for _, setting := range settings {
+		value, err := strconv.ParseInt(setting.Value, 10, 64)
+		if err != nil || value <= 0 {
+			continue
+		}
+		switch setting.Name {
+		case "innodb_buffer_pool_size":
+			bufferPoolSize = value
+		case "innodb_page_size":
+			pageSize = value
+		}
+	}
+	return bufferPoolSize, pageSize, nil
 }
 
 // scanSQLRowInt64 guards GORM Row() which can return a nil *sql.Row after a
@@ -622,10 +831,14 @@ func scanSQLRowInt64(row *sql.Row, fallbackErr error, dest *int64) error {
 	return row.Scan(dest)
 }
 
-func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, int64) {
+func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, int64, error) {
 	const defaultBufferSize = int64(256 * 1024)
+	ctx = samplingContext(ctx, database)
+	if err := ctx.Err(); err != nil {
+		return defaultBufferSize, defaultBufferSize, err
+	}
 	if database == nil {
-		return defaultBufferSize, defaultBufferSize
+		return defaultBufferSize, defaultBufferSize, nil
 	}
 	var settings struct {
 		JoinBufferSize    int64 `gorm:"column:join_buffer_size"`
@@ -635,7 +848,10 @@ func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, in
 		"SELECT @@join_buffer_size AS join_buffer_size, @@read_rnd_buffer_size AS read_rnd_buffer_size",
 	).Scan(&settings).Error
 	if err != nil {
-		return defaultBufferSize, defaultBufferSize
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return defaultBufferSize, defaultBufferSize, ctxErr
+		}
+		return defaultBufferSize, defaultBufferSize, nil
 	}
 	if settings.JoinBufferSize <= 0 {
 		settings.JoinBufferSize = defaultBufferSize
@@ -643,26 +859,41 @@ func getJoinAndMRRBufferSizes(ctx context.Context, database *gorm.DB) (int64, in
 	if settings.ReadRndBufferSize <= 0 {
 		settings.ReadRndBufferSize = defaultBufferSize
 	}
-	return settings.JoinBufferSize, settings.ReadRndBufferSize
+	return settings.JoinBufferSize, settings.ReadRndBufferSize, nil
 }
 
 // eqRangeIndexDiveLimit reads @@eq_range_index_dive_limit. A missing or
 // non-positive value falls back to 10 for MySQL before 5.7 and 200 otherwise,
 // including unknown versions. The server value wins when the query succeeds.
 func eqRangeIndexDiveLimit(ctx context.Context, database *gorm.DB, version *util.MySQLVersion) int {
+	limit, _ := queryEqRangeIndexDiveLimit(ctx, database, version)
+	return limit
+}
+
+func queryEqRangeIndexDiveLimit(ctx context.Context, database *gorm.DB, version *util.MySQLVersion) (int, error) {
 	fallback := EqRangeIndexDiveLimit
 	if version != nil && version.BeforeMySQL57() {
 		fallback = EqRangeIndexDiveLimit56
 	}
+	ctx = samplingContext(ctx, database)
+	if err := ctx.Err(); err != nil {
+		return fallback, err
+	}
 	if database == nil {
-		return fallback
+		return fallback, nil
 	}
 	var limit int64
 	err := database.WithContext(ctx).Raw("SELECT @@eq_range_index_dive_limit").Scan(&limit).Error
-	if err != nil || limit <= 0 {
-		return fallback
+	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return fallback, ctxErr
+		}
+		return fallback, nil
 	}
-	return int(limit)
+	if limit <= 0 {
+		return fallback, nil
+	}
+	return int(limit), nil
 }
 
 // DefaultOptimizerSwitches returns MySQL 8.0 default optimizer_switch values.
@@ -672,13 +903,41 @@ func DefaultOptimizerSwitches() *OptimizerSwitches {
 }
 
 // DefaultOptimizerSwitchesFor returns the optimizer_switch baseline for version.
-// MySQL versions before 5.7 use the MySQL 5.6.23 defaults. Unknown versions,
-// MariaDB, and MySQL 5.7+ keep the MySQL 8.0 defaults.
+// MySQL 5.6 uses 5.6.23 defaults, MySQL 5.7 uses 5.7 defaults (with 8.0-only
+// switches off), and MySQL 8.0.x respects feature introduction patch levels.
+// Unknown versions and non-MySQL servers keep the MySQL 8.0 defaults.
 func DefaultOptimizerSwitchesFor(version *util.MySQLVersion) *OptimizerSwitches {
-	if version != nil && version.BeforeMySQL57() {
-		return mysql56OptimizerSwitches()
+	if version != nil && version.IsMySQL() {
+		if version.BeforeMySQL57() {
+			return mysql56OptimizerSwitches()
+		}
+		if version.Major < 8 {
+			return mysql57OptimizerSwitches()
+		}
+		if version.Major == 8 && version.Minor == 0 {
+			switches := mysql80OptimizerSwitches()
+			if version.Patch < 13 {
+				switches.SkipScan = false
+			}
+			if version.Patch < 18 {
+				switches.HashJoin = false
+			}
+			if version.Patch < 21 {
+				switches.PreferOrderingIndex = false
+			}
+			return switches
+		}
 	}
 	return mysql80OptimizerSwitches()
+}
+
+// mysql57OptimizerSwitches matches the MySQL 5.7 optimizer_switch baseline.
+// MySQL 8.0-only switches (hash_join, skip_scan, prefer_ordering_index) stay off.
+func mysql57OptimizerSwitches() *OptimizerSwitches {
+	switches := mysql56OptimizerSwitches()
+	switches.ConditionFanoutFilter = true
+	switches.DerivedMerge = true
+	return switches
 }
 
 func mysql80OptimizerSwitches() *OptimizerSwitches {
@@ -733,21 +992,80 @@ func GetOptimizerSwitches(db *gorm.DB) *OptimizerSwitches {
 	return GetOptimizerSwitchesFor(db, nil)
 }
 
+// GetOptimizerSwitchesWithContext reads optimizer_switch using ctx and the MySQL 8.0 baseline.
+// Returns default settings if the database query fails.
+func GetOptimizerSwitchesWithContext(ctx context.Context, db *gorm.DB) *OptimizerSwitches {
+	return GetOptimizerSwitchesForWithContext(ctx, db, nil)
+}
+
 // GetOptimizerSwitchesFor reads optimizer_switch and overlays only the flags
 // present in the server string onto the baseline for version.
 func GetOptimizerSwitchesFor(db *gorm.DB, version *util.MySQLVersion) *OptimizerSwitches {
-	switches := DefaultOptimizerSwitchesFor(version)
+	return GetOptimizerSwitchesForWithContext(samplingContext(nil, db), db, version)
+}
+
+// GetOptimizerSwitchesForWithContext reads optimizer_switch using ctx and overlays
+// only the flags present in the server string onto the baseline for version.
+func GetOptimizerSwitchesForWithContext(ctx context.Context, db *gorm.DB, version *util.MySQLVersion) *OptimizerSwitches {
+	ctx, cancel := samplingContextWithTimeout(ctx, db)
+	defer cancel()
+	return readOptimizerSessionWithContext(ctx, db, version).switches
+}
+
+type optimizerSession struct {
+	switches  *OptimizerSwitches
+	heapBytes uint64
+}
+
+func readOptimizerSession(db *gorm.DB, version *util.MySQLVersion) optimizerSession {
+	ctx, cancel := samplingContextWithTimeout(nil, db)
+	defer cancel()
+	session, _ := readOptimizerSessionWithErr(ctx, db, version)
+	return session
+}
+
+func readOptimizerSessionWithContext(ctx context.Context, db *gorm.DB, version *util.MySQLVersion) optimizerSession {
+	session, _ := readOptimizerSessionWithErr(ctx, db, version)
+	return session
+}
+
+func readOptimizerSessionWithErr(ctx context.Context, db *gorm.DB, version *util.MySQLVersion) (optimizerSession, error) {
+	settings := optimizerSession{switches: DefaultOptimizerSwitchesFor(version)}
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return settings, err
+	}
 	if db == nil {
-		return switches
+		return settings, nil
+	}
+	var values struct {
+		Switches  string `gorm:"column:optimizer_switch"`
+		HeapBytes uint64 `gorm:"column:max_heap_table_size"`
+	}
+	const query = "SELECT @@optimizer_switch AS optimizer_switch, @@SESSION.max_heap_table_size AS max_heap_table_size"
+	if err := db.WithContext(ctx).Raw(query).Scan(&values).Error; err == nil {
+		applyOptimizerSwitchString(settings.switches, values.Switches)
+		settings.heapBytes = values.HeapBytes
+		return settings, nil
+	} else if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+		return settings, ctxErr
 	}
 
-	var optimizerSwitch string
-	err := db.Raw("SELECT @@optimizer_switch").Row().Scan(&optimizerSwitch)
-	if err != nil {
-		return switches
+	// Fallback to independent per-variable queries so an unsupported variable
+	// on an older or compatible server does not discard the other setting.
+	var switchStr string
+	if err := db.WithContext(ctx).Raw("SELECT @@optimizer_switch").Scan(&switchStr).Error; err == nil {
+		applyOptimizerSwitchString(settings.switches, switchStr)
+	} else if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+		return settings, ctxErr
 	}
-	applyOptimizerSwitchString(switches, optimizerSwitch)
-	return switches
+	var heapBytes uint64
+	if err := db.WithContext(ctx).Raw("SELECT @@SESSION.max_heap_table_size").Scan(&heapBytes).Error; err == nil {
+		settings.heapBytes = heapBytes
+	} else if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+		return settings, ctxErr
+	}
+	return settings, nil
 }
 
 // ParseOptimizerSwitch parses an optimizer_switch string onto the MySQL 8.0
@@ -772,6 +1090,7 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 	// Parse each switch setting
 	// Format: "switch1=on,switch2=off,switch3=on,..."
 	parts := splitOptSwitches(switchStr)
+	var sawBNL, bnlVal, sawHashJoin, hashJoinVal bool
 
 	for _, part := range parts {
 		kv := splitOptSwitch(part)
@@ -779,8 +1098,19 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 			continue
 		}
 
-		name := kv[0]
-		value := kv[1] == "on"
+		name := strings.ToLower(strings.TrimSpace(kv[0]))
+		val := strings.ToLower(strings.TrimSpace(kv[1]))
+		if val != "on" && val != "off" {
+			continue
+		}
+		value := val == "on"
+		if flag := semijoinSwitchNames[name]; flag != 0 && flag != SemijoinBuffer {
+			switches.SemijoinKnown |= flag
+			switches.SemijoinEnabled &^= flag
+			if value {
+				switches.SemijoinEnabled |= flag
+			}
+		}
 
 		switch name {
 		case "condition_fanout_filter":
@@ -805,6 +1135,7 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 			switches.BatchedKeyAccess = value
 		case "block_nested_loop":
 			switches.BlockNestedLoop = value
+			sawBNL, bnlVal = true, value
 		case "use_invisible_indexes":
 			switches.UseInvisibleIndexes = value
 		case "use_index_extensions":
@@ -813,6 +1144,7 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 			switches.SkipScan = value
 		case "hash_join":
 			switches.HashJoin = value
+			sawHashJoin, hashJoinVal = true, value
 		case "subquery_materialization_cost_based", "materialization", "semijoin":
 			// These are all related to subquery optimization
 			if name == "subquery_materialization_cost_based" || name == "materialization" {
@@ -822,6 +1154,17 @@ func applyOptimizerSwitchString(switches *OptimizerSwitches, switchStr string) {
 			switches.DerivedMerge = value
 		case "prefer_ordering_index":
 			switches.PreferOrderingIndex = value
+		}
+	}
+	// MySQL 8.0.20+ controls hash semijoins via block_nested_loop, while
+	// MySQL 8.0.18 and 8.4 sessions may also expose hash_join directly.
+	// When both appear, both must be on; when only one appears, follow it.
+	if sawBNL || sawHashJoin {
+		switches.SemijoinKnown |= SemijoinBuffer
+		switches.SemijoinEnabled &^= SemijoinBuffer
+		bufferOn := (!sawBNL || bnlVal) && (!sawHashJoin || hashJoinVal)
+		if bufferOn {
+			switches.SemijoinEnabled |= SemijoinBuffer
 		}
 	}
 }

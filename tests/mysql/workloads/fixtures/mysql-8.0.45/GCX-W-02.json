@@ -85,7 +85,7 @@
   },
   "expected": {
     "after_output_rows": 1000,
-    "after_plan_digest": "744e8cf750bba7d5",
+    "after_plan_digest": "f92e620f34a86ce9",
     "before_output_rows": 1000,
     "before_plan_digest": "ae19f993b4546c95",
     "direction_match": true,

@@ -13,9 +13,17 @@ import (
 // TableIndexRule 动态索引规则
 type TableIndexRule struct{}
 
-func (r *TableIndexRule) Name() string { return "table_index" }
-func (r *TableIndexRule) SubRules() []string {
-	return []string{"full_scan", "poor_selectivity", "force_index", "implicit_conversion"}
+func (r *TableIndexRule) Name() string       { return "table_index" }
+func (r *TableIndexRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *TableIndexRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "full_scan", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "poor_selectivity", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "force_index", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "implicit_conversion", Requires: RequiresExplain | RequiresMetadata},
+	}
 }
 func (r *TableIndexRule) Requires() AnalyzerRequires { return RequiresExplain }
 

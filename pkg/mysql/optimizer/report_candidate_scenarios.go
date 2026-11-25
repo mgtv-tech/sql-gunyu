@@ -24,7 +24,14 @@ func (p *publicReportProjector) projectCandidateScenarios() {
 				continue
 			}
 			seen[s.DesignFingerprint] = true
-			isolated := &WhatIfEvaluation{Status: StatusNotEvaluableUnsupported, Model: s.Model, Baseline: w.Baseline, Unsupported: s.Limitations}
+			isolated := &WhatIfEvaluation{
+				Status:                         StatusNotEvaluableUnsupported,
+				Model:                          s.Model,
+				Baseline:                       w.Baseline,
+				Unsupported:                    s.Limitations,
+				RecommendationThresholdPercent: w.RecommendationThresholdPercent,
+				CandidateOutcome:               &CandidateOutcome{RecommendationThresholdPercent: w.CandidateOutcome.RecommendationThresholdPercent},
+			}
 			if s.Plan != nil {
 				isolated.Status = StatusEvaluatedNoChange
 				if s.Plan.TotalCost+1e-9 < w.Baseline.TotalCost {

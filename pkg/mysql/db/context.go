@@ -2,15 +2,20 @@ package db
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 	"gorm.io/gorm"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
@@ -22,13 +27,32 @@ type DBContext struct {
 	Charset   string
 	Collation string
 
-	catalog *sqli18n.Catalog
-	db      *gorm.DB
+	catalog        *sqli18n.Catalog
+	db             *gorm.DB
+	globalConfigDB *gorm.DB
 
-	schemaCache      *collections.Map[string, *schemaCachedInfo]
-	sysVarCache      *collections.Map[string, string]
-	kvCache          *collections.Map[string, any]
-	tableCache       *TableInfoLayeredCache
+	schemaCacheMu        sync.RWMutex
+	schemaCache          *collections.Map[string, *schemaCachedInfo]
+	kvCache              sync.Map
+	tableCache           *TableInfoLayeredCache
+	analysisSnapshots    sync.Map // *TableInfo -> analysisSnapshot for immutable borrowed views
+	analysisSnapshotsMu  sync.Mutex
+	analysisSnapshotPtrs map[relation.Key]*TableInfo
+
+	optimizerSessionOnce   sync.Once
+	optimizerSessionVal    optimizerSession
+	optimizerSessionLoaded atomic.Bool
+	costConstantsOnce      sync.Once
+	costConstants          CostConstants
+	sortBufferOnce         sync.Once
+	sortBufferSize         int64
+	sortBufferKnown        bool
+	frozenOnline           bool
+	sessionDetached        bool
+
+	sampleMatchCacheMu sync.Mutex
+	sampleMatchCache   *SampleMatchCache
+
 	canonicalizer    relation.Canonicalizer
 	canonicalizerSet bool
 	Version          util.MySQLVersion
@@ -87,8 +111,6 @@ func NewDBContextForRequestWithVersion(
 		Schema:           requestDefault,
 		db:               pinnedDB,
 		schemaCache:      collections.NewMap[string, *schemaCachedInfo](),
-		sysVarCache:      collections.NewMap[string, string](),
-		kvCache:          collections.NewMap[string, any](),
 		tableCache:       tableCache,
 		canonicalizer:    canonicalizer,
 		canonicalizerSet: true,
@@ -132,6 +154,7 @@ func (ctx *DBContext) InvalidateTableInfoByKey(key relation.Key) {
 	if ctx == nil || key.Empty() {
 		return
 	}
+	ctx.schemaCacheMu.Lock()
 	if ctx.schemaCache != nil {
 		if schema := ctx.schemaCache.Get(key.Database); schema != nil && schema.tables != nil {
 			schema.tables.Delete(key.Table)
@@ -156,8 +179,48 @@ func (ctx *DBContext) InvalidateTableInfoByKey(key relation.Key) {
 			}
 		}
 	}
+	ctx.schemaCacheMu.Unlock()
+	ctx.deleteAnalysisSnapshot(key)
+	ctx.ResetSampleMatchCache()
 	if ctx.tableCache != nil {
 		ctx.tableCache.InvalidateRelation(key)
+	}
+}
+
+// SampleMatchCache returns the request-scoped bounded sample match cache,
+// initializing it lazily on first use.
+func (ctx *DBContext) SampleMatchCache() *SampleMatchCache {
+	if ctx == nil {
+		return nil
+	}
+	ctx.sampleMatchCacheMu.Lock()
+	defer ctx.sampleMatchCacheMu.Unlock()
+	if ctx.sampleMatchCache == nil {
+		ctx.sampleMatchCache = NewSampleMatchCache(DefaultSampleMatchCacheMaxEntries)
+	}
+	return ctx.sampleMatchCache
+}
+
+// SetSampleMatchCache replaces the request-scoped sample match cache.
+func (ctx *DBContext) SetSampleMatchCache(cache *SampleMatchCache) {
+	if ctx == nil {
+		return
+	}
+	ctx.sampleMatchCacheMu.Lock()
+	ctx.sampleMatchCache = cache
+	ctx.sampleMatchCacheMu.Unlock()
+}
+
+// ResetSampleMatchCache drops cached sample match counts for this request.
+func (ctx *DBContext) ResetSampleMatchCache() {
+	if ctx == nil {
+		return
+	}
+	ctx.sampleMatchCacheMu.Lock()
+	cache := ctx.sampleMatchCache
+	ctx.sampleMatchCacheMu.Unlock()
+	if cache != nil {
+		cache.Reset()
 	}
 }
 
@@ -166,9 +229,90 @@ type schemaCachedInfo struct {
 	tables *collections.Map[string, *tableCachedInfo]
 }
 
+// tableCachedInfo entries are immutable once stored in schemaCache.
 type tableCachedInfo struct {
-	info    *TableInfo
-	updated time.Time
+	info      *TableInfo
+	updated   time.Time
+	cacheGen  uint64
+	fromCache bool
+}
+
+func (ctx *DBContext) getLocalTableInfo(key relation.Key) (*tableCachedInfo, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	ctx.schemaCacheMu.RLock()
+	defer ctx.schemaCacheMu.RUnlock()
+	if ctx.schemaCache == nil {
+		return nil, false
+	}
+	scm := ctx.schemaCache.Get(key.Database)
+	if scm == nil {
+		return nil, false
+	}
+	if scm.tables == nil {
+		return nil, true
+	}
+	return scm.tables.Get(key.Table), true
+}
+
+func (ctx *DBContext) ensureLocalSchema(key relation.Key, schemaMeta *SchemaMeta) {
+	if ctx == nil {
+		return
+	}
+	ctx.schemaCacheMu.Lock()
+	defer ctx.schemaCacheMu.Unlock()
+	if ctx.schemaCache == nil {
+		ctx.schemaCache = collections.NewMap[string, *schemaCachedInfo]()
+	}
+	if existing := ctx.schemaCache.Get(key.Database); existing != nil {
+		if existing.tables == nil {
+			existing.tables = collections.NewMap[string, *tableCachedInfo]()
+		}
+		if existing.meta == nil {
+			existing.meta = schemaMeta
+		}
+		return
+	}
+	ctx.schemaCache.Set(key.Database, &schemaCachedInfo{
+		meta:   schemaMeta,
+		tables: collections.NewMap[string, *tableCachedInfo](),
+	})
+}
+
+func (ctx *DBContext) setLocalTableInfoIfSchemaCached(key relation.Key, info *TableInfo, updated time.Time) {
+	ctx.setLocalTableInfoWithGeneration(key, info, updated, 0, false)
+}
+
+func (ctx *DBContext) setLocalTableInfoWithGeneration(key relation.Key, info *TableInfo, updated time.Time, cacheGen uint64, fromCache bool) {
+	if ctx == nil || info == nil {
+		return
+	}
+	ctx.schemaCacheMu.Lock()
+	defer ctx.schemaCacheMu.Unlock()
+	if ctx.schemaCache == nil {
+		return
+	}
+	scm := ctx.schemaCache.Get(key.Database)
+	if scm == nil {
+		return
+	}
+	if scm.tables == nil {
+		scm.tables = collections.NewMap[string, *tableCachedInfo]()
+	}
+	if existing := scm.tables.Get(key.Table); existing != nil && existing.info != nil && existing.updated.Add(time.Hour).After(updated) {
+		sameGen := !fromCache || !existing.fromCache || existing.cacheGen == cacheGen
+		if sameGen && tableInfoCacheDetailRank(existing.info, existing.info.hasSampledDetail(), existing.info.HasPageSamples()) >
+			tableInfoCacheDetailRank(info, info.hasSampledDetail(), info.HasPageSamples()) {
+			return
+		}
+	}
+	scm.tables.Set(key.Table, &tableCachedInfo{
+		info:      info,
+		updated:   updated,
+		cacheGen:  cacheGen,
+		fromCache: fromCache,
+	})
 }
 
 type tableInfoDetail uint8
@@ -184,23 +328,50 @@ const (
 
 func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, error) {
 	key := ctx.RelationKey(schemaName, tableName)
-	scm := ctx.schemaCache.Get(key.Database)
-	if scm != nil {
-		info := scm.tables.Get(key.Table)
-		if info != nil && info.info != nil && info.updated.Add(time.Hour).After(time.Now()) {
-			return info.info.Meta, nil
+	now := time.Now()
+	var startGen uint64
+	if ctx.tableCache != nil {
+		startGen = ctx.tableCache.tableGeneration(key.Encode())
+	}
+
+	local, hasSchema := ctx.getLocalTableInfo(key)
+	if local != nil && local.info != nil && local.info.Meta != nil &&
+		local.updated.Add(time.Hour).After(now) &&
+		!(ctx.tableCache != nil && local.fromCache && local.cacheGen != startGen) {
+		return local.info.Meta, nil
+	}
+
+	if ctx.tableCache != nil {
+		if cached, cachedGen, ok := ctx.tableCache.getTableInfoWithDetailAndGeneration(key.Encode(), now, tableInfoDetailBase); ok && cached != nil && cached.Meta != nil {
+			ctx.setLocalTableInfoWithGeneration(key, cached, time.Now(), cachedGen, true)
+			return cached.Meta, nil
 		}
 	}
-	if scm == nil {
+
+	if ctx.Context != nil {
+		if err := ctx.Context.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if ctx.db == nil {
+		return nil, errors.New("database connection is not attached")
+	}
+
+	trace := reqtrace.FromContext(ctx.Context)
+	var loadStart time.Time
+	if trace != nil {
+		loadStart = time.Now()
+		defer func() {
+			trace.AddMetadataLoad(time.Since(loadStart))
+		}()
+	}
+
+	if !hasSchema {
 		schemaMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
 		if err != nil {
 			return nil, err
 		}
-		scm = &schemaCachedInfo{
-			meta:   schemaMeta,
-			tables: collections.NewMap[string, *tableCachedInfo](),
-		}
-		ctx.schemaCache.Set(key.Database, scm)
+		ctx.ensureLocalSchema(key, schemaMeta)
 	}
 
 	meta, err := getTableMeta(ctx.Context, ctx.db, schemaName, tableName, &ctx.Version)
@@ -208,12 +379,9 @@ func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, er
 		return nil, err
 	}
 
-	scm.tables.Set(key.Table, &tableCachedInfo{
-		info: &TableInfo{
-			Meta: meta,
-		},
-		updated: time.Now(),
-	})
+	ctx.setLocalTableInfoWithGeneration(key, &TableInfo{
+		Meta: meta,
+	}, time.Now(), startGen, ctx.tableCache != nil)
 
 	return meta, nil
 }
@@ -222,6 +390,38 @@ func (ctx *DBContext) GetTableMeta(schemaName, tableName string) (*TableMeta, er
 // Use this for callers that need stats but do not require raw sampled pages.
 func (ctx *DBContext) GetTableInfo(schemaName, tableName string) (*TableInfo, error) {
 	return ctx.getTableInfo(schemaName, tableName, tableInfoDetailStats)
+}
+
+// GetCachedTableInfo returns already cached table metadata plus aggregate
+// statistics from the request-local or shared cache without querying the
+// database. It returns (nil, false) when only base metadata or no valid cached
+// entry is available.
+func (ctx *DBContext) GetCachedTableInfo(schemaName, tableName string) (*TableInfo, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	key := ctx.RelationKey(schemaName, tableName)
+	now := time.Now()
+	var startGen uint64
+	if ctx.tableCache != nil {
+		startGen = ctx.tableCache.tableGeneration(key.Encode())
+	}
+
+	if local, _ := ctx.getLocalTableInfo(key); local != nil && local.updated.Add(time.Hour).After(now) && local.info != nil &&
+		!(ctx.tableCache != nil && local.fromCache && local.cacheGen != startGen) &&
+		tableInfoSatisfiesDetail(local.info, tableInfoDetailStats) {
+		return local.info, true
+	}
+
+	if ctx.tableCache != nil {
+		if cached, cachedGen, ok := ctx.tableCache.getTableInfoWithDetailAndGeneration(key.Encode(), now, tableInfoDetailStats); ok &&
+			tableInfoSatisfiesDetail(cached, tableInfoDetailStats) {
+			ctx.setLocalTableInfoWithGeneration(key, cached, now, cachedGen, true)
+			return cached, true
+		}
+	}
+
+	return nil, false
 }
 
 // GetTableInfoBase returns only metadata needed for schema-aware features
@@ -237,76 +437,117 @@ func (ctx *DBContext) GetTableInfoWithSamples(schemaName, tableName string) (*Ta
 }
 
 func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInfoDetail) (*TableInfo, error) {
-	key := ctx.RelationKey(schemaName, tableName)
-	scm := ctx.schemaCache.Get(key.Database)
-	var baseHint *TableInfo
-	if scm != nil {
-		info := scm.tables.Get(key.Table)
-		if info != nil && info.updated.Add(time.Hour).After(time.Now()) && info.info != nil {
-			if tableInfoSatisfiesDetail(info.info, detail) {
-				if ctx.tableCache != nil && info.info.Stats != nil && len(info.info.Stats.PageSamples) == 0 {
-					if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil &&
-						cached.Stats != nil && len(cached.Stats.PageSamples) > 0 {
-						info.info = cached
-						info.updated = time.Now()
-						return cached, nil
-					}
-				}
-				return info.info, nil
-			}
+	info, _, err := ctx.getTableInfoWithBorrow(schemaName, tableName, detail, false)
+	return info, err
+}
 
-			baseHint = info.info
-			if ctx.tableCache != nil {
-				if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil {
-					info.info = cached
-					info.updated = time.Now()
-					if tableInfoSatisfiesDetail(cached, detail) {
-						return cached, nil
-					}
-					baseHint = cached
-				}
-			}
+// getTableInfoWithBorrow loads table information up to detail. When
+// borrowSamples is true and detail is tableInfoDetailSamples, a cache-backed
+// read-only view is returned with borrowed=true and is never stored in
+// schemaCache; any entry satisfied from schemaCache or returned as a mutable
+// copy returns borrowed=false.
+func (ctx *DBContext) getTableInfoWithBorrow(schemaName, tableName string, detail tableInfoDetail, borrowSamples bool) (*TableInfo, bool, error) {
+	key := ctx.RelationKey(schemaName, tableName)
+	now := time.Now()
+	var baseHint *TableInfo
+	var baseHintGen uint64
+	var startGen uint64
+	if ctx.tableCache != nil {
+		startGen = ctx.tableCache.tableGeneration(key.Encode())
+	}
+
+	local, hasSchema := ctx.getLocalTableInfo(key)
+	if local != nil && local.updated.Add(time.Hour).After(now) && local.info != nil &&
+		!(ctx.tableCache != nil && local.fromCache && local.cacheGen != startGen) {
+		if tableInfoSatisfiesDetail(local.info, detail) {
+			return local.info, false, nil
+		}
+
+		// Reuse base-only metadata (Stats == nil) when upgrading to stats/samples,
+		// preserving its original BaseTTL expiry. Never reuse a cached entry that
+		// already had Stats (whose samples expired after SampleTTL < BaseTTL),
+		// because resampling against stale TableMeta creates a torn snapshot.
+		if local.info.Stats == nil {
+			baseHint = local.info
+			baseHintGen = startGen
 		}
 	}
 
 	if ctx.tableCache != nil {
-		if cached, ok := ctx.tableCache.GetTableInfoByKey(key); ok && cached != nil {
-			if tableInfoSatisfiesDetail(cached, detail) {
-				if scm != nil {
-					scm.tables.Set(key.Table, &tableCachedInfo{info: cached, updated: time.Now()})
-				}
-				return cached, nil
+		if borrowSamples && detail == tableInfoDetailSamples {
+			if borrowed := ctx.tableCache.borrowSampledTableInfo(key.Encode(), now); borrowed != nil {
+				return borrowed, true, nil
 			}
-			baseHint = cached
-			if scm != nil {
-				scm.tables.Set(key.Table, &tableCachedInfo{info: baseHint, updated: time.Now()})
+			// Never fall through to getTableInfoWithDetail(..., tableInfoDetailSamples)
+			// on the borrow path: that would deep-copy PageSamples and expose a mutable
+			// copy to both schemaCache and analysisSnapshots. Only check for a base-only
+			// hint so cold upgrades can reuse cached TableMeta without re-querying it.
+			if baseHint == nil {
+				if cached, cachedGen, ok := ctx.tableCache.getTableInfoWithDetailAndGeneration(key.Encode(), now, tableInfoDetailBase); ok && cached != nil && cached.Stats == nil {
+					baseHint = cached
+					baseHintGen = cachedGen
+				}
+			}
+		} else {
+			if cached, cachedGen, ok := ctx.tableCache.getTableInfoWithDetailAndGeneration(key.Encode(), now, detail); ok && cached != nil {
+				if tableInfoSatisfiesDetail(cached, detail) {
+					ctx.setLocalTableInfoWithGeneration(key, cached, time.Now(), cachedGen, true)
+					return cached, false, nil
+				}
+				if cached.Stats == nil {
+					baseHint = cached
+					baseHintGen = cachedGen
+				}
 			}
 		}
 	}
 
-	if scm == nil {
+	if ctx.Context != nil {
+		if err := ctx.Context.Err(); err != nil {
+			return nil, false, err
+		}
+	}
+	if ctx.db == nil {
+		return nil, false, errors.New("database connection is not attached")
+	}
+
+	trace := reqtrace.FromContext(ctx.Context)
+	var loadStart time.Time
+	if trace != nil {
+		loadStart = time.Now()
+		defer func() {
+			trace.AddMetadataLoad(time.Since(loadStart))
+		}()
+	}
+
+	if !hasSchema {
 		schemaMeta, err := GetSchemaMeta(ctx.Context, ctx.db, schemaName)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		scm = &schemaCachedInfo{
-			meta:   schemaMeta,
-			tables: collections.NewMap[string, *tableCachedInfo](),
-		}
-		ctx.schemaCache.Set(key.Database, scm)
+		ctx.ensureLocalSchema(key, schemaMeta)
 	}
 
-	if baseHint != nil {
-		scm.tables.Set(key.Table, &tableCachedInfo{info: baseHint, updated: time.Now()})
-	}
-
-	loader := func() (*TableInfo, error) {
-		if detail != tableInfoDetailBase && tableInfoHasBaseMetadata(baseHint) {
+	reusedBase := false
+	var reusedBaseVersion uint64
+	loader := func(attemptGen uint64) (*TableInfo, error) {
+		reusedBase = false
+		reusedBaseVersion = 0
+		if detail != tableInfoDetailBase && tableInfoHasBaseMetadata(baseHint) &&
+			(ctx.tableCache == nil || attemptGen == baseHintGen) {
 			ti, err := CollectTableStatsByTableMetaWithHistogramConfig(
 				ctx.Context, ctx.db, baseHint, ctx.Version, SamplingMethodRandom, nil,
 			)
 			if err == nil && ti != nil {
+				reusedBase = true
+				reusedBaseVersion = baseHint.baseVersion
 				return ti, nil
+			}
+			if ctxErr := contextFailure(ctx.Context, err); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if err != nil && !shouldRetryColdStatsUpgrade(ctx.Context, err) {
+				return nil, err
 			}
 		}
 
@@ -317,23 +558,37 @@ func (ctx *DBContext) getTableInfo(schemaName, tableName string, detail tableInf
 	}
 
 	var (
-		ti  *TableInfo
-		err error
+		ti           *TableInfo
+		effectiveGen = startGen
+		err          error
 	)
 	if ctx.tableCache != nil {
-		ti, err = ctx.tableCache.loadTableInfo(ctx.Context, key, detail, loader)
+		ti, effectiveGen, err = ctx.tableCache.loadTableInfo(ctx.Context, key, tableLoadOptions{
+			detail:        detail,
+			borrowSamples: borrowSamples,
+			startGen:      startGen,
+			hasStartGen:   true,
+			baseUpgrade: func() tableBaseUpgradePolicy {
+				return tableBaseUpgradePolicy{
+					preserveBaseExpiry:  reusedBase,
+					expectedBaseVersion: reusedBaseVersion,
+					enforceBaseVersion:  reusedBase,
+				}
+			},
+			loader: loader,
+		})
 	} else {
-		ti, err = loader()
+		ti, err = loader(startGen)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	scm.tables.Set(key.Table, &tableCachedInfo{
-		info:    ti,
-		updated: time.Now(),
-	})
-	return ti, nil
+	borrowed := ctx.tableCache != nil && borrowSamples && detail == tableInfoDetailSamples && ti != nil && ti.sampleRevision > 0 && ti.hasSampledDetail()
+	if !borrowed {
+		ctx.setLocalTableInfoWithGeneration(key, ti, time.Now(), effectiveGen, ctx.tableCache != nil)
+	}
+	return ti, borrowed, nil
 }
 
 func tableInfoSatisfiesDetail(info *TableInfo, detail tableInfoDetail) bool {
@@ -347,7 +602,7 @@ func tableInfoSatisfiesDetail(info *TableInfo, detail tableInfoDetail) bool {
 	case tableInfoDetailStats:
 		return info.Meta != nil && info.Stats != nil
 	case tableInfoDetailSamples:
-		return info.Meta != nil && info.Stats != nil && len(info.Stats.PageSamples) > 0
+		return info.Meta != nil && info.hasSampledDetail()
 	default:
 		return false
 	}
@@ -355,6 +610,26 @@ func tableInfoSatisfiesDetail(info *TableInfo, detail tableInfoDetail) bool {
 
 func tableInfoHasBaseMetadata(info *TableInfo) bool {
 	return info != nil && info.Meta != nil && len(info.Columns) > 0
+}
+
+// shouldRetryColdStatsUpgrade reports whether a failed base-metadata upgrade
+// indicates stale or incomplete cached metadata (rather than a permission,
+// timeout, connectivity, or sampling error) where refetching full metadata via
+// CollectTableInfoWithVersion can legitimately recover.
+func shouldRetryColdStatsUpgrade(ctx context.Context, err error) bool {
+	if err == nil || contextFailure(ctx, err) != nil {
+		return false
+	}
+	if errors.Is(err, errNoSamplingIndex) {
+		return true
+	}
+	var driverErr *mysqldriver.MySQLError
+	if errors.As(err, &driverErr) {
+		// ER_BAD_FIELD_ERROR (1054): cached base metadata referenced a column
+		// that was dropped or renamed before sampling ran.
+		return driverErr.Number == 1054
+	}
+	return false
 }
 
 func (ctx *DBContext) GetCtx() context.Context {
@@ -370,16 +645,22 @@ func (ctx *DBContext) ValidDB() bool {
 }
 
 func (ctx *DBContext) SetContextKV(key string, value any) {
-	ctx.kvCache.Set(key, value)
+	if ctx == nil {
+		return
+	}
+	ctx.kvCache.Store(key, value)
 }
 
 func (ctx *DBContext) GetContextValue(key string) any {
-	v := ctx.kvCache.Get(key)
+	if ctx == nil {
+		return nil
+	}
+	v, _ := ctx.kvCache.Load(key)
 	return v
 }
 
 func (ctx *DBContext) GetContextValueString(key string) string {
-	v := ctx.kvCache.Get(key)
+	v := ctx.GetContextValue(key)
 	if str, ok := v.(string); ok {
 		return str
 	}

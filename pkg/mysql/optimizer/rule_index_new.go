@@ -101,7 +101,12 @@ func candidateIndexesForConjunct(ctx *AdvisorContext, pt *explain.VirtualTable,
 
 		candidates = append(candidates, variantCandidates...)
 	}
-	for _, columns := range cost.PatternIndexAlternatives(indexPatternForTable(pt, tableInfo, cc), candidateMaxColumns(ctx.OptimizationConfig)) {
+	var rootVTable *explain.VirtualTable
+	if ctx != nil && ctx.AnalyzeContext != nil {
+		rootVTable = ctx.VTable
+	}
+	patterns := cost.PatternIndexAlternatives(indexPatternForTable(rootVTable, pt, tableInfo, conjunct, cc), candidateMaxColumns(ctx.OptimizationConfig))
+	for _, columns := range patterns {
 		if candidate := estimateCandidateIndex(costCtx, "PATTERN", columns, nil, cc, conjunct, tableInfo, pt); candidate != nil {
 			candidates = append(candidates, candidate)
 		}
@@ -471,14 +476,7 @@ func filterDuplicateWithExisting(candidates []*candidateIndex, existing []*db.Vi
 	var result []*candidateIndex
 	for _, c := range candidates {
 		candidateColsL := toLowerSlice(c.columnNames)
-		isDup := false
-		for _, idx := range existing {
-			if columnsEqual(candidateColsL, idx.ColumnsL) {
-				isDup = true
-				break
-			}
-		}
-		if !isDup {
+		if existingCoveringIndex(existing, candidateColsL) == "" {
 			result = append(result, c)
 		}
 	}

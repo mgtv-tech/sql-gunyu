@@ -524,6 +524,19 @@ candidate assessment, with limitations rather than invented diagnoses. A
 combined index/hint or multi-index design has one whole-action-set claim, never
 an independent benefit for each index. Model rationale retains estimate strength.
 
+If the evaluated candidate prices LooseScan lookups using a suffix filter's
+matching-row estimate as a bound on distinct keys, the comparison remains in
+the assessment with `LOOSE_SCAN_CONDITIONAL_KEY_EVIDENCE_MISSING`. The selected
+design is advisory only, with no quantified recommendation, executable index
+statement, or evaluation-derived improvement finding. Qualification uses the
+plan for the exact action set being published.
+
+A FirstMatch driver can defer ancestor bindings, while a nonunique `ref` lookup has only
+an average or fallback fanout. The distribution of keys passed by this
+driver can differ from the distribution used in that estimate. The evaluation
+records `FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING` in this case. The
+exact selected design follows the same advisory-only policy.
+
 This rule does not assert that existing indexes are invalid, prove native plan
 adoption, predict measured runtime, authorize DDL, or justify removing an index.
 

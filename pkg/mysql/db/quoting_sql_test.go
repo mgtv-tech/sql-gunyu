@@ -87,7 +87,7 @@ func TestQueryColMinMaxQuotesReservedColumn(t *testing.T) {
 	gormDB, mock := newMockDB(t)
 	mock.ExpectQuery(regexp.QuoteMeta(query)).
 		WillReturnRows(sqlmock.NewRows([]string{"min_val", "max_val"}).AddRow(int64(1), int64(9)))
-	minInt, maxInt, _, _, err := queryColMinMax(gormDB, table, index)
+	minInt, maxInt, _, _, err := queryColMinMax(context.Background(), gormDB, table, index)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), minInt)
 	require.Equal(t, int64(9), maxInt)

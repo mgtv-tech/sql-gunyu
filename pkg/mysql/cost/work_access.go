@@ -13,27 +13,74 @@ import (
 // workIndexSelectivity uses observed marginal evidence before the historical
 // future-B-tree records-per-key approximation. Samples are not native dives.
 func workIndexSelectivity(conjunct *explain.Conjunct, match *indexMatched, info *db.TableInfo) float64 {
+	return workIndexSelectivityWithCache(conjunct, match, info, nil)
+}
+
+func workIndexSelectivityWithCache(conjunct *explain.Conjunct, match *indexMatched, info *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if match == nil {
 		return 1
 	}
 	if match.MatchedPrefixLen == 0 {
+		if match.PrefixTruncatedColumn != "" && match.PrefixTruncatedColumn == match.RangeColumn {
+			return prefixTruncatedColumnSelectivityWithCache(conjunct, match, info, cache)
+		}
 		if match.HashRange() {
-			return estimateRangeSelectivityForConjunct(conjunct, match.RangeColumn, info)
+			return estimateRangeSelectivityForConjunctWithCache(conjunct, match.RangeColumn, info, cache)
 		}
 		return 1
 	}
-	prefix := *match
-	prefix.RangeColumn = ""
-	selectivity := indexDiveEqualForConjunct(conjunct, &prefix, info)
-	if selectivity <= 0 {
-		if histogram, ok := histogramEqualityPrefixSelectivity(conjunct, &prefix, info); ok {
-			selectivity = histogram
-		} else {
-			selectivity = calculateIndexSelectivityForConjunct(conjunct, &prefix, info)
+	var selectivity float64
+	if len(match.NullMatchedColumns) > 0 {
+		selectivity = prefixSelectivityWithNullMatchesWithCache(conjunct, match, info, cache)
+	} else {
+		prefix := *match
+		prefix.RangeColumn = ""
+		prefix.PrefixTruncatedColumn = ""
+		selectivity = indexDiveEqualForConjunctWithCache(conjunct, &prefix, info, cache)
+		if selectivity <= 0 {
+			if histogram, ok := histogramEqualityPrefixSelectivity(conjunct, &prefix, info); ok {
+				selectivity = histogram
+			} else {
+				selectivity = workFallbackEqualityPrefixSelectivity(&prefix, info)
+			}
 		}
 	}
-	if match.HashRange() {
-		selectivity *= estimateRangeSelectivityForConjunct(conjunct, match.RangeColumn, info)
+	if match.PrefixTruncatedColumn != "" && match.PrefixTruncatedColumn == match.RangeColumn {
+		selectivity *= prefixTruncatedColumnSelectivityWithCache(conjunct, match, info, cache)
+	} else if match.HashRange() {
+		selectivity *= estimateRangeSelectivityForConjunctWithCache(conjunct, match.RangeColumn, info, cache)
+	}
+	return math.Min(math.Max(selectivity, 0), 1)
+}
+
+// workFallbackEqualityPrefixSelectivity estimates equality-prefix selectivity
+// in WholeQueryCost mode when neither page-sample dives nor histograms are
+// available, using pure catalog/column cardinality without classic fixture
+// calibration multipliers.
+func workFallbackEqualityPrefixSelectivity(match *indexMatched, info *db.TableInfo) float64 {
+	if match == nil || match.Index == nil || match.MatchedPrefixLen <= 0 {
+		return COND_FILTER_EQUALITY
+	}
+	var cardinality int64
+	if stats := match.Index.GetStatistics(); stats != nil {
+		prefixIdx := match.MatchedPrefixLen - 1
+		if prefixIdx < len(stats.PrefixCardinalities) && stats.PrefixCardinalities[prefixIdx] > 0 {
+			cardinality = stats.PrefixCardinalities[prefixIdx]
+		} else if stats.Cardinality > 0 {
+			cardinality = stats.Cardinality
+		}
+	}
+	if match.MatchedPrefixLen == 1 && info != nil && len(match.Index.ColumnsL) > 0 {
+		if col := info.GetColumnStats(match.Index.ColumnsL[0]); col != nil && col.DistinctCount > cardinality {
+			cardinality = col.DistinctCount
+		}
+	}
+	selectivity := COND_FILTER_EQUALITY
+	if cardinality > 0 {
+		selectivity = 1.0 / float64(cardinality)
+	}
+	if match.InConditionRanges > 1 {
+		selectivity *= float64(match.InConditionRanges)
 	}
 	return math.Min(math.Max(selectivity, 0), 1)
 }
@@ -41,9 +88,13 @@ func workIndexSelectivity(conjunct *explain.Conjunct, match *indexMatched, info 
 // workLogicalRows estimates logical output separately from the physical key
 // traversed by a particular access path.
 func workLogicalRows(expr parser.ExprNode, dnf *explain.DNFResult, info *db.TableInfo) int64 {
-	selectivity := workExprSelectivity(expr, info)
+	return workLogicalRowsWithCache(expr, dnf, info, nil)
+}
+
+func workLogicalRowsWithCache(expr parser.ExprNode, dnf *explain.DNFResult, info *db.TableInfo, cache *db.SampleMatchCache) int64 {
+	selectivity := workExprSelectivityWithCache(expr, info, cache)
 	if expr == nil && dnf != nil {
-		selectivity = estimateDNFLogicalSelectivity(dnf, info)
+		selectivity = estimateDNFLogicalSelectivityWithCache(dnf, info, cache)
 	}
 	rows := float64(info.GetTableRows()) * clampSelectivity(selectivity)
 	if dnf == nil || dnf.Overflow || len(dnf.Conjuncts) != 1 || dnf.Conjuncts[0] == nil {
@@ -66,7 +117,7 @@ func workLogicalRows(expr parser.ExprNode, dnf *explain.DNFResult, info *db.Tabl
 					if marginal == 0 {
 						return 0
 					}
-					rows *= marginal / clampSelectivity(estimateExprTreeSelectivity(binary, info))
+					rows *= marginal / clampSelectivity(estimateExprTreeSelectivityWithCache(binary, info, cache))
 				}
 			}
 		}
@@ -83,10 +134,10 @@ func workLogicalRows(expr parser.ExprNode, dnf *explain.DNFResult, info *db.Tabl
 		}
 		independent := 1.0
 		for _, expr := range bounds {
-			independent *= clampSelectivity(estimateExprTreeSelectivity(expr, info))
+			independent *= clampSelectivity(estimateExprTreeSelectivityWithCache(expr, info, cache))
 		}
 		if independent > 0 {
-			rows *= estimateRangeSelectivityForConjunct(conjunct, column, info) / independent
+			rows *= estimateRangeSelectivityForConjunctWithCache(conjunct, column, info, cache) / independent
 		}
 	}
 	return workRoundedRows(rows, info.GetTableRows())
@@ -106,21 +157,25 @@ func workRoundedRows(rows float64, tableRows int64) int64 {
 }
 
 func workExprSelectivity(expr parser.ExprNode, info *db.TableInfo) float64 {
+	return workExprSelectivityWithCache(expr, info, nil)
+}
+
+func workExprSelectivityWithCache(expr parser.ExprNode, info *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	switch e := expr.(type) {
 	case *parser.ParenthesesExpr:
-		return workExprSelectivity(e.Expr, info)
+		return workExprSelectivityWithCache(e.Expr, info, cache)
 	case *parser.BinaryOperationExpr:
 		switch e.Op {
 		case parser.OpLogicAnd:
-			return workExprSelectivity(e.L, info) * workExprSelectivity(e.R, info)
+			return workExprSelectivityWithCache(e.L, info, cache) * workExprSelectivityWithCache(e.R, info, cache)
 		case parser.OpLogicOr:
 			if selectivity, ok := workBetweenUnion(e.L, e.R, info); ok {
 				return selectivity
 			}
-			return estimateOrSelectivity(workExprSelectivity(e.L, info), workExprSelectivity(e.R, info), false)
+			return estimateOrSelectivity(workExprSelectivityWithCache(e.L, info, cache), workExprSelectivityWithCache(e.R, info, cache), false)
 		}
 	}
-	return estimateExprTreeSelectivity(expr, info)
+	return estimateExprTreeSelectivityWithCache(expr, info, cache)
 }
 
 // A singleton histogram can estimate a union of ranges on one numeric key
@@ -184,8 +239,9 @@ func workEqualityMarginal(condition *explain.OpCondition, info *db.TableInfo) (f
 		return selectivity, true
 	}
 	// An unseen value can occur outside a sample. Only a complete numeric
-	// singleton histogram supplies absence evidence without collation rules.
-	return 0, !stringKey && previous == 1 && hist.SamplingRate == 1
+	// singleton histogram (non-NULL mass + NullValuesFraction == 1) supplies
+	// absence evidence without collation rules.
+	return 0, !stringKey && hist.HasCompleteMass() && hist.SamplingRate == 1
 }
 
 func workFilterImpossible(dnf *explain.DNFResult) bool {
@@ -247,10 +303,51 @@ func workConjunctImpossible(conjunct *explain.Conjunct) bool {
 // workIndexReadCost reuses collected or predicted leaf-page counts, which
 // already account for average stored widths, rather than maximum VARCHAR width.
 func workIndexReadCost(ctx *CostContext, index *db.VirtualIndex, info *db.TableInfo, rows int64) float64 {
+	return workRangeIndexReadCost(ctx, index, info, rows, 1)
+}
+
+func workRangeIndexReadCost(ctx *CostContext, index *db.VirtualIndex, info *db.TableInfo, rows int64, numRanges int) float64 {
+	if numRanges < 1 {
+		numRanges = 1
+	}
 	stats := index.GetStatistics()
 	if stats == nil || stats.LeafPages <= 0 || info.GetTableRows() <= 0 {
-		return indexOnlyReadCost80(ctx, index, rows)
+		base := indexOnlyReadCost80(ctx, index, rows)
+		if numRanges > 1 {
+			dataFileLength := info.GetDataLength()
+			if dataFileLength <= 0 {
+				dataFileLength = info.GetPageConfig().GetPageSize()
+			}
+			base += float64(numRanges-1) * pageReadCost(ctx, 1.0, dataFileLength, info.GetBufferPoolSize())
+		}
+		return base
 	}
-	pages := 1 + float64(stats.LeafPages)*math.Min(float64(rows)/float64(info.GetTableRows()), 1)
-	return pageReadCost(ctx, pages, stats.LeafPages*info.GetPageConfig().GetPageSize(), info.GetBufferPoolSize())
+	pageSize := info.GetPageConfig().GetPageSize()
+	indexBytes := int64(math.MaxInt64)
+	if pageSize <= 0 {
+		indexBytes = 0
+	} else if stats.LeafPages <= math.MaxInt64/pageSize {
+		indexBytes = stats.LeafPages * pageSize
+	}
+	clampedRows := math.Max(float64(rows), 0)
+	pages := float64(numRanges) + float64(stats.LeafPages)*math.Min(clampedRows/float64(info.GetTableRows()), 1)
+	return pageReadCost(ctx, pages, indexBytes, info.GetBufferPoolSize())
+}
+
+// workSecondaryLookupCost prices clustered-index row fetches for a non-covering
+// secondary index range scan in whole-query work mode:
+//   - every surviving (post-ICP) row incurs a clustered B-tree lookup / buffer
+//     page fix, never capped by TotalPages, and
+//   - when the table is not fully resident in memory, distinct table pages
+//     (estimated by secondaryLookupPages) incur the extra disk I/O premium.
+func workSecondaryLookupCost(ctx *CostContext, lookupRows int64, lookupPages float64,
+	dataFileLength, bufferPoolSize int64) float64 {
+	if lookupRows <= 0 {
+		return 0
+	}
+	memCost := float64(lookupRows) * ctx.Cost.MemoryBlockReadCost
+	inMem := estimateInMemoryBuffer(dataFileLength, bufferPoolSize)
+	diskFraction := math.Max(1.0-inMem, 0)
+	diskPremium := math.Max(ctx.Cost.IOBlockReadCost-ctx.Cost.MemoryBlockReadCost, 0)
+	return memCost + diskFraction*math.Max(lookupPages, 0)*diskPremium
 }

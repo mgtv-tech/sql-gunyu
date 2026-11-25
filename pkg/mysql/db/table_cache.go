@@ -1,16 +1,11 @@
 package db
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"reflect"
+	"sort"
 	"sync"
 	"time"
-	"unsafe"
 
 	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -35,6 +30,8 @@ type TableInfoCacheConfig struct {
 	SweepInterval time.Duration
 }
 
+// DefaultTableInfoCacheConfig returns the default layered table cache configuration,
+// bounded to DefaultMaxSampledRows (20,000) raw sampled rows per table across all versions.
 func DefaultTableInfoCacheConfig() *TableInfoCacheConfig {
 	return &TableInfoCacheConfig{
 		BaseTTL:                30 * time.Minute,
@@ -43,29 +40,36 @@ func DefaultTableInfoCacheConfig() *TableInfoCacheConfig {
 		SampleTTL:              10 * time.Minute,
 		MaxSampleEntries:       64,
 		MaxSampleBytes:         256 * 1024 * 1024,
-		MaxSampledRowsPerEntry: 20000,
+		MaxSampledRowsPerEntry: DefaultMaxSampledRows,
 		SweepInterval:          30 * time.Second,
 	}
 }
 
-type tableInfoLoadCall struct {
-	done chan struct{}
-	info *TableInfo
-	err  error
+type tableGenerationEntry struct {
+	gen       uint64
+	updatedAt time.Time
 }
 
 // TableInfoLayeredCache is a process-level shared layered cache.
 type TableInfoLayeredCache struct {
-	cfg           TableInfoCacheConfig
-	canonicalizer relation.Canonicalizer
-	base          *cachecore.Cache[*TableInfo]
-	samples       *cachecore.Cache[[]*PageSample]
-	writeMu       sync.Mutex
-	loadMu        sync.Mutex
-	loadCalls     map[string]*tableInfoLoadCall
+	cfg               TableInfoCacheConfig
+	canonicalizer     relation.Canonicalizer
+	base              *cachecore.Cache[*TableInfo]
+	samples           *cachecore.Cache[[]*PageSample]
+	statsFingerprints *cachecore.Cache[string]
+	virtualIndexStats *cachecore.Cache[IndexStats]
+	writeMu           sync.RWMutex
+	baseVersionSeq    uint64
+	sampleRevision    uint64
+	generationSeq     uint64
+	clearGeneration   uint64
+	tableGenerations  map[string]tableGenerationEntry
+	loadMu            sync.Mutex
+	loadCalls         map[string]*tableInfoLoadCall
 
-	stopCh chan struct{}
-	wg     sync.WaitGroup
+	stopCh        chan struct{}
+	closeStopOnce sync.Once
+	wg            sync.WaitGroup
 }
 
 // NewTableInfoLayeredCache constructs a cache with the historical
@@ -87,8 +91,9 @@ func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canoni
 		base: cachecore.New(cachecore.Config[*TableInfo]{
 			MaxEntries: cfg.MaxBaseEntries, TTL: cfg.BaseTTL, PruneOnSet: true,
 		}),
-		loadCalls: make(map[string]*tableInfoLoadCall),
-		stopCh:    make(chan struct{}),
+		tableGenerations: make(map[string]tableGenerationEntry),
+		loadCalls:        make(map[string]*tableInfoLoadCall),
+		stopCh:           make(chan struct{}),
 	}
 	if cfg.EnableSampleLayer {
 		var sampleWeightFn func([]*PageSample) int64
@@ -102,6 +107,10 @@ func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canoni
 			Weight:     sampleWeightFn,
 			PruneOnSet: true,
 		})
+		// These small derivatives contain no sampled rows. Keep their storage
+		// bounded even when many queries visit different tables or index shapes.
+		cache.statsFingerprints = cachecore.New(cachecore.Config[string]{MaxEntries: 512, TTL: cfg.SampleTTL})
+		cache.virtualIndexStats = cachecore.New(cachecore.Config[IndexStats]{MaxEntries: 512, TTL: cfg.SampleTTL})
 	}
 	if cfg.SweepInterval > 0 {
 		cache.wg.Add(1)
@@ -112,556 +121,6 @@ func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canoni
 
 func tableCacheKey(schemaName, tableName string) string {
 	return relation.MustCanonicalizer(1).Key(schemaName, tableName).Encode()
-}
-
-func cloneTableInfo(src *TableInfo) *TableInfo {
-	if src == nil {
-		return nil
-	}
-	dst := *src
-
-	columnMetas := make(map[*TableColumnMeta]*TableColumnMeta)
-	indexMetas := make(map[*TableIndexMeta]*TableIndexMeta)
-	columnStats := make(map[*ColumnStats]*ColumnStats)
-	indexStats := make(map[*IndexStats]*IndexStats)
-	columnInfos := make(map[*TableColumnInfo]*TableColumnInfo)
-	indexInfos := make(map[*TableIndexInfo]*TableIndexInfo)
-
-	cloneColumnMeta := func(src *TableColumnMeta) *TableColumnMeta {
-		if src == nil {
-			return nil
-		}
-		if cloned := columnMetas[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		columnMetas[src] = &cloned
-		return &cloned
-	}
-	cloneIndexMeta := func(src *TableIndexMeta) *TableIndexMeta {
-		if src == nil {
-			return nil
-		}
-		if cloned := indexMetas[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		cloned.Columns = clonePointerSlice(src.Columns)
-		indexMetas[src] = &cloned
-		return &cloned
-	}
-	cloneColumnStats := func(src *ColumnStats) *ColumnStats {
-		if src == nil {
-			return nil
-		}
-		if cloned := columnStats[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		cloned.MinValue = cloneCacheValue(src.MinValue)
-		cloned.MaxValue = cloneCacheValue(src.MaxValue)
-		columnStats[src] = &cloned
-		return &cloned
-	}
-	cloneIndexStats := func(src *IndexStats) *IndexStats {
-		if src == nil {
-			return nil
-		}
-		if cloned := indexStats[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		cloned.Columns = clonePointerSlice(src.Columns)
-		cloned.PrefixCardinalities = append([]int64(nil), src.PrefixCardinalities...)
-		cloned.columnStats = make([]*ColumnStats, len(src.columnStats))
-		indexStats[src] = &cloned
-		for i, stat := range src.columnStats {
-			cloned.columnStats[i] = cloneColumnStats(stat)
-		}
-		return &cloned
-	}
-
-	if src.Meta != nil {
-		meta := *src.Meta
-		meta.Columns = make([]*TableColumnMeta, len(src.Meta.Columns))
-		for i, column := range src.Meta.Columns {
-			meta.Columns[i] = cloneColumnMeta(column)
-		}
-		if src.Meta.ColumnMap != nil {
-			meta.ColumnMap = collections.NewMap[string, *TableColumnMeta]()
-			src.Meta.ColumnMap.Each(func(key string, value *TableColumnMeta) {
-				meta.ColumnMap.Set(key, cloneColumnMeta(value))
-			})
-		}
-		if src.Meta.Indexes != nil {
-			meta.Indexes = collections.NewMap[string, *TableIndexMeta]()
-			src.Meta.Indexes.Each(func(key string, value *TableIndexMeta) {
-				meta.Indexes.Set(key, cloneIndexMeta(value))
-			})
-		}
-		meta.Partitions = clonePointerSlice(src.Meta.Partitions)
-		dst.Meta = &meta
-	}
-	if src.Stats != nil {
-		stats := *src.Stats
-		stats.Columns = make([]*ColumnStats, len(src.Stats.Columns))
-		for i, stat := range src.Stats.Columns {
-			stats.Columns[i] = cloneColumnStats(stat)
-		}
-		if src.Stats.columnsMap != nil {
-			stats.columnsMap = collections.NewMap[string, *ColumnStats]()
-			src.Stats.columnsMap.Each(func(key string, value *ColumnStats) {
-				stats.columnsMap.Set(key, cloneColumnStats(value))
-			})
-		}
-		stats.Indexes = make([]*IndexStats, len(src.Stats.Indexes))
-		for i, stat := range src.Stats.Indexes {
-			stats.Indexes[i] = cloneIndexStats(stat)
-		}
-		if src.Stats.Histograms != nil {
-			stats.Histograms = make(map[string]*Histogram, len(src.Stats.Histograms))
-			for key, histogram := range src.Stats.Histograms {
-				stats.Histograms[key] = cloneHistogram(histogram)
-			}
-		}
-		stats.PageSamples = clonePageSamples(src.Stats.PageSamples)
-		if src.Stats.OptimizerSwitches != nil {
-			optimizerSwitches := *src.Stats.OptimizerSwitches
-			stats.OptimizerSwitches = &optimizerSwitches
-		}
-		dst.Stats = &stats
-	}
-	if src.PageConfig != nil {
-		pageConfig := *src.PageConfig
-		dst.PageConfig = &pageConfig
-	}
-
-	cloneColumnInfo := func(src *TableColumnInfo) *TableColumnInfo {
-		if src == nil {
-			return nil
-		}
-		if cloned := columnInfos[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		cloned.Meta = cloneColumnMeta(src.Meta)
-		cloned.Stats = cloneColumnStats(src.Stats)
-		columnInfos[src] = &cloned
-		return &cloned
-	}
-	cloneIndexInfo := func(src *TableIndexInfo) *TableIndexInfo {
-		if src == nil {
-			return nil
-		}
-		if cloned := indexInfos[src]; cloned != nil {
-			return cloned
-		}
-		cloned := *src
-		cloned.Meta = cloneIndexMeta(src.Meta)
-		cloned.Stats = cloneIndexStats(src.Stats)
-		indexInfos[src] = &cloned
-		return &cloned
-	}
-	dst.Columns = make([]*TableColumnInfo, len(src.Columns))
-	for i, column := range src.Columns {
-		dst.Columns[i] = cloneColumnInfo(column)
-	}
-	dst.Indexes = make([]*TableIndexInfo, len(src.Indexes))
-	for i, index := range src.Indexes {
-		dst.Indexes[i] = cloneIndexInfo(index)
-	}
-	dst.ColIndexes = cloneIndexInfoMap(src.ColIndexes, cloneIndexInfo)
-	dst.FirstColIndexes = cloneIndexInfoMap(src.FirstColIndexes, cloneIndexInfo)
-	dst.CompositeIndexCols = cloneIndexInfoMap(src.CompositeIndexCols, cloneIndexInfo)
-	dst.columnNames = append([]string(nil), src.columnNames...)
-	dst.columnNamesL = append([]string(nil), src.columnNamesL...)
-	dst.primaryKeyColumns = append([]string(nil), src.primaryKeyColumns...)
-	dst.autoIncrementCol = cloneColumnMeta(src.autoIncrementCol)
-	return &dst
-}
-
-func cloneIndexInfoMap(src map[string][]*TableIndexInfo, clone func(*TableIndexInfo) *TableIndexInfo) map[string][]*TableIndexInfo {
-	if src == nil {
-		return nil
-	}
-	dst := make(map[string][]*TableIndexInfo, len(src))
-	for key, indexes := range src {
-		dst[key] = make([]*TableIndexInfo, len(indexes))
-		for i, index := range indexes {
-			dst[key][i] = clone(index)
-		}
-	}
-	return dst
-}
-
-func clonePointerSlice[T any](src []*T) []*T {
-	if src == nil {
-		return nil
-	}
-	dst := make([]*T, len(src))
-	for i, value := range src {
-		if value != nil {
-			cloned := *value
-			dst[i] = &cloned
-		}
-	}
-	return dst
-}
-
-func cloneHistogram(src *Histogram) *Histogram {
-	if src == nil {
-		return nil
-	}
-	dst := *src
-	dst.Buckets = append([]HistogramBucket(nil), src.Buckets...)
-	for i := range dst.Buckets {
-		dst.Buckets[i].LowerBound = cloneCacheValue(src.Buckets[i].LowerBound)
-		dst.Buckets[i].UpperBound = cloneCacheValue(src.Buckets[i].UpperBound)
-	}
-	return &dst
-}
-
-func cloneCacheValue(value any) any {
-	switch typed := value.(type) {
-	case []byte:
-		return append([]byte(nil), typed...)
-	case []any:
-		dst := make([]any, len(typed))
-		for i, item := range typed {
-			dst[i] = cloneCacheValue(item)
-		}
-		return dst
-	case map[string]any:
-		dst := make(map[string]any, len(typed))
-		for key, item := range typed {
-			dst[key] = cloneCacheValue(item)
-		}
-		return dst
-	default:
-		return value
-	}
-}
-
-func clonePageSamples(samples []*PageSample) []*PageSample {
-	if len(samples) == 0 {
-		return nil
-	}
-	dst := make([]*PageSample, len(samples))
-	for i, sample := range samples {
-		if sample == nil {
-			continue
-		}
-		cloned := *sample
-		cloned.Rows = make([]map[string]any, len(sample.Rows))
-		for rowIndex, row := range sample.Rows {
-			if row == nil {
-				continue
-			}
-			cloned.Rows[rowIndex] = make(map[string]any, len(row))
-			for key, value := range row {
-				cloned.Rows[rowIndex][key] = cloneCacheValue(value)
-			}
-		}
-		dst[i] = &cloned
-	}
-	return dst
-}
-
-func sampledRows(pages []*PageSample) int {
-	total := 0
-	for _, p := range pages {
-		if p != nil {
-			total += p.RecordCount
-		}
-	}
-	return total
-}
-
-// estimatePageSamplesBytes estimates retained memory for sampled pages.
-func estimatePageSamplesBytes(samples []*PageSample) int64 {
-	if len(samples) == 0 {
-		return 0
-	}
-
-	var total int64
-	for _, p := range samples {
-		if p == nil {
-			continue
-		}
-		if p.ApproxBytes > 0 {
-			total += p.ApproxBytes
-			continue
-		}
-		total += estimatePageSampleBytes(p)
-	}
-	return total
-}
-
-func estimatePageSampleBytes(sample *PageSample) int64 {
-	if sample == nil {
-		return 0
-	}
-
-	total := int64(reflect.TypeOf(PageSample{}).Size())
-	if len(sample.Rows) == 0 {
-		return total
-	}
-
-	state := newEstimateState()
-	seenMaps := make(map[uintptr]struct{})
-
-	for _, row := range sample.Rows {
-		if row == nil {
-			continue
-		}
-		rv := reflect.ValueOf(row)
-		if rv.Kind() == reflect.Map && rv.Pointer() != 0 {
-			ptr := rv.Pointer()
-			if _, ok := seenMaps[ptr]; !ok {
-				seenMaps[ptr] = struct{}{}
-				// Approximate map overhead and buckets.
-				total += 80 + int64(rv.Len())*32
-			}
-		}
-		for k, v := range row {
-			total += int64(len(k))
-			total += state.estimateAnyBytes(v, 0)
-		}
-	}
-	return total
-}
-
-const (
-	maxEstimateDepth       = 8
-	maxEstimateNodes       = 4096
-	maxMapSampleEntries    = 16
-	maxSliceSampleElements = 16
-)
-
-type estimateState struct {
-	seenStrData map[uintptr]struct{}
-	seenBytes   map[uintptr]struct{}
-	seenRefs    map[uintptr]struct{}
-	nodes       int
-}
-
-func newEstimateState() *estimateState {
-	return &estimateState{
-		seenStrData: make(map[uintptr]struct{}),
-		seenBytes:   make(map[uintptr]struct{}),
-		seenRefs:    make(map[uintptr]struct{}),
-	}
-}
-
-func (s *estimateState) canContinue(depth int) bool {
-	if s == nil {
-		return false
-	}
-	if depth > maxEstimateDepth || s.nodes >= maxEstimateNodes {
-		return false
-	}
-	s.nodes++
-	return true
-}
-
-func (s *estimateState) markRef(ptr uintptr) bool {
-	if ptr == 0 {
-		return false
-	}
-	if _, ok := s.seenRefs[ptr]; ok {
-		return true
-	}
-	s.seenRefs[ptr] = struct{}{}
-	return false
-}
-
-func (s *estimateState) estimateAnyBytes(v any, depth int) int64 {
-	if !s.canContinue(depth) || v == nil {
-		return 0
-	}
-
-	switch x := v.(type) {
-	case string:
-		if x == "" {
-			return 0
-		}
-		ptr := uintptr(unsafe.Pointer(unsafe.StringData(x)))
-		if ptr == 0 {
-			return 0
-		}
-		if _, ok := s.seenStrData[ptr]; ok {
-			return 0
-		}
-		s.seenStrData[ptr] = struct{}{}
-		return int64(len(x))
-	case []byte:
-		if len(x) == 0 {
-			return 0
-		}
-		ptr := uintptr(unsafe.Pointer(&x[0]))
-		if ptr == 0 {
-			return 0
-		}
-		if _, ok := s.seenBytes[ptr]; ok {
-			return 0
-		}
-		s.seenBytes[ptr] = struct{}{}
-		return int64(cap(x))
-	case int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64,
-		float32, float64, bool:
-		return int64(reflect.TypeOf(v).Size())
-	default:
-		rv := reflect.ValueOf(v)
-		if !rv.IsValid() {
-			return 0
-		}
-		// Base object size + recursively referenced memory.
-		return int64(rv.Type().Size()) + s.estimateReferencedBytes(rv, depth+1)
-	}
-}
-
-// estimateReferencedBytes estimates memory reachable from rv, excluding rv's own inline storage.
-func (s *estimateState) estimateReferencedBytes(rv reflect.Value, depth int) int64 {
-	if !s.canContinue(depth) || !rv.IsValid() {
-		return 0
-	}
-
-	switch rv.Kind() {
-	case reflect.Interface:
-		if rv.IsNil() {
-			return 0
-		}
-		elem := rv.Elem()
-		return int64(elem.Type().Size()) + s.estimateReferencedBytes(elem, depth+1)
-
-	case reflect.Pointer:
-		if rv.IsNil() {
-			return 0
-		}
-		ptr := rv.Pointer()
-		if s.markRef(ptr) {
-			return 0
-		}
-		elem := rv.Elem()
-		return int64(elem.Type().Size()) + s.estimateReferencedBytes(elem, depth+1)
-
-	case reflect.String:
-		return s.estimateAnyBytes(rv.String(), depth+1)
-
-	case reflect.Slice:
-		if rv.IsNil() {
-			return 0
-		}
-		// []byte is handled as a special fast path.
-		if rv.Type().Elem().Kind() == reflect.Uint8 {
-			if b, ok := rv.Interface().([]byte); ok {
-				return s.estimateAnyBytes(b, depth+1)
-			}
-		}
-
-		ptr := rv.Pointer()
-		if s.markRef(ptr) {
-			return 0
-		}
-
-		elemType := rv.Type().Elem()
-		size := int64(rv.Cap()) * int64(elemType.Size())
-		if !typeMayReference(elemType) {
-			return size
-		}
-
-		limit := rv.Len()
-		if limit > maxSliceSampleElements {
-			limit = maxSliceSampleElements
-		}
-		if limit == 0 {
-			return size
-		}
-
-		var sampleRefBytes int64
-		for i := 0; i < limit; i++ {
-			sampleRefBytes += s.estimateReferencedBytes(rv.Index(i), depth+1)
-		}
-		if rv.Len() > limit {
-			sampleRefBytes = sampleRefBytes * int64(rv.Len()) / int64(limit)
-		}
-		return size + sampleRefBytes
-
-	case reflect.Array:
-		if rv.Len() == 0 || !typeMayReference(rv.Type().Elem()) {
-			return 0
-		}
-		limit := rv.Len()
-		if limit > maxSliceSampleElements {
-			limit = maxSliceSampleElements
-		}
-		var sampleRefBytes int64
-		for i := 0; i < limit; i++ {
-			sampleRefBytes += s.estimateReferencedBytes(rv.Index(i), depth+1)
-		}
-		if rv.Len() > limit {
-			sampleRefBytes = sampleRefBytes * int64(rv.Len()) / int64(limit)
-		}
-		return sampleRefBytes
-
-	case reflect.Map:
-		if rv.IsNil() {
-			return 0
-		}
-		ptr := rv.Pointer()
-		if s.markRef(ptr) {
-			return 0
-		}
-
-		size := int64(80 + rv.Len()*32)
-		iter := rv.MapRange()
-		sampled := 0
-		var sampleBytes int64
-		for iter.Next() {
-			if sampled >= maxMapSampleEntries {
-				break
-			}
-			sampleBytes += s.estimateReferencedBytes(iter.Key(), depth+1)
-			sampleBytes += s.estimateReferencedBytes(iter.Value(), depth+1)
-			sampled++
-		}
-		if sampled > 0 && rv.Len() > sampled {
-			sampleBytes = sampleBytes * int64(rv.Len()) / int64(sampled)
-		}
-		return size + sampleBytes
-
-	case reflect.Struct:
-		var size int64
-		for i := 0; i < rv.NumField(); i++ {
-			size += s.estimateReferencedBytes(rv.Field(i), depth+1)
-		}
-		return size
-
-	default:
-		return 0
-	}
-}
-
-func typeMayReference(t reflect.Type) bool {
-	if t == nil {
-		return false
-	}
-	switch t.Kind() {
-	case reflect.String, reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface:
-		return true
-	case reflect.Array:
-		return typeMayReference(t.Elem())
-	case reflect.Struct:
-		for i := 0; i < t.NumField(); i++ {
-			if typeMayReference(t.Field(i).Type) {
-				return true
-			}
-		}
-		return false
-	default:
-		return false
-	}
 }
 
 // Canonicalizer returns the immutable relation canonicalizer used by the cache.
@@ -692,23 +151,74 @@ func (c *TableInfoLayeredCache) GetTableInfoByKey(key relation.Key) (*TableInfo,
 }
 
 func (c *TableInfoLayeredCache) getTableInfo(key string, now time.Time) (*TableInfo, bool) {
-	base, ok := c.base.Get(key, now)
-	if !ok || base == nil {
-		return nil, false
-	}
+	return c.getTableInfoWithDetail(key, now, tableInfoDetailSamples)
+}
 
-	out := cloneTableInfo(base)
-	if out == nil || out.Stats == nil {
-		return out, true
-	}
+func (c *TableInfoLayeredCache) getTableInfoWithDetail(key string, now time.Time, detail tableInfoDetail) (*TableInfo, bool) {
+	info, _, ok := c.getTableInfoWithDetailAndGeneration(key, now, detail)
+	return info, ok
+}
 
-	if c.samples == nil {
-		return out, true
+func (c *TableInfoLayeredCache) getTableInfoWithDetailAndGeneration(key string, now time.Time, detail tableInfoDetail) (*TableInfo, uint64, bool) {
+	wantSamples := detail == tableInfoDetailSamples
+	base, pages, hasSampleEntry, gen := c.readTableInfoSnapshotWithGeneration(key, now, wantSamples)
+	if base == nil {
+		return nil, gen, false
 	}
-	if samplePages, ok := c.samples.Get(key, now); ok {
-		out.Stats.PageSamples = clonePageSamples(samplePages)
+	out := cloneTableInfoWithSamples(base, false)
+	if !wantSamples || !hasSampleEntry || out.Stats == nil {
+		out.sampleRevision = 0
+	} else {
+		out.Stats.PageSamples = clonePageSamples(pages)
+		out.Stats.samplesCollected = true
 	}
-	return out, true
+	return out, gen, true
+}
+
+// currentSampleRevision returns the active sample revision when both base
+// metadata and live sample state are present in the cache, or 0 otherwise.
+func (c *TableInfoLayeredCache) currentSampleRevision(key string, now time.Time) uint64 {
+	base, _, hasSampleEntry := c.readTableInfoSnapshot(key, now, true)
+	if !hasSampleEntry || base == nil || base.Meta == nil || base.Stats == nil {
+		return 0
+	}
+	return base.sampleRevision
+}
+
+// borrowSampledTableInfo copies the table structure and aggregate statistics.
+// Only its sample pages are shared and must remain read-only.
+func (c *TableInfoLayeredCache) borrowSampledTableInfo(key string, now time.Time) *TableInfo {
+	base, pages, hasSampleEntry := c.readTableInfoSnapshot(key, now, true)
+	if !hasSampleEntry || base == nil || base.Meta == nil || base.Stats == nil || base.sampleRevision == 0 {
+		return nil
+	}
+	out := cloneTableInfoWithSamples(base, false)
+	out.Stats.PageSamples = pages
+	out.Stats.samplesCollected = true
+	return out
+}
+
+func (c *TableInfoLayeredCache) readTableInfoSnapshot(key string, now time.Time, withSamples bool) (*TableInfo, []*PageSample, bool) {
+	base, pages, hasSampleEntry, _ := c.readTableInfoSnapshotWithGeneration(key, now, withSamples)
+	return base, pages, hasSampleEntry
+}
+
+func (c *TableInfoLayeredCache) readTableInfoSnapshotWithGeneration(key string, now time.Time, withSamples bool) (*TableInfo, []*PageSample, bool, uint64) {
+	c.writeMu.RLock()
+	defer c.writeMu.RUnlock()
+	base, pages, hasSampleEntry := c.lookupTableInfo(key, now, withSamples)
+	return base, pages, hasSampleEntry, c.tableGenerationLocked(key)
+}
+
+// lookupTableInfo captures both immutable cache entries under writeMu. Copying
+// the returned data can then proceed outside the lock.
+func (c *TableInfoLayeredCache) lookupTableInfo(key string, now time.Time, withSamples bool) (*TableInfo, []*PageSample, bool) {
+	base, _ := c.base.Get(key, now)
+	if base == nil || base.Stats == nil || !withSamples {
+		return base, nil, false
+	}
+	pages, ok := c.samples.Get(key, now)
+	return base, pages, ok
 }
 
 func (c *TableInfoLayeredCache) SetTableInfo(schemaName, tableName string, ti *TableInfo) {
@@ -718,113 +228,390 @@ func (c *TableInfoLayeredCache) SetTableInfo(schemaName, tableName string, ti *T
 	c.SetTableInfoByKey(c.relationKey(schemaName, tableName), ti)
 }
 
-func tableInfoCacheDetailRank(info *TableInfo) int {
+type tableInfoDetailRank uint8
+
+const (
+	detailRankNone tableInfoDetailRank = iota
+	detailRankBase
+	detailRankStats
+	detailRankSampledEmpty
+	detailRankSampledWithPages
+)
+
+func tableInfoCacheDetailRank(info *TableInfo, hasSampleState, hasPageSamples bool) tableInfoDetailRank {
 	switch {
-	case tableInfoSatisfiesDetail(info, tableInfoDetailSamples):
-		return int(tableInfoDetailSamples)
 	case tableInfoSatisfiesDetail(info, tableInfoDetailStats):
-		return int(tableInfoDetailStats)
+		if hasPageSamples {
+			return detailRankSampledWithPages
+		}
+		if hasSampleState {
+			return detailRankSampledEmpty
+		}
+		return detailRankStats
 	case tableInfoSatisfiesDetail(info, tableInfoDetailBase):
-		return int(tableInfoDetailBase)
+		return detailRankBase
 	default:
-		return -1
+		return detailRankNone
 	}
 }
 
+type preparedTableCacheWrite struct {
+	base           *TableInfo
+	hasSampleWrite bool
+	pages          []*PageSample
+	sampleWeight   int64
+	detailRank     tableInfoDetailRank
+}
+
+type tableWriteResult struct {
+	baseVersion    uint64
+	sampleRevision uint64
+	storedPages    []*PageSample
+}
+
+// prepareTableCacheWrite performs all expensive deep-copying and sample memory
+// weight estimation outside writeMu and cache locks so large writes never block
+// concurrent readers or mutate shared state before estimation completes.
+func (c *TableInfoLayeredCache) prepareTableCacheWrite(ti *TableInfo) preparedTableCacheWrite {
+	if c == nil || ti == nil || c.cfg.MaxBaseEntries <= 0 {
+		return preparedTableCacheWrite{}
+	}
+	header := *ti
+	header.sampleRevision = 0
+	header.baseVersion = 0
+	if ti.Stats != nil {
+		stats := *ti.Stats
+		stats.PageSamples = nil
+		stats.samplesCollected = false
+		header.Stats = &stats
+	}
+	prepared := preparedTableCacheWrite{
+		base:       cloneTableInfoWithSamples(&header, false),
+		detailRank: tableInfoCacheDetailRank(ti, ti.hasSampledDetail(), ti.HasPageSamples()),
+	}
+	if c.samples != nil && c.cfg.MaxSampleEntries > 0 && ti.hasSampledDetail() {
+		maxRows := c.cfg.MaxSampledRowsPerEntry
+		if !ti.HasPageSamples() || maxRows <= 0 || sampledRows(ti.Stats.PageSamples) <= maxRows {
+			if !ti.HasPageSamples() {
+				prepared.hasSampleWrite = true
+			} else if sampleWeight, supported := estimatePageSamplesBytesChecked(ti.Stats.PageSamples); supported {
+				prepared.hasSampleWrite = true
+				prepared.pages = clonePageSamples(ti.Stats.PageSamples)
+				if c.cfg.MaxSampleBytes > 0 {
+					prepared.sampleWeight = sampleWeight
+				}
+			}
+		}
+	}
+	if ti.HasPageSamples() && !prepared.hasSampleWrite && prepared.detailRank > detailRankStats {
+		prepared.detailRank = detailRankStats
+	}
+	return prepared
+}
+
 // SetTableInfoByKey explicitly replaces cached table information under a canonical relation key.
+//
+// Sample-layer caching supports first-class SQL scalar values (nil, bool,
+// numeric types, string, []byte, time.Time) and bounded nested []any /
+// map[string]any values, matching cloneCacheValue's deep-copy isolation domain.
+// If a PageSample omits ApproxBytes (<= 0) and contains unsupported opaque Go
+// types or excessively deep containers, the sample layer is skipped and only
+// base metadata and aggregate statistics are cached; callers that intentionally
+// store custom values may pre-populate ApproxBytes > 0.
 func (c *TableInfoLayeredCache) SetTableInfoByKey(key relation.Key, ti *TableInfo) {
 	if c == nil || ti == nil {
 		return
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	c.setTableInfo(key.Encode(), ti, time.Now())
+	encoded := key.Encode()
+	// Deep-copy and estimate memory weight completely before acquiring writeMu
+	// or modifying any shared generation/cache state.
+	prepared := c.prepareTableCacheWrite(ti)
+	now := time.Now()
+	var newGen uint64
+	func() {
+		c.writeMu.Lock()
+		defer c.writeMu.Unlock()
+		newGen = c.advanceTableGenerationLocked(encoded, now)
+		c.publishPreparedTableCacheWriteLocked(encoded, &prepared, now, tableBaseUpgradePolicy{})
+	}()
+
+	c.evictStaleLoadCalls(encoded, newGen)
 }
 
-func (c *TableInfoLayeredCache) setTableInfoMonotonic(key relation.Key, ti *TableInfo) {
-	if c == nil || ti == nil {
+func (c *TableInfoLayeredCache) advanceTableGenerationLocked(encoded string, now time.Time) uint64 {
+	c.generationSeq++
+	newGen := c.generationSeq
+	if c.tableGenerations == nil {
+		c.tableGenerations = make(map[string]tableGenerationEntry)
+	}
+	c.tableGenerations[encoded] = tableGenerationEntry{gen: newGen, updatedAt: now}
+	if len(c.tableGenerations) > c.maxTableGenerations() {
+		c.pruneTableGenerationsLocked(now)
+	}
+	return newGen
+}
+
+func (c *TableInfoLayeredCache) tableGenerationLocked(encoded string) uint64 {
+	gen := c.clearGeneration
+	if entry := c.tableGenerations[encoded]; entry.gen > gen {
+		gen = entry.gen
+	}
+	return gen
+}
+
+func (c *TableInfoLayeredCache) maxTableGenerations() int {
+	limit := c.cfg.MaxBaseEntries * 4
+	if limit < 4096 {
+		limit = 4096
+	}
+	return limit
+}
+
+// pruneTableGenerationsLocked keeps tableGenerations bounded while preserving
+// strict monotonicity of tableGenerationLocked(key) by advancing clearGeneration
+// to at least the highest evicted per-table generation.
+func (c *TableInfoLayeredCache) pruneTableGenerationsLocked(now time.Time) {
+	if len(c.tableGenerations) == 0 {
 		return
 	}
+	horizon := c.cfg.BaseTTL
+	if horizon < time.Hour {
+		horizon = time.Hour
+	}
+	var floor uint64
+	for _, entry := range c.tableGenerations {
+		if now.Sub(entry.updatedAt) > horizon && entry.gen > floor {
+			floor = entry.gen
+		}
+	}
+	if floor > c.clearGeneration {
+		c.clearGeneration = floor
+		for k, entry := range c.tableGenerations {
+			if entry.gen <= c.clearGeneration {
+				delete(c.tableGenerations, k)
+			}
+		}
+	}
+	limit := c.maxTableGenerations()
+	if len(c.tableGenerations) <= limit {
+		return
+	}
+	gens := make([]uint64, 0, len(c.tableGenerations))
+	for _, entry := range c.tableGenerations {
+		gens = append(gens, entry.gen)
+	}
+	sort.Slice(gens, func(i, j int) bool { return gens[i] < gens[j] })
+	cutIdx := len(gens) - limit/2 - 1
+	if cutIdx >= 0 && cutIdx < len(gens) && gens[cutIdx] > c.clearGeneration {
+		c.clearGeneration = gens[cutIdx]
+	}
+	for k, entry := range c.tableGenerations {
+		if entry.gen <= c.clearGeneration {
+			delete(c.tableGenerations, k)
+		}
+	}
+}
+
+func (c *TableInfoLayeredCache) tableGeneration(encoded string) uint64 {
+	if c == nil {
+		return 0
+	}
+	c.writeMu.RLock()
+	defer c.writeMu.RUnlock()
+	return c.tableGenerationLocked(encoded)
+}
+
+func (c *TableInfoLayeredCache) setTableInfoMonotonic(
+	key relation.Key,
+	ti *TableInfo,
+	expectedGen uint64,
+	upgrade tableBaseUpgradePolicy,
+) tableWriteResult {
+	if c == nil || ti == nil || c.cfg.MaxBaseEntries <= 0 {
+		return tableWriteResult{}
+	}
+	encoded := key.Encode()
+	incomingRank := tableInfoCacheDetailRank(ti, ti.hasSampledDetail(), ti.HasPageSamples())
+
+	// Fast read-locked pre-check avoids deep-copying and estimating large sample
+	// sets when the write is already known to be stale or outranked.
+	if !c.canAcceptMonotonicWrite(encoded, time.Now(), incomingRank, expectedGen, upgrade) {
+		return tableWriteResult{}
+	}
+
+	// Prepare cloned structures and sample byte weights completely outside locks.
+	prepared := c.prepareTableCacheWrite(ti)
+
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	now := time.Now()
-	encoded := key.Encode()
-	if existing, ok := c.getTableInfo(encoded, now); ok && tableInfoCacheDetailRank(existing) > tableInfoCacheDetailRank(ti) {
-		return
+	if c.tableGenerationLocked(encoded) != expectedGen {
+		return tableWriteResult{}
 	}
-	c.setTableInfo(encoded, ti, now)
+	var existing *TableInfo
+	var hasExistingSampleEntry bool
+	var hasExistingPageSamples bool
+	baseEntry, baseOK := c.base.PeekEntry(encoded, now)
+	if baseOK {
+		existing = baseEntry.Value
+		if existing != nil && existing.Stats != nil && c.samples != nil {
+			if sampleEntry, ok := c.samples.PeekEntry(encoded, now); ok {
+				hasExistingSampleEntry = true
+				hasExistingPageSamples = len(sampleEntry.Value) > 0
+			}
+		}
+	}
+	if upgrade.preserveBaseExpiry {
+		if !baseOK {
+			if c.samples != nil {
+				c.samples.Delete(encoded)
+			}
+			return tableWriteResult{}
+		}
+		if upgrade.enforceBaseVersion && (existing == nil || upgrade.expectedBaseVersion == 0 || existing.baseVersion != upgrade.expectedBaseVersion) {
+			// Base snapshot was expired/evicted and replaced by a newer load:
+			// leave the newer base entry and any samples belonging to it untouched.
+			return tableWriteResult{}
+		}
+	}
+	if tableInfoCacheDetailRank(existing, hasExistingSampleEntry, hasExistingPageSamples) > prepared.detailRank {
+		return tableWriteResult{}
+	}
+	return c.publishPreparedTableCacheWriteLocked(encoded, &prepared, now, upgrade)
 }
 
-func (c *TableInfoLayeredCache) setTableInfo(key string, ti *TableInfo, now time.Time) {
+func (c *TableInfoLayeredCache) canAcceptMonotonicWrite(
+	encoded string,
+	now time.Time,
+	incomingRank tableInfoDetailRank,
+	expectedGen uint64,
+	upgrade tableBaseUpgradePolicy,
+) bool {
+	c.writeMu.RLock()
+	defer c.writeMu.RUnlock()
+	if c.tableGenerationLocked(encoded) != expectedGen {
+		return false
+	}
+	baseEntry, baseOK := c.base.PeekEntry(encoded, now)
+	if upgrade.preserveBaseExpiry {
+		if !baseOK {
+			// Still allow entering the write lock only if orphan samples exist to clean up.
+			if c.samples != nil {
+				_, hasSample := c.samples.PeekEntry(encoded, now)
+				return hasSample
+			}
+			return false
+		}
+		if upgrade.enforceBaseVersion && (baseEntry.Value == nil || upgrade.expectedBaseVersion == 0 || baseEntry.Value.baseVersion != upgrade.expectedBaseVersion) {
+			return false
+		}
+	}
+	var existing *TableInfo
+	var hasExistingSampleEntry bool
+	var hasExistingPageSamples bool
+	if baseOK {
+		existing = baseEntry.Value
+		if existing != nil && existing.Stats != nil && c.samples != nil {
+			if sampleEntry, ok := c.samples.PeekEntry(encoded, now); ok {
+				hasExistingSampleEntry = true
+				hasExistingPageSamples = len(sampleEntry.Value) > 0
+			}
+		}
+	}
+	return tableInfoCacheDetailRank(existing, hasExistingSampleEntry, hasExistingPageSamples) <= incomingRank
+}
+
+// setTableInfoAt is a deterministic-clock helper for single-threaded tests;
+// production writes go through SetTableInfoByKey or setTableInfoMonotonic.
+func (c *TableInfoLayeredCache) setTableInfoAt(
+	key string,
+	ti *TableInfo,
+	now time.Time,
+	preserveBaseExpiry bool,
+) tableWriteResult {
+	if c == nil || ti == nil || c.cfg.MaxBaseEntries <= 0 {
+		return tableWriteResult{}
+	}
+	prepared := c.prepareTableCacheWrite(ti)
+	return c.publishPreparedTableCacheWriteLocked(key, &prepared, now, tableBaseUpgradePolicy{
+		preserveBaseExpiry: preserveBaseExpiry,
+	})
+}
+
+func (c *TableInfoLayeredCache) publishPreparedTableCacheWriteLocked(
+	key string,
+	prepared *preparedTableCacheWrite,
+	now time.Time,
+	upgrade tableBaseUpgradePolicy,
+) tableWriteResult {
+	if c == nil || prepared == nil || prepared.base == nil || c.cfg.MaxBaseEntries <= 0 {
+		return tableWriteResult{}
+	}
+
+	var baseExpiresAt time.Time
+	var targetBaseVersion uint64
+	if upgrade.preserveBaseExpiry {
+		existingEntry, ok := c.base.PeekEntry(key, now)
+		if !ok {
+			// Base entry is absent, expired, or invalidated: never resurrect stale
+			// metadata or leave orphan samples behind.
+			if c.samples != nil {
+				c.samples.Delete(key)
+			}
+			return tableWriteResult{}
+		}
+		if upgrade.enforceBaseVersion && (existingEntry.Value == nil || upgrade.expectedBaseVersion == 0 || existingEntry.Value.baseVersion != upgrade.expectedBaseVersion) {
+			return tableWriteResult{}
+		}
+		baseExpiresAt = existingEntry.ExpiresAt
+		if existingEntry.Value != nil && existingEntry.Value.baseVersion > 0 {
+			targetBaseVersion = existingEntry.Value.baseVersion
+		} else {
+			c.baseVersionSeq++
+			targetBaseVersion = c.baseVersionSeq
+		}
+	} else {
+		baseExpiresAt = now.Add(c.cfg.BaseTTL)
+		c.baseVersionSeq++
+		targetBaseVersion = c.baseVersionSeq
+	}
+
 	if c.samples != nil {
 		c.samples.Delete(key)
 	}
-	base := cloneTableInfo(ti)
-	if base != nil && base.Stats != nil {
-		base.Stats.PageSamples = nil
-	}
-	c.base.Set(key, base, now)
+	prepared.base.sampleRevision = 0
+	prepared.base.baseVersion = targetBaseVersion
 
-	if c.samples == nil || ti.Stats == nil || len(ti.Stats.PageSamples) == 0 {
-		return
-	}
-	if c.cfg.MaxSampledRowsPerEntry > 0 && sampledRows(ti.Stats.PageSamples) > c.cfg.MaxSampledRowsPerEntry {
-		return
-	}
-	c.samples.Set(key, clonePageSamples(ti.Stats.PageSamples), now)
-}
-
-func (c *TableInfoLayeredCache) loadTableInfo(
-	ctx context.Context,
-	key relation.Key,
-	detail tableInfoDetail,
-	loader func() (*TableInfo, error),
-) (*TableInfo, error) {
-	if c == nil {
-		return loader()
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	flightKey := fmt.Sprintf("%s:%d", key.Encode(), detail)
-	c.loadMu.Lock()
-	if call := c.loadCalls[flightKey]; call != nil {
-		c.loadMu.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-call.done:
-			if ctx.Err() == nil && (errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded)) {
-				return c.loadTableInfo(ctx, key, detail, loader)
-			}
-			return cloneTableInfo(call.info), call.err
+	var storedPages []*PageSample
+	if c.samples != nil && c.cfg.MaxSampleEntries > 0 && prepared.hasSampleWrite && !now.After(baseExpiresAt) {
+		sampleExpiresAt := now.Add(c.cfg.SampleTTL)
+		if sampleExpiresAt.After(baseExpiresAt) {
+			sampleExpiresAt = baseExpiresAt
+		}
+		if c.samples.SetWithExpiryAndWeight(key, prepared.pages, prepared.sampleWeight, now, sampleExpiresAt) {
+			c.sampleRevision++
+			prepared.base.sampleRevision = c.sampleRevision
+			storedPages = prepared.pages
 		}
 	}
-	call := &tableInfoLoadCall{done: make(chan struct{})}
-	c.loadCalls[flightKey] = call
-	c.loadMu.Unlock()
 
-	// The leader performs the load synchronously. This keeps a request-pinned
-	// connection inside its gorm.Connection callback until all of its database
-	// work has stopped, while followers may still cancel independently.
-	if cached, ok := c.GetTableInfoByKey(key); ok && tableInfoSatisfiesDetail(cached, detail) {
-		call.info = cached
+	var baseStored bool
+	if upgrade.preserveBaseExpiry {
+		_, baseStored = c.base.SetPreserveExpiry(key, prepared.base, now)
 	} else {
-		call.info, call.err = loader()
-		if call.err == nil && call.info != nil {
-			c.setTableInfoMonotonic(key, call.info)
-		}
+		baseStored = c.base.SetWithExpiry(key, prepared.base, now, baseExpiresAt)
 	}
-
-	c.loadMu.Lock()
-	delete(c.loadCalls, flightKey)
-	close(call.done)
-	c.loadMu.Unlock()
-	return cloneTableInfo(call.info), call.err
+	if !baseStored {
+		if c.samples != nil {
+			c.samples.Delete(key)
+		}
+		return tableWriteResult{}
+	}
+	return tableWriteResult{
+		baseVersion:    targetBaseVersion,
+		sampleRevision: prepared.base.sampleRevision,
+		storedPages:    storedPages,
+	}
 }
 
 func (c *TableInfoLayeredCache) InvalidateTable(schemaName, tableName string) {
@@ -841,10 +628,19 @@ func (c *TableInfoLayeredCache) InvalidateRelation(key relation.Key) {
 	}
 
 	encoded := key.Encode()
-	c.base.Delete(encoded)
-	if c.samples != nil {
-		c.samples.Delete(encoded)
-	}
+	now := time.Now()
+	var newGen uint64
+	func() {
+		c.writeMu.Lock()
+		defer c.writeMu.Unlock()
+		newGen = c.advanceTableGenerationLocked(encoded, now)
+		c.base.Delete(encoded)
+		if c.samples != nil {
+			c.samples.Delete(encoded)
+		}
+	}()
+
+	c.evictStaleLoadCalls(encoded, newGen)
 }
 
 func (c *TableInfoLayeredCache) InvalidateTableAll(schemaName, tableName string) {
@@ -864,7 +660,14 @@ func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {
 			c.base.PruneExpired(now)
 			if c.samples != nil {
 				c.samples.PruneExpired(now)
+				c.statsFingerprints.PruneExpired(now)
+				c.virtualIndexStats.PruneExpired(now)
 			}
+			func() {
+				c.writeMu.Lock()
+				defer c.writeMu.Unlock()
+				c.pruneTableGenerationsLocked(now)
+			}()
 		case <-c.stopCh:
 			return
 		}
@@ -872,22 +675,34 @@ func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {
 }
 
 // Close stops the background sweeper and drops cached table metadata and samples.
-// It is safe to call repeatedly.
+// It is safe to call repeatedly and concurrently.
 func (c *TableInfoLayeredCache) Close() {
 	if c == nil {
 		return
 	}
-	select {
-	case <-c.stopCh:
-		// already closed
-	default:
+	c.closeStopOnce.Do(func() {
 		close(c.stopCh)
-	}
+	})
 	c.wg.Wait()
-	if c.base != nil {
-		c.base.Clear()
-	}
-	if c.samples != nil {
-		c.samples.Clear()
-	}
+	func() {
+		c.writeMu.Lock()
+		defer c.writeMu.Unlock()
+		c.generationSeq++
+		c.clearGeneration = c.generationSeq
+		clear(c.tableGenerations)
+		if c.base != nil {
+			c.base.Clear()
+		}
+		if c.samples != nil {
+			c.samples.Clear()
+			c.statsFingerprints.Clear()
+			c.virtualIndexStats.Clear()
+		}
+	}()
+
+	func() {
+		c.loadMu.Lock()
+		defer c.loadMu.Unlock()
+		clear(c.loadCalls)
+	}()
 }

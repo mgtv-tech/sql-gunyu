@@ -90,7 +90,7 @@ func TestGlobalCostWhatIfGolden(t *testing.T) {
 			Build: func(t *testing.T) (*AnalyzeContext, []*Issue) {
 				info := globalCostTableInfo("orders", 100000, map[string]int64{"id": 100000, "user_id": 10})
 				ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-				ctx.OptimizationConfig.MinImprovementPercent = 500
+				ctx.OptimizationConfig.MinImprovementPercent = 800
 				return ctx, []*Issue{globalCostGoldenCreateIndexIssue("IDX_USER", "SUG_USER", "orders", "user_id")}
 			},
 			Status:                 StatusEvaluatedLowImprovement,

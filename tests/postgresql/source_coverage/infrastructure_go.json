@@ -1,6 +1,52 @@
 [
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAgentAnalysisBorrowsSamplesWithoutExposingCacheData",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL covers detached catalog/statistics reads. The MySQL borrow-and-detach raw page sample path, revision changes and sample TTL do not have equivalent active PostgreSQL assertions.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheDeepCopy",
+        "assertion": "Mutating caller-owned metadata and nested statistics after Put or Get leaves the cached snapshot intact."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAnalysisSnapshotReadsKeepBaseAndSamplesTogether",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL verifies concurrent catalog/statistics copies. Coverage of atomic base and raw-sample generations under concurrent replacement remains open.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheConcurrentSnapshots",
+        "assertion": "Concurrent readers and publishers preserve detached copies of the original nested catalog and statistics values."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAnalysisStatsFingerprintUsesExactSnapshotsAndMode",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks memoization of the MySQL internal cost statistics fingerprint by exact table snapshots, relation keys and fingerprint mode.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAnalysisVirtualIndexStatisticsReuseAndIsolation",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks reuse and isolation of locally synthesized MySQL virtual-index statistics by exact sample revision and index design. HypoPG supplies native planner evidence.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/db/context_test.go",
     "source_id": "TestDBContextGetTableInfoBaseOmitsGenerationExpressionOnMySQL56",
     "classification": "mysql_only",
@@ -160,20 +206,6 @@
       }
     ],
     "reason": "The portable contract is base-type identity independent of parameters. PostgreSQL obtains that identity directly from pg_type and retains typmod for numeric precision/scale and character width; MySQL unsigned/display-width syntax has no PostgreSQL equivalent."
-  },
-  {
-    "source_kind": "go_test",
-    "source_file": "pkg/mysql/db/meta_test.go",
-    "source_id": "TestGetIndexMetaFromInnonDB",
-    "classification": "existing_pg",
-    "pg_tests": [
-      {
-        "file": "pkg/postgresql/db/metadata_test.go",
-        "test": "TestCollectorDecodesOfflineCatalogRows",
-        "assertion": "Decoded index pages=7/tuples=1000, ordered key/INCLUDE, opclass/collation, partition parentOID42/child43 and bounds; no empty-statistics inference."
-      }
-    ],
-    "reason": "Adapt native catalog source to PostgreSQL pg_class/pg_index/pg_partition_tree; page/tuple estimates, ordered keys/INCLUDE and parent-child partition ownership are asserted independently of MySQL catalog layouts."
   },
   {
     "source_kind": "go_test",
@@ -666,6 +698,33 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestDBContext_BaseCacheHitDoesNotReadSamples",
+    "classification": "capability_gap",
+    "reason": "PostgreSQL has separate catalog/statistics levels and a metadata-only collector. The warmed raw-page layer assertions for both BASE and SAMPLES have no active counterpart.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/cache_snapshot_test.go",
+        "test": "TestMetadataCacheInvalidationAndLevels",
+        "assertion": "A STATS entry cannot satisfy a BASE key, and later BASE publication preserves the prior STATS entry."
+      },
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestBaseMetadataPreservesStructuralFacts",
+        "assertion": "BASE collection reads catalog structure without a statistics or user-row query."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_DefaultSampleRowLimitByVersion",
+    "classification": "mysql_only",
+    "reason": "Checks raw page sample retention limits selected by MySQL or MariaDB server version, the explicit override, and retention of summary statistics when raw rows exceed the limit.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
     "source_id": "TestDBContext_GetTableInfoWithSamples_UsesSharedCacheSamples",
     "classification": "capability_gap",
     "pg_tests": [],
@@ -674,10 +733,10 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/db/table_cache_test.go",
-    "source_id": "TestDBContext_GetTableInfo_RetainsSamplesLocally",
+    "source_id": "TestDBContext_GetTableInfo_DoesNotCopySamplesForStatsDetail",
     "classification": "capability_gap",
     "pg_tests": [],
-    "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+    "reason": "Verifies DBContext.GetTableInfo at TableInfoDetailStats does not copy cached raw page samples. PostgreSQL comparison tests for raw sample caching remain on dev/pg_cost_model."
   },
   {
     "source_kind": "go_test",
@@ -1275,6 +1334,14 @@
   {
     "source_kind": "go_test",
     "source_file": "tests/mysql/mysqlfixture/statistics_test.go",
+    "source_id": "TestBaseToSamplesPreservesScanPageEvidence",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL allocated clustered page geometry derived from row format, allocated bytes and observed page size on direct collection and a cached BASE to SAMPLES upgrade.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlfixture/statistics_test.go",
     "source_id": "TestSampledResponseMappingUsesProductionCollector",
     "classification": "ported",
     "pg_tests": [
@@ -1560,5 +1627,424 @@
     "classification": "capability_gap",
     "pg_tests": [],
     "reason": "The PostgreSQL comparison tests for this source are preserved on dev/pg_cost_model with the experimental sampling, literal or catalog evidence code."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestAnalysisSnapshotsDeduplicateAndOverwriteByRelationKey",
+    "classification": "capability_gap",
+    "reason": "Verifies per-analysis MySQL snapshot registration deduplicates and overwrites by canonical relation key; PostgreSQL does not have an equivalent per-analysis raw-sample snapshot registry.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestBuildAnalysisVirtualIndexNormalizesColumnCaseInCacheKey",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks case normalization in MySQL local virtual-index statistics memoization keys; PostgreSQL relies on native HypoPG catalog evaluation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestDBContextConcurrentUpgradeHasNoDataRace",
+    "classification": "capability_gap",
+    "reason": "Verifies concurrent cold stats/sample upgrade on MySQL DBContext is race-free; equivalent PostgreSQL concurrent stats-upgrade regression test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestDBContextGetTableInfoWithSamplesDoesNotDoubleLookupTableCache",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL DBContext sample-level lookup avoids redundant shared table cache lookups; raw sample cache layer is not active in PostgreSQL HypoPG scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestGetTableInfoForAnalysisColdPathRegistersSnapshotAndIsolatesSchemaCache",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL cold-path analysis load registers an analysis snapshot while isolating schema cache mutation; PostgreSQL lacks an equivalent analysis-scoped raw-sample path.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestGetTableInfoForAnalysisHonorsSharedCacheGenerationOnLocalHit",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL local analysis hit checks shared cache invalidation generation before reusing cached metadata/samples; equivalent PostgreSQL test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestGetTableInfoForAnalysisIsolatesMutableLocalSamplesFromAnalysisSnapshots",
+    "classification": "capability_gap",
+    "reason": "Verifies mutating local sample slices does not corrupt MySQL analysis-scoped snapshots; PostgreSQL raw-sample snapshot isolation remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestLoadTableInfoBorrowedColdPathReusesSingleSampleCopyAndRegistersSnapshot",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL borrowed cold-path loading reuses a single sample copy while registering the analysis snapshot; raw-sample borrowing is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
+    "source_id": "TestTableInfoDerivedGettersConcurrentReadNoRace",
+    "classification": "capability_gap",
+    "reason": "Verifies concurrent reads of lazily derived TableInfo getters are race-free; equivalent PostgreSQL concurrent derived-getter test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_SampleExpiredDoesNotReuseStaleTableCacheBase",
+    "classification": "capability_gap",
+    "reason": "Verifies expired MySQL sample layer does not reuse a stale base TableInfo entry; raw-sample TTL coordination in PostgreSQL remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_determinism_test.go",
+    "source_id": "TestCanonicalIndexOrderingAcrossTableMetaStatsAndTableInfo",
+    "classification": "capability_gap",
+    "reason": "Verifies canonical deterministic ordering of indexes across TableMeta, TableStats, and TableInfo; equivalent PostgreSQL catalog ordering regression test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_determinism_test.go",
+    "source_id": "TestSelectBestIndexDeterministicTieBreak",
+    "classification": "capability_gap",
+    "reason": "Verifies deterministic tie-breaking in index selection when multiple indexes have identical match metrics; PostgreSQL delegates plan choice to native EXPLAIN/HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_geometry_test.go",
+    "source_id": "TestBuildVirtualIndexAvoidsExistingIndexNameCollision",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal virtual-index synthesis avoids colliding with existing index names; PostgreSQL uses HypoPG native hypothetical indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_geometry_test.go",
+    "source_id": "TestBuildVirtualIndexReusesSameMultisetCatalogLeafPages",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal virtual-index leaf-page synthesis reuses catalog leaf pages for same-multiset column sets; PostgreSQL relies on HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestColdStatsUpgradeCancellationDoesNotPolluteSharedCache",
+    "classification": "capability_gap",
+    "reason": "Verifies canceled cold stats upgrade does not publish partial state into the shared table cache; equivalent PostgreSQL test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestColdStatsUpgradeDeadlineExceededOnOptionalSettingsAbortsWithoutCaching",
+    "classification": "capability_gap",
+    "reason": "Verifies DeadlineExceeded during optional MySQL session setting collection aborts stats upgrade without caching; equivalent PostgreSQL test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestColdStatsUpgradeNonCancelSettingsErrorStillFallsBackToDefaults",
+    "classification": "capability_gap",
+    "reason": "Verifies non-cancellation errors on optional MySQL server settings fall back to safe defaults; equivalent PostgreSQL metadata fallback test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestColdStatsUpgradeNonDefaultPageSizeRecomputesPageGeometry",
+    "classification": "mysql_only",
+    "reason": "Verifies InnoDB non-default innodb_page_size recomputes MySQL page geometry and rows-per-page estimates.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestQueryColMinMaxHandlesNullBoundsAndNilGuards",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL systematic sampler min/max boundary queries handle NULL bounds and nil guards safely.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestStatisticsNilDBAndHasClusteredAllocationNilMetaDoNotPanic",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL InnoDB statistics loader and clustered-allocation helper guard against nil DB and nil TableMeta.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetIndexMetaFromStatisticsMarksFunctionalKeyPartAsExpression",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL information_schema.STATISTICS expression key parts (NULL COLUMN_NAME with EXPRESSION) are marked as functional indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/statistics_page_geometry_test.go",
+    "source_id": "TestHasClusteredAllocationSupportsMySQL84And9x",
+    "classification": "mysql_only",
+    "reason": "Verifies InnoDB clustered-index page allocation version gating covers MySQL 8.4 and 9.x.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingMySQL57And80UnifyEmptySampleContract",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL 5.7 and 8.0 samplers share a consistent empty-sample contract; PostgreSQL uses pg_stats and HypoPG without an active raw-row sampler.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingNumericPrecisionOverflowAndConcurrentRNG",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL systematic sampler numeric range arithmetic avoids overflow and uses concurrency-safe RNG; raw-row sampling is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingRespectsCanceledContext",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL systematic sampler aborts promptly on canceled context; raw-row sampling is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingSingleValueMinEqualsMaxDegradesToSingleBucket",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL systematic sampler degrades cleanly to a single bucket when min equals max; raw-row sampling is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSelectBestIndexNilAndMalformedDefense",
+    "classification": "capability_gap",
+    "reason": "Verifies SelectBestIndex guards against nil and malformed index metadata without panicking; PostgreSQL delegates index choice to native EXPLAIN.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestEstimateIndexClusterFactorZeroBasedPages",
+    "classification": "mysql_only",
+    "reason": "Verifies InnoDB index cluster factor estimation handles zero-based page numbering without division/index-range bugs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestEstimateReferencedBytesDeterministicLargeMap",
+    "classification": "capability_gap",
+    "reason": "Verifies deterministic memory-weight estimation for large sampled row maps; PostgreSQL metadata cache does not sample raw maps in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetIndexMetaPersistentOnSkipsDeadInnoDBQueries",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL persistent-stats loader avoids obsolete InnoDB internal queries when persistent stats are enabled.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplerBigintUnsignedBoundsAndByteSliceHistogramKeys",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL sampler handles BIGINT UNSIGNED bounds and byte-slice histogram keys; raw-row sampling is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestTableInfoLayeredCacheConcurrentCloseAndBoundedGenerations",
+    "classification": "capability_gap",
+    "reason": "Verifies concurrent Close and bounded invalidation generation map cleanup in TableInfoLayeredCache; equivalent PostgreSQL cache stress test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestTableMetaGetIndexAndNilSafety",
+    "classification": "capability_gap",
+    "reason": "Verifies TableMeta index lookup helpers handle nil receivers and missing maps safely; equivalent PostgreSQL TableMeta nil-safety test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestDefaultSamplingBudgetsFitDefaultCacheLimit",
+    "classification": "capability_gap",
+    "reason": "Verifies default MySQL sampling budgets fit within the default layered table cache sample byte/row limits; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestMySQL80SystematicSamplingRespectsDefaultRowBudgetAndCaches",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL 8.0 systematic sampling respects the default row budget and caches sampled pages; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_systematic_test.go",
+    "source_id": "TestSystematicSamplingStopsAtDefaultMaxSampledRows",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL systematic sampling terminates once default max sampled rows budget is reached; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestGetPageConfigFromTableMetaComputesWideRowGeometry",
+    "classification": "mysql_only",
+    "reason": "Verifies InnoDB PageConfig estimation accounts for wide-row storage geometry derived from MySQL column metadata.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_ConcurrentLoadAndInvalidateRace",
+    "classification": "capability_gap",
+    "reason": "Verifies concurrent load and invalidation on TableInfoLayeredCache is race-free; equivalent PostgreSQL cache race regression remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_InvalidateDuringInFlightLoadDiscardsStaleWrite",
+    "classification": "capability_gap",
+    "reason": "Verifies invalidation occurring during an in-flight load discards the stale write using cache generation tokens; equivalent PostgreSQL test remains open.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_OversizedSampleEvictionDoesNotIncrementRevision",
+    "classification": "capability_gap",
+    "reason": "Verifies skipping/evicting an oversized raw sample entry does not spuriously bump cache revision; raw-sample layer is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_PreserveExpiryDoesNotResurrectExpiredOrInvalidatedBase",
+    "classification": "capability_gap",
+    "reason": "Verifies sample-layer refresh with preserved expiry never resurrects an expired or invalidated base metadata entry; raw-sample layer is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SampleRefreshPreservesBaseExpiry",
+    "classification": "capability_gap",
+    "reason": "Verifies refreshing cached raw samples preserves the base metadata entry expiration timestamp; raw-sample layer is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_test.go",
+    "source_id": "TestTableInfoLayeredCache_SampleTTLCappedToBaseRemainingTTL",
+    "classification": "capability_gap",
+    "reason": "Verifies raw sample TTL is capped to the remaining TTL of its base metadata entry; raw-sample layer is not active in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampling_and_switch_regression_test.go",
+    "source_id": "TestCalculateColumnStatsFromPagesAvoidsLinearNDVBlowup",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL 5.6/5.7 page-sample NDV extrapolation avoids linear blowup by totalPages; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampling_and_switch_regression_test.go",
+    "source_id": "TestColdStatsUpgradeReadsInnoDBPageSizeForMySQL57AndPartitionedTables",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL cold stats upgrade collects real innodb_page_size for MySQL 5.7 and partitioned InnoDB tables without mutating shared TableInfo.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampling_and_switch_regression_test.go",
+    "source_id": "TestOffsetSamplingRefusesLargeTablesAndAllowsSmallTables",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL client-side OFFSET page sampling refuses large tables with non-numeric primary keys above DefaultMaxSampledRows; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampling_and_switch_regression_test.go",
+    "source_id": "TestOptimizerSwitchHashJoinControlsSemijoinBuffer",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL optimizer_switch parsing maps hash_join and block_nested_loop to SemijoinBuffer for MySQL 8.4 and earlier sessions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampling_and_switch_regression_test.go",
+    "source_id": "TestSampledIndexPrefixesMonotonicity",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL sampled composite index prefix cardinalities remain monotonically non-decreasing; active PostgreSQL relies on pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestCalculateColumnStatsWithHistogramStaleRowEstimateDoesNotTruncateDistinct",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL 8.0 sampled NDV estimation bounds by max(estimatedTotalRows, observedRows) when TABLE_ROWS lags; PostgreSQL uses pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingFailsFastOnWindowErrors",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL client-side sampling loops abort on the first window error instead of retrying 20 times and returning empty samples.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingWideRowProjectionAndByteCircuitBreaker",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL sampling omits oversized LOB/JSON columns and enforces a streaming per-table byte circuit breaker.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingBuiltInTimeoutAndNonNilPublicContext",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL sampling installs a default per-table timeout when no deadline is set and public helpers propagate non-nil contexts.",
+    "pg_tests": []
   }
 ]

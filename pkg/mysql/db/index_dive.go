@@ -53,6 +53,9 @@ type IndexDiveEstimator struct {
 	tableInfo *TableInfo
 	// diveLimit 控制何时使用 index dive vs 统计信息
 	diveLimit int
+	// cache optionally reuses per-request sample match counts across baseline
+	// and candidate evaluations.
+	cache *SampleMatchCache
 }
 
 // IndexDiveLimit returns the eq_range_index_dive_limit that gates index dives
@@ -73,14 +76,27 @@ func IndexDiveLimit(tableInfo *TableInfo) int {
 
 // NewIndexDiveEstimator 创建一个新的 IndexDiveEstimator
 func NewIndexDiveEstimator(tableInfo *TableInfo) *IndexDiveEstimator {
-	return NewIndexDiveEstimatorWithLimit(tableInfo, IndexDiveLimit(tableInfo))
+	return NewIndexDiveEstimatorWithLimitAndCache(tableInfo, IndexDiveLimit(tableInfo), nil)
+}
+
+// NewIndexDiveEstimatorWithCache creates an IndexDiveEstimator backed by a
+// request-scoped SampleMatchCache.
+func NewIndexDiveEstimatorWithCache(tableInfo *TableInfo, cache *SampleMatchCache) *IndexDiveEstimator {
+	return NewIndexDiveEstimatorWithLimitAndCache(tableInfo, IndexDiveLimit(tableInfo), cache)
 }
 
 // NewIndexDiveEstimatorWithLimit 创建带有自定义阈值的 IndexDiveEstimator
 func NewIndexDiveEstimatorWithLimit(tableInfo *TableInfo, limit int) *IndexDiveEstimator {
+	return NewIndexDiveEstimatorWithLimitAndCache(tableInfo, limit, nil)
+}
+
+// NewIndexDiveEstimatorWithLimitAndCache creates an IndexDiveEstimator with
+// both a custom dive limit and an optional request-scoped SampleMatchCache.
+func NewIndexDiveEstimatorWithLimitAndCache(tableInfo *TableInfo, limit int, cache *SampleMatchCache) *IndexDiveEstimator {
 	return &IndexDiveEstimator{
 		tableInfo: tableInfo,
 		diveLimit: limit,
+		cache:     cache,
 	}
 }
 
@@ -109,10 +125,27 @@ func (e *IndexDiveEstimator) EstimateEqualityRows(columnL string, value any) *In
 		}
 	}
 
-	// 在样本中统计匹配的行数
-	matchedCount, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
-		return ValuesEqual(v, value)
-	})
+	var matchedCount, totalSampled int64
+	if e.cache != nil {
+		key := sampleMatchKey{
+			pop:    e.cache.populationKey(e.tableInfo, pageSamples),
+			op:     sampleOpEq,
+			column: columnL,
+			v1:     makeEqValueKey(value),
+		}
+		if cached, ok := e.cache.get(key); ok {
+			matchedCount, totalSampled = cached.matched, cached.total
+		} else {
+			target := compileEqTarget(value)
+			var rowsVisited int64
+			matchedCount, totalSampled, rowsVisited = countSampleMatchesTracked(columnL, pageSamples, target.matches)
+			e.cache.recordScan(rowsVisited)
+			e.cache.put(key, sampleMatchValue{matched: matchedCount, total: totalSampled})
+		}
+	} else {
+		target := compileEqTarget(value)
+		matchedCount, totalSampled = countSampleMatches(columnL, pageSamples, target.matches)
+	}
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -170,18 +203,26 @@ func (e *IndexDiveEstimator) EstimateInListRows(columnL string, values []any) *I
 		}
 	}
 
-	// 在样本中统计匹配任意值的行数
-	totalMatched, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
-		if v == nil {
-			return false
+	matcher := compileInMatcher(values)
+	var totalMatched, totalSampled int64
+	if e.cache != nil {
+		key := sampleMatchKey{
+			pop:      e.cache.populationKey(e.tableInfo, pageSamples),
+			op:       sampleOpIn,
+			column:   columnL,
+			inDigest: matcher.digest,
 		}
-		for _, target := range values {
-			if target != nil && ValuesEqual(v, target) {
-				return true
-			}
+		if cached, ok := e.cache.get(key); ok {
+			totalMatched, totalSampled = cached.matched, cached.total
+		} else {
+			var rowsVisited int64
+			totalMatched, totalSampled, rowsVisited = countSampleMatchesTracked(columnL, pageSamples, matcher.matches)
+			e.cache.recordScan(rowsVisited)
+			e.cache.put(key, sampleMatchValue{matched: totalMatched, total: totalSampled})
 		}
-		return false
-	})
+	} else {
+		totalMatched, totalSampled = countSampleMatches(columnL, pageSamples, matcher.matches)
+	}
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -224,9 +265,65 @@ func (e *IndexDiveEstimator) EstimateRangeRows(columnL string, lower, upper any,
 		}
 	}
 
-	matchedCount, totalSampled := countSampleMatches(columnL, pageSamples, func(v any) bool {
-		return v != nil && e.valueInRange(v, lower, upper, includeLower, includeUpper)
-	})
+	var matchedCount, totalSampled int64
+	scanRange := func() (int64, int64, int64) {
+		lo := compileRangeBound(lower)
+		hi := compileRangeBound(upper)
+		return countSampleMatchesTracked(columnL, pageSamples, func(v any) bool {
+			if v == nil {
+				return false
+			}
+			if lo.present {
+				cmp := lo.compareSample(v)
+				if includeLower {
+					if cmp < 0 {
+						return false
+					}
+				} else if cmp <= 0 {
+					return false
+				}
+			}
+			if hi.present {
+				cmp := hi.compareSample(v)
+				if includeUpper {
+					if cmp > 0 {
+						return false
+					}
+				} else if cmp >= 0 {
+					return false
+				}
+			}
+			return true
+		})
+	}
+
+	if e.cache != nil {
+		var flags uint8
+		if includeLower {
+			flags |= 1
+		}
+		if includeUpper {
+			flags |= 2
+		}
+		key := sampleMatchKey{
+			pop:    e.cache.populationKey(e.tableInfo, pageSamples),
+			op:     sampleOpRange,
+			column: columnL,
+			v1:     makeRangeValueKey(lower),
+			v2:     makeRangeValueKey(upper),
+			flags:  flags,
+		}
+		if cached, ok := e.cache.get(key); ok {
+			matchedCount, totalSampled = cached.matched, cached.total
+		} else {
+			var rowsVisited int64
+			matchedCount, totalSampled, rowsVisited = scanRange()
+			e.cache.recordScan(rowsVisited)
+			e.cache.put(key, sampleMatchValue{matched: matchedCount, total: totalSampled})
+		}
+	} else {
+		matchedCount, totalSampled, _ = scanRange()
+	}
 
 	if totalSampled == 0 {
 		return &IndexDiveResult{
@@ -275,12 +372,35 @@ func sampledColumnValue(row map[string]any, column string) (any, bool) {
 }
 
 func countSampleMatches(column string, pages []*PageSample, matches func(any) bool) (matched, total int64) {
+	matched, total, _ = countSampleMatchesTracked(column, pages, matches)
+	return matched, total
+}
+
+func countSampleMatchesTracked(column string, pages []*PageSample, matches func(any) bool) (matched, total, rowsVisited int64) {
+	// Remember a case-folded alias key once found so subsequent rows avoid
+	// iterating every column in the row map when casing differs from column.
+	resolvedKey := ""
 	for _, page := range pages {
 		if page == nil {
 			continue
 		}
 		for _, row := range page.Rows {
-			v, ok := sampledColumnValue(row, column)
+			rowsVisited++
+			v, ok := row[column]
+			if !ok {
+				if resolvedKey != "" {
+					v, ok = row[resolvedKey]
+				}
+				if !ok {
+					for k, rv := range row {
+						if strings.EqualFold(k, column) {
+							resolvedKey = k
+							v, ok = rv, true
+							break
+						}
+					}
+				}
+			}
 			if ok {
 				total++
 				if matches(v) {
@@ -289,7 +409,7 @@ func countSampleMatches(column string, pages []*PageSample, matches func(any) bo
 			}
 		}
 	}
-	return matched, total
+	return matched, total, rowsVisited
 }
 
 // valueInRange 检查值是否在指定范围内

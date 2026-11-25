@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"gorm.io/gorm"
@@ -19,8 +22,30 @@ type analysisArtifacts struct {
 	Stages  []analysis.ExecutionStage
 }
 
+// runPreparedAnalysis orchestrates the end-to-end MySQL analysis pipeline.
+// It coordinates execution across 6 sequential stages (PARSE, STATIC_RULES, METADATA,
+// NATIVE_EXPLAIN, DYNAMIC_RULES, COST) and supports graceful degradation from online
+// diagnostics down to purely static AST analysis.
 func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly bool, req analysisRequest) (*analysisArtifacts, error) {
+	trace := reqtrace.FromContext(ctx)
+	if trace != nil {
+		if staticOnly {
+			trace.SetEntry("AnalyzeStatic")
+		} else {
+			trace.SetEntry("Analyze")
+		}
+		defer trace.RecordParentCtx(ctx)
+	}
 	bundle := &analysisArtifacts{}
+
+	// 1. Initialize stage tracking for all 6 analysis phases, defaulting to SKIPPED.
+	// Stages represent:
+	//   - PARSE (0): SQL parsing, AST construction, and identifier binding
+	//   - STATIC_RULES (1): Pure static AST-based rule auditing (no DB connection required)
+	//   - METADATA (2): Schema, index, and statistics collection from the active database
+	//   - NATIVE_EXPLAIN (3): Native EXPLAIN execution to obtain the physical plan
+	//   - DYNAMIC_RULES (4): Dynamic rule auditing driven by runtime plan and metadata evidence
+	//   - COST (5): Cost model estimation and what-if index candidate evaluation
 	for _, id := range []string{"PARSE", "STATIC_RULES", "METADATA", "NATIVE_EXPLAIN", "DYNAMIC_RULES", "COST"} {
 		bundle.Stages = append(bundle.Stages, analysis.ExecutionStage{ID: id, Status: analysis.ExecutionStatusSkipped, ReasonCode: "DEPENDENCY_UNAVAILABLE"})
 	}
@@ -31,6 +56,10 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 	var facts *optimizer.OptimizeResult
 	observedAgent := a
 	onlineObserved := false
+
+	// 2. Define the unified completion closure. It ensures uncompleted stages receive
+	// localized diagnostic messages and projects gathered facts into the public report,
+	// even when subsequent online stages fail or are cancelled.
 	finish := func(err error) (*analysisArtifacts, error) {
 		for i := range bundle.Stages {
 			stage := &bundle.Stages[i]
@@ -70,6 +99,8 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 		}
 		return bundle, err
 	}
+
+	// 3. Static phase: parse SQL and execute static rules without contacting the database.
 	prepared, err := a.optimizer.PrepareAnalysis(ctx, sql, req.language, a.analyzeOptions(req)...)
 	if err != nil {
 		reason := "PARSE_FAILED"
@@ -94,22 +125,29 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 		}
 		return finish(err)
 	}
+
+	// 4. Guard checks before online inspection:
+	// (a) Caller requested static analysis only.
 	if staticOnly {
 		for i := 2; i < len(bundle.Stages); i++ {
 			set(i, analysis.ExecutionStatusSkipped, "NOT_REQUESTED")
 		}
 		return finish(nil)
 	}
+	// (b) Statement type is not eligible for online plan analysis.
 	if !prepared.OnlineApplicable() {
 		for i := 2; i < len(bundle.Stages); i++ {
 			set(i, analysis.ExecutionStatusNotApplicable, "STATEMENT_NOT_APPLICABLE")
 		}
 		return finish(nil)
 	}
+	// (c) Target database verification: schema must be determinable for online inspection.
 	if err = preflightPreparedDatabase(&req, facts); err != nil {
 		set(2, analysis.ExecutionStatusSkipped, "DATABASE_REQUIRED")
 		return finish(err)
 	}
+
+	// 5. Online environment setup: ensure connectivity and establish session context.
 	online := a
 	err = a.ensureOnline(ctx)
 	if ctx.Err() != nil {
@@ -134,23 +172,83 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 		set(2, analysis.ExecutionStatusFailed, "DATABASE_REQUIRED")
 		return finish(err)
 	}
+
+	// 6. Online session I/O phase: hold a pinned connection ONLY for USE,
+	// GetSchemaMeta, traditional EXPLAIN, EXPLAIN FORMAT=JSON, and session-scoped
+	// @@optimizer_switch / @@SESSION.max_heap_table_size reads. Metadata/sampling
+	// queries explicitly qualify database names and run on the unpinned pool
+	// after this callback returns so singleflight followers hold zero connections.
+	enteredConn := false
+	sessionCollected := false
+	var dbCtx *db.DBContext
+	var connAcquireStart time.Time
+	if trace != nil {
+		connAcquireStart = time.Now()
+	}
 	err = online.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		enteredConn = true
+		if trace != nil {
+			trace.RecordPoolWait(time.Since(connAcquireStart))
+			holdStart := time.Now()
+			defer func() { trace.RecordConnHold(time.Since(holdStart)) }()
+		}
+
 		// Keep the pinned pool but clone each statement. A failed traditional
 		// EXPLAIN or metadata query must not poison subsequent independent reads.
 		conn = conn.Session(&gorm.Session{NewDB: true, Context: ctx})
 		if err := useDatabase(conn, req.sessionDatabase); err != nil {
 			return fmt.Errorf("switch database: %w: %w", ErrDatabaseSwitchFailed, err)
 		}
-		dbCtx, err := online.newDBContext(ctx, conn, req)
-		if err != nil {
-			return err
+		var newErr error
+		dbCtx, newErr = online.newDBContext(ctx, conn, req)
+		if newErr != nil {
+			return newErr
 		}
 		dbCtx.SetLocaleCatalog(a.catalog)
-		onlineFacts, analysisErr := prepared.Continue(dbCtx)
+
+		sessionCollected = true
+		return prepared.CollectOnlineSessionEvidence(dbCtx)
+	})
+	if !enteredConn && err != nil && trace != nil {
+		// Connection acquisition itself failed or timed out before entering callback.
+		trace.RecordPoolWait(time.Since(connAcquireStart))
+	}
+
+	// 7. Unpinned pool metadata phase + offline compute phase:
+	// Run explicit-schema metadata/sampling through the unpinned pool (reusing
+	// TableInfoLayeredCache singleflight with 0 connections held by followers),
+	// freeze metadata DB access while retaining a read-only global cost config
+	// single-shot loader, then run dynamic rules, post-processors, and whole-query
+	// what-if cost search with zero pinned connections held.
+	if sessionCollected {
+		if err == nil && ctx.Err() == nil && dbCtx != nil {
+			if a.onBeforeMetadata != nil {
+				a.onBeforeMetadata(ctx)
+			}
+			poolDB := online.db.WithContext(ctx).Session(&gorm.Session{NewDB: true, Context: ctx})
+			dbCtx.AttachPool(poolDB)
+			if metaErr := prepared.CollectOnlineMetadata(); metaErr != nil {
+				err = metaErr
+			}
+			dbCtx.FreezeMetadataForOffline(poolDB)
+		}
+		if a.onBeforeFinishOnline != nil {
+			a.onBeforeFinishOnline(ctx)
+		}
+		var computeStart time.Time
+		if trace != nil {
+			computeStart = time.Now()
+		}
+		onlineFacts, analysisErr := prepared.FinishOnline()
+		if trace != nil {
+			trace.RecordCostCompute(time.Since(computeStart))
+		}
 		if onlineFacts != nil {
 			facts, observedAgent = onlineFacts, online
 			onlineObserved = prepared.OnlineFactsAvailable()
 			metadata, native := prepared.OnlineEvidenceStatus()
+
+			// Update METADATA (2) and NATIVE_EXPLAIN (3) stage statuses.
 			for index, status := range map[int]string{2: metadata, 3: native} {
 				reason := "EVIDENCE_UNAVAILABLE"
 				if status == analysis.ExecutionStatusCompleted {
@@ -161,6 +259,8 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 				}
 				set(index, status, reason)
 			}
+
+			// Update DYNAMIC_RULES (4) status based on metadata and execution availability.
 			if !onlineObserved {
 				set(4, analysis.ExecutionStatusSkipped, "DEPENDENCY_UNAVAILABLE")
 			} else if analysisErr != nil || metadata == analysis.ExecutionStatusPartial || metadata == analysis.ExecutionStatusFailed {
@@ -168,18 +268,26 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 			} else {
 				set(4, analysis.ExecutionStatusCompleted, "")
 			}
+
+			// Update COST (5) status based on what-if evaluation outcome.
 			if facts.WhatIf != nil && (facts.WhatIf.Status == optimizer.StatusEvaluatedBaselineBest || facts.WhatIf.Status == optimizer.StatusEvaluatedImproved || facts.WhatIf.Status == optimizer.StatusEvaluatedLowImprovement || facts.WhatIf.Status == optimizer.StatusEvaluatedNoChange) {
 				set(5, analysis.ExecutionStatusCompleted, "")
 			} else {
 				set(5, analysis.ExecutionStatusSkipped, "COST_NOT_EVALUABLE")
 			}
 		}
+
+		// Extract public native EXPLAIN artifact when available.
 		rows, explainErr := prepared.ExplainArtifact()
 		if explainErr == nil && rows != nil {
-			bundle.Explain = online.publicExplain(&SQLExplainResult{SQL: sql, Database: req.requestDefault, ExplainRows: rows})
+			bundle.Explain = online.publicExplain(&sqlExplainFacts{sql: sql, database: req.requestDefault, explainRows: rows}, req.language)
 		}
-		return analysisErr
-	})
+		if analysisErr != nil {
+			err = analysisErr
+		}
+	}
+
+	// 9. Handle cancellation and propagate online stage failures.
 	if ctx.Err() != nil {
 		for i := 2; i < len(bundle.Stages); i++ {
 			if bundle.Stages[i].Status != analysis.ExecutionStatusCompleted {

@@ -259,3 +259,34 @@ func parseShadowStatement(t *testing.T, sql string) parser.StmtNode {
 	}
 	return parser.ConvertTiDBStmtToCustom(stmt)
 }
+
+func TestShadowMySQLBackendRejectsUnsafeExplainSQLBeforeDatabaseAccess(t *testing.T) {
+	for _, query := range []string{
+		"/*M!100500 ANALYZE */ SELECT id FROM orders",
+		"SELECT /*!80045 id */ FROM orders",
+	} {
+		gormDB, mock, cleanup := newShadowMockDB(t)
+		mock.ExpectQuery(regexp.QuoteMeta("SELECT VERSION()")).
+			WillReturnRows(sqlmock.NewRows([]string{"VERSION()"}).AddRow("8.4.0"))
+		dbCtx := db.NewDBContext(context.Background(), gormDB)
+		stmt := parseShadowStatement(t, query)
+		backend := NewShadowMySQLWhatIfBackend(dbCtx, ShadowMySQLBackendConfig{
+			Enabled: true, AllowShadowDDL: true, ShadowSchema: "shadow",
+		})
+
+		estimate, err := backend.Optimize(context.Background(), &LogicalQuery{Statement: stmt}, &PhysicalDesign{}, DefaultGlobalOptimizeOptions())
+		if err != nil {
+			cleanup()
+			t.Fatalf("Optimize(%q) error = %v, want unsupported estimate without DB execution", query, err)
+		}
+		if estimate == nil || estimate.Valid || len(estimate.Unsupported) == 0 {
+			cleanup()
+			t.Fatalf("Optimize(%q) estimate = %+v, want invalid unsupported estimate", query, estimate)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			cleanup()
+			t.Fatalf("unexpected shadow DB execution for %q: %v", query, err)
+		}
+		cleanup()
+	}
+}

@@ -639,3 +639,12 @@ And returns detailed metrics in the report's `Opportunities` / `Suggestions` fie
 - **Columns** use the leftmost prefix for lookups. For simple `ORDER BY ... LIMIT` queries with positive `IN` filters, the model also compares an index that places the ordering keys before the `IN` keys to allow an ordered scan to stop early.
 - **Covering**: Indicates whether the index provides covering index benefits.
 - **Cost Reduction Ratio**: Modeled cost comparison before and after indexing (e.g. an estimated 85% cost reduction).
+
+When the candidate plan prices LooseScan lookups from a matching-row bound
+without evidence for the distinct keys after filtering, `Analyze` keeps the
+independent what-if comparison in the assessment. The recommendation is
+advisory only and omits quantified benefit and index DDL.
+
+The same policy applies to a FirstMatch driver with deferred ancestor bindings
+when a nonunique `ref` lookup uses an average or fallback fanout for probes
+whose incoming key distribution is unknown.

@@ -155,6 +155,9 @@ type QueryPlanEstimate struct {
 	// UnsupportedScope distinguishes a known semantic/accounting boundary from
 	// missing statistics. It is not a numerical estimate.
 	UnsupportedScope bool `json:"-"`
+	// SearchTruncated reports that an internal search budget cut off candidate
+	// enumeration (for example, nested EXISTS probe depth).
+	SearchTruncated bool `json:"-"`
 	// Valid reports whether Root and its estimates can be used for comparison.
 	Valid bool
 

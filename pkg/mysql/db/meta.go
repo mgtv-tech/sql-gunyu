@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
-	"strconv"
 	"strings"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
@@ -15,6 +13,11 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
 	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
+
+// ErrTableNotFound indicates that information_schema.tables returned no row
+// for the requested table (either the table does not exist or the current
+// database user lacks privileges on it).
+var ErrTableNotFound = errors.New("table not found")
 
 const (
 	// "tinyint", "smallint", "mediumint", "int", "bigint", "integer"
@@ -186,7 +189,7 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 		TableType      string         `db:"TABLE_TYPE"`
 		Engine         sql.NullString `db:"ENGINE"`
 		Version        sql.NullInt64  `db:"VERSION"`
-		TableRowFormat sql.NullString `db:"ROW_FORMAT"`
+		RowFormat      sql.NullString `db:"ROW_FORMAT"`
 		TableRows      sql.NullInt64  `db:"TABLE_ROWS"`
 		AvgRowLength   sql.NullInt64  `db:"AVG_ROW_LENGTH"`
 		DataLength     sql.NullInt64  `db:"DATA_LENGTH"`
@@ -205,12 +208,17 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 		//Temporary sql.NullString `db:"TEMPORARY"`
 	}
 
-	metadata := &tableMeta{}
+	var rows []tableMeta
 	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
-	err := db.WithContext(ctx).Raw(query, schema, table).Scan(&metadata).Error
+	err := db.WithContext(ctx).Raw(query, schema, table).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("table %s.%s not found in information_schema.tables (missing table or insufficient privileges): %w",
+			schema, table, ErrTableNotFound)
+	}
+	metadata := &rows[0]
 
 	meta := &TableMeta{
 		Catalog:       metadata.TableCatalog,
@@ -219,7 +227,7 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 		Type:          metadata.TableType,
 		Engine:        metadata.Engine.String,
 		Version:       metadata.Version.Int64,
-		RowFormat:     metadata.TableRowFormat.String,
+		RowFormat:     metadata.RowFormat.String,
 		Rows:          metadata.TableRows.Int64,
 		AvgRowLength:  metadata.AvgRowLength.Int64,
 		DataLength:    metadata.DataLength.Int64,
@@ -250,7 +258,7 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 		meta.ColumnMap.Set(strings.ToLower(col.Name), col)
 	}
 
-	indexMetaMap, err := GetIndexMeta(ctx, db, schema, table)
+	indexMetaMap, err := getIndexMeta(ctx, db, schema, table, version)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get index metadata: %w", err)
 	}
@@ -335,29 +343,47 @@ func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta
 	}, nil
 }
 
+// GetIndexMeta loads index metadata from INFORMATION_SCHEMA.STATISTICS, which
+// is authoritative for SUB_PART (prefix width), COLLATION (ASC/DESC),
+// INDEX_TYPE (BTREE/HASH/FULLTEXT), IS_VISIBLE (MySQL 8.0+), and functional
+// expression columns that mysql.innodb_index_stats does not expose.
 func GetIndexMeta(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
-	persist := false
-	val, err := GetSystemVariable(ctx, db, SysVarInnonDBStatsPersist)
-	if err == nil && val == "ON" {
-		persist = true
-	}
-
-	if persist {
-		idxMap, err := getIndexMetaFromInnonDB(ctx, db, database, table)
-		if err != nil && idxMap != nil && idxMap.Len() > 0 {
-			return idxMap, nil
-		}
-	}
-
-	return getIndexMetaFromStatistics(ctx, db, database, table)
+	return getIndexMeta(ctx, db, database, table, nil)
 }
 
 func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
+	return getIndexMeta(ctx, db, database, table, nil)
+}
+
+func getIndexMeta(ctx context.Context, db *gorm.DB, database, table string, version *util.MySQLVersion) (*collections.Map[string, *TableIndexMeta], error) {
+	// Unknown servers probe IS_VISIBLE and retry without it on Error 1054.
+	// Known MySQL < 8.0 and MariaDB skip IS_VISIBLE to avoid logging Error 1054.
+	includeVisibility := version == nil || !version.IsValid() || informationSchemaHasIndexVisibility(version)
+	indexes, err := getIndexMetaFromStatisticsWithVisibility(ctx, db, database, table, includeVisibility)
+	if err != nil && includeVisibility && missingIsVisibleColumn(err) {
+		return getIndexMetaFromStatisticsWithVisibility(ctx, db, database, table, false)
+	}
+	return indexes, err
+}
+
+func getIndexMetaFromStatisticsWithVisibility(ctx context.Context, db *gorm.DB, database, table string, includeVisibility bool) (*collections.Map[string, *TableIndexMeta], error) {
 	var indexList []struct {
-		IndexColMeta `gorm:"embedded"`
-		FullWidth    bool
+		IndexName    string
+		ColumnName   sql.NullString
+		IsUnique     bool
+		IsPrimary    bool
+		SeqInIndex   int
+		Cardinality  sql.NullInt64
+		FullWidth    sql.NullBool
+		KeyDirection sql.NullString
+		IndexType    sql.NullString
+		IsVisible    sql.NullString
 	}
 
+	visibilitySelect := ""
+	if includeVisibility {
+		visibilitySelect = ", IS_VISIBLE"
+	}
 	query := `
 		SELECT
 			INDEX_NAME,
@@ -366,7 +392,7 @@ func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, tabl
 			INDEX_NAME = 'PRIMARY' as is_primary,
 			SEQ_IN_INDEX,
 			CARDINALITY,
-			SUB_PART IS NULL AS full_width
+			SUB_PART IS NULL AS full_width, COLLATION AS key_direction, INDEX_TYPE` + visibilitySelect + `
 		FROM INFORMATION_SCHEMA.STATISTICS
 		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 		ORDER BY INDEX_NAME, SEQ_IN_INDEX
@@ -380,124 +406,31 @@ func getIndexMetaFromStatistics(ctx context.Context, db *gorm.DB, database, tabl
 
 	// Group indexes by name
 	for i := range indexList {
-		idx := &indexList[i].IndexColMeta
-		idx.fullWidth = indexList[i].FullWidth
-		idx.ColumnNameL = strings.ToLower(idx.ColumnName)
+		row := &indexList[i]
+		isExpression := !row.ColumnName.Valid || strings.TrimSpace(row.ColumnName.String) == ""
+		invisible := row.IsVisible.Valid && strings.EqualFold(strings.TrimSpace(row.IsVisible.String), "NO")
+		idx := &IndexColMeta{
+			isExpression: isExpression,
+			invisible:    invisible,
+			keyDirection: row.KeyDirection.String,
+			indexType:    row.IndexType.String,
+			IndexName:    row.IndexName,
+			IsUnique:     row.IsUnique,
+			IsPrimary:    row.IsPrimary,
+			SeqInIndex:   row.SeqInIndex,
+			Cardinality:  row.Cardinality.Int64,
+		}
+		if !isExpression {
+			idx.ColumnName = row.ColumnName.String
+			idx.ColumnNameL = strings.ToLower(row.ColumnName.String)
+			idx.fullWidth = row.FullWidth.Valid && row.FullWidth.Bool
+			idx.prefixOnly = row.FullWidth.Valid && !row.FullWidth.Bool
+		}
 		if meta, ok := indexes.TryGet(idx.IndexName); ok {
 			meta.Columns = append(meta.Columns, idx)
 		} else {
 			indexes.Set(idx.IndexName, &TableIndexMeta{Table: table, Name: idx.IndexName, Columns: []*IndexColMeta{idx}})
 		}
-	}
-
-	return indexes, nil
-}
-
-func getIndexMetaFromInnonDB(ctx context.Context, db *gorm.DB, database, table string) (*collections.Map[string, *TableIndexMeta], error) {
-	// SELECT index_name,stat_name,stat_value,sample_size,stat_description FROM mysql.innodb_index_stats where table_name='users';
-	// +-------------------+--------------+------------+-------------+-----------------------------------+
-	// | index_name        | stat_name    | stat_value | sample_size | stat_description                  |
-	// +-------------------+--------------+------------+-------------+-----------------------------------+
-	// | PRIMARY           | n_diff_pfx01 |      12165 |          20 | id                                |
-	// | PRIMARY           | n_leaf_pages |        100 |        NULL | Number of leaf pages in the index |
-	// | PRIMARY           | size         |        161 |        NULL | Number of pages in the index      |
-	// | idx_age           | n_diff_pfx01 |        100 |          15 | age                               |
-	// | idx_age           | n_diff_pfx02 |      12116 |          15 | age,id                            |
-	// +-------------------+--------------+------------+-------------+-----------------------------------+
-
-	// Get index uniqueness info from INFORMATION_SCHEMA.STATISTICS
-	type IndexUniqueInfo struct {
-		IndexName string
-		NonUnique int
-	}
-	var uniqueInfoList []IndexUniqueInfo
-	uniqueQuery := `SELECT DISTINCT INDEX_NAME, NON_UNIQUE FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-	if err := db.WithContext(ctx).Raw(uniqueQuery, database, table).Scan(&uniqueInfoList).Error; err != nil {
-		return nil, err
-	}
-	indexUniqueMap := make(map[string]bool)
-	for _, info := range uniqueInfoList {
-		indexUniqueMap[info.IndexName] = info.NonUnique == 0
-	}
-
-	type StatsRow struct {
-		IndexName  string
-		StatName   string
-		StatValue  int64
-		SampleSize sql.NullInt64
-		StatDesc   string
-	}
-
-	var rows []StatsRow
-	query := "SELECT index_name, stat_name, stat_value, sample_size, stat_description FROM mysql.innodb_index_stats WHERE database_name = ? AND table_name = ?"
-	err := db.WithContext(ctx).Raw(query, database, table).Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-
-	// Group by index name, collect n_diff_pfx stats
-	type PrefixStats struct {
-		prefixIdx int
-		statValue int64
-		columns   []string
-	}
-
-	indexPrefixStats := make(map[string][]*PrefixStats)
-	for _, row := range rows {
-		// 校验信息
-		if row.StatName == "" || row.StatDesc == "" {
-			return nil, fmt.Errorf("invalid stat name or stat desc: %s, %s", row.StatName, row.StatDesc)
-		}
-
-		if strings.HasPrefix(row.StatName, "n_diff_pfx") {
-			no, _ := strings.CutPrefix(row.StatName, "n_diff_pfx")
-			idx, err := strconv.Atoi(no)
-			if err != nil {
-				continue
-			}
-
-			columns := strings.Split(row.StatDesc, ",")
-			ps := &PrefixStats{
-				prefixIdx: idx,
-				statValue: row.StatValue,
-				columns:   columns,
-			}
-			indexPrefixStats[row.IndexName] = append(indexPrefixStats[row.IndexName], ps)
-		}
-	}
-
-	indexes := collections.NewMap[string, *TableIndexMeta]()
-	for indexName, prefixStats := range indexPrefixStats {
-		// Sort by prefixIdx
-		sort.Slice(prefixStats, func(i, j int) bool {
-			return prefixStats[i].prefixIdx < prefixStats[j].prefixIdx
-		})
-
-		isPrimary := indexName == "PRIMARY"
-		isUnique := indexUniqueMap[indexName]
-		meta := &TableIndexMeta{
-			Table:   table,
-			Name:    indexName,
-			Columns: make([]*IndexColMeta, 0),
-		}
-
-		for i, ps := range prefixStats {
-			// Get the newly added column in this prefix
-			colName := ps.columns[len(ps.columns)-1]
-			cardinality := ps.statValue
-
-			meta.Columns = append(meta.Columns, &IndexColMeta{
-				IndexName:   indexName,
-				ColumnName:  colName,
-				ColumnNameL: strings.ToLower(colName),
-				IsUnique:    isUnique,
-				IsPrimary:   isPrimary,
-				SeqInIndex:  i + 1,
-				Cardinality: cardinality,
-			})
-		}
-
-		indexes.Set(indexName, meta)
 	}
 
 	return indexes, nil
@@ -544,14 +477,32 @@ func mysqlVersionAtLeast(version *util.MySQLVersion, major, minor, patch int) bo
 }
 
 func missingGenerationExpressionColumn(err error) bool {
+	return missingInformationSchemaColumn(err, "GENERATION_EXPRESSION")
+}
+
+// informationSchemaHasIndexVisibility reports whether
+// INFORMATION_SCHEMA.STATISTICS exposes IS_VISIBLE (MySQL 8.0.0+; MariaDB uses
+// IGNORED rather than IS_VISIBLE).
+func informationSchemaHasIndexVisibility(version *util.MySQLVersion) bool {
+	if version == nil || !version.IsValid() || version.IsMariaDB() {
+		return false
+	}
+	return mysqlVersionAtLeast(version, 8, 0, 0)
+}
+
+func missingIsVisibleColumn(err error) bool {
+	return missingInformationSchemaColumn(err, "IS_VISIBLE")
+}
+
+func missingInformationSchemaColumn(err error, columnUpper string) bool {
 	if err == nil {
 		return false
 	}
 	var driverErr *mysqldriver.MySQLError
 	if errors.As(err, &driverErr) {
-		return driverErr.Number == 1054 && strings.Contains(strings.ToUpper(driverErr.Message), "GENERATION_EXPRESSION")
+		return driverErr.Number == 1054 && strings.Contains(strings.ToUpper(driverErr.Message), columnUpper)
 	}
 	text := strings.ToUpper(err.Error())
-	return strings.Contains(text, "GENERATION_EXPRESSION") &&
+	return strings.Contains(text, columnUpper) &&
 		(strings.Contains(text, "1054") || strings.Contains(text, "UNKNOWN COLUMN"))
 }

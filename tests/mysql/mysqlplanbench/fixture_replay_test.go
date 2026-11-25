@@ -110,6 +110,128 @@ func TestBaselinePlansEquivalentAllowsCostlessDMLShape(t *testing.T) {
 	}
 }
 
+func TestBaselineRestoredAfterCleanupToleratesBenignTieBreaksAndCacheShifts(t *testing.T) {
+	t.Run("symmetric_join_order_flip_accepted", func(t *testing.T) {
+		before := mysqlPlan{
+			QueryCost: 4066826.09,
+			Accesses: []explainAccess{
+				{Table: "l", AccessType: "ALL"},
+				{Table: "u", AccessType: "eq_ref", Key: "PRIMARY", UsedKeyParts: []string{"id"}},
+				{Table: "o", AccessType: "ALL"},
+			},
+			UsedKeys: []string{"PRIMARY"},
+		}
+		restored := mysqlPlan{
+			QueryCost: 4084926.35,
+			Accesses: []explainAccess{
+				{Table: "o", AccessType: "ALL"},
+				{Table: "u", AccessType: "eq_ref", Key: "PRIMARY", UsedKeyParts: []string{"id"}},
+				{Table: "l", AccessType: "ALL"},
+			},
+			UsedKeys: []string{"PRIMARY"},
+		}
+		if err := baselineRestoredAfterCleanup(before, restored); err != nil {
+			t.Fatalf("symmetric join-order flip rejected: %v", err)
+		}
+	})
+
+	t.Run("semijoin_materialization_tie_and_buffer_pool_shift_accepted", func(t *testing.T) {
+		before := mysqlPlan{
+			QueryCost: 23861.21,
+			Accesses: []explainAccess{
+				{Table: "gc_orders", AccessType: "ALL"},
+				{Table: "gc_users", AccessType: "eq_ref", Key: "PRIMARY", UsedKeyParts: []string{"id"}},
+			},
+			UsedKeys: []string{"PRIMARY"},
+		}
+		restored := mysqlPlan{
+			QueryCost: 29463.26,
+			Accesses: []explainAccess{
+				{Table: "<subquery2>", AccessType: "ALL"},
+				{Table: "gc_orders", AccessType: "ALL"},
+				{Table: "gc_users", AccessType: "eq_ref", Key: "PRIMARY", UsedKeyParts: []string{"id"}},
+			},
+			UsedKeys: []string{"PRIMARY"},
+		}
+		if err := baselineRestoredAfterCleanup(before, restored); err != nil {
+			t.Fatalf("semijoin tie-break + buffer-pool cost shift rejected: %v", err)
+		}
+	})
+
+	t.Run("costless_dml_restored_accepted", func(t *testing.T) {
+		before := mysqlPlan{
+			Accesses: []explainAccess{{Table: "gc_orders", AccessType: "index", Key: "PRIMARY", UsedKeyParts: []string{"id"}}},
+			UsedKeys: []string{"PRIMARY"},
+		}
+		if err := baselineRestoredAfterCleanup(before, before); err != nil {
+			t.Fatalf("costless DML restored plan rejected: %v", err)
+		}
+	})
+
+	t.Run("residual_candidate_index_rejected", func(t *testing.T) {
+		before := mysqlPlan{
+			QueryCost: 5068.95,
+			Accesses:  []explainAccess{{Table: "gc_users", AccessType: "ALL"}},
+		}
+		restored := mysqlPlan{
+			QueryCost: 5068.95,
+			Accesses:  []explainAccess{{Table: "gc_users", AccessType: "ref", Key: "idx_gc_city", UsedKeyParts: []string{"city"}}},
+			UsedKeys:  []string{"idx_gc_city"},
+		}
+		if err := baselineRestoredAfterCleanup(before, restored); err == nil {
+			t.Fatal("plan still using residual candidate index was accepted")
+		}
+	})
+
+	t.Run("changed_base_table_access_type_rejected", func(t *testing.T) {
+		before := mysqlPlan{
+			QueryCost: 5068.95,
+			Accesses:  []explainAccess{{Table: "gc_users", AccessType: "ALL"}},
+		}
+		restored := mysqlPlan{
+			QueryCost: 5068.95,
+			Accesses:  []explainAccess{{Table: "gc_users", AccessType: "index", Key: "PRIMARY", UsedKeyParts: []string{"id"}}},
+			UsedKeys:  []string{"PRIMARY"},
+		}
+		if err := baselineRestoredAfterCleanup(before, restored); err == nil {
+			t.Fatal("plan with changed base-table access path was accepted")
+		}
+	})
+
+	t.Run("cost_drift_beyond_cache_bound_rejected", func(t *testing.T) {
+		before := mysqlPlan{
+			QueryCost: 100,
+			Accesses:  []explainAccess{{Table: "gc_users", AccessType: "ALL"}},
+		}
+		for _, badCost := range []float64{0, 20, 450} {
+			restored := before
+			restored.QueryCost = badCost
+			if err := baselineRestoredAfterCleanup(before, restored); err == nil {
+				t.Fatalf("restored query_cost=%.2f beyond [0.25x, 4.0x] bound was accepted", badCost)
+			}
+		}
+	})
+}
+
+func TestPrepareLocalFixtureStatementsPinDeterministicInnoDBStats(t *testing.T) {
+	stmts := prepareLocalFixtureStatements("target_schema", "source_schema")
+	createCount := 0
+	for _, stmt := range stmts {
+		if !strings.HasPrefix(stmt, "CREATE TABLE ") {
+			continue
+		}
+		createCount++
+		for _, want := range []string{"STATS_PERSISTENT=1", "STATS_AUTO_RECALC=0", "STATS_SAMPLE_PAGES=1000"} {
+			if !strings.Contains(stmt, want) {
+				t.Errorf("CREATE TABLE statement missing %q: %s", want, stmt)
+			}
+		}
+	}
+	if createCount != 4 {
+		t.Fatalf("CREATE TABLE count=%d, want 4", createCount)
+	}
+}
+
 func TestQueryHasResultOrderOnlyUsesOutermostOrdering(t *testing.T) {
 	tests := []struct {
 		sql  string

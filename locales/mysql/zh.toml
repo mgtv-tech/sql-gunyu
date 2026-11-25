@@ -1068,45 +1068,6 @@ other = "对于类似 SELECT ... FROM tbl_name 的查询，表上的 UNIQUE 索�
 [SQLExplainExtraUsingIndexForGroupBy]
 other = "类似 Using index 访问方式，Using index for group-by 表示 MySQL 找到了可用于 GROUP BY 或 DISTINCT 查询的索引，无需额外访问实际数据表即可取得全部列；同时每个分组只需读取少量索引项。"
 
-[SQLExplainHeaderAccessType]
-other = "访问类型"
-
-[SQLExplainHeaderExtra]
-other = "附加信息"
-
-[SQLExplainHeaderFiltered]
-other = "过滤率"
-
-[SQLExplainHeaderID]
-other = "ID"
-
-[SQLExplainHeaderKey]
-other = "实际使用索引"
-
-[SQLExplainHeaderKeyLen]
-other = "索引长度"
-
-[SQLExplainHeaderPartitions]
-other = "分区"
-
-[SQLExplainHeaderPossibleKeys]
-other = "候选索引"
-
-[SQLExplainHeaderRef]
-other = "引用列"
-
-[SQLExplainHeaderRows]
-other = "扫描行数"
-
-[SQLExplainHeaderScalability]
-other = "可扩展性"
-
-[SQLExplainHeaderSelectType]
-other = "查询类型"
-
-[SQLExplainHeaderTable]
-other = "表"
-
 [OptIndexBasisSummary]
 other = "表行数={{.Rows}}{{if .Columns}}；相关列=[{{range $index, $column := .Columns}}{{if $index}}，{{end}}{{$column.Column}}（基数={{$column.Cardinality}}，选择度={{printf \"%.2f\" $column.Selectivity}}%）{{end}}]{{end}}"
 

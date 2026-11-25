@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -162,6 +163,212 @@ func TestQualificationBranchIndexAttribution(t *testing.T) {
 			t.Fatalf("branch attribution match=%t swapped=%t", got, swapped)
 		}
 	}
+
+	regressedBefore := &timing{MedianMS: 1.5, Rows: 472, Checksum: "ok"}
+	regressedAfter := &timing{MedianMS: 3.4, Rows: 472, Checksum: "ok"}
+	consistentEpochs := []qualificationEpoch{
+		{Design: "baseline", Read: timing{MedianMS: 1.6}},
+		{Design: "candidate", Read: timing{MedianMS: 3.5}},
+		{Design: "candidate", Read: timing{MedianMS: 3.2}},
+		{Design: "baseline", Read: timing{MedianMS: 1.4}},
+	}
+	joinB := qualificationCases()[5]
+	unionBoth := qualificationCases()[8]
+	variantCase := benchCase{
+		ID:               "custom_variant",
+		CandidateIndexes: []benchIndex{{Table: "orders_alt", Name: "idx_alt_lookup", Columns: []string{"cust_id"}}},
+	}
+
+	for _, tc := range []struct {
+		name              string
+		bench             benchCase
+		internal          rawPlan
+		native            mysqlPlan
+		nativePlanChanged bool
+		readBefore        *timing
+		readAfter         *timing
+		epochs            []qualificationEpoch
+		want              bool
+	}{
+		{
+			name:              "avoided_native_regression_no_internal_candidate",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              true,
+		},
+		{
+			name:  "avoided_native_regression_disjoint_internal_candidate",
+			bench: unionBoth,
+			internal: rawPlan{
+				UsedIndexes: []cost.IndexRef{{Table: qualificationItems, Name: "p3d_price"}},
+				Root:        &cost.PlanNode{Operator: cost.PlanUnionDistinct, Children: []*cost.PlanNode{leaf("p3d_price"), leaf("p3d_price")}},
+			},
+			native: mysqlPlan{
+				UsedKeys: []string{"p3d_sku"},
+				Raw:      map[string]any{"query_block": map[string]any{"union_result": map[string]any{"query_specifications": []any{nativeLeaf("p3d_sku"), nativeLeaf("p3d_sku")}}}},
+			},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              true,
+		},
+		{
+			name:              "avoided_native_regression_variant_unrelated_schema",
+			bench:             variantCase,
+			internal:          rawPlan{Root: &cost.PlanNode{Operator: cost.PlanHashJoin, Details: map[string]any{"alias": "a"}}},
+			native:            mysqlPlan{UsedKeys: []string{"idx_alt_lookup"}, Raw: map[string]any{"table_name": "a", "key": "idx_alt_lookup"}},
+			nativePlanChanged: true,
+			readBefore:        &timing{MedianMS: 10.0, Rows: 50, Checksum: "sig"},
+			readAfter:         &timing{MedianMS: 18.0, Rows: 50, Checksum: "sig"},
+			epochs: []qualificationEpoch{
+				{Design: "baseline", Read: timing{MedianMS: 10.2}},
+				{Design: "candidate", Read: timing{MedianMS: 17.5}},
+				{Design: "candidate", Read: timing{MedianMS: 18.4}},
+				{Design: "baseline", Read: timing{MedianMS: 9.8}},
+			},
+			want: true,
+		},
+		{
+			name:              "already_matched_index_usage",
+			bench:             joinB,
+			internal:          rawPlan{UsedIndexes: []cost.IndexRef{{Table: qualificationItems, Name: "p3d_sku"}}, Root: leaf("p3d_sku")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "native_plan_unchanged",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: false,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "native_adopted_no_candidate_index",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"idx_user"}, Raw: nativeLeaf("idx_user")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "overlapping_candidate_index_like_union_price",
+			bench:             c,
+			internal:          rawPlan{UsedIndexes: []cost.IndexRef{{Table: qualificationItems, Name: "p3d_price"}}, Root: &cost.PlanNode{Operator: cost.PlanUnionDistinct, Children: []*cost.PlanNode{leaf("p3d_price"), leaf("p3d_price")}}},
+			native:            native,
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "leaf_only_overlapping_candidate_index",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("p3d_sku")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "missing_runtime_measurement",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        nil,
+			readAfter:         nil,
+			epochs:            nil,
+			want:              false,
+		},
+		{
+			name:              "runtime_not_regressed",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        &timing{MedianMS: 3.4, Rows: 472, Checksum: "ok"},
+			readAfter:         &timing{MedianMS: 1.5, Rows: 472, Checksum: "ok"},
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "inconsistent_abba_epochs",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs: []qualificationEpoch{
+				{Design: "baseline", Read: timing{MedianMS: 2.0}},
+				{Design: "candidate", Read: timing{MedianMS: 3.5}},
+				{Design: "candidate", Read: timing{MedianMS: 1.9}},
+				{Design: "baseline", Read: timing{MedianMS: 1.4}},
+			},
+			want: false,
+		},
+		{
+			name:              "incomplete_abba_epochs",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs[:2],
+			want:              false,
+		},
+		{
+			name:              "checksum_mismatch",
+			bench:             joinB,
+			internal:          rawPlan{Root: leaf("")},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         &timing{MedianMS: 3.4, Rows: 472, Checksum: "different"},
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+		{
+			name:              "nil_plan_root",
+			bench:             joinB,
+			internal:          rawPlan{},
+			native:            mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			nativePlanChanged: true,
+			readBefore:        regressedBefore,
+			readAfter:         regressedAfter,
+			epochs:            consistentEpochs,
+			want:              false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := qualificationNativeRegressionAvoided(tc.bench, tc.internal, tc.native,
+				tc.nativePlanChanged, tc.readBefore, tc.readAfter, tc.epochs)
+			if got != tc.want {
+				t.Fatalf("qualificationNativeRegressionAvoided()=%t want=%t", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestQualificationRejectsUnownedAndComplexActions(t *testing.T) {
@@ -199,4 +406,168 @@ func TestQualificationRejectsUnownedAndComplexActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQualificationPreflightAggregatesMissingRequirements(t *testing.T) {
+	const secret = "s3cr3t_qualification_pw"
+	for _, tc := range []struct {
+		name        string
+		in          qualificationPreflightConfig
+		wantErr     bool
+		wantContain []string
+	}{
+		{
+			name: "all_missing_reported_together",
+			in: qualificationPreflightConfig{
+				DSN:             "root:" + secret + "@tcp(127.0.0.1:13306)/test_gunyu",
+				Mutate:          "",
+				ExpectedVersion: "",
+			},
+			wantErr: true,
+			wantContain: []string{
+				"SQL_GUNYU_PHASE3D_MUTATE=1",
+				"sql_gunyu_phase3d_test",
+				"SQL_GUNYU_PHASE3D_VERSION",
+			},
+		},
+		{
+			name: "remote_host_still_reports_other_missing_flags",
+			in: qualificationPreflightConfig{
+				DSN:             "root:" + secret + "@tcp(10.0.0.2:3306)/sql_gunyu_phase3d_test",
+				Mutate:          "0",
+				ExpectedVersion: "8.4.0",
+			},
+			wantErr: true,
+			wantContain: []string{
+				"SQL_GUNYU_PHASE3D_MUTATE=1",
+				"remote",
+				"SQL_GUNYU_PHASE3D_VERSION",
+			},
+		},
+		{
+			name: "wrong_schema_only",
+			in: qualificationPreflightConfig{
+				DSN:             "root:" + secret + "@tcp(127.0.0.1:13306)/test_gunyu",
+				Mutate:          "1",
+				ExpectedVersion: "8.0.45",
+			},
+			wantErr:     true,
+			wantContain: []string{"sql_gunyu_phase3d_test", "test_gunyu"},
+		},
+		{
+			name: "valid_preflight",
+			in: qualificationPreflightConfig{
+				DSN:             "root:" + secret + "@tcp(127.0.0.1:13306)/sql_gunyu_phase3d_test",
+				Mutate:          "1",
+				ExpectedVersion: "8.0.45",
+			},
+			wantErr: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := validateQualificationPreflight(tc.in)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateQualificationPreflight() err=%v wantErr=%t", err, tc.wantErr)
+			}
+			if !tc.wantErr {
+				if cfg == nil || cfg.DBName != qualificationSchema {
+					t.Fatalf("unexpected parsed config: %+v", cfg)
+				}
+				return
+			}
+			msg := err.Error()
+			if strings.Contains(msg, secret) {
+				t.Fatalf("preflight error leaked credential: %s", msg)
+			}
+			for _, want := range tc.wantContain {
+				if !strings.Contains(msg, want) {
+					t.Errorf("preflight error %q missing %q", msg, want)
+				}
+			}
+		})
+	}
+}
+
+func TestQualificationMismatchDiagnosticReportsBranchDiffAndRuntimeState(t *testing.T) {
+	leaf := func(index string) *cost.PlanNode {
+		node := &cost.PlanNode{Operator: cost.PlanTableScan, Details: map[string]any{"alias": "i"}}
+		if index != "" {
+			node.UsedIndexes = []cost.IndexRef{{Table: qualificationItems, Name: index}}
+		}
+		return node
+	}
+	nativeLeaf := func(index string) any { return map[string]any{"table_name": "i", "key": index} }
+	joinB := qualificationCases()[5]
+	unionBoth := qualificationCases()[8]
+
+	t.Run("runtime_disabled", func(t *testing.T) {
+		msg := formatQualificationMismatchDiagnostic(
+			joinB,
+			rawPlan{Root: leaf("")},
+			mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			false, nil, nil, nil,
+		)
+		for _, want := range []string{
+			"native/internal candidate index usage mismatch",
+			"model=[]",
+			"native=[root/i/p3d_sku]",
+			"SQL_GUNYU_PHASE3D_RUNTIME=1",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("diagnostic %q missing %q", msg, want)
+			}
+		}
+	})
+
+	t.Run("runtime_enabled_non_regressing", func(t *testing.T) {
+		epochs := []qualificationEpoch{
+			{Design: "baseline", Read: timing{MedianMS: 3.2}},
+			{Design: "candidate", Read: timing{MedianMS: 1.5}},
+			{Design: "candidate", Read: timing{MedianMS: 1.5}},
+			{Design: "baseline", Read: timing{MedianMS: 3.1}},
+		}
+		msg := formatQualificationMismatchDiagnostic(
+			joinB,
+			rawPlan{Root: leaf("")},
+			mysqlPlan{UsedKeys: []string{"p3d_sku"}, Raw: nativeLeaf("p3d_sku")},
+			true,
+			&timing{MedianMS: 3.2, Rows: 472, Checksum: "ok"},
+			&timing{MedianMS: 1.5, Rows: 472, Checksum: "ok"},
+			epochs,
+		)
+		for _, want := range []string{"model=[]", "native=[root/i/p3d_sku]", "3.200 -> 1.500 ms"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("diagnostic %q missing %q", msg, want)
+			}
+		}
+		if strings.Contains(msg, "SQL_GUNYU_PHASE3D_RUNTIME=1") {
+			t.Errorf("diagnostic %q should not ask to set SQL_GUNYU_PHASE3D_RUNTIME=1 when enabled", msg)
+		}
+	})
+
+	t.Run("union_multi_branch_sorted", func(t *testing.T) {
+		internal := rawPlan{
+			UsedIndexes: []cost.IndexRef{{Table: qualificationItems, Name: "p3d_price"}},
+			Root:        &cost.PlanNode{Operator: cost.PlanUnionDistinct, Children: []*cost.PlanNode{leaf("p3d_price"), leaf("")}},
+		}
+		native := mysqlPlan{
+			UsedKeys: []string{"p3d_sku"},
+			Raw: map[string]any{
+				"query_block": map[string]any{
+					"union_result": map[string]any{
+						"query_specifications": []any{nativeLeaf("p3d_sku"), nativeLeaf("p3d_sku")},
+					},
+				},
+			},
+		}
+		msg := formatQualificationMismatchDiagnostic(unionBoth, internal, native, false, nil, nil, nil)
+		for _, want := range []string{
+			"model=[root/union/0/i/p3d_price]",
+			"native=[root/union/0/i/p3d_sku root/union/1/i/p3d_sku]",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("diagnostic %q missing %q", msg, want)
+			}
+		}
+	})
 }

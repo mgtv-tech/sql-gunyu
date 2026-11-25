@@ -2,11 +2,16 @@ package cost
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 	"github.com/stretchr/testify/require"
 )
 
@@ -99,4 +104,311 @@ func TestInnerHashWorkAccountingBoundaries(t *testing.T) {
 	require.Equal(t, legacy, b.buildInnerHashJoinPlan(probe, build, 25, 40, equality, DefaultGlobalOptimizeOptions()))
 	mixed := []LogicalJoinPredicate{{Op: parser.OpEQ}, {Op: parser.OpLT}}
 	require.Equal(t, b.buildHashJoinPlan(probe, build, 25, 40, mixed), b.buildInnerHashJoinPlan(probe, build, 25, 40, mixed, options))
+}
+
+type innerHashJoinTestColumns struct{}
+
+func (innerHashJoinTestColumns) GetTableColumns(_, table string) []string {
+	switch strings.ToLower(table) {
+	case "shipments":
+		return []string{"id", "partner_key", "score", "tag"}
+	case "line_items":
+		return []string{"id", "item_key", "unit_cost", "tier"}
+	default:
+		return nil
+	}
+}
+
+func (innerHashJoinTestColumns) GetPrimaryKeyColumns(_, table string) []string {
+	switch strings.ToLower(table) {
+	case "shipments", "line_items":
+		return []string{"id"}
+	default:
+		return nil
+	}
+}
+
+func buildInnerHashJoinTestQuery(t *testing.T, sqlText string) (parser.StmtNode, *explain.VirtualTable) {
+	t.Helper()
+	stmt, err := parser.ParseOneStmt(sqlText)
+	require.NoError(t, err)
+	custom := parser.ConvertTiDBStmtToCustom(stmt)
+	root, err := explain.NewVirtualTableBuilder().
+		WithDefaultDatabase("test").
+		WithColumnProvider(innerHashJoinTestColumns{}).
+		BuildVirtualTable(custom)
+	require.NoError(t, err)
+	return custom, root
+}
+
+func innerHashJoinTestInfos(scale int64, uniqueInnerKey bool, rareTagRows int64) map[relation.Key]*db.TableInfo {
+	shipRows := 2000 * scale
+	shipPages := 9 * scale
+	shipInfo := createTestTableInfo("shipments", shipRows)
+	pageSize := shipInfo.GetPageConfig().GetPageSize()
+	shipInfo.Meta.Schema = "test"
+	shipInfo.Meta.Engine = "InnoDB"
+	shipInfo.Meta.DataLength = shipPages * pageSize
+	shipInfo.Stats.Database = "test"
+	shipInfo.Stats.TotalPages = shipPages
+	shipInfo.Stats.RowsPerPage = shipRows / shipPages
+	shipInfo.Stats.BufferPoolSize = 128 << 20
+	shipInfo.PageConfig = &db.PageConfig{PageSize: pageSize, DataLength: shipPages * pageSize}
+	shipInfo.Columns = []*db.TableColumnInfo{
+		{Meta: &db.TableColumnMeta{Name: "id", NameL: "id", PrimaryKey: true, DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "partner_key", NameL: "partner_key", DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "score", NameL: "score", DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "tag", NameL: "tag", IsNullable: true, DataType: "varchar", DataTypeClass: db.ColumnDataTypeString}},
+	}
+	shipInfo.Stats.Columns = []*db.ColumnStats{
+		{Name: "id", DataType: "int", DistinctCount: shipRows, MinValue: int64(1), MaxValue: shipRows},
+		{Name: "partner_key", DataType: "int", DistinctCount: 200, MinValue: int64(0), MaxValue: int64(199)},
+		{Name: "score", DataType: "int", DistinctCount: 100, MinValue: int64(0), MaxValue: int64(99)},
+		{Name: "tag", DataType: "varchar", DistinctCount: shipRows - shipRows/97, NullCount: int(shipRows / 97)},
+	}
+	shipInfo.Stats.InitColumnsMap()
+
+	populateSampledStats := func(info *db.TableInfo, sampledPages int64) {
+		info.Stats.MySQLVersion = util.ParseVersion("8.0.45")
+		info.Stats.OptimizerSwitches = db.ParseOptimizerSwitch("batched_key_access=off,hash_join=on,block_nested_loop=on,mrr=on,index_condition_pushdown=on")
+		info.Stats.SampledPages = int(sampledPages)
+		colMetas := make([]*db.TableColumnMeta, 0, len(info.Columns))
+		for _, col := range info.Columns {
+			if col != nil && col.Meta != nil {
+				colMetas = append(colMetas, col.Meta)
+			}
+		}
+		colStats, histograms := db.CalculateColumnStatsWithHistogram(
+			info.Stats.PageSamples, colMetas,
+			info.Stats.TotalPages, int64(info.Stats.SampledPages), info.Stats.RowsPerPage,
+			db.DefaultHistogramConfig(),
+		)
+		info.Stats.Columns = colStats
+		info.Stats.Histograms = histograms
+		info.Stats.InitColumnsMap()
+	}
+
+	shipSample := &db.PageSample{}
+	shipSampleCount := minInt64(shipRows, 2000)
+	shipStride := maxInt64(shipRows/shipSampleCount, 1)
+	for idx := int64(0); idx < shipSampleCount; idx++ {
+		rowID := idx*shipStride + (idx % shipStride) + 1
+		var tagVal any
+		switch {
+		case rareTagRows > 0 && rowID <= rareTagRows:
+			tagVal = "rare-tag"
+		case rowID%97 == 0:
+			tagVal = nil
+		case rowID%3 == 0:
+			tagVal = fmt.Sprintf("grp-b-%04d", rowID)
+		default:
+			tagVal = fmt.Sprintf("grp-a-%04d", rowID)
+		}
+		shipSample.Rows = append(shipSample.Rows, map[string]any{
+			"id":          rowID,
+			"partner_key": rowID % 200,
+			"score":       rowID % 100,
+			"tag":         tagVal,
+		})
+	}
+	shipInfo.Stats.PageSamples = []*db.PageSample{shipSample}
+	populateSampledStats(shipInfo, minInt64(shipPages, 20))
+	if cs := shipInfo.GetColumnStats("partner_key"); cs != nil {
+		cs.DistinctCount = 200
+	}
+
+	itemRows := 6000 * scale
+	itemPages := 16 * scale
+	itemNDV := int64(300)
+	if uniqueInnerKey {
+		itemNDV = itemRows
+	}
+	itemInfo := createTestTableInfo("line_items", itemRows)
+	itemInfo.Meta.Schema = "test"
+	itemInfo.Meta.Engine = "InnoDB"
+	itemInfo.Meta.DataLength = itemPages * pageSize
+	itemInfo.Stats.Database = "test"
+	itemInfo.Stats.TotalPages = itemPages
+	itemInfo.Stats.RowsPerPage = itemRows / itemPages
+	itemInfo.Stats.BufferPoolSize = 128 << 20
+	itemInfo.PageConfig = &db.PageConfig{PageSize: pageSize, DataLength: itemPages * pageSize}
+	itemInfo.Columns = []*db.TableColumnInfo{
+		{Meta: &db.TableColumnMeta{Name: "id", NameL: "id", PrimaryKey: true, DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "item_key", NameL: "item_key", DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "unit_cost", NameL: "unit_cost", DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+		{Meta: &db.TableColumnMeta{Name: "tier", NameL: "tier", DataType: "int", DataTypeClass: db.ColumnDataTypeInt}},
+	}
+
+	itemSample := &db.PageSample{}
+	itemSampleCount := minInt64(itemRows, 2000)
+	itemStride := maxInt64(itemRows/itemSampleCount, 1)
+	for idx := int64(0); idx < itemSampleCount; idx++ {
+		rowID := idx*itemStride + (idx % itemStride) + 1
+		itemKey := rowID % 300
+		if uniqueInnerKey {
+			itemKey = rowID
+		}
+		itemSample.Rows = append(itemSample.Rows, map[string]any{
+			"id":        rowID,
+			"item_key":  itemKey,
+			"unit_cost": (rowID / 7) % 50,
+			"tier":      rowID%5 + 1,
+		})
+	}
+	itemInfo.Stats.PageSamples = []*db.PageSample{itemSample}
+	populateSampledStats(itemInfo, minInt64(itemPages, 20))
+	if cs := itemInfo.GetColumnStats("item_key"); cs != nil {
+		cs.DistinctCount = itemNDV
+		cs.MinValue = int64(0)
+		cs.MaxValue = itemNDV - 1
+	}
+
+	return keyedTableInfos(map[string]*db.TableInfo{
+		"shipments":  shipInfo,
+		"line_items": itemInfo,
+	})
+}
+
+func findScanNodeForTable(node *PlanNode, tableName string) *PlanNode {
+	if node == nil {
+		return nil
+	}
+	if len(node.Children) == 0 && strings.EqualFold(fmt.Sprint(node.Details["table"]), tableName) {
+		return node
+	}
+	for _, child := range node.Children {
+		if found := findScanNodeForTable(child, tableName); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func planUsesIndexName(used []IndexRef, name string) bool {
+	for _, idx := range used {
+		if idx.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func TestInnerHashWorkRejectsHighFanoutNonCoveringRefAndAdoptsSelectiveOrCoveringLookup(t *testing.T) {
+	const joinSQL = "SELECT s.id FROM shipments s JOIN line_items l ON l.item_key = s.partner_key WHERE s.tag LIKE 'grp-b%' AND s.score BETWEEN 40 AND 90 AND l.tier = 5 AND l.unit_cost < 18"
+	const selectiveSQL = "SELECT s.id FROM shipments s JOIN line_items l ON l.item_key = s.partner_key WHERE s.tag = 'rare-tag' AND l.tier = 5 AND l.unit_cost < 18"
+	const branch1SQL = "SELECT s.id FROM shipments s JOIN line_items l ON l.item_key = s.partner_key WHERE s.tag LIKE 'grp-a%' AND s.score > 15 AND l.unit_cost >= 10 AND l.unit_cost < 22"
+	const unionSQL = "SELECT COUNT(*) FROM (" + branch1SQL + " UNION " + joinSQL + ") u"
+
+	optimizePair := func(t *testing.T, sqlText string, infos map[relation.Key]*db.TableInfo, added []*db.VirtualIndex) (*QueryPlanEstimate, *QueryPlanEstimate) {
+		t.Helper()
+		stmt, vt := buildInnerHashJoinTestQuery(t, sqlText)
+		query, err := BuildLogicalQuery(stmt, vt)
+		require.NoError(t, err)
+		backend := NewInternalWhatIfBackend(nil, infos)
+		baseDesign := NewPhysicalDesign(infos)
+		options := RecommendationOptimizeOptions()
+		baseline, err := backend.Optimize(context.Background(), query, baseDesign, options)
+		require.NoError(t, err)
+		require.True(t, baseline.Valid)
+
+		candDesign := baseDesign.Clone()
+		candDesign.Tables[tableKey("line_items")].AddedIndexes = append([]*db.VirtualIndex(nil), added...)
+		candidate, err := backend.Optimize(context.Background(), query, candDesign, options)
+		require.NoError(t, err)
+		require.True(t, candidate.Valid)
+		return baseline, candidate
+	}
+
+	t.Run("high_fanout_noncovering_rejected_1x", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(1, false, 0)
+		idx := db.NewVirtualIndex("line_items", "idx_item_key", []string{"item_key"}, &db.IndexStats{
+			Cardinality: 300, PrefixCardinalities: []int64{300}, LeafPages: 5, KeyLength: 4,
+		})
+		baseline, candidate := optimizePair(t, joinSQL, infos, []*db.VirtualIndex{idx})
+		require.Equal(t, PlanOperator(PlanHashJoin), baseline.Root.Operator)
+		outerScan := findScanNodeForTable(baseline.Root, "shipments")
+		require.NotNil(t, outerScan)
+		require.GreaterOrEqual(t, outerScan.OutputRows, int64(280))
+		require.LessOrEqual(t, outerScan.OutputRows, int64(400))
+
+		require.Equal(t, PlanOperator(PlanHashJoin), candidate.Root.Operator)
+		require.Empty(t, candidate.UsedIndexes)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+		require.InDelta(t, baseline.TotalCost, candidate.TotalCost, 1e-9)
+	})
+
+	t.Run("high_fanout_noncovering_rejected_10x", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(10, false, 0)
+		idx := db.NewVirtualIndex("line_items", "idx_item_key", []string{"item_key"}, &db.IndexStats{
+			Cardinality: 300, PrefixCardinalities: []int64{300}, LeafPages: 50, KeyLength: 4,
+		})
+		baseline, candidate := optimizePair(t, joinSQL, infos, []*db.VirtualIndex{idx})
+		require.Equal(t, PlanOperator(PlanHashJoin), candidate.Root.Operator)
+		require.Empty(t, candidate.UsedIndexes)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+	})
+
+	t.Run("covering_composite_with_range_suffix_adopted_1x", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(1, false, 0)
+		idx := db.NewVirtualIndex("line_items", "idx_item_key_cost_tier", []string{"item_key", "unit_cost", "tier"}, &db.IndexStats{
+			Cardinality: 6000, PrefixCardinalities: []int64{300, 6000, 6000}, LeafPages: 10, KeyLength: 12,
+		})
+		baseline, candidate := optimizePair(t, joinSQL, infos, []*db.VirtualIndex{idx})
+		require.Equal(t, PlanOperator(PlanNestedLoopJoin), candidate.Root.Operator)
+		lookup := findCorrelatedSubqueryTestPlanNode(candidate.Root, PlanParameterizedLookup)
+		require.NotNil(t, lookup)
+		require.Equal(t, "idx_item_key_cost_tier", lookup.Details["index_used"])
+		require.Less(t, candidate.TotalCost, baseline.TotalCost)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+	})
+
+	t.Run("unique_inner_noncovering_adopted_counterexample", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(1, true, 0)
+		idx := db.NewVirtualIndex("line_items", "idx_item_key", []string{"item_key"}, &db.IndexStats{
+			IsUnique: true, Cardinality: 6000, PrefixCardinalities: []int64{6000}, LeafPages: 5, KeyLength: 4,
+		})
+		baseline, candidate := optimizePair(t, joinSQL, infos, []*db.VirtualIndex{idx})
+		require.Equal(t, PlanOperator(PlanNestedLoopJoin), candidate.Root.Operator)
+		lookup := findCorrelatedSubqueryTestPlanNode(candidate.Root, PlanParameterizedLookup)
+		require.NotNil(t, lookup)
+		require.Equal(t, "idx_item_key", lookup.Details["index_used"])
+		require.Less(t, candidate.TotalCost, baseline.TotalCost)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+	})
+
+	t.Run("selective_outer_noncovering_adopted_counterexample", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(1, false, 10)
+		idx := db.NewVirtualIndex("line_items", "idx_item_key", []string{"item_key"}, &db.IndexStats{
+			Cardinality: 300, PrefixCardinalities: []int64{300}, LeafPages: 5, KeyLength: 4,
+		})
+		baseline, candidate := optimizePair(t, selectiveSQL, infos, []*db.VirtualIndex{idx})
+		require.Equal(t, PlanOperator(PlanNestedLoopJoin), candidate.Root.Operator)
+		lookup := findCorrelatedSubqueryTestPlanNode(candidate.Root, PlanParameterizedLookup)
+		require.NotNil(t, lookup)
+		require.Equal(t, "idx_item_key", lookup.Details["index_used"])
+		require.Less(t, candidate.TotalCost, baseline.TotalCost)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+	})
+
+	t.Run("union_both_adopts_selective_range_only_and_rejects_high_fanout_ref", func(t *testing.T) {
+		infos := innerHashJoinTestInfos(1, false, 0)
+		idxKey := db.NewVirtualIndex("line_items", "idx_item_key", []string{"item_key"}, &db.IndexStats{
+			Cardinality: 300, PrefixCardinalities: []int64{300}, LeafPages: 5, KeyLength: 4,
+		})
+		idxCost := db.NewVirtualIndex("line_items", "idx_unit_cost", []string{"unit_cost"}, &db.IndexStats{
+			Cardinality: 50, PrefixCardinalities: []int64{50}, LeafPages: 5, KeyLength: 4,
+		})
+		baseline, candidate := optimizePair(t, unionSQL, infos, []*db.VirtualIndex{idxKey, idxCost})
+		require.False(t, planUsesIndexName(candidate.UsedIndexes, "idx_item_key"))
+		require.True(t, planUsesIndexName(candidate.UsedIndexes, "idx_unit_cost"))
+
+		unionNode := findCorrelatedSubqueryTestPlanNode(candidate.Root, PlanUnionDistinct)
+		require.NotNil(t, unionNode)
+		require.Len(t, unionNode.Children, 2)
+		require.True(t, planUsesIndexName(unionNode.Children[0].UsedIndexes, "idx_unit_cost"))
+		require.Empty(t, unionNode.Children[1].UsedIndexes)
+		require.Equal(t, int64(1), baseline.OutputRows)
+		require.Equal(t, baseline.OutputRows, candidate.OutputRows)
+		require.Less(t, candidate.TotalCost, baseline.TotalCost)
+	})
 }

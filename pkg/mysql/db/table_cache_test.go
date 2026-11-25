@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"git.imgo.tv/ft/sql-gunyu/pkg/util"
 )
 
 func buildTestTableInfoWithSamples(recordCount int) *TableInfo {
@@ -237,6 +238,69 @@ func TestTableInfoLayeredCache_SkipLargeSampleEntry(t *testing.T) {
 	assert.Len(t, got.Stats.PageSamples, 0)
 }
 
+func TestTableInfoLayeredCache_DefaultSampleRowLimitByVersion(t *testing.T) {
+	explicitDefault := DefaultTableInfoCacheConfig()
+	for _, tc := range []struct {
+		name    string
+		version string
+		cfg     *TableInfoCacheConfig
+		rows    int
+		hit     bool
+	}{
+		{name: "mysql56_at_limit", version: "5.6.51", rows: DefaultMaxSampledRows, hit: true},
+		{name: "mysql56_above_limit", version: "5.6.51", rows: DefaultMaxSampledRows + 1},
+		{name: "mysql57_at_limit", version: "5.7.44", rows: DefaultMaxSampledRows, hit: true},
+		{name: "mysql57_above_limit", version: "5.7.44", rows: DefaultMaxSampledRows + 1},
+		{name: "mysql80_at_limit", version: "8.0.46", rows: DefaultMaxSampledRows, hit: true},
+		{name: "mysql80_explicit_default_at_limit", version: "8.0.46", cfg: explicitDefault, rows: DefaultMaxSampledRows, hit: true},
+		{name: "mysql80_above_limit", version: "8.0.46", rows: DefaultMaxSampledRows + 1},
+		{name: "mysql84_at_limit", version: "8.4.13", rows: DefaultMaxSampledRows, hit: true},
+		{name: "mysql84_above_limit", version: "8.4.13", rows: DefaultMaxSampledRows + 1},
+		{name: "mariadb_at_limit", version: "10.5.29-MariaDB", rows: DefaultMaxSampledRows, hit: true},
+		{name: "mariadb_above_limit", version: "10.5.29-MariaDB", rows: DefaultMaxSampledRows + 1},
+		{name: "unknown_above_limit", rows: DefaultMaxSampledRows + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := NewTableInfoLayeredCache(tc.cfg)
+			t.Cleanup(cache.Close)
+			info := buildTestTableInfoWithSamples(tc.rows)
+			info.Stats.MySQLVersion = util.ParseVersion(tc.version)
+			cache.SetTableInfo("test", "users", info)
+			got, ok := cache.GetTableInfo("test", "users")
+			require.True(t, ok, "summarized statistics must still be cached")
+			require.NotNil(t, got.Stats)
+			if tc.hit {
+				require.Equal(t, tc.rows, sampledRows(got.Stats.PageSamples))
+				require.Greater(t, got.sampleRevision, uint64(0))
+			} else {
+				require.Empty(t, got.Stats.PageSamples)
+				require.Zero(t, got.sampleRevision)
+			}
+		})
+	}
+}
+
+func TestDBContext_BaseCacheHitDoesNotReadSamples(t *testing.T) {
+	cache := NewTableInfoLayeredCache(nil)
+	t.Cleanup(cache.Close)
+	seed := buildTestTableInfoWithSamples(10)
+	cache.SetTableInfo("test", "users", seed)
+	ctx := NewDBContextForRequestWithVersion(context.Background(), nil, "test", cache.Canonicalizer(), cache, util.ParseVersion("5.7.44"))
+	before := cache.samples.Stats()
+
+	base, err := ctx.GetTableInfoBase("test", "users")
+	require.NoError(t, err)
+	require.Equal(t, seed.Meta.Name, base.Meta.Name)
+	require.NotNil(t, base.GetColumn("id"))
+	require.False(t, base.HasPageSamples())
+	require.Equal(t, before, cache.samples.Stats())
+
+	full, err := ctx.GetTableInfoWithSamples("test", "users")
+	require.NoError(t, err)
+	require.True(t, full.HasPageSamples())
+	require.Equal(t, before.Hits+1, cache.samples.Stats().Hits)
+}
+
 func TestTableInfoLayeredCache_BaseEvictionAndTTL(t *testing.T) {
 	cfg := &TableInfoCacheConfig{
 		BaseTTL:                20 * time.Millisecond,
@@ -428,12 +492,12 @@ func TestTableInfoLayeredCache_SetTableInfoClearsStaleSamples(t *testing.T) {
 	assert.Zero(t, cache.samples.Stats().Entries, "sample entry must be physically removed")
 }
 
-func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
+func TestDBContext_GetTableInfo_DoesNotCopySamplesForStatsDetail(t *testing.T) {
 	cfg := &TableInfoCacheConfig{
 		BaseTTL:                time.Minute,
 		MaxBaseEntries:         8,
 		EnableSampleLayer:      true,
-		SampleTTL:              20 * time.Millisecond,
+		SampleTTL:              time.Minute,
 		MaxSampleEntries:       8,
 		MaxSampledRowsPerEntry: 100,
 	}
@@ -444,39 +508,36 @@ func TestDBContext_GetTableInfo_RetainsSamplesLocally(t *testing.T) {
 	ti := buildTestTableInfoWithSamples(10)
 	cache.SetTableInfo("test", "users", ti)
 
-	schemaTables := collections.NewMap[string, *tableCachedInfo]()
-	schemaTables.Set("users", &tableCachedInfo{
-		info:    cloneTableInfo(ti),
-		updated: time.Now(),
-	})
-	schemaTables.Get("users").info.Stats.PageSamples = nil
-
+	// Summary-level GetTableInfo (tableInfoDetailStats) must not deep-copy raw
+	// PageSamples from the shared sample layer when only stats metadata is needed.
 	dbCtx := &DBContext{
 		Context:     context.Background(),
 		schemaCache: collections.NewMap[string, *schemaCachedInfo](),
 		tableCache:  cache,
 	}
-	dbCtx.schemaCache.Set("test", &schemaCachedInfo{tables: schemaTables})
+	dbCtx.schemaCache.Set("test", &schemaCachedInfo{tables: collections.NewMap[string, *tableCachedInfo]()})
 
 	got, err := dbCtx.GetTableInfo("test", "users")
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	require.NotNil(t, got.Stats)
-	assert.Len(t, got.Stats.PageSamples, 1)
+	assert.Equal(t, ti.Stats.TotalRows, got.Stats.TotalRows)
+	assert.Empty(t, got.Stats.PageSamples, "summary-level GetTableInfo must not copy PageSamples")
 
-	local := dbCtx.schemaCache.Get("test").tables.Get("users")
-	require.NotNil(t, local)
-	require.NotNil(t, local.info)
-	require.NotNil(t, local.info.Stats)
-	assert.Len(t, local.info.Stats.PageSamples, 1)
-
-	time.Sleep(30 * time.Millisecond)
-
+	// Calling GetTableInfo again with local sample-less stats must not upgrade
+	// by copying PageSamples from the shared cache.
 	again, err := dbCtx.GetTableInfo("test", "users")
 	require.NoError(t, err)
 	require.NotNil(t, again)
 	require.NotNil(t, again.Stats)
-	assert.Len(t, again.Stats.PageSamples, 1)
+	assert.Empty(t, again.Stats.PageSamples)
+
+	// Requesting samples explicitly still upgrades cleanly from the shared cache.
+	withSamples, err := dbCtx.GetTableInfoWithSamples("test", "users")
+	require.NoError(t, err)
+	require.NotNil(t, withSamples)
+	require.NotNil(t, withSamples.Stats)
+	assert.Len(t, withSamples.Stats.PageSamples, 1)
 }
 
 func TestDBContext_GetTableInfoWithSamples_UsesSharedCacheSamples(t *testing.T) {
@@ -601,4 +662,364 @@ func BenchmarkTableInfoLayeredCacheGetWithSamples(b *testing.B) {
 			b.Fatal("cache miss")
 		}
 	}
+}
+
+func BenchmarkTableInfoLayeredCacheSetWithSamples(b *testing.B) {
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampleBytes:         256 * 1024 * 1024,
+		MaxSampledRowsPerEntry: 25000,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	b.Cleanup(cache.Close)
+	ti := buildLargeSampledTableInfo("test", "users", 2000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		cache.SetTableInfo("test", "users", ti)
+	}
+}
+
+func BenchmarkEstimatePageSamplesBytes(b *testing.B) {
+	ti := buildLargeSampledTableInfo("test", "users", 2000)
+	pages := ti.Stats.PageSamples
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if n := estimatePageSamplesBytes(pages); n <= 0 {
+			b.Fatal("expected positive estimate")
+		}
+	}
+}
+
+func TestTableInfoLayeredCache_SampleRefreshPreservesBaseExpiry(t *testing.T) {
+	t0 := time.Unix(2000, 0)
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                30 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := tableCacheKey("test", "users")
+	initial := buildTestTableInfoWithSamples(10)
+	cache.setTableInfoAt(key, initial, t0, false)
+
+	// At t0+11m, samples have expired while base is still live.
+	t11 := t0.Add(11 * time.Minute)
+	got11, ok := cache.getTableInfoWithDetail(key, t11, tableInfoDetailSamples)
+	require.True(t, ok)
+	require.Empty(t, got11.Stats.PageSamples)
+
+	// Writing with preserveBaseExpiry=true must keep base expiry at t0+30m.
+	refreshed := buildTestTableInfoWithSamples(20)
+	cache.setTableInfoAt(key, refreshed, t11, true)
+	got29, ok := cache.getTableInfoWithDetail(key, t0.Add(29*time.Minute), tableInfoDetailStats)
+	require.True(t, ok)
+	require.NotNil(t, got29)
+	_, okAfter := cache.getTableInfoWithDetail(key, t0.Add(31*time.Minute), tableInfoDetailStats)
+	require.False(t, okAfter, "preserving base expiry must let base expire at t0+30m instead of extending infinitely")
+
+	// Counterexample: preserveBaseExpiry=false (fresh TableMeta from DB) DOES refresh base TTL.
+	cache.setTableInfoAt(key, initial, t0, false)
+	cache.setTableInfoAt(key, refreshed, t11, false)
+	_, okExtended := cache.getTableInfoWithDetail(key, t0.Add(31*time.Minute), tableInfoDetailStats)
+	require.True(t, okExtended, "fresh metadata load must reset base TTL to t11+30m")
+}
+
+func TestGetPageConfigFromTableMetaComputesWideRowGeometry(t *testing.T) {
+	meta := &TableMeta{
+		Schema:       "test",
+		Name:         "wide_events",
+		Engine:       "InnoDB",
+		Rows:         100000,
+		AvgRowLength: 2000,
+		DataLength:   200000000,
+	}
+	pc, _ := getPageConfigFromTableMeta(context.Background(), nil, meta, nil)
+	require.NotNil(t, pc)
+	require.Equal(t, int64(DefaultPageSize), pc.PageSize)
+	fillFactor := DefaultFillFactor
+	expectedUsable := int64(float64(DefaultPageSize-PageOverhead) * fillFactor)
+	expectedRowsPerPage := expectedUsable / 2000
+	require.Equal(t, expectedRowsPerPage, pc.RowsPerPage, "wide-row table must compute true rows/page instead of DefaultRowsPerPage=100")
+	require.Less(t, pc.RowsPerPage, int64(DefaultRowsPerPage))
+	require.Equal(t, (100000+expectedRowsPerPage-1)/expectedRowsPerPage, pc.EstimatedPages)
+
+	// When AvgRowLength is missing, fall back to DataLength / Rows.
+	metaNoAvg := &TableMeta{
+		Schema:     "test",
+		Name:       "wide_events_no_avg",
+		Rows:       50000,
+		DataLength: 100000000,
+	}
+	pc2, _ := getPageConfigFromTableMeta(context.Background(), nil, metaNoAvg, nil)
+	require.NotNil(t, pc2)
+	require.Equal(t, int64(2000), pc2.AvgRowLength)
+	require.Equal(t, expectedRowsPerPage, pc2.RowsPerPage)
+}
+
+func TestTableInfoLayeredCache_PreserveExpiryDoesNotResurrectExpiredOrInvalidatedBase(t *testing.T) {
+	t0 := time.Unix(2000, 0)
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                30 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := tableCacheKey("test", "users")
+	initial := buildTestTableInfoWithSamples(10)
+	cache.setTableInfoAt(key, initial, t0, false)
+
+	// 1. After base expires at t0+30m, a delayed preserveBaseExpiry write must
+	// NOT resurrect stale TableMeta or write orphan samples.
+	t31 := t0.Add(31 * time.Minute)
+	res := cache.setTableInfoAt(key, buildTestTableInfoWithSamples(20), t31, true)
+	require.Zero(t, res.sampleRevision)
+	require.Nil(t, res.storedPages)
+	_, ok := cache.getTableInfoWithDetail(key, t31, tableInfoDetailBase)
+	require.False(t, ok, "preserveBaseExpiry must not resurrect expired base metadata")
+	require.Zero(t, cache.samples.Stats().Entries, "expired base upgrade must not leave orphan samples")
+
+	// 2. After InvalidateTable removes base, a preserveBaseExpiry write must
+	// NOT resurrect pre-DDL metadata.
+	cache.setTableInfoAt(key, initial, t0, false)
+	cache.InvalidateTable("test", "users")
+	res = cache.setTableInfoAt(key, buildTestTableInfoWithSamples(20), t0.Add(5*time.Minute), true)
+	require.Zero(t, res.sampleRevision)
+	require.Nil(t, res.storedPages)
+	_, ok = cache.getTableInfoWithDetail(key, t0.Add(5*time.Minute), tableInfoDetailBase)
+	require.False(t, ok, "preserveBaseExpiry must not resurrect invalidated table metadata")
+	require.Zero(t, cache.samples.Stats().Entries, "invalidated base upgrade must not leave orphan samples")
+}
+
+func TestTableInfoLayeredCache_SampleTTLCappedToBaseRemainingTTL(t *testing.T) {
+	t0 := time.Unix(2000, 0)
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                30 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := tableCacheKey("test", "users")
+	cache.setTableInfoAt(key, buildTestTableInfoWithSamples(10), t0, false)
+
+	// Refresh at t0+25m: remaining base TTL is 5m (< SampleTTL 10m).
+	t25 := t0.Add(25 * time.Minute)
+	res := cache.setTableInfoAt(key, buildTestTableInfoWithSamples(15), t25, true)
+	require.NotZero(t, res.sampleRevision)
+	require.Len(t, res.storedPages, 1)
+
+	// Still live before t0+30m.
+	got29, ok := cache.getTableInfoWithDetail(key, t0.Add(29*time.Minute), tableInfoDetailSamples)
+	require.True(t, ok)
+	require.Len(t, got29.Stats.PageSamples, 1)
+
+	// At t0+31m (after base expires at t0+30m, before t25+10m=t0+35m), samples
+	// must also be expired so no orphan sample survives past base.
+	_, sampleLive := cache.samples.Get(key, t0.Add(31*time.Minute))
+	require.False(t, sampleLive, "sample TTL must be capped to remaining base TTL")
+
+	// Also verify fresh writes when SampleTTL > BaseTTL never outlive BaseTTL.
+	shortBaseCfg := &TableInfoCacheConfig{
+		BaseTTL:                5 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	}
+	shortCache := NewTableInfoLayeredCache(shortBaseCfg)
+	defer shortCache.Close()
+	shortCache.setTableInfoAt(key, buildTestTableInfoWithSamples(10), t0, false)
+	_, sampleLive = shortCache.samples.Get(key, t0.Add(6*time.Minute))
+	require.False(t, sampleLive, "sample TTL must not exceed BaseTTL")
+}
+
+func TestTableInfoLayeredCache_OversizedSampleEvictionDoesNotIncrementRevision(t *testing.T) {
+	t0 := time.Unix(2000, 0)
+	cfg := &TableInfoCacheConfig{
+		BaseTTL:                30 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampleBytes:         1, // smaller than any sample page
+		MaxSampledRowsPerEntry: 100,
+	}
+	cache := NewTableInfoLayeredCache(cfg)
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := tableCacheKey("test", "users")
+	res := cache.setTableInfoAt(key, buildTestTableInfoWithSamples(10), t0, false)
+	require.Zero(t, res.sampleRevision, "evicted oversized sample must not produce non-zero sampleRevision")
+	require.Nil(t, res.storedPages, "evicted oversized sample must not return storedPages")
+	require.Zero(t, cache.sampleRevision, "evicted oversized sample must not increment cache sampleRevision")
+	require.Zero(t, cache.samples.Stats().Entries)
+
+	base, ok := cache.base.Get(key, t0)
+	require.True(t, ok)
+	require.Zero(t, base.sampleRevision, "base header must record sampleRevision=0 when sample was evicted")
+	require.Nil(t, cache.borrowSampledTableInfo(key, t0))
+}
+
+func TestTableInfoLayeredCache_InvalidateDuringInFlightLoadDiscardsStaleWrite(t *testing.T) {
+	cache := NewTableInfoLayeredCache(&TableInfoCacheConfig{
+		BaseTTL:                30 * time.Minute,
+		MaxBaseEntries:         8,
+		EnableSampleLayer:      true,
+		SampleTTL:              10 * time.Minute,
+		MaxSampleEntries:       8,
+		MaxSampledRowsPerEntry: 100,
+	})
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := cache.relationKey("test", "users")
+
+	// Case 1: Invalidate during in-flight load with no replacement load leaves cache empty.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	type loadOut struct {
+		info *TableInfo
+		err  error
+	}
+	done := make(chan loadOut, 1)
+	go func() {
+		info, _, err := cache.loadTableInfo(context.Background(), key, tableLoadOptions{
+			detail: tableInfoDetailSamples,
+			loader: func(uint64) (*TableInfo, error) {
+				close(started)
+				<-release
+				ti := buildTestTableInfoWithSamples(10)
+				ti.Stats.TotalRows = 1000
+				return ti, nil
+			},
+		})
+		done <- loadOut{info: info, err: err}
+	}()
+
+	<-started
+	cache.InvalidateTable("test", "users")
+	close(release)
+
+	out := <-done
+	require.NoError(t, out.err)
+	require.NotNil(t, out.info)
+	require.Zero(t, out.info.sampleRevision, "discarded stale load must not carry a cached sampleRevision")
+	_, ok := cache.GetTableInfoByKey(key)
+	require.False(t, ok, "stale in-flight load must not repopulate cache after InvalidateTable")
+	require.Zero(t, cache.samples.Stats().Entries)
+
+	// Case 2: Post-DDL load arriving while pre-DDL load is still in flight must NOT
+	// coalesce onto the pre-DDL load and must survive after the pre-DDL load finishes.
+	staleStarted := make(chan struct{})
+	staleRelease := make(chan struct{})
+	staleDone := make(chan loadOut, 1)
+	go func() {
+		info, _, err := cache.loadTableInfo(context.Background(), key, tableLoadOptions{
+			detail: tableInfoDetailSamples,
+			loader: func(uint64) (*TableInfo, error) {
+				close(staleStarted)
+				<-staleRelease
+				ti := buildTestTableInfoWithSamples(10)
+				ti.Stats.TotalRows = 1111
+				return ti, nil
+			},
+		})
+		staleDone <- loadOut{info: info, err: err}
+	}()
+
+	<-staleStarted
+	cache.InvalidateTable("test", "users")
+
+	fresh, _, err := cache.loadTableInfo(context.Background(), key, tableLoadOptions{
+		detail: tableInfoDetailSamples,
+		loader: func(uint64) (*TableInfo, error) {
+			ti := buildTestTableInfoWithSamples(12)
+			ti.Stats.TotalRows = 2222
+			return ti, nil
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2222), fresh.Stats.TotalRows)
+
+	close(staleRelease)
+	<-staleDone
+
+	cached, ok := cache.GetTableInfoByKey(key)
+	require.True(t, ok)
+	require.Equal(t, int64(2222), cached.Stats.TotalRows, "pre-DDL load must not overwrite post-DDL entry")
+}
+
+func TestTableInfoLayeredCache_ConcurrentLoadAndInvalidateRace(t *testing.T) {
+	cache := NewTableInfoLayeredCache(&TableInfoCacheConfig{
+		BaseTTL:                time.Minute,
+		MaxBaseEntries:         16,
+		EnableSampleLayer:      true,
+		SampleTTL:              30 * time.Second,
+		MaxSampleEntries:       16,
+		MaxSampledRowsPerEntry: 100,
+	})
+	require.NotNil(t, cache)
+	defer cache.Close()
+
+	key := cache.relationKey("test", "users")
+	var wg sync.WaitGroup
+	for worker := 0; worker < 6; worker++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 40; i++ {
+				switch (id + i) % 4 {
+				case 0:
+					_, _, _ = cache.loadTableInfo(context.Background(), key, tableLoadOptions{
+						detail:        tableInfoDetailSamples,
+						borrowSamples: true,
+						loader: func(uint64) (*TableInfo, error) {
+							return buildTestTableInfoWithSamples(5), nil
+						},
+					})
+				case 1:
+					_, _, _ = cache.loadTableInfo(context.Background(), key, tableLoadOptions{
+						detail: tableInfoDetailSamples,
+						baseUpgrade: func() tableBaseUpgradePolicy {
+							return tableBaseUpgradePolicy{preserveBaseExpiry: true}
+						},
+						loader: func(uint64) (*TableInfo, error) {
+							return buildTestTableInfoWithSamples(5), nil
+						},
+					})
+				case 2:
+					cache.InvalidateTable("test", "users")
+				case 3:
+					_, _ = cache.GetTableInfoByKey(key)
+					_ = cache.borrowSampledTableInfo(key.Encode(), time.Now())
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
 }

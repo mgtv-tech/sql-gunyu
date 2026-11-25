@@ -104,6 +104,18 @@ func TestRuleCatalogUsesRegisteredCheckRequirements(t *testing.T) {
 		"join_static.on_col_charset":            RequiresAST | RequiresMetadata,
 		"dml.insert_autoincrement":              RequiresAST | RequiresMetadata,
 		"groupby_orderby.orderby_column_length": RequiresBoth | RequiresMetadata,
+		"table_index.full_scan":                 RequiresExplain | RequiresMetadata,
+		"join.no_index":                         RequiresExplain | RequiresMetadata,
+		"join.full_scan":                        RequiresExplain | RequiresMetadata,
+		"sort_group.filesort":                   RequiresExplain | RequiresMetadata,
+		"sort_group.temp_table":                 RequiresExplain | RequiresMetadata,
+		"subquery.dependent":                    RequiresExplain | RequiresMetadata,
+		"subquery.materialize":                  RequiresExplain | RequiresMetadata,
+		"subquery.to_join":                      RequiresExplain | RequiresMetadata,
+		"subquery.not_in_null":                  RequiresAST | RequiresMetadata,
+		"subquery.no_scalar_subquery":           RequiresAST,
+		"subquery.max_nested":                   RequiresAST,
+		"subquery.max_count":                    RequiresAST,
 	}
 	for _, descriptor := range DefaultRuleCatalog() {
 		if requires, ok := want[descriptor.Name]; ok {

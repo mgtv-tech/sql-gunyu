@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -29,68 +30,6 @@ func newMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	require.NoError(t, err)
 
 	return db, mock
-}
-
-func TestGetIndexMetaFromInnonDB(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	// Mock INFORMATION_SCHEMA.STATISTICS query for uniqueness info
-	// GORM maps struct fields to snake_case column names
-	uniqueRows := sqlmock.NewRows([]string{"index_name", "non_unique"}).
-		AddRow("PRIMARY", 0).
-		AddRow("idx_age", 1).
-		AddRow("idx_email", 0)
-	mock.ExpectQuery("SELECT DISTINCT INDEX_NAME, NON_UNIQUE FROM INFORMATION_SCHEMA.STATISTICS").
-		WithArgs("test_db", "users").
-		WillReturnRows(uniqueRows)
-
-	// Mock innodb_index_stats query
-	// Note: struct field "StatDesc" maps to "stat_desc" in GORM's naming convention
-	statsRows := sqlmock.NewRows([]string{"index_name", "stat_name", "stat_value", "sample_size", "stat_desc"}).
-		AddRow("PRIMARY", "n_diff_pfx01", 12165, 20, "id").
-		AddRow("PRIMARY", "n_leaf_pages", 100, nil, "Number of leaf pages in the index").
-		AddRow("PRIMARY", "size", 161, nil, "Number of pages in the index").
-		AddRow("idx_age", "n_diff_pfx01", 100, 15, "age").
-		AddRow("idx_age", "n_diff_pfx02", 12116, 15, "age,id").
-		AddRow("idx_email", "n_diff_pfx01", 12000, 20, "email")
-	mock.ExpectQuery("SELECT index_name, stat_name, stat_value, sample_size, stat_description FROM mysql.innodb_index_stats").
-		WithArgs("test_db", "users").
-		WillReturnRows(statsRows)
-
-	// Call the function
-	indexes, err := getIndexMetaFromInnonDB(context.Background(), db, "test_db", "users")
-	require.NoError(t, err)
-
-	// Verify results
-	assert.Equal(t, 3, indexes.Len())
-
-	// Check PRIMARY index
-	primary, ok := indexes.TryGet("PRIMARY")
-	assert.True(t, ok)
-	assert.Len(t, primary.Columns, 1)
-	assert.Equal(t, "id", primary.Columns[0].ColumnName)
-	assert.True(t, primary.Columns[0].IsPrimary)
-	assert.True(t, primary.Columns[0].IsUnique)
-	assert.Equal(t, int64(12165), primary.Columns[0].Cardinality)
-
-	// Check idx_age index (composite index)
-	idxAge, ok := indexes.TryGet("idx_age")
-	assert.True(t, ok)
-	assert.Len(t, idxAge.Columns, 2)
-	assert.Equal(t, "age", idxAge.Columns[0].ColumnName)
-	assert.Equal(t, "id", idxAge.Columns[1].ColumnName)
-	assert.False(t, idxAge.Columns[0].IsUnique)
-	assert.Equal(t, int64(100), idxAge.Columns[0].Cardinality)
-	assert.Equal(t, int64(12116), idxAge.Columns[1].Cardinality)
-
-	// Check idx_email index (unique)
-	idxEmail, ok := indexes.TryGet("idx_email")
-	assert.True(t, ok)
-	assert.Len(t, idxEmail.Columns, 1)
-	assert.True(t, idxEmail.Columns[0].IsUnique)
-
-	// Verify all expectations were met
-	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestGetIndexMetaFromStatistics(t *testing.T) {
@@ -245,9 +184,6 @@ func TestGetTableMeta(t *testing.T) {
 	mock.ExpectQuery("SELECT.*FROM information_schema.columns").
 		WithArgs("test_db", "users").
 		WillReturnRows(colRows)
-	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
-		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).
-			AddRow(SysVarInnonDBStatsPersist, "OFF"))
 	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
 		WithArgs("test_db", "users").
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -507,9 +443,6 @@ func TestGetTableMetaOmitsGenerationExpressionOnMySQL56(t *testing.T) {
 			nil, nil, 20, 0, nil,
 			nil, nil, "bigint(20)",
 			"PRI", "auto_increment", "select,insert,update", ""))
-	mock.ExpectQuery("SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent'").
-		WillReturnRows(sqlmock.NewRows([]string{"Variable_name", "Value"}).
-			AddRow(SysVarInnonDBStatsPersist, "OFF"))
 	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
 		WithArgs("test_db", "users").
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -552,4 +485,302 @@ func TestGetTableColumnMetaFallsBackWhenGenerationExpressionIsMissing(t *testing
 	assert.Empty(t, cols[0].GenerationExpression)
 	assert.True(t, cols[0].AutoIncrement)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetTableMetaReturnsErrorWhenTableDoesNotExist(t *testing.T) {
+	emptyTableRows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{
+			"table_catalog", "table_schema", "table_name", "table_type",
+			"engine", "version", "row_format", "table_rows",
+			"avg_row_length", "data_length", "max_data_length", "index_length",
+			"data_free", "auto_increment", "create_time", "update_time",
+			"check_time", "table_collation", "checksum", "create_options",
+			"table_comment",
+		})
+	}
+
+	t.Run("GetTableMeta", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+			WithArgs("test_db", "missing_tbl").
+			WillReturnRows(emptyTableRows())
+
+		meta, err := GetTableMeta(context.Background(), gormDB, "test_db", "missing_tbl")
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrTableNotFound), "unexpected error: %v", err)
+		assert.Nil(t, meta)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("CollectTableInfoWithoutStats", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+			WithArgs("test_db", "missing_tbl").
+			WillReturnRows(emptyTableRows())
+
+		info, err := CollectTableInfoWithoutStats(context.Background(), gormDB, "test_db", "missing_tbl")
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrTableNotFound), "unexpected error: %v", err)
+		assert.Nil(t, info)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("CollectTableInfoWithOptions", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+			WithArgs("test_db", "missing_tbl").
+			WillReturnRows(emptyTableRows())
+
+		info, err := CollectTableInfoWithOptions(context.Background(), gormDB, "test_db", "missing_tbl", util.ParseVersion("8.0.45"), SamplingMethodRandom)
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrTableNotFound), "unexpected error: %v", err)
+		assert.NotContains(t, err.Error(), "no suitable index found for sampling")
+		assert.Nil(t, info)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("DBContextDoesNotCacheMissingTable", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*FROM information_schema.SCHEMATA").
+			WithArgs("test_db").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"CATALOG_NAME", "SCHEMA_NAME", "DEFAULT_CHARACTER_SET_NAME", "DEFAULT_COLLATION_NAME", "SQL_PATH",
+			}).AddRow("def", "test_db", "utf8mb4", "utf8mb4_0900_ai_ci", nil))
+		mock.ExpectQuery("SELECT.*FROM information_schema.tables").
+			WithArgs("test_db", "missing_tbl").
+			WillReturnRows(emptyTableRows())
+
+		layeredCache := NewTableInfoLayeredCache(DefaultTableInfoCacheConfig())
+		dbCtx := &DBContext{
+			Context:     context.Background(),
+			db:          gormDB,
+			Version:     util.ParseVersion("8.0.45"),
+			schemaCache: collections.NewMap[string, *schemaCachedInfo](),
+			tableCache:  layeredCache,
+		}
+
+		info, err := dbCtx.GetTableInfoBase("test_db", "missing_tbl")
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrTableNotFound), "unexpected error: %v", err)
+		assert.Nil(t, info)
+
+		key := dbCtx.RelationKey("test_db", "missing_tbl")
+		local, _ := dbCtx.getLocalTableInfo(key)
+		assert.Nil(t, local)
+		_, ok := layeredCache.getTableInfoWithDetail(key.Encode(), time.Now(), tableInfoDetailBase)
+		assert.False(t, ok)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestGetIndexMetaFromStatisticsMarksFunctionalKeyPartAsExpression(t *testing.T) {
+	gormDB, mock := newMockDB(t)
+
+	// MySQL 8.0+ functional indexes have COLUMN_NAME = NULL and SUB_PART = NULL
+	// (so SUB_PART IS NULL evaluates to true).
+	rows := sqlmock.NewRows([]string{
+		"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary",
+		"SEQ_IN_INDEX", "CARDINALITY", "full_width", "key_direction", "INDEX_TYPE",
+	}).
+		AddRow("PRIMARY", "id", true, true, 1, 1000, true, "A", "BTREE").
+		AddRow("idx_day_status", nil, false, false, 1, 30, true, "A", "BTREE").
+		AddRow("idx_day_status", "status", false, false, 2, 60, true, "A", "BTREE")
+
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("test_db", "events").
+		WillReturnRows(rows)
+
+	indexes, err := getIndexMetaFromStatistics(context.Background(), gormDB, "test_db", "events")
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	idxExpr, ok := indexes.TryGet("idx_day_status")
+	require.True(t, ok)
+	require.Len(t, idxExpr.Columns, 2)
+
+	exprPart := idxExpr.Columns[0]
+	assert.True(t, exprPart.IsExpression())
+	assert.Empty(t, exprPart.ColumnName)
+	assert.Empty(t, exprPart.ColumnNameL)
+	assert.False(t, exprPart.fullWidth, "functional key part must not be treated as a full-width plain column")
+	assert.False(t, exprPart.coversColumn(nil))
+
+	namedPart := idxExpr.Columns[1]
+	assert.False(t, namedPart.IsExpression())
+	assert.Equal(t, "status", namedPart.ColumnName)
+	assert.True(t, namedPart.fullWidth)
+
+	// Verify downstream TableInfo, IndexStats, PartOrder, and IndexPartCoversValue.
+	colID := &TableColumnMeta{Name: "id", NameL: "id", DataType: "bigint", DataTypeClass: ColumnDataTypeInt, PrimaryKey: true}
+	colStatus := &TableColumnMeta{Name: "status", NameL: "status", DataType: "varchar", DataTypeClass: ColumnDataTypeString}
+	meta := &TableMeta{
+		Schema:    "test_db",
+		Name:      "events",
+		Rows:      1000,
+		Columns:   []*TableColumnMeta{colID, colStatus},
+		ColumnMap: collections.NewMap[string, *TableColumnMeta](),
+		Indexes:   indexes,
+	}
+	meta.ColumnMap.Set("id", colID)
+	meta.ColumnMap.Set("status", colStatus)
+
+	tableStats := &TableStats{
+		Database:  "test_db",
+		Table:     "events",
+		TotalRows: 1000,
+		Columns: []*ColumnStats{
+			{Name: "id", DataType: "bigint", DistinctCount: 1000},
+			{Name: "status", DataType: "varchar", DistinctCount: 5},
+		},
+	}
+	idxStats := convertToIndexStats(sortedIndexMetasFromMap(indexes), tableStats, meta)
+	statsByName := map[string]*IndexStats{}
+	for _, s := range idxStats {
+		statsByName[s.Name] = s
+	}
+	exprStats := statsByName["idx_day_status"]
+	require.NotNil(t, exprStats)
+	require.Len(t, exprStats.Columns, 2)
+	assert.False(t, exprStats.Columns[0].fullWidth)
+	assert.True(t, exprStats.Columns[1].fullWidth)
+
+	tableIndexes := []*TableIndexInfo{
+		{Meta: indexes.Get("PRIMARY"), Stats: statsByName["PRIMARY"]},
+		{Meta: idxExpr, Stats: exprStats},
+	}
+	info := buildTableInfo(meta, tableStats, nil, []*TableColumnInfo{{Meta: colID}, {Meta: colStatus}}, tableIndexes)
+	assert.Empty(t, info.FirstColIndexes[""], "functional leading key part must not be indexed under empty column name")
+	assert.Empty(t, info.ColIndexes[""], "functional key part must not be indexed under empty column name")
+	assert.Empty(t, meta.GetIndexByCol(""))
+
+	var exprVI *VirtualIndex
+	for _, vi := range info.GetVirtualIndexes() {
+		if vi.Name == "idx_day_status" {
+			exprVI = vi
+			break
+		}
+	}
+	require.NotNil(t, exprVI)
+	part0 := exprVI.PartOrder(0)
+	assert.True(t, part0.Expression)
+	assert.True(t, part0.WidthKnown)
+	assert.False(t, part0.FullWidth)
+	assert.False(t, info.IndexPartCoversValue(exprVI, 0))
+	assert.False(t, exprVI.HasFullWidthPart(0))
+
+	part1 := exprVI.PartOrder(1)
+	assert.False(t, part1.Expression)
+	assert.True(t, part1.FullWidth)
+	assert.True(t, info.IndexPartCoversValue(exprVI, 1))
+}
+
+func TestTableMetaGetIndexAndNilSafety(t *testing.T) {
+	// TableMeta.GetIndex handles nil receivers and case-insensitive names like PRIMARY.
+	var nilMeta *TableMeta
+	require.Nil(t, nilMeta.GetIndex("PRIMARY"))
+
+	meta := &TableMeta{Indexes: collections.NewMap[string, *TableIndexMeta]()}
+	primary := &TableIndexMeta{Name: "PRIMARY", Columns: []*IndexColMeta{{ColumnName: "id", ColumnNameL: "id"}}}
+	meta.Indexes.Set("PRIMARY", primary)
+	require.Equal(t, primary, meta.GetIndex("PRIMARY"))
+	require.Equal(t, primary, meta.GetIndex("primary"))
+	require.Nil(t, meta.GetIndex("missing"))
+
+	// Nil Meta guard on TableIndexInfo helpers.
+	emptyIdx := &TableIndexInfo{Meta: nil}
+	require.Empty(t, emptyIdx.GetFirstColumnL())
+	require.Nil(t, emptyIdx.GetColumnsL())
+
+	// Deterministic case-insensitive GetColumnHistogram.
+	hA := &Histogram{ColumnName: "Status"}
+	hB := &Histogram{ColumnName: "status"}
+	ti := &TableInfo{Stats: &TableStats{Histograms: map[string]*Histogram{
+		"Status": hA,
+		"STATUS": hB,
+	}}}
+	first := ti.GetColumnHistogram("status")
+	require.NotNil(t, first)
+	for range 32 {
+		require.Same(t, first, ti.GetColumnHistogram("status"))
+	}
+}
+
+func TestGetIndexMetaPersistentOnSkipsDeadInnoDBQueries(t *testing.T) {
+	// GetIndexMeta must query INFORMATION_SCHEMA.STATISTICS directly without
+	// issuing SHOW GLOBAL VARIABLES LIKE 'innodb_stats_persistent' or dead
+	// mysql.innodb_index_stats queries.
+	gormDB, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA.STATISTICS").
+		WithArgs("app", "orders").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY", "full_width", "key_direction", "index_type",
+		}).AddRow("PRIMARY", "id", true, true, 1, 1000, true, "A", "BTREE"))
+
+	indexes, err := GetIndexMeta(context.Background(), gormDB, "app", "orders")
+	require.NoError(t, err)
+	require.Equal(t, 1, indexes.Len())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetIndexMetaReadsVisibilityAndFallsBackBeforeMySQL80(t *testing.T) {
+	t.Run("MySQL 8.0 records IS_VISIBLE NO as invisible and YES as visible", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*IS_VISIBLE.*FROM INFORMATION_SCHEMA\\.STATISTICS").
+			WithArgs("app", "orders").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY", "full_width", "key_direction", "index_type", "IS_VISIBLE",
+			}).
+				AddRow("PRIMARY", "id", true, true, 1, 1000, true, "A", "BTREE", "YES").
+				AddRow("idx_hidden", "tenant_id", false, false, 1, 50, true, "A", "BTREE", "NO"))
+
+		ver80 := util.ParseVersion("8.0.36")
+		indexes, err := getIndexMeta(context.Background(), gormDB, "app", "orders", &ver80)
+		require.NoError(t, err)
+		pk, ok := indexes.TryGet("PRIMARY")
+		require.True(t, ok)
+		assert.False(t, pk.IsInvisible())
+		hidden, ok := indexes.TryGet("idx_hidden")
+		require.True(t, ok)
+		assert.True(t, hidden.IsInvisible())
+		assert.True(t, hidden.Columns[0].IsInvisible())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unknown version falls back cleanly on Error 1054 missing IS_VISIBLE", func(t *testing.T) {
+		gormDB, mock := newMockDB(t)
+		mock.ExpectQuery("SELECT.*IS_VISIBLE.*FROM INFORMATION_SCHEMA\\.STATISTICS").
+			WithArgs("app", "orders").
+			WillReturnError(&mysqldriver.MySQLError{Number: 1054, Message: "Unknown column 'IS_VISIBLE' in 'field list'"})
+		mock.ExpectQuery("SELECT.*FROM INFORMATION_SCHEMA\\.STATISTICS").
+			WithArgs("app", "orders").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY", "full_width", "key_direction", "index_type",
+			}).AddRow("PRIMARY", "id", true, true, 1, 1000, true, "A", "BTREE"))
+
+		indexes, err := GetIndexMeta(context.Background(), gormDB, "app", "orders")
+		require.NoError(t, err)
+		pk, ok := indexes.TryGet("PRIMARY")
+		require.True(t, ok)
+		assert.False(t, pk.IsInvisible())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("known MySQL 5.7 and MariaDB omit IS_VISIBLE without triggering Error 1054", func(t *testing.T) {
+		for _, verStr := range []string{"5.6.23", "5.7.44", "10.6.18-MariaDB"} {
+			t.Run(verStr, func(t *testing.T) {
+				gormDB, mock := newMockDB(t)
+				ver := util.ParseVersion(verStr)
+				mock.ExpectQuery("SELECT[\\s\\S]*INDEX_TYPE\\s+FROM INFORMATION_SCHEMA\\.STATISTICS").
+					WithArgs("app", "orders").
+					WillReturnRows(sqlmock.NewRows([]string{
+						"INDEX_NAME", "COLUMN_NAME", "is_unique", "is_primary", "SEQ_IN_INDEX", "CARDINALITY", "full_width", "key_direction", "index_type",
+					}).AddRow("PRIMARY", "id", true, true, 1, 1000, true, "A", "BTREE"))
+
+				indexes, err := getIndexMeta(context.Background(), gormDB, "app", "orders", &ver)
+				require.NoError(t, err)
+				require.Equal(t, 1, indexes.Len())
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	})
 }

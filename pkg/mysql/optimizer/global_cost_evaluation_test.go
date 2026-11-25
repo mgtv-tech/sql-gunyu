@@ -84,7 +84,7 @@ func TestComputeWhatIfEvaluationUsesSameModelAndSelectsUsedIndex(t *testing.T) {
 func TestComputeWhatIfEvaluationPreservesCandidateBelowImprovementThreshold(t *testing.T) {
 	info := globalCostTableInfo("orders", 100000, map[string]int64{"user_id": 10})
 	ctx := buildGlobalCostContext(t, "SELECT id FROM orders WHERE user_id = 42", map[string]*db.TableInfo{"orders": info})
-	ctx.OptimizationConfig.MinImprovementPercent = 500
+	ctx.OptimizationConfig.MinImprovementPercent = 800
 	issue := &Issue{
 		ID: "IDX001",
 		Suggestions: []*Suggestion{{

@@ -66,9 +66,113 @@ var (
 		ID:    "OptWhatIfNotInNullDiscard",
 		Other: "NOT IN subquery output is estimated to contain NULL; the model predicts that WHERE discards all UNKNOWN results",
 	}
+	OptWhatIfExistsSession = &goi18n.Message{
+		ID:    "OptWhatIfExistsSession",
+		Other: "Target-session semijoin settings are missing or inconsistent. EXISTS comparisons include only strategies with confirmed eligibility.",
+	}
+	OptWhatIfExistsPrefixEstimate = &goi18n.Message{
+		ID:    "OptWhatIfExistsPrefixEstimate",
+		Other: "ordered EXISTS estimates an unmeasured outer prefix from the complete census, assuming uniformly distributed hits within the remaining interval",
+	}
+	OptWhatIfExistsLookupEstimate = &goi18n.Message{
+		ID:    "OptWhatIfExistsLookupEstimate",
+		Other: "ordered EXISTS inner lookup work is estimated because the access path does not establish the observed witness order",
+	}
+	OptWhatIfWeedoutRanking = &goi18n.Message{
+		ID:    "OptWhatIfWeedoutRanking",
+		Other: "A competing Duplicate Weedout could cost less within its temporary-table cost interval. Ranking uses the conservative upper estimate.",
+	}
+	OptWhatIfWeedoutCostInterval = &goi18n.Message{
+		ID:    "OptWhatIfWeedoutCostInterval",
+		Other: "Duplicate Weedout is priced at the upper end of its temporary-table cost interval. The session budget, key width or distinct population is uncertain.",
+	}
+	OptWhatIfExistsLookupAverage = &goi18n.Message{
+		ID:    "OptWhatIfExistsLookupAverage",
+		Other: "ordered EXISTS uses the known outer rank and estimates its inner work from the full census",
+	}
+	OptWhatIfExistsBooleanContext = &goi18n.Message{
+		ID:    "OptWhatIfExistsBooleanContext",
+		Other: "whole-query work cannot combine an EXISTS result inside this Boolean expression",
+	}
+	OptWhatIfExistsProbeDepthTruncated = &goi18n.Message{
+		ID:    "OptWhatIfExistsProbeDepthTruncated",
+		Other: "parameterized EXISTS probe search truncated at nesting depth budget",
+	}
+	OptWhatIfMaterializedCensus = &goi18n.Message{
+		ID:    "OptWhatIfMaterializedCensus",
+		Other: "materialized membership uses observed build counts and in-memory temporary key costs",
+	}
+	OptWhatIfParameterizedExistsIndependent = &goi18n.Message{
+		ID:    "OptWhatIfParameterizedExistsIndependent",
+		Other: "ordered EXISTS prefix work assumes independent matches along the driving key; skew and joint probe selectivity are uncalibrated",
+	}
+	OptWhatIfNestedExistsDriverBuild = &goi18n.Message{
+		ID:    "OptWhatIfNestedExistsDriverBuild",
+		Other: "nested EXISTS driver bounds leaf probes using same-snapshot build counts and estimates outer lookups separately",
+	}
+	OptWhatIfNestedExistsDriverObserved = &goi18n.Message{
+		ID:    "OptWhatIfNestedExistsDriverObserved",
+		Other: "nested EXISTS driver estimates input work from marginal filter frequencies and uses the observed count of surviving outer identities",
+	}
+	OptWhatIfNestedExistsDriverMarginal = &goi18n.Message{
+		ID:    "OptWhatIfNestedExistsDriverMarginal",
+		Other: "nested EXISTS driver uses marginal filter frequencies and an upper estimate of distinct surviving outer rows",
+	}
+	OptWhatIfConstantExistsBooleanContext = &goi18n.Message{
+		ID:    "OptWhatIfConstantExistsBooleanContext",
+		Other: "whole-query work does not model a constant EXISTS inside this Boolean expression",
+	}
+	OptWhatIfExistsBoundLimitOffset = &goi18n.Message{
+		ID:    "OptWhatIfExistsBoundLimitOffset",
+		Other: "whole-query EXISTS requires bound LIMIT and OFFSET values for its input binding",
+	}
+	OptWhatIfExistsPostOffsetWitness = &goi18n.Message{
+		ID:    "OptWhatIfExistsPostOffsetWitness",
+		Other: "whole-query EXISTS requires the post-OFFSET witness count for its input binding",
+	}
+	OptWhatIfExistsTablelessWhere = &goi18n.Message{
+		ID:    "OptWhatIfExistsTablelessWhere",
+		Other: "whole-query EXISTS cannot evaluate this tableless WHERE predicate",
+	}
+	OptWhatIfExistsSetOperation = &goi18n.Message{
+		ID:    "OptWhatIfExistsSetOperation",
+		Other: "whole-query work cannot bind the set operation inside this EXISTS predicate",
+	}
+	OptWhatIfOrderByIndexOrderEvidence = &goi18n.Message{
+		ID:    "OptWhatIfOrderByIndexOrderEvidence",
+		Other: "whole-query ORDER BY comparison requires existing index key directions or prefix lengths and an ordered access method",
+	}
+	OptWhatIfSelectListProbeSingleTable = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeSingleTable",
+		Other: "whole-query SELECT-list probes require one physical inner table and equality correlation",
+	}
+	OptWhatIfSelectListProbeInnerModifiers = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeInnerModifiers",
+		Other: "whole-query SELECT-list probes do not yet model grouped, distinct, window or found-rows inner queries",
+	}
+	OptWhatIfSelectListProbeLimitOffset = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeLimitOffset",
+		Other: "whole-query SELECT-list probes require a known inner LIMIT and OFFSET",
+	}
+	OptWhatIfSelectListProbeDirectProjection = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeDirectProjection",
+		Other: "whole-query SELECT-list probes require direct scalar projections",
+	}
+	OptWhatIfSelectListProbeOuterModifiers = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeOuterModifiers",
+		Other: "whole-query work does not yet model SELECT-list probes with outer grouping, deduplication or windows",
+	}
+	OptWhatIfSelectListProbeOrderInput = &goi18n.Message{
+		ID:    "OptWhatIfSelectListProbeOrderInput",
+		Other: "whole-query SELECT-list probes require outer ORDER BY on input columns",
+	}
 	OptWhatIfNotInNullable = &goi18n.Message{
 		ID:    "OptWhatIfNotInNullable",
 		Other: "NOT IN subquery output is nullable; result cardinality depends on whether the filtered subquery contains NULL",
+	}
+	OptWhatIfNotInOuterNullable = &goi18n.Message{
+		ID:    "OptWhatIfNotInOuterNullable",
+		Other: "NOT IN outer operand is nullable; rows with NULL outer values evaluate to UNKNOWN and are discarded by WHERE",
 	}
 	OptWhatIfDMLWriteHeuristic = &goi18n.Message{
 		ID:    "OptWhatIfDMLWriteHeuristic",
@@ -362,6 +466,30 @@ var (
 		ID:    "OptWhatIfRepeatedDerivedJoin",
 		Other: "whole-query work does not yet model repeated derived JOIN materialization",
 	}
+	OptWhatIfInvalidEstimateOrCardinality = &goi18n.Message{
+		ID:    "OptWhatIfInvalidEstimateOrCardinality",
+		Other: "invalid estimates or logical output cardinality changed",
+	}
+	OptWhatIfCandidateSearchIncomplete = &goi18n.Message{
+		ID:    "OptWhatIfCandidateSearchIncomplete",
+		Other: "candidate search incomplete: budget {{.Budget}} or context cancellation",
+	}
+	OptWhatIfPlanEnumerationBudgetReached = &goi18n.Message{
+		ID:    "OptWhatIfPlanEnumerationBudgetReached",
+		Other: "one or more candidate plans reached an internal plan-enumeration budget",
+	}
+	OptWhatIfProducerWorkExcluded = &goi18n.Message{
+		ID:    "OptWhatIfProducerWorkExcluded",
+		Other: "producer work is excluded from the model root; whole-query recommendation comparison is unavailable",
+	}
+	OptWhatIfUnsupportedSubqueryOptimize = &goi18n.Message{
+		ID:    "OptWhatIfUnsupportedSubqueryOptimize",
+		Other: "{{.Location}} subquery could not be optimized",
+	}
+	OptWhatIfPartitionPredicateUnmapped = &goi18n.Message{
+		ID:    "OptWhatIfPartitionPredicateUnmapped",
+		Other: "partition predicate could not be safely mapped to metadata boundaries",
+	}
 	OptWhatIfDiagnosticLiteral = &goi18n.Message{
 		ID:    "OptWhatIfDiagnosticLiteral",
 		Other: "{{.Detail}}",
@@ -414,7 +542,33 @@ var whatIfDiagnosticPatterns = []whatIfDiagnosticPattern{
 	{exactWhatIfDiagnostic(OptWhatIfPartitionNativeSet.Other), OptWhatIfPartitionNativeSet},
 	{exactWhatIfDiagnostic(OptWhatIfCartesianJoinHeuristic.Other), OptWhatIfCartesianJoinHeuristic},
 	{exactWhatIfDiagnostic(OptWhatIfNotInNullDiscard.Other), OptWhatIfNotInNullDiscard},
+	{exactWhatIfDiagnostic(OptWhatIfExistsSession.Other), OptWhatIfExistsSession},
+	{exactWhatIfDiagnostic(OptWhatIfExistsPrefixEstimate.Other), OptWhatIfExistsPrefixEstimate},
+	{exactWhatIfDiagnostic(OptWhatIfExistsLookupEstimate.Other), OptWhatIfExistsLookupEstimate},
+	{exactWhatIfDiagnostic(OptWhatIfWeedoutRanking.Other), OptWhatIfWeedoutRanking},
+	{exactWhatIfDiagnostic(OptWhatIfWeedoutCostInterval.Other), OptWhatIfWeedoutCostInterval},
+	{exactWhatIfDiagnostic(OptWhatIfExistsLookupAverage.Other), OptWhatIfExistsLookupAverage},
+	{exactWhatIfDiagnostic(OptWhatIfExistsBooleanContext.Other), OptWhatIfExistsBooleanContext},
+	{exactWhatIfDiagnostic(OptWhatIfExistsProbeDepthTruncated.Other), OptWhatIfExistsProbeDepthTruncated},
+	{exactWhatIfDiagnostic(OptWhatIfMaterializedCensus.Other), OptWhatIfMaterializedCensus},
+	{exactWhatIfDiagnostic(OptWhatIfParameterizedExistsIndependent.Other), OptWhatIfParameterizedExistsIndependent},
+	{exactWhatIfDiagnostic(OptWhatIfNestedExistsDriverBuild.Other), OptWhatIfNestedExistsDriverBuild},
+	{exactWhatIfDiagnostic(OptWhatIfNestedExistsDriverObserved.Other), OptWhatIfNestedExistsDriverObserved},
+	{exactWhatIfDiagnostic(OptWhatIfNestedExistsDriverMarginal.Other), OptWhatIfNestedExistsDriverMarginal},
+	{exactWhatIfDiagnostic(OptWhatIfConstantExistsBooleanContext.Other), OptWhatIfConstantExistsBooleanContext},
+	{exactWhatIfDiagnostic(OptWhatIfExistsBoundLimitOffset.Other), OptWhatIfExistsBoundLimitOffset},
+	{exactWhatIfDiagnostic(OptWhatIfExistsPostOffsetWitness.Other), OptWhatIfExistsPostOffsetWitness},
+	{exactWhatIfDiagnostic(OptWhatIfExistsTablelessWhere.Other), OptWhatIfExistsTablelessWhere},
+	{exactWhatIfDiagnostic(OptWhatIfExistsSetOperation.Other), OptWhatIfExistsSetOperation},
+	{exactWhatIfDiagnostic(OptWhatIfOrderByIndexOrderEvidence.Other), OptWhatIfOrderByIndexOrderEvidence},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeSingleTable.Other), OptWhatIfSelectListProbeSingleTable},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeInnerModifiers.Other), OptWhatIfSelectListProbeInnerModifiers},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeLimitOffset.Other), OptWhatIfSelectListProbeLimitOffset},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeDirectProjection.Other), OptWhatIfSelectListProbeDirectProjection},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeOuterModifiers.Other), OptWhatIfSelectListProbeOuterModifiers},
+	{exactWhatIfDiagnostic(OptWhatIfSelectListProbeOrderInput.Other), OptWhatIfSelectListProbeOrderInput},
 	{exactWhatIfDiagnostic(OptWhatIfNotInNullable.Other), OptWhatIfNotInNullable},
+	{exactWhatIfDiagnostic(OptWhatIfNotInOuterNullable.Other), OptWhatIfNotInOuterNullable},
 	{exactWhatIfDiagnostic(OptWhatIfDMLWriteHeuristic.Other), OptWhatIfDMLWriteHeuristic},
 	{exactWhatIfDiagnostic(OptWhatIfMultiTableDMLRows.Other), OptWhatIfMultiTableDMLRows},
 	{captureWhatIfDiagnostic(`^statistics for ([^.]+)\.([^.]+) are unavailable$`, "Table", "Column"), OptWhatIfColumnStatsUnavailable},
@@ -488,6 +642,12 @@ var whatIfDiagnosticPatterns = []whatIfDiagnosticPattern{
 	{exactWhatIfDiagnostic(OptWhatIfDistinctAggregate.Other), OptWhatIfDistinctAggregate},
 	{exactWhatIfDiagnostic(OptWhatIfAggregateFunction.Other), OptWhatIfAggregateFunction},
 	{exactWhatIfDiagnostic(OptWhatIfRepeatedDerivedJoin.Other), OptWhatIfRepeatedDerivedJoin},
+	{exactWhatIfDiagnostic(OptWhatIfInvalidEstimateOrCardinality.Other), OptWhatIfInvalidEstimateOrCardinality},
+	{captureWhatIfDiagnostic(`^candidate search incomplete: budget (\d+) or context cancellation$`, "Budget"), OptWhatIfCandidateSearchIncomplete},
+	{exactWhatIfDiagnostic(OptWhatIfPlanEnumerationBudgetReached.Other), OptWhatIfPlanEnumerationBudgetReached},
+	{exactWhatIfDiagnostic(OptWhatIfProducerWorkExcluded.Other), OptWhatIfProducerWorkExcluded},
+	{captureWhatIfDiagnostic(`^(.+) subquery could not be optimized$`, "Location"), OptWhatIfUnsupportedSubqueryOptimize},
+	{exactWhatIfDiagnostic(OptWhatIfPartitionPredicateUnmapped.Other), OptWhatIfPartitionPredicateUnmapped},
 }
 
 func whatIfDiagnosticRef(text string) *MessageRef {

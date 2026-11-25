@@ -149,7 +149,7 @@ $$\text{MIN}(\text{index\_col}) \quad \text{与} \quad \text{MAX}(\text{index\_c
 - **算法核心**：在 $[\text{MIN}, \text{MAX}]$ 的连续区间内，利用伪随机数发生器随机抽取 $N$ 个独立的起始位置（Random Start Point）。
 - **窗口读取**：以每个随机起点作为下界，构造定长范围查询：
   $$\text{WHERE } \text{index\_col} \ge \text{random\_start} \quad \text{AND} \quad \text{index\_col} \le \text{random\_start} + \text{RangeSize} \quad \text{LIMIT } \text{RangeSize}$$
-- **参数规格**：在默认配置下，单次范围大小 $\text{RangeSize} = 1000$ 行，MySQL 5.7 模式采集 20 个区间，MySQL 8.0 模式采集 100 个区间。
+- **参数规格**：在默认配置下，单次范围大小 $\text{RangeSize} = 1000$ 行，跨版本统一采集 20 个区间（受 `DefaultMaxSampledRows = 20000` 约束）。
 - **特征与优势**：各个采样点之间完全独立，符合统计学上的无偏采样（Unbiased Sampling），能够真实还原散列分布与局部倾斜。
 
 #### 2. 等距系统采样（Systematic Fixed-Interval Sampling）
@@ -163,8 +163,8 @@ $$\text{MIN}(\text{index\_col}) \quad \text{与} \quad \text{MAX}(\text{index\_c
 #### 3. 偏移量保底采样（Offset Fallback）
 
 当排序列属于无法进行数学区间运算的字符串类型，或者表上没有任何索引时，引擎退化为物理分页采样：
-- 根据估算的总行数，计算分页跨度，使用 `LIMIT page_size OFFSET k` 随机或等距拉取数据片段。
-- 该机制设置了上限阈值，防止在超大表上产生深度分页 I/O。
+- 当表行数不超过 `DefaultMaxSampledRows`（默认 20,000 行）时，按估算总行数计算分页跨度，使用 `LIMIT page_size OFFSET k` 拉取受控样本。
+- 当表行数超过 `DefaultMaxSampledRows` 时，拒绝执行大 `OFFSET` 扫描，直接安全退化为目录统计（返回空样本），避免在大表非数值主键场景触发 $O(N)$ 级深度分页扫描 I/O。
 
 ---
 
@@ -187,7 +187,7 @@ $$\text{MIN}(\text{index\_col}) \quad \text{与} \quad \text{MAX}(\text{index\_c
 │  Row 1   542010       884812      'FAILED'     2026-06-15 14:20:00
 │  ...     ...          ...         ...          ...
 │
-│  ... 持续采样加载至 PageSample #100 (总计受检样本行: 100,000 行)
+│  ... 持续采样加载至 PageSample #20 (总计受检样本行: 20,000 行)
 └───────────────────────────────────────────────────────────────────────────
 ```
 
@@ -281,7 +281,7 @@ $$\text{MIN}(\text{index\_col}) \quad \text{与} \quad \text{MAX}(\text{index\_c
          0.0 ┴──────────────────────────────────┴────────> 数据文件大小 / BufferPool 大小
              0%                    20%         100%
              [完全全缓存区]         [线性插值衰减区]    [完全冷数据区]
-             (单页读取代价值: 1.0)  (1.0 ~ 3.0 平滑过渡) (单页读取代价值: 3.0)
+             (单页读取代价值: 0.25) (0.25 ~ 1.00 平滑过渡) (单页读取代价值: 1.00)
 ```
 
 #### 算法推演
@@ -424,18 +424,18 @@ $$\text{MIN}(\text{index\_col}) \quad \text{与} \quad \text{MAX}(\text{index\_c
 │  Page 1 (1000 行)  命中: 12 行
 │  Page 2 (1000 行)  命中: 8 行
 │  ...
-│  Page 100 (1000行) 命中: 15 行
+│  Page 20 (1000行)  命中: 15 行
 │
 │  累加统计聚合：
-│  • 匹配总样本数 (SampledMatches) = 1,200 行
-│  • 受检总样本数 (TotalSampled)   = 100,000 行
+│  • 匹配总样本数 (SampledMatches) = 240 行
+│  • 受检总样本数 (TotalSampled)   = 20,000 行
 └──┬────────────────────────────────────────────────────────────────────────
    │
    ▼
 计算样本选择性并线性外推到全表:
-             SampledMatches          1,200
+             SampledMatches           240
 Selectivity = ─────────────── = ─────────────── = 0.012 (1.2%)
-              TotalSampled          100,000
+              TotalSampled          20,000
 
 EstimatedRows = TotalTableRows × Selectivity = 10,000,000 × 0.012 = 120,000 行
 ```
@@ -446,7 +446,7 @@ Index Dive 精度极高，但当 IN 列表元素极多时（例如 `WHERE id IN 
 
 `sql-gunyu` 严格尊重该限制规则：
 - **阈值约定**：优先读取物理表采集到的系统变量值；若未显式配置，**MySQL 5.6 默认使用 10，MySQL 5.7 与 8.0 默认使用 200**。
-- **熔断判定**：当查询中的等值范围数或 IN 列表元素个数 $\ge \text{Limit}$ 时，系统主动放弃第一阶 Index Dive 模拟，自动降级至第二阶索引统计信息。
+- **熔断判定**：成本模型假设正向 `IN` 的非 NULL 字面值互不重复，直接使用提取出的值估算选择率和探测数。输入包含重复值时，估算可能偏高。复合索引按连续等值前缀展开探测组合。探测数严格低于阈值时继续匹配下一列的范围条件，达到阈值时在当前 `IN` 列停止前缀展开并改用统计估算。
 
 ---
 
@@ -501,7 +501,7 @@ $$\text{Selectivity} = \text{Freq}_i - \text{Freq}_{i-1}$$
 
 单表访问路径的成本仅仅是基石，在实际复杂的业务 SQL 中，往往包含多表连接（JOIN）、派生表物化、GROUP BY 聚合与 ORDER BY 排序。
 
-`sql-gunyu` 在 `pkg/mysql/cost` 中实现了全查询工作量模型（`whole-query-work-v3`），全面覆盖各种高级算子。
+`sql-gunyu` 在 `pkg/mysql/cost` 中实现了全查询工作量模型（`whole-query-work-v4`），全面覆盖各种高级算子。
 
 ### 5.1 多表连接（JOIN）算子成本推演
 
@@ -566,7 +566,7 @@ $$\text{Selectivity} = \text{Freq}_i - \text{Freq}_{i-1}$$
 #### 3. 哈希连接（Hash Join）
 
 - **执行特征**：MySQL 8.0.18+ 引入的核心连接机制。选取较小的表作为 Build 端在内存中构建哈希表，另一张表作为 Probe 端顺序扫描并计算哈希值进行匹配。
-- **全查询工作量模型（`whole-query-work-v3`）精细核算**：
+- **全查询工作量模型（`whole-query-work-v4`）精细核算**：
   $$\text{Work}_{\text{build}} = \text{BuildRows} \times (\text{KeyCompareCost} \times \text{PredCount} + \text{MemoryTempTableRowCost})$$
   $$\text{Work}_{\text{probe}} = \text{ProbeRows} \times (\text{KeyCompareCost} \times \text{PredCount})$$
   $$\text{Work}_{\text{match}} = \text{OutputRows} \times \text{RowEvaluateCost}$$
@@ -577,6 +577,14 @@ $$\text{Selectivity} = \text{Freq}_i - \text{Freq}_{i-1}$$
 
 ### 5.2 派生表物化、排序与聚合代价
 
+对两层相关 `EXISTS` 的 `ORDER BY ... LIMIT`，整句模型会比较按外表索引顺序探测的代价。每层探测至多允许一个关联条件的父列随探测变化，其余关联条件需要由父表上的常量等值谓词固定。多个关联条件同时变化时，单列 NDV 无法给出键组合数，模型沿用其他候选计划。依赖 InnoDB 隐式主键后缀提供顺序时，需要快照明确记录会话已启用 `use_index_extensions`。
+
+探测层的本地 `VARCHAR = 字符串字面量` 谓词优先使用 singleton 直方图。缺少 singleton 时，列和字面量都使用 `utf8mb4`，且谓词遵从列的 `utf8mb4_bin` 或 `utf8mb4_0900_bin` 排序规则，才用有效 UTF-8 页样本估算边际频率。分子是完整值匹配的样本行数，分母含观测到的 SQL NULL。`utf8mb4_bin` 比较时忽略尾随 U+0020，`utf8mb4_0900_bin` 保留。缺列、类型或编码无效、排序规则不受支持以及零观测命中均继续沿用常规候选。页样本的边际频率不提供联合选择率或排序前缀中的命中位置。
+
+复合排序中，如果等值谓词已固定其余排序列，索引只需为一个变化列提供所需顺序。例如，`WHERE tenant_id = 1001 ORDER BY tenant_id ASC, id DESC` 可以利用有效键序 `(tenant_id, id)`。`tenant_id IN (1001, 1002)` 包含两个取值，同一键序无法保证全局按 `id` 排序。相关键仍需为非空整数，类型比较保留整数种类与有符号性，忽略显示宽度。
+
+整句推荐模型对 SELECT 列表中直接投影的单表等值相关标量子查询按外层输出行计费。外层过滤、排序和 LIMIT 决定输出行数。每次探测各自承担内层扫描或索引查找、聚合和排序的工作。内层 LIMIT 只有在绑定完整筛选条件且访问路径满足完整排序时，才可在流式探测中减少工作。Agent 报告的访问行数按单次探测展示，整句成本和扫描行数包含所有探测。MySQL EXPLAIN 校准沿用原有根成本口径。
+
 1. **派生表（Derived Table）与 CTE 物化**：
    - 当子查询无法内联（Inline）重写为 JOIN 时，必须物化到内部临时表。
    - 写入成本：$\text{CreateCost} + \text{Rows} \times \text{MemoryTempTableRowCost}$。
@@ -586,7 +594,9 @@ $$\text{Selectivity} = \text{Freq}_i - \text{Freq}_{i-1}$$
    - 核算聚合计算工作量：$\text{InputRows} \times \text{AggregateFuncCount} \times \text{RowEvaluateCost}$。
 3. **ORDER BY 排序（Filesort）**：
    - 模拟经典优化器的排序缓冲模型。若查询无法利用索引的物理顺序直接输出有序流，则必须产生 Filesort。
-   - 在 MySQL 8.0 经典模型中，排序操作向查询成本追加与参与排序的行数成正比的开销。
+   - 在 MySQL 8.0 经典 EXPLAIN 校准模式中，排序操作保持与参与排序行数成正比的 `estimateSortCost80` 口径；在整句推荐模式（`WholeQueryCost`）中，排序工作量按 $\Theta(N \log_2 N)$ 比较与行移动开销核算，并在 `rows * AvgRowLength > sort_buffer_size` 时追加外部归并溢写 I/O 开销。
+   - 单表及保序 `INNER`/`OUTER JOIN` 的 `ORDER BY ... LIMIT` 索引推荐按整句工作量比较候选。索引（含 NLJ 保序驱动）提供完整顺序时，模型按通过剩余过滤条件的行数估计凑够 `OFFSET + LIMIT` 所需的扫描量，保留启动成本并缩减运行成本；需要 filesort 时按完整输入行数计费。
+   - 排序能力的判断不依赖是否存在 `LIMIT`。若已有索引缺少方向或前缀长度信息，且这些信息会影响排序能力，则将比较标为不可评估，避免把信息不足算成候选收益。`SQL_CALC_FOUND_ROWS` 保留全量扫描和成本；提前停止估算仍依赖剩余过滤条件在扫描方向上均匀分布的假设。
 
 ---
 
@@ -604,7 +614,7 @@ $$\text{Selectivity} = \text{Freq}_i - \text{Freq}_{i-1}$$
     ▼
 ┌── [步骤 1: 物理感知 (数据采样层)] ────────────────────────────────────────
 │   1. 元数据探测：orders 表当前仅有主键 id，无复合索引
-│   2. 采样调度：以主键为锚点拉取 100 个 PageSamples (共计 100,000 行样本)
+│   2. 采样调度：以主键为锚点拉取 20 个 PageSamples (共计 20,000 行样本)
 │   3. 样本统计：user_id = 8848 命中 5 行 (0.005%)，status = 'COMPLETED' 占 80%
 └───┬───────────────────────────────────────────────────────────────────────
     │

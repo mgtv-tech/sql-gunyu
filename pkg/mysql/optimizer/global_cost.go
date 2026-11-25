@@ -264,6 +264,8 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, inputs []evaluationInput,
 	warnings := make([]string, 0)
 	reasons := make([]CandidateReason, 0)
 	globalSeen := make(map[string]*globalIndexCandidate)
+	usedCandidateNames := make(map[relation.Key]map[string]bool)
+	usedSuggestionDDLNames := make(map[relation.Key]map[string]bool)
 	for _, input := range inputs {
 		origin, suggestion := &input.Origin, input.Suggestion
 		group := globalCandidateGroup{IssueID: origin.issueID()}
@@ -366,7 +368,7 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, inputs []evaluationInput,
 				reasons = append(reasons, baseReason)
 				continue
 			}
-			index, err := info.BuildVirtualIndex(suggestion.Table, columns, false)
+			index, err := ctx.DBCtx.BuildAnalysisVirtualIndex(info, suggestion.Table, columns, false)
 			if err != nil {
 				message := fmt.Sprintf("candidate %s skipped: %v", suggestion.ID, err)
 				warnings = append(warnings, message)
@@ -422,12 +424,123 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, inputs []evaluationInput,
 			continue
 		}
 		globalSeen[key] = candidate
+		if candidate.Index != nil {
+			used := usedCandidateNames[relationKey]
+			if used == nil {
+				used = existingTableIndexNames(ctx.TableInfo(relationKey))
+				if used == nil {
+					used = make(map[string]bool)
+				}
+				usedCandidateNames[relationKey] = used
+			}
+			finalName := disambiguateBoundedIndexName(candidate.Index.Name, used)
+			if finalName != candidate.Index.Name {
+				cloned := *candidate.Index
+				cloned.Name = finalName
+				candidate.Index = &cloned
+			}
+			used[strings.ToLower(finalName)] = true
+
+			if suggestion.Index != nil && suggestion.Index.Name != "" {
+				usedDDL := usedSuggestionDDLNames[relationKey]
+				if usedDDL == nil {
+					usedDDL = existingTableIndexNames(ctx.TableInfo(relationKey))
+					if usedDDL == nil {
+						usedDDL = make(map[string]bool)
+					}
+					usedSuggestionDDLNames[relationKey] = usedDDL
+				}
+				ddlName := disambiguateBoundedIndexName(suggestion.Index.Name, usedDDL)
+				if ddlName != suggestion.Index.Name {
+					syncSuggestionIndexName(ctx, suggestion, relationKey, ddlName)
+				}
+				usedDDL[strings.ToLower(ddlName)] = true
+			}
+		}
 		group.Candidates = append(group.Candidates, candidate)
 		if len(group.Candidates) > 0 {
 			groups = append(groups, group)
 		}
 	}
 	return groups, uniqueGlobalStrings(warnings), reasons
+}
+
+// disambiguateBoundedIndexName returns a case-insensitively unique MySQL index
+// identifier (<= 64 bytes) against used without mutating used.
+func disambiguateBoundedIndexName(baseName string, used map[string]bool) string {
+	if len(baseName) > 64 {
+		baseName = baseName[:64]
+	}
+	if !used[strings.ToLower(baseName)] {
+		return baseName
+	}
+	for suffix := 2; ; suffix++ {
+		tail := fmt.Sprintf("_%d", suffix)
+		prefix := baseName
+		if len(prefix)+len(tail) > 64 {
+			prefix = prefix[:64-len(tail)]
+		}
+		alt := prefix + tail
+		if !used[strings.ToLower(alt)] {
+			return alt
+		}
+	}
+}
+
+// syncSuggestionIndexName keeps a suggestion's Index spec and CREATE INDEX DDL
+// aligned with the disambiguated candidate index name so combined designs never
+// emit duplicate or >64-character index identifiers.
+func syncSuggestionIndexName(ctx *AnalyzeContext, suggestion *Suggestion, key relation.Key, indexName string) {
+	if suggestion == nil || indexName == "" {
+		return
+	}
+	if suggestion.Index != nil && suggestion.Index.Name == indexName {
+		return
+	}
+	cols := sanitizeIndexColumns(suggestion.IndexColumns)
+	if suggestion.Index != nil && len(suggestion.Index.KeyParts) > 0 {
+		partCols := make([]string, 0, len(suggestion.Index.KeyParts))
+		for _, kp := range suggestion.Index.KeyParts {
+			if kp.Column != "" {
+				partCols = append(partCols, kp.Column)
+			}
+		}
+		if len(partCols) > 0 {
+			cols = sanitizeIndexColumns(partCols)
+		}
+	}
+	if suggestion.Index != nil {
+		specCopy := *suggestion.Index
+		specCopy.Name = indexName
+		suggestion.Index = &specCopy
+	}
+	if len(cols) == 0 {
+		return
+	}
+	identity := ctx.relationIdentity(key)
+	if identity.DisplayTable == "" {
+		identity.DisplayDatabase = suggestion.Database
+		identity.DisplayTable = suggestion.Table
+	}
+	sqlText, err := renderCreateIndexSQL(identity, indexName, cols)
+	if err != nil {
+		return
+	}
+	tableLabel := identity.DisplayTable
+	if identity.DisplayDatabase != "" {
+		tableLabel = identity.DisplayDatabase + "." + identity.DisplayTable
+	}
+	actionArgs := map[string]any{"IndexName": indexName, "Table": tableLabel}
+	for _, action := range suggestion.Actions {
+		if action == nil || (action.Type != SugCreateIndex && action.Type != SugCoveringIndex) {
+			continue
+		}
+		action.SQL = sqlText
+		if ctx != nil {
+			action.Message = ctx.Localize(OptSugCreateIndexActionMessage, actionArgs)
+			action.MessageRef = NewMessageRef(OptSugCreateIndexActionMessage, actionArgs)
+		}
+	}
 }
 
 func candidateReasonForSuggestion(origin *evaluationOrigin, suggestion *Suggestion) CandidateReason {
@@ -526,16 +639,33 @@ func appendGlobalEvaluatedCandidates(existing []*globalIndexCandidate, candidate
 	return existing
 }
 
-// existingCoveringIndex rejects exact key duplicates, not narrower designs.
-// A wider prefix match does not establish equal read or maintenance cost.
-func existingCoveringIndex(indexes []*db.VirtualIndex, columns []string) string {
+// existingKeyPartMatchesFullWidthAscending reports whether a catalog key part
+// is equivalent to a proposed full-width ascending B-tree key part.
+// Observed non-BTREE methods, functional expressions, prefix-only keys, and
+// descending parts are not equivalent to a full-width ascending B-tree key.
+func existingKeyPartMatchesFullWidthAscending(part db.IndexPartOrder) bool {
+	return !part.Unordered && !part.Expression && !(part.WidthKnown && !part.FullWidth) && part.Direction != "DESC"
+}
+
+// existingMatchingIndex returns the name of an existing catalog index whose
+// leading key parts match columns as full-width ascending B-tree key parts.
+// When exactLength is true, only exact key-count duplicates match; otherwise
+// any existing index whose leftmost prefix matches columns is returned.
+func existingMatchingIndex(indexes []*db.VirtualIndex, columns []string, exactLength bool) string {
 	for _, index := range indexes {
-		if index == nil || len(index.ColumnsL) != len(columns) {
+		if index == nil {
+			continue
+		}
+		if exactLength {
+			if len(index.ColumnsL) != len(columns) {
+				continue
+			}
+		} else if len(index.ColumnsL) < len(columns) {
 			continue
 		}
 		covered := true
 		for i, column := range columns {
-			if !strings.EqualFold(index.ColumnsL[i], column) {
+			if !strings.EqualFold(index.ColumnsL[i], column) || !existingKeyPartMatchesFullWidthAscending(index.PartOrder(i)) {
 				covered = false
 				break
 			}
@@ -545,6 +675,12 @@ func existingCoveringIndex(indexes []*db.VirtualIndex, columns []string) string 
 		}
 	}
 	return ""
+}
+
+// existingCoveringIndex rejects exact key duplicates, not narrower designs.
+// A wider prefix match does not establish equal read or maintenance cost.
+func existingCoveringIndex(indexes []*db.VirtualIndex, columns []string) string {
+	return existingMatchingIndex(indexes, columns, true)
 }
 
 // searchBestGlobalDesign evaluates candidate groups against the baseline and
@@ -747,6 +883,12 @@ func finalizeGlobalSearchTrace(result globalSearchResult) globalSearchResult {
 			reason = "higher_cost"
 			if result.BestPlan != nil && trace.PlanDigest == result.BestPlan.PlanDigest {
 				reason = "candidate_not_used"
+			} else if result.BestPlan != nil && trace.TotalCost+1e-9 < result.BestPlan.TotalCost {
+				if result.SearchSummary.Truncated {
+					reason = "search_budget_exhausted"
+				} else {
+					reason = "marginal_gain_below_threshold"
+				}
 			}
 			trace.Reason = reason
 		}
@@ -1041,7 +1183,7 @@ func buildOptimizationTrace(ctx *AnalyzeContext, backend *cost.InternalWhatIfBac
 		RejectedPlans:    append([]RejectedPlan(nil), search.RejectedPlans...),
 		BaselinePlan:     planTraceFromEstimate(before),
 		SelectedPlan:     planTraceFromEstimate(after),
-		StatsSources:     collectGlobalStatsTrace(ctx.EnsureTableInfos()),
+		StatsSources:     collectGlobalStatsTrace(ctx.DBCtx, ctx.EnsureTableInfos()),
 		Cache: CacheTrace{
 			Hits: stats.Hits, Misses: stats.Misses, Entries: stats.Entries,
 			PlanHits: stats.PlanHits, PlanMisses: stats.PlanMisses,
@@ -1071,7 +1213,7 @@ func planTraceFromEstimate(plan *cost.QueryPlanEstimate) PlanTrace {
 // collectGlobalStatsTrace summarizes the available statistics tier per table so
 // users can judge whether a cost comparison is based on weak metadata or richer
 // histograms/samples.
-func collectGlobalStatsTrace(tableInfos map[relation.Key]*db.TableInfo) []StatsTrace {
+func collectGlobalStatsTrace(dbCtx *db.DBContext, tableInfos map[relation.Key]*db.TableInfo) []StatsTrace {
 	keys := make([]relation.Key, 0, len(tableInfos))
 	for key := range tableInfos {
 		keys = append(keys, key)
@@ -1097,7 +1239,7 @@ func collectGlobalStatsTrace(tableInfos map[relation.Key]*db.TableInfo) []StatsT
 			if info.HasPageSamples() {
 				trace.Source, trace.Confidence = "PAGE_SAMPLES", 0.85
 			}
-			trace.Version = cost.TableStatsVersion(map[relation.Key]*db.TableInfo{key: info})
+			trace.Version = cost.AnalysisTableStatsVersion(dbCtx, map[relation.Key]*db.TableInfo{key: info})
 		}
 		result = append(result, trace)
 	}
@@ -1782,7 +1924,7 @@ func notEvaluableWhatIfEvaluation(ctx *AnalyzeContext, status WhatIfStatus, warn
 	}
 	if ctx != nil && ctx.OptimizationConfig != nil && ctx.OptimizationConfig.EnableOptimizationTrace {
 		evaluation.Trace = &OptimizationTrace{
-			StatsSources: collectGlobalStatsTrace(ctx.EnsureTableInfos()),
+			StatsSources: collectGlobalStatsTrace(ctx.DBCtx, ctx.EnsureTableInfos()),
 			Validation: ValidationTrace{
 				Attempted: false, Matched: false, Reasons: reasons,
 			},
@@ -2457,14 +2599,14 @@ func buildCandidateRelationEvidence(ctx *AnalyzeContext, reasons []CandidateReas
 	result := make([]CandidateRelationEvidence, 0, len(keys))
 	for _, key := range keys {
 		info := infos[key]
-		if info == nil {
+		if info == nil && infos == nil {
 			database, tableName := candidateEvidenceRelationName(key, tables[key])
 			info = ctx.loadBaseTableInfo(database, tableName)
 		}
 		structure := buildTableStructure(key, info)
 		evidence := CandidateRelationEvidence{
 			Database: structure.Database, Table: structure.Table, TableStructure: &structure,
-			Statistics: candidateTableStatistics(key, info),
+			Statistics: candidateTableStatistics(ctx.DBCtx, key, info),
 		}
 		columnNames := make([]string, 0, len(columns[key]))
 		for column := range columns[key] {
@@ -2504,7 +2646,7 @@ func addCandidateEvidenceColumn(columns map[relation.Key]map[string]bool, key re
 	columns[key][column] = true
 }
 
-func candidateTableStatistics(key relation.Key, info *db.TableInfo) CandidateTableStatistics {
+func candidateTableStatistics(dbCtx *db.DBContext, key relation.Key, info *db.TableInfo) CandidateTableStatistics {
 	statistics := CandidateTableStatistics{Status: "UNAVAILABLE", Source: "UNAVAILABLE"}
 	if info == nil {
 		return statistics
@@ -2521,7 +2663,7 @@ func candidateTableStatistics(key relation.Key, info *db.TableInfo) CandidateTab
 	} else {
 		statistics.Status = "PARTIAL"
 	}
-	trace := collectGlobalStatsTrace(map[relation.Key]*db.TableInfo{key: info})
+	trace := collectGlobalStatsTrace(dbCtx, map[relation.Key]*db.TableInfo{key: info})
 	if len(trace) == 1 {
 		statistics.Source = trace[0].Source
 		statistics.Confidence = trace[0].Confidence

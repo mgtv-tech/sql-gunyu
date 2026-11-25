@@ -13,10 +13,6 @@ import (
 	gunyumysql "git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 )
 
-type qualificationEpoch struct {
-	Design string
-	Read   timing
-}
 type qualificationPublicValidation struct {
 	Design                    benchCase
 	NativeBefore, NativeAfter mysqlPlan

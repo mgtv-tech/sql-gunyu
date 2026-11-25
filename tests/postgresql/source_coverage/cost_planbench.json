@@ -343,6 +343,15 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/correlated_loose_scan_test.go",
+    "source_id": "TestCorrelatedLooseScanDoesNotReusePreviousWholeQueryCosts",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Checks that previous MySQL access-semantics cache namespaces cannot supply an obsolete whole-query LooseScan estimate.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/cost/correlated_subquery_limit_test.go",
     "source_id": "TestCorrelatedAggregateLimitStopsBetweenBlockingProbes",
     "classification": "out_of_scope",
@@ -1172,6 +1181,24 @@
     "subcases": [
       "源为单一主场景；reason描述其断言及PG适配/缺口。"
     ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestOptimizationCacheReplansPreviousSampleEqualityCosts",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Requires an internal plan cache miss and fresh MySQL cost estimate after a change to page-sample equality selectivity.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestWholeQueryCacheReplansPreexistingLookupEvidenceVersions",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Requires older MySQL lookup-evidence cache namespaces to miss and verifies persistence of publication evidence in the current estimate.",
+    "pg_tests": []
   },
   {
     "source_kind": "go_test",
@@ -2574,5 +2601,77 @@
       "源表驱动子场景: cost.unit",
       "源表驱动子场景: cost.live"
     ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_patterns_test.go",
+    "source_id": "TestCorrelatedDriverPatternShapesAndMaxColumns",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal correlated-EXISTS driver index pattern enumeration and max-column cap.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestSharedOptimizationCachePersistencePreservesRelationAndFlags",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL internal shared optimization plan cache JSON persistence preserves relation identities and plan flags.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestSharedOptimizationCachePersistencePreservesTypedDetails",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL internal shared optimization plan cache JSON persistence preserves exact Go scalar, slice, and map types in PlanNode.Details.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/scope_switch_cost_parity_test.go",
+    "source_id": "TestClusteredLookupRefReadCostParity",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal flattenedClusteredLookup buffer-pool-aware PK eq_ref read cost scaling between MemoryBlockReadCost and IOBlockReadCost.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/scope_switch_cost_parity_test.go",
+    "source_id": "TestCorrelatedSubqueryScopeClosureAndExpressionDetection",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal LogicalQuery multi-level lexical scope closure and expression free-variable detection for correlated subqueries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/scope_switch_cost_parity_test.go",
+    "source_id": "TestLeftJoinOrderPreservationAndCounterexample",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost model preserves driver ordering across NLJ LEFT JOIN to eliminate PlanSort and early-stop LIMIT while retaining PlanSort for inner nullable columns.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/scope_switch_cost_parity_test.go",
+    "source_id": "TestVersionSwitchesAndInSubqueryGuards",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost model version and optimizer_switch gating for HashJoin and EXISTS semijoin strategies, plus IN/NOT IN LooseScan, composite PK eq_ref, and nullable NOT IN guards.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/scope_switch_cost_parity_test.go",
+    "source_id": "TestWholeQuerySortCostSuperlinearAndSpillAware",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal WholeQueryCost PlanSort superlinear scaling and sort_buffer_size spill sensitivity while preserving classic linear calibration.",
+    "pg_tests": []
   }
 ]

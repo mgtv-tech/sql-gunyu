@@ -15,6 +15,7 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"git.imgo.tv/ft/sql-gunyu/tests/mysql/indexmatrix"
 	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
+	"github.com/DATA-DOG/go-sqlmock"
 )
 
 func TestAgentIndexRecommendationMatrix(t *testing.T) {
@@ -53,7 +54,13 @@ func runAgentIndexMatrix(t *testing.T, s indexmatrix.Scenario, rows int64) *anal
 		cache.SetTableInfo(info.Meta.Schema, info.Meta.Name, info)
 	}
 	if s.Review != nil {
-		expectIndexReviewExplain(t, io, s, infos)
+		expectIndexReviewExplain(t, io, s, infos, indexmatrix.Version)
+		// WHERE EXISTS / NOT EXISTS and positive IN subqueries read the pinned
+		// session switches or heap limit during cost evaluation.
+		if queryReadsOptimizerSession(t, s.SQL) {
+			io.Mock.ExpectQuery("SELECT @@optimizer_switch AS optimizer_switch, @@SESSION.max_heap_table_size AS max_heap_table_size").
+				WillReturnRows(sqlmock.NewRows([]string{"optimizer_switch", "max_heap_table_size"}).AddRow(s.SemijoinSwitches(), nil)).RowsWillBeClosed()
+		}
 	} else {
 		mysqlfixture.ExpectCachedIndexMatrix(io, indexmatrix.Database, indexmatrix.Version, s.SQL, s.Access, rows)
 	}
@@ -81,6 +88,38 @@ func runAgentIndexMatrix(t *testing.T, s indexmatrix.Scenario, rows int64) *anal
 	}
 	logAgentIndexEvidence(t, report)
 	return report
+}
+
+func queryReadsOptimizerSession(t *testing.T, sql string) bool {
+	t.Helper()
+	parsed, err := parser.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatalf("parse matrix SQL: %v", err)
+	}
+	stmt, ok := parser.ConvertTiDBStmtToCustom(parsed).(*parser.SelectStmt)
+	if !ok || stmt.Where == nil {
+		return false
+	}
+	var hasSessionSubquery func(parser.ExprNode) bool
+	hasSessionSubquery = func(expr parser.ExprNode) bool {
+		switch node := expr.(type) {
+		case nil:
+			return false
+		case *parser.ExistsSubqueryExpr:
+			return true
+		case *parser.PatternInExpr:
+			return !node.Not && node.Sel != nil
+		case *parser.BinaryOperationExpr:
+			return hasSessionSubquery(node.L) || hasSessionSubquery(node.R)
+		case *parser.UnaryOperationExpr:
+			return hasSessionSubquery(node.V)
+		case *parser.ParenthesesExpr:
+			return hasSessionSubquery(node.Expr)
+		default:
+			return false
+		}
+	}
+	return hasSessionSubquery(stmt.Where)
 }
 
 func logAgentIndexEvidence(t *testing.T, r *analysis.AnalyzeResult) {

@@ -5,7 +5,41 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+
+	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
+	gomysql "github.com/go-sql-driver/mysql"
 )
+
+const qualificationSchema = "sql_gunyu_phase3d_test"
+
+type qualificationPreflightConfig struct {
+	DSN             string
+	Mutate          string
+	ExpectedVersion string
+}
+
+// validateQualificationPreflight evaluates all environment preconditions up front
+// so callers see every missing requirement in one failure without leaking DSNs.
+func validateQualificationPreflight(in qualificationPreflightConfig) (*gomysql.Config, error) {
+	var missing []string
+	if in.Mutate != "1" {
+		missing = append(missing, "Phase 3D fixture mutation requires SQL_GUNYU_PHASE3D_MUTATE=1")
+	}
+	cfg, err := mysqltestenv.ValidateMutationTarget(in.DSN, false)
+	if err != nil {
+		missing = append(missing, err.Error())
+	} else if cfg.DBName != qualificationSchema {
+		missing = append(missing, fmt.Sprintf("Phase 3D requires its dedicated empty %s schema (got %q)", qualificationSchema, cfg.DBName))
+	}
+	if !strings.HasPrefix(in.ExpectedVersion, "8.0.") {
+		missing = append(missing, fmt.Sprintf("set the exact authorized MySQL 8.0 patch in SQL_GUNYU_PHASE3D_VERSION (got %q)", in.ExpectedVersion))
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("Phase 3D qualification preflight failed (%d issues):\n- %s", len(missing), strings.Join(missing, "\n- "))
+	}
+	return cfg, nil
+}
 
 func qualificationCleanup(ctx context.Context, conn *sql.DB, schema string) error {
 	var failures []error

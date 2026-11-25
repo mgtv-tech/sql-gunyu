@@ -6,36 +6,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
+	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
-var explainRowHeaders = []*i18n.Message{
-	{ID: "SQLExplainHeaderID", Other: "ID"},
-	{ID: "SQLExplainHeaderSelectType", Other: "Select Type"},
-	{ID: "SQLExplainHeaderTable", Other: "Table"},
-	{ID: "SQLExplainHeaderPartitions", Other: "Partitions"},
-	{ID: "SQLExplainHeaderAccessType", Other: "AccessType"},
-	{ID: "SQLExplainHeaderPossibleKeys", Other: "Possible Keys"},
-	{ID: "SQLExplainHeaderKey", Other: "Key"},
-	{ID: "SQLExplainHeaderKeyLen", Other: "Key Length"},
-	{ID: "SQLExplainHeaderRef", Other: "Ref"},
-	{ID: "SQLExplainHeaderRows", Other: "Rows"},
-	{ID: "SQLExplainHeaderFiltered", Other: "Filtered"},
-	{ID: "SQLExplainHeaderScalability", Other: "Scalability"},
-	{ID: "SQLExplainHeaderExtra", Other: "Extra"},
-}
-
-type explainHeaderCacheKey struct {
-	catalog  *sqli18n.Catalog
-	language string
-}
-
-var explainRowHeadersMap sync.Map
 var explainMessageJoin = &i18n.Message{ID: "IndexSuggestionMessageJoin", Other: ", "}
 
 // ExplainRowIssue represents an issue found on a single explain row.
@@ -313,29 +291,10 @@ func resolveExplainThresholds(config *RulePolicy) ExplainThresholdConfig {
 	return thresholds
 }
 
-// ExplainRowHeaders returns localized explain row headers.
-func ExplainRowHeaders(ctx *db.DBContext) []string {
-	key := explainHeaderCacheKey{
-		catalog:  ctx.GetLocaleCatalog(),
-		language: ctx.GetLanguage(),
-	}
-
-	header, ok := explainRowHeadersMap.Load(key)
-	if !ok {
-		hs := make([]string, 0, len(explainRowHeaders))
-		for _, h := range explainRowHeaders {
-			hs = append(hs, ctx.Localize(h, nil))
-		}
-		explainRowHeadersMap.Store(key, hs)
-		header = hs
-	}
-	hs := header.([]string)
-	cp := make([]string, len(hs))
-	copy(cp, hs)
-	return cp
-}
-
 func executeExplainPlain(dbCtx *db.DBContext, sql string, config *RulePolicy) ([]ExplainRow, error) {
+	if err := explain.ValidateExplainSQL(sql); err != nil {
+		return nil, fmt.Errorf("validate EXPLAIN SQL: %w: %v", sqlgunyu.ErrExplainUnsupported, err)
+	}
 	explainSQL := fmt.Sprintf("EXPLAIN %s", sql)
 	resRows, err := dbCtx.GetDB().Raw(explainSQL).Rows()
 	if err != nil {

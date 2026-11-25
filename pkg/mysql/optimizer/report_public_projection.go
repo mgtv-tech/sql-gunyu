@@ -45,9 +45,12 @@ func buildPublicReport(facts *OptimizeResult, engine analysis.AnalysisContext, o
 	if mode == "" {
 		mode = "STATIC"
 	}
-	language := engine.Language
+	language := options.Language
 	if language == "" {
-		language = options.Language
+		language = engine.Language
+	}
+	if language == "" {
+		language = facts.Language
 	}
 	if language == "" {
 		language = "en"
@@ -78,7 +81,7 @@ func buildPublicReport(facts *OptimizeResult, engine analysis.AnalysisContext, o
 	if len(report.Assessment.Evaluations) > 0 {
 		selectedEvaluationID = report.Assessment.Evaluations[0].ID
 	}
-	analysisreport.ProjectProposalBenefits(report, catalog, selectedEvaluationID)
+	analysisreport.ProjectProposalBenefits(report, catalog, selectedEvaluationID, canPublishMySQLBenefit)
 	projector.projectOpportunityImprovementIssues()
 	projector.projectQualifiedExecutions()
 	analysisreport.Finalize(report)
@@ -225,10 +228,10 @@ func (p *publicReportProjector) projectIssues() {
 		}
 		target := p.target(old)
 		issueID := reportIssueID(old)
-		title := analysisreport.FromRef(p.catalog, p.facts.Language, publicMessageRef(old.MessageRef, old.Message), "report.issue.description", "A SQL diagnostic was reported by this rule.")
+		title := analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(old.MessageRef, old.Message), "report.issue.description", "A SQL diagnostic was reported by this rule.")
 		description := title
 		if old.DetailRef != nil || strings.TrimSpace(old.Detail) != "" {
-			description = analysisreport.FromRef(p.catalog, p.facts.Language, publicMessageRef(old.DetailRef, old.Detail), "report.issue.detail", "Additional SQL diagnostic context.")
+			description = analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(old.DetailRef, old.Detail), "report.issue.detail", "Additional SQL diagnostic context.")
 		}
 		issue := ToPublicIssue(old)
 		issue.ID, issue.Title, issue.Description = issueID, title, description
@@ -319,7 +322,7 @@ func (p *publicReportProjector) publicIssueSuggestions(old *Issue) []*analysis.S
 		if suggestion.Index != nil || suggestion.HasIndexAction() {
 			suggestionType = analysis.SuggestionIndex
 		}
-		summary := analysisreport.FromRef(p.catalog, p.facts.Language, publicMessageRef(suggestion.MessageRef, suggestion.Message), "report.mysql.suggestion", "SQL guidance")
+		summary := analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(suggestion.MessageRef, suggestion.Message), "report.mysql.suggestion", "SQL guidance")
 		out = append(out, &analysis.Suggestion{
 			ID: suggestion.ID, Type: suggestionType,
 			Summary: summary.Text, SummaryRef: &summary.Ref,
@@ -350,6 +353,11 @@ func reportIssueID(issue *Issue) string {
 		table, strings.ToLower(strings.TrimSpace(issue.TableAlias)),
 		strconv.Itoa(issue.QueryBlockID), strconv.Itoa(issue.ExplainLine), strings.TrimSpace(issue.PlanPath),
 		strings.Join(columns, ","), issue.Clause, start, end}
+	if start == "" && end == "" {
+		if expr := normalizeIssueExpr(issue.ExprSQL); expr != "" {
+			parts = append(parts, expr)
+		}
+	}
 
 	return analysis.SemanticID("issue", parts...)
 }
@@ -369,14 +377,14 @@ func publicMessageRef(ref *MessageRef, fallback string) *analysis.MessageRef {
 }
 
 func (p *publicReportProjector) projectNativePlan() {
-	native := publicNativePlan(p.facts.NativeExplain)
+	native := publicNativePlan(p.catalog, p.report.Context.Language, p.facts.NativeExplain)
 	if native == nil {
 		return
 	}
 	p.report.Assessment.NativePlan = native
 }
 
-func publicNativePlan(native *NativeExplainBaseline) *analysis.NativePlanReport {
+func publicNativePlan(catalog *sqli18n.Catalog, lang string, native *NativeExplainBaseline) *analysis.NativePlanReport {
 	if native == nil {
 		return nil
 	}
@@ -389,7 +397,11 @@ func publicNativePlan(native *NativeExplainBaseline) *analysis.NativePlanReport 
 		if access.PhysicalTable == "" || access.BindingStatus != "MAPPED" {
 			summary.Limitations = append(summary.Limitations, analysis.Diagnostic{
 				Code: analysis.DiagnosticNotEvaluablePlan, Stage: analysis.StageExplain,
-				Feature: access.Table, Message: "native access has no unique physical relation binding",
+				Feature: access.Table,
+				Message: analysisreport.Render(catalog, lang, analysis.MessageRef{
+					ID:      "report.explain.native_access_unbound",
+					Default: "native access has no unique physical relation binding",
+				}),
 			})
 			continue
 		}
@@ -413,7 +425,7 @@ func publicNativePlan(native *NativeExplainBaseline) *analysis.NativePlanReport 
 }
 
 func (p *publicReportProjector) change(kind string, identity string, text string) analysis.Message {
-	return analysisreport.Message(p.catalog, p.facts.Language, "report.mysql."+kind, text, map[string]any{"Identity": identity})
+	return analysisreport.Message(p.catalog, p.report.Context.Language, "report.mysql."+kind, text, map[string]any{"Identity": identity})
 }
 
 func (p *publicReportProjector) projectEvaluation() {
@@ -498,6 +510,9 @@ func ToPublicEvaluation(w *WhatIfEvaluation, context analysis.AnalysisContext) a
 
 func (p *publicReportProjector) publicEvaluation(w *WhatIfEvaluation) analysis.EvaluationReport {
 	evaluation := ToPublicEvaluation(w, p.report.Context)
+	for _, code := range w.benefitPublicationNoticeCodes() {
+		evaluation.Limitations = append(evaluation.Limitations, p.lookupPublicationNotice(code))
+	}
 	if w.CandidateOutcome != nil && w.CandidateOutcome.Search.Truncated {
 		message := analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(NewMessageRef(OptCandidateSearchIncomplete, nil), ""), "OptCandidateSearchIncomplete", OptCandidateSearchIncomplete.Other)
 		evaluation.Limitations = append(evaluation.Limitations, analysis.Notice{ID: analysis.SemanticID("notice", evaluation.ID, "SEARCH_INCOMPLETE"), Code: "SEARCH_INCOMPLETE", Message: message, Targets: []analysis.SQLTarget{}})
@@ -662,7 +677,7 @@ func (p *publicReportProjector) projectCandidates() {
 			if p.isSelected(suggestion.ID) {
 				disposition = "RECOMMENDED"
 			}
-			message := analysisreport.FromRef(p.catalog, p.facts.Language, publicMessageRef(suggestion.MessageRef, suggestion.Message), "report.mysql.candidate", "Index candidate")
+			message := analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(suggestion.MessageRef, suggestion.Message), "report.mysql.candidate", "Index candidate")
 			// Decision derives its own ID from the subject. The subject must be this candidate.
 			decision := analysisreport.Decision(candidateID, "CANDIDATE", "RULE", disposition, disposition, message)
 			candidate := analysis.CandidateReport{
@@ -804,10 +819,10 @@ func (p *publicReportProjector) projectDiagnostics() {
 		return
 	}
 	for _, diagnostic := range p.facts.Warnings {
-		p.report.Assessment.Limitations = append(p.report.Assessment.Limitations, analysisreport.Notice(p.catalog, p.facts.Language, diagnostic.Code, massageDiagnostic(diagnostic)))
+		p.report.Assessment.Limitations = append(p.report.Assessment.Limitations, analysisreport.Notice(p.catalog, p.report.Context.Language, diagnostic.Code, massageDiagnostic(diagnostic)))
 	}
 	for _, diagnostic := range p.facts.Unsupported {
-		p.report.Assessment.Limitations = append(p.report.Assessment.Limitations, analysisreport.Notice(p.catalog, p.facts.Language, diagnostic.Code, massageDiagnostic(diagnostic)))
+		p.report.Assessment.Limitations = append(p.report.Assessment.Limitations, analysisreport.Notice(p.catalog, p.report.Context.Language, diagnostic.Code, massageDiagnostic(diagnostic)))
 	}
 }
 

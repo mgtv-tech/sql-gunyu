@@ -53,8 +53,9 @@ func TestDDLHelpersQualifyDisposableSchema(t *testing.T) {
 		SQL:              "SELECT id FROM gc_users WHERE city = 'x'",
 		CandidateIndexes: []benchIndex{{Table: "gc_users", Name: "idx_gc_city", Columns: []string{"city"}}},
 	}
-	mock.ExpectExec(regexp.QuoteMeta("ANALYZE TABLE `test_schema`.`gc_users`")).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(regexp.QuoteMeta("ANALYZE TABLE `test_schema`.`gc_users`")).
+		WillReturnRows(sqlmock.NewRows([]string{"Table", "Op", "Msg_type", "Msg_text"}).
+			AddRow("test_schema.gc_users", "analyze", "status", "OK"))
 	if err := analyzeTables(context.Background(), db, "test_schema", caseDef); err != nil {
 		t.Fatal(err)
 	}

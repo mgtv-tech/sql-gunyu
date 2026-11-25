@@ -212,3 +212,129 @@ func TestCandidateOpportunitiesPreserveDifferentKeyOrders(t *testing.T) {
 		t.Fatal("physical key order was lost")
 	}
 }
+
+func TestDowngradedMultiActionSelectedDesignCombinesWithoutUnevaluatedNotice(t *testing.T) {
+	t.Run("interval crossing downgrades joint design into one advisory proposal", func(t *testing.T) {
+		f := selectedDesignFacts()
+		f.WhatIf.Baseline = ModelPlanEstimate{
+			TotalCost:       1000,
+			CostLower:       900,
+			CostUpper:       1000,
+			HasCostInterval: true,
+		}
+		f.WhatIf.Candidate = ModelPlanEstimate{
+			TotalCost:       880,
+			CostLower:       880,
+			CostUpper:       880,
+			HasCostInterval: true,
+		}
+		f.WhatIf.CandidateOutcome.RecommendationThresholdPercent = 5.2631578947368425
+
+		r := BuildPublicReport(f, analysis.AnalysisContext{Mode: "CONNECTED", Language: "en"}, analysis.RequestOptions{}, nil)
+		if err := r.ValidateReferences(); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Recommendations) != 1 {
+			t.Fatalf("expected 1 combined advisory recommendation, got %d: %+v", len(r.Recommendations), r.Recommendations)
+		}
+		rec := r.Recommendations[0]
+		if len(rec.Actions) != 2 {
+			t.Fatalf("combined downgraded recommendation lost actions: %+v", rec.Actions)
+		}
+		if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != costIntervalCrossesThresholdCode {
+			t.Fatalf("unexpected decision: %+v", rec.Decision)
+		}
+		if rec.Benefit.Status == "QUANTIFIED" || len(rec.Benefit.Assessments) != 0 {
+			t.Fatalf("downgraded joint design must not publish quantified benefit: %+v", rec.Benefit)
+		}
+		if len(rec.Benefit.Limitations) != 1 || rec.Benefit.Limitations[0].Code != costIntervalCrossesThresholdCode {
+			t.Fatalf("combined downgraded recommendation must deduplicate Benefit.Limitations: %+v", rec.Benefit.Limitations)
+		}
+		for _, a := range rec.Actions {
+			if a.Execution.Availability != "ADVISORY_ONLY" || a.Execution.SQL != "" {
+				t.Fatalf("downgraded joint design must keep execution closed: %+v", a.Execution)
+			}
+		}
+		for _, n := range rec.Limitations {
+			if n.Code == "COMBINED_EFFECT_NOT_EVALUATED" {
+				t.Fatalf("evaluated joint design was contradicting itself with COMBINED_EFFECT_NOT_EVALUATED: %+v", rec.Limitations)
+			}
+		}
+		if len(rec.Provenance.EvaluationIDs) != 1 {
+			t.Fatalf("expected provenance to point to the joint evaluation only, got %+v", rec.Provenance.EvaluationIDs)
+		}
+	})
+
+	t.Run("loose scan missing conditional evidence downgrades joint design into one advisory proposal", func(t *testing.T) {
+		f := selectedDesignFacts()
+		f.WhatIf.Candidate.LooseScanUsesRowMarginal = true
+		f.WhatIf.CandidateOutcome.RecommendationThresholdPercent = 5.2631578947368425
+
+		r := BuildPublicReport(f, analysis.AnalysisContext{Mode: "CONNECTED", Language: "en"}, analysis.RequestOptions{}, nil)
+		if err := r.ValidateReferences(); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Recommendations) != 1 || len(r.Recommendations[0].Actions) != 2 {
+			t.Fatalf("expected 1 combined 2-action advisory proposal, got %+v", r.Recommendations)
+		}
+		rec := r.Recommendations[0]
+		if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != looseScanPublicationCode ||
+			rec.Benefit.Status == "QUANTIFIED" || len(rec.Benefit.Assessments) != 0 {
+			t.Fatalf("unexpected downgraded proposal state: %+v", rec)
+		}
+		if len(rec.Benefit.Limitations) != 1 || rec.Benefit.Limitations[0].Code != looseScanPublicationCode {
+			t.Fatalf("combined downgraded recommendation must deduplicate Benefit.Limitations: %+v", rec.Benefit.Limitations)
+		}
+		for _, n := range rec.Limitations {
+			if n.Code == "COMBINED_EFFECT_NOT_EVALUATED" {
+				t.Fatalf("evaluated joint design must not emit COMBINED_EFFECT_NOT_EVALUATED: %+v", rec.Limitations)
+			}
+		}
+	})
+
+	t.Run("multiple publication restrictions are all retained on single and combined proposals", func(t *testing.T) {
+		f := coveringBenefitFacts()
+		f.WhatIf.Candidate.FirstMatchUsesUnconditionedFanout = true
+		f.WhatIf.Baseline = ModelPlanEstimate{
+			TotalCost:                         1000,
+			CostLower:                         900,
+			CostUpper:                         1000,
+			HasCostInterval:                   true,
+			FirstMatchUsesUnconditionedFanout: true,
+		}
+		f.WhatIf.Candidate.TotalCost = 880
+		f.WhatIf.Candidate.CostLower = 880
+		f.WhatIf.Candidate.CostUpper = 880
+		f.WhatIf.Candidate.HasCostInterval = true
+		f.WhatIf.RecommendationThresholdPercent = 5.2631578947368425
+
+		r := BuildPublicReport(f, analysis.AnalysisContext{Mode: "CONNECTED", Language: "en"}, analysis.RequestOptions{}, nil)
+		if err := r.ValidateReferences(); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Recommendations) != 1 {
+			t.Fatalf("expected 1 advisory recommendation, got %d", len(r.Recommendations))
+		}
+		rec := r.Recommendations[0]
+		if rec.Decision.Outcome != "ADVISE" || rec.Decision.Code != firstMatchPublicationCode {
+			t.Fatalf("unexpected primary decision: %+v", rec.Decision)
+		}
+		var codes []string
+		for _, n := range rec.Benefit.Limitations {
+			codes = append(codes, n.Code)
+		}
+		want := []string{
+			firstMatchPublicationCode,
+			baselineFirstMatchPublicationCode,
+			costIntervalCrossesThresholdCode,
+		}
+		if len(codes) != len(want) {
+			t.Fatalf("Benefit.Limitations codes = %v, want %v", codes, want)
+		}
+		for i := range want {
+			if codes[i] != want[i] {
+				t.Fatalf("Benefit.Limitations[%d] = %q, want %q (all=%v)", i, codes[i], want[i], codes)
+			}
+		}
+	})
+}

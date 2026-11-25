@@ -685,8 +685,86 @@ other = "笛卡尔 JOIN 基数使用启发式估算"
 [OptWhatIfNotInNullDiscard]
 other = "估算 NOT IN 子查询输出包含 NULL；模型预测 WHERE 会丢弃全部 UNKNOWN 结果"
 
+[OptWhatIfExistsSession]
+other = "目标会话的半连接开关信息缺失或不一致。EXISTS 比较只纳入已确认可用的策略。"
+
+[OptWhatIfExistsPrefixEstimate]
+other = "有序 EXISTS 根据全域普查估算需要读取的外层行数，假设命中在未观测区间内均匀分布。"
+
+[OptWhatIfExistsLookupEstimate]
+other = "当前访问路径无法证明与普查具有相同的首个匹配顺序，有序 EXISTS 的内层探测工作量采用估算值。"
+
+[OptWhatIfWeedoutRanking]
+other = "另一条 Duplicate Weedout 路径在其临时表成本区间内可能更便宜。当前比较采用保守上界。"
+
+[OptWhatIfWeedoutCostInterval]
+other = "会话临时表预算、键宽或去重键数存在不确定性。Duplicate Weedout 按临时表成本区间的上界计价。"
+
+[OptWhatIfExistsLookupAverage]
+other = "有序 EXISTS 使用已知的外层命中位置，按全域普查的平均值估算这段前缀的内层工作量。"
+
+[OptWhatIfExistsBooleanContext]
+other = "整句成本模型无法在此布尔表达式中组合 EXISTS 的结果。"
+
+[OptWhatIfExistsProbeDepthTruncated]
+other = "参数化 EXISTS 探测搜索已达到嵌套深度预算上限并截断。"
+
+[OptWhatIfMaterializedCensus]
+other = "物化成员检查使用观测到的构建计数和内存临时键成本进行估算。"
+
+[OptWhatIfParameterizedExistsIndependent]
+other = "有序 EXISTS 前缀工作量假设沿驱动键的匹配相互独立；数据倾斜与联合探测选择率尚未校准。"
+
+[OptWhatIfNestedExistsDriverBuild]
+other = "嵌套 EXISTS 驱动路径使用同快照构建计数约束叶层探测，并单独估算外层查找工作量。"
+
+[OptWhatIfNestedExistsDriverObserved]
+other = "嵌套 EXISTS 驱动路径根据边际过滤频率估算输入工作量，并使用观测到的外层存活键计数。"
+
+[OptWhatIfNestedExistsDriverMarginal]
+other = "嵌套 EXISTS 驱动路径使用边际过滤频率以及外层存活去重行数的上界估算。"
+
+[OptWhatIfConstantExistsBooleanContext]
+other = "整句成本模型不支持在此布尔表达式中对常量 EXISTS 建模。"
+
+[OptWhatIfExistsBoundLimitOffset]
+other = "整句 EXISTS 模型要求输入绑定具有确定的 LIMIT 和 OFFSET 常量值。"
+
+[OptWhatIfExistsPostOffsetWitness]
+other = "整句 EXISTS 模型要求获取输入绑定在 OFFSET 之后的匹配行数。"
+
+[OptWhatIfExistsTablelessWhere]
+other = "整句 EXISTS 模型无法评估此无表 WHERE 谓词。"
+
+[OptWhatIfExistsSetOperation]
+other = "整句成本模型无法绑定此 EXISTS 谓词内的集合运算。"
+
+[OptWhatIfOrderByIndexOrderEvidence]
+other = "整句 ORDER BY 比较需要已有索引的键方向或前缀长度以及有序访问方法信息。"
+
+[OptWhatIfSelectListProbeSingleTable]
+other = "整句 SELECT 列表子查询探测要求内层为单张物理表且使用等值关联。"
+
+[OptWhatIfSelectListProbeInnerModifiers]
+other = "整句 SELECT 列表子查询探测暂不支持含分组、去重、窗口函数或 FOUND_ROWS 的内层查询。"
+
+[OptWhatIfSelectListProbeLimitOffset]
+other = "整句 SELECT 列表子查询探测要求内层具有已知的 LIMIT 和 OFFSET 常量。"
+
+[OptWhatIfSelectListProbeDirectProjection]
+other = "整句 SELECT 列表子查询探测要求使用直接标量投影。"
+
+[OptWhatIfSelectListProbeOuterModifiers]
+other = "整句成本模型暂不支持外层含分组、去重或窗口函数的 SELECT 列表子查询探测。"
+
+[OptWhatIfSelectListProbeOrderInput]
+other = "整句 SELECT 列表子查询探测要求外层 ORDER BY 引用输入列。"
+
 [OptWhatIfNotInNullable]
 other = "NOT IN 子查询输出可为空；结果基数取决于过滤后的子查询是否包含 NULL"
+
+[OptWhatIfNotInOuterNullable]
+other = "NOT IN 外层操作数可为空；外层值为 NULL 的行会求值为 UNKNOWN 并被 WHERE 丢弃"
 
 [OptWhatIfDMLWriteHeuristic]
 other = "DML 写入代价使用页、索引高度、锁和日志的启发式估算"
@@ -907,6 +985,21 @@ other = "整条查询的估算尚未覆盖这种聚合函数。"
 [OptWhatIfRepeatedDerivedJoin]
 other = "整条查询的估算尚未包含派生表在 JOIN 中被重复物化的代价。"
 
+[OptWhatIfInvalidEstimateOrCardinality]
+other = "估算结果无效或逻辑输出行数发生变化"
+
+[OptWhatIfCandidateSearchIncomplete]
+other = "候选搜索未完成：达到预算上限 {{.Budget}} 或请求上下文已取消"
+
+[OptWhatIfProducerWorkExcluded]
+other = "模型根节点未包含生产者工作量；无法进行整条查询的推荐比较"
+
+[OptWhatIfUnsupportedSubqueryOptimize]
+other = "无法优化 {{.Location}} 子查询"
+
+[OptWhatIfPartitionPredicateUnmapped]
+other = "分区谓词无法安全映射到元数据边界"
+
 [OptWhatIfDiagnosticLiteral]
 other = "{{.Detail}}"
 
@@ -945,6 +1038,21 @@ other = "访问行数表示单次扫描；整条查询的扫描行数包含 JOIN
 
 ["report.notice.INDEX_DDL_CAPABILITY_NOT_VALIDATED"]
 other = "已记录参与评估的索引设计，但尚未验证 DDL 能力及当前结构冲突，执行入口保持关闭。"
+
+["report.notice.LOOSE_SCAN_CONDITIONAL_KEY_EVIDENCE_MISSING"]
+other = "候选 LooseScan 以匹配行数作为去重键回查次数的估算上界。由于缺少过滤后去重键数的证据，模型比较仅供审阅。"
+
+["report.notice.FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING"]
+other = "FirstMatch 在应用外层绑定前，按已绑定索引列估算平均探测扇出。实际传入的探测键可能具有不同分布，本次比较仅供审阅。"
+
+["report.notice.BASELINE_LOOSE_SCAN_CONDITIONAL_KEY_EVIDENCE_MISSING"]
+other = "基线 LooseScan 以匹配行数作为去重键回查次数的估算上界，无法建立可靠的基线成本下界。本次比较仅供审阅。"
+
+["report.notice.BASELINE_FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING"]
+other = "基线 FirstMatch 在应用外层绑定前估算平均探测扇出，无法建立可靠的基线成本下界。本次比较仅供审阅。"
+
+["report.notice.MODEL_BENEFIT_INTERVAL_CROSSES_THRESHOLD"]
+other = "已记录的模型成本区间下，按保守效率提升（基线成本下界 / 候选成本上界 − 1）计算可能低于推荐阈值。本次比较仅供审阅。"
 
 ["report.mysql.evaluation_title"]
 other = "整条查询的内部模型比较"
@@ -1041,3 +1149,78 @@ other = "估算模型成本降低约 {{formatPercent .Percent}}%{{if .Multiple}}
 
 ["report.notice.EVIDENCE_REFERENCE_NOT_RECORDED"]
 other = "分析来源引用了尚未记录的证据；缺失引用未被提升为报告事实。"
+
+[OptWhatIfPlanEnumerationBudgetReached]
+other = "一个或多个候选计划触及内部计划枚举预算上限"
+
+["report.proposal.publication_restricted"]
+other = "该方案的量化收益暂不满足发布条件，请在实施前审阅已记录的评估限制。"
+
+["report.notice.COMBINED_EFFECT_NOT_EVALUATED"]
+other = "尚未评估同时应用这些建议的联合效果和风险，它们的收益百分比不能直接相加。"
+
+["report.notice.GENERATION_REASON_NOT_RECORDED"]
+other = "报告缺少具体支撑证据来说明该建议为何有效。"
+
+["report.notice.STRUCTURED_ACTION_NOT_RECORDED"]
+other = "缺少必需的操作细节或适用性信息，因此暂不提供可执行 SQL。"
+
+["report.notice.MODEL_PLAN_TREE_NOT_RECORDED"]
+other = "引擎尚未记录完整的物理执行计划树。"
+
+["report.notice.CORE_REPORT_EXCEEDS_BUDGET"]
+other = "核心业务事实超出报告明细预算；未丢弃任何问题或建议，建议拆分更小的 SQL 进行分析。"
+
+["report.notice.DETAIL_BUDGET_TRUNCATED"]
+other = "由于报告内容较大，已省略部分分析明细；核心结论完整保留。"
+
+["report.notice.METADATA_UNAVAILABLE"]
+other = "部分表的元数据、统计信息或样本不可用。"
+
+["report.notice.DATABASE_UNRESOLVED"]
+other = "物理表未绑定所属数据库。"
+
+["report.notice.EXPLAIN_RELATION_AMBIGUOUS"]
+other = "EXPLAIN 输出中的表引用存在歧义，无法唯一映射到查询关系。"
+
+["report.notice.EXPLAIN_RELATION_MISSING"]
+other = "EXPLAIN 输出中缺少对应查询关系的执行计划行。"
+
+["report.notice.BENEFIT_PUBLICATION_RESTRICTED"]
+other = "该方案的量化收益受限，本次比较仅供审阅。"
+
+["report.rewrite.no_semantic_change"]
+other = "改写策略 {{.Strategy}} 未产生逻辑语义变化，未提升为候选方案。"
+
+["report.rewrite.semantic_qualification_failed"]
+other = "改写策略 {{.Strategy}} 未通过语义等价校验。"
+
+["report.rewrite.not_renderable"]
+other = "改写策略 {{.Strategy}} 已被选中，但无法安全渲染为可执行 SQL。"
+
+["report.rewrite.not_selected"]
+other = "改写策略 {{.Strategy}} 通过了语义校验，但未被选为最终方案。"
+
+["report.rewrite.recommended"]
+other = "改写策略 {{.Strategy}} 已通过语义校验和推荐策略。"
+
+["report.rewrite"]
+other = "已按已记录的语义校验结果评估逻辑改写策略 {{.Strategy}}。"
+
+["report.not_evaluable"]
+other = "无法评估请求的模型比较。"
+
+["report.model_comparison"]
+other = "在同一声明模型内的比较，并非实际运行时间预测。"
+
+["report.advice"]
+other = "请审阅已记录的优化建议。"
+
+["report.evaluation.not_evaluable_title"]
+other = "优化比较未能完成评估。"
+
+["report.explain.native_access_unbound"]
+other = "原生执行计划访问节点缺少唯一的物理表绑定。"
+
+["report.explain.traditional_no_whole_query_cost"]
+other = "传统 EXPLAIN 未记录整条查询的原生代价或经验证的物理表绑定。"

@@ -281,3 +281,33 @@ func TestAgentAnalyzeStaticLanguageSelectionIsOffline(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicExplainDiagnosticLocalization(t *testing.T) {
+	// Traditional EXPLAIN limitation message respects default English,
+	// Chinese catalog, and request-level language selection.
+	agent, err := NewAgent(context.Background(), "", WithDefaultLanguage("en"))
+	if err != nil {
+		t.Fatalf("NewAgent failed: %v", err)
+	}
+	defer agent.Close()
+
+	facts := &sqlExplainFacts{sql: "SELECT 1", database: "app"}
+
+	en := agent.publicExplain(facts, "en")
+	if en.NativeExplain == nil || len(en.NativeExplain.Limitations) != 1 {
+		t.Fatalf("expected 1 English limitation, got %+v", en.NativeExplain)
+	}
+	const wantEN = "Traditional EXPLAIN does not record a whole-query native cost or verified physical bindings."
+	if got := en.NativeExplain.Limitations[0].Message; got != wantEN {
+		t.Fatalf("English limitation = %q, want %q", got, wantEN)
+	}
+
+	zh := agent.publicExplain(facts, "zh")
+	if zh.NativeExplain == nil || len(zh.NativeExplain.Limitations) != 1 {
+		t.Fatalf("expected 1 Chinese limitation, got %+v", zh.NativeExplain)
+	}
+	const wantZH = "传统 EXPLAIN 未记录整条查询的原生代价或经验证的物理表绑定。"
+	if got := zh.NativeExplain.Limitations[0].Message; got != wantZH {
+		t.Fatalf("Chinese limitation = %q, want %q", got, wantZH)
+	}
+}

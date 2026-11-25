@@ -210,6 +210,41 @@ schema and creates temporary invisible indexes:
 make test-shadow
 ```
 
+## Live Index Design Qualification
+
+`TestIndexDesignQualification` and `TestRecordedDesignReplay` live in
+`tests/mysql/mysqlplanbench` behind `-tags mysql_integration`. Use the
+dedicated Make target after creating an empty `sql_gunyu_phase3d_test` schema
+on a loopback MySQL 8.0 instance:
+
+Required environment variables:
+
+- `SQL_GUNYU_MYSQL_TEST_DSN`: loopback MySQL DSN targeting the dedicated empty `sql_gunyu_phase3d_test` schema (0 tables before execution)
+- `SQL_GUNYU_PHASE3D_MUTATE=1`: explicit authorization for temporary table/index DDL and DML inside `sql_gunyu_phase3d_test`
+- `SQL_GUNYU_PHASE3D_VERSION`: exact authorized MySQL `8.0.x` patch matching `SELECT VERSION()` (for example `8.0.45`)
+
+Optional environment variables:
+
+- `SQL_GUNYU_PHASE3D_OUTPUT`: new (non-existent) JSON file path for recorded qualification evidence; when set with `make test-mysql-qualification`, `TestRecordedDesignReplay` automatically runs against this file afterward
+- `SQL_GUNYU_PHASE3D_RUNTIME=1`: enables ABBA read/write timing measurements and is required to adjudicate native/internal index-usage divergences where MySQL 8.0 adopts a latency-regressing non-covering index (for example `join_branch_b`, `union_sku`, and `union_both` on MySQL 8.0.45, where uncalibrated `LIKE`/range heuristics underestimate outer join rows while the internal model avoids the regressive index using sampled selectivity; without `SQL_GUNYU_PHASE3D_RUNTIME=1`, mismatches remain hard failures)
+- `SQL_GUNYU_PHASE3D_REPLAY`: existing qualification JSON path for standalone `TestRecordedDesignReplay` verification
+
+```bash
+SQL_GUNYU_MYSQL_TEST_DSN='user:***@tcp(127.0.0.1:13306)/sql_gunyu_phase3d_test?charset=utf8mb4&parseTime=True&loc=Local' \
+SQL_GUNYU_PHASE3D_MUTATE=1 \
+SQL_GUNYU_PHASE3D_VERSION=8.0.45 \
+SQL_GUNYU_PHASE3D_RUNTIME=1 \
+SQL_GUNYU_PHASE3D_OUTPUT=/tmp/phase3d-report.json \
+make test-mysql-qualification
+```
+
+To run only offline evidence replay against a previously recorded report:
+
+```bash
+SQL_GUNYU_PHASE3D_REPLAY=/tmp/phase3d-report.json \
+go test -tags mysql_integration ./tests/mysql/mysqlplanbench -run '^TestRecordedDesignReplay$' -count=1 -v
+```
+
 ## Canonical SQL workload
 
 `workloads/canonical.yaml` is a versioned SQL benchmark shared by the parser, audit tests, cost model, EXPLAIN comparisons, and real-database benchmarks. Each case uses a stable ID and declares its title, tags, base tables, and candidate indexes. Test-layer-specific issues, plan trees, costs, or MySQL results are still managed by each layer's expectation, golden, or fixture data keyed by case ID, avoiding coupling assertions from different layers into one file.
@@ -231,12 +266,14 @@ make test-golden
 make test-fixtures
 ```
 
-When MySQL reference data needs to be collected again, use a disposable schema and run the benchmark explicitly:
+When MySQL reference data needs to be collected again, use a disposable schema and run the benchmark explicitly. The canonical workload queries dedicated `gc_users`, `gc_orders`, `gc_logs`, and `gc_events` fixture tables without secondary indexes; pass `-prepare-local-from <source_schema>` (for example `test_gunyu` after `make mysql-init`) on the first run to initialize them, and pass `-explain-only -allow-dml` when including the canonical DML cases:
 
 ```bash
 go run ./tests/mysql/mysqlplanbench \
+  -prepare-local-from test_gunyu \
   -cases tests/mysql/workloads/canonical.yaml \
-  -output tests/mysql/workloads/results/<run-id>
+  -output tests/mysql/workloads/results/<run-id> \
+  -explain-only -allow-dml
 ```
 
 For more details on scope and fixture constraints, see [`fixtures/README.md`](./workloads/fixtures/README.md).

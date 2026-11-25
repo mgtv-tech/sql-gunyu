@@ -11,6 +11,7 @@ import (
 	"errors"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -270,4 +271,62 @@ func TestReportLocalDeduplicationUsesExistingLocations(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("multiple scalar subqueries preserve distinct offsets and report IDs", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			sql  string
+			want int
+		}{
+			{
+				name: "distinct and repeated select scalar subqueries",
+				sql:  "SELECT id, (SELECT MAX(id) FROM orders) a1, (SELECT MAX(id) FROM users) a2, (SELECT MAX(id) FROM orders) a3 FROM users WHERE id < 10",
+				want: 3,
+			},
+			{
+				name: "repeated where scalar subqueries",
+				sql:  "SELECT id FROM users WHERE id = (SELECT MAX(id) FROM orders) AND age = (SELECT MAX(id) FROM orders)",
+				want: 2,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rawStmt, err := parser.ParseOneStmt(tc.sql)
+				if err != nil {
+					t.Fatalf("parse failed: %v", err)
+				}
+				stmt := parser.ConvertTiDBStmtToCustom(rawStmt)
+				ctx := &AnalyzeContext{
+					SQL:          tc.sql,
+					Stmt:         stmt,
+					Language:     "en",
+					Schema:       "demo",
+					EnabledRules: map[string]bool{"subquery.no_scalar_subquery": true},
+				}
+				res := (&SubqueryRule{}).Analyze(ctx)
+				for _, issue := range res.Issues {
+					issue.Rule = "subquery"
+				}
+				populateIssueLocations(tc.sql, res.Issues)
+				deduped := deduplicateIssues(res.Issues)
+				facts := &OptimizeResult{SQL: tc.sql, Language: "en", Database: "demo", Issues: deduped}
+				report := BuildPublicReport(facts, analysis.AnalysisContext{Mode: "CONNECTED"}, analysis.RequestOptions{}, nil)
+				if err := report.ValidateReferences(); err != nil {
+					t.Fatalf("ValidateReferences failed: %v", err)
+				}
+				if len(report.Issues) != tc.want {
+					t.Fatalf("scalar subquery issue count = %d, want %d", len(report.Issues), tc.want)
+				}
+				offsets := map[int]bool{}
+				for _, issue := range report.Issues {
+					if issue.Location == nil || issue.Location.StartOffset <= 0 {
+						t.Fatalf("missing source location on scalar subquery issue: %+v", issue)
+					}
+					if offsets[issue.Location.StartOffset] {
+						t.Fatalf("duplicate StartOffset %d across distinct scalar subqueries", issue.Location.StartOffset)
+					}
+					offsets[issue.Location.StartOffset] = true
+				}
+			})
+		}
+	})
 }

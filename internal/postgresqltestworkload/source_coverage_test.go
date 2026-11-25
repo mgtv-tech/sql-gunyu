@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,27 +56,7 @@ func TestSourceCoverageInventory(t *testing.T) {
 	for _, item := range workload.Cases {
 		add("canonical", canonical, item.ID)
 	}
-	for _, dir := range []string{"pkg/mysql", "tests/mysql"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			file, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			for name := range migrationTestFunctions(t, path) {
-				add("go_test", filepath.ToSlash(file), name)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	walkMySQLGoTests(t, root, func(file, name string) { add("go_test", file, name) })
 	ledgerFiles, err := filepath.Glob(filepath.Join(root, "tests/postgresql/source_coverage/*.json"))
 	if err != nil || len(ledgerFiles) == 0 {
 		t.Fatalf("migration ledger: %v (%d files)", err, len(ledgerFiles))
@@ -132,6 +113,64 @@ func TestSourceCoverageInventory(t *testing.T) {
 	}
 	sort.Strings(summary)
 	t.Logf("source=%d handled=%d missing=%d; %s", len(want), len(seen), len(missing), strings.Join(summary, ", "))
+}
+
+func walkMySQLGoTests(t *testing.T, root string, add func(file, name string)) {
+	t.Helper()
+	archiveDir := filepath.Join(root, "tests/mysql/workloads/results")
+	for _, dir := range []string{"pkg/mysql", "tests/mysql"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() && path == archiveDir {
+				return fs.SkipDir
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			file, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			for name := range migrationTestFunctions(t, path) {
+				add(filepath.ToSlash(file), name)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSourceCoverageExcludesHistoricalWorkloadResults(t *testing.T) {
+	root := t.TempDir()
+	const archive = "tests/mysql/workloads/results/old/provenance/archived_test.go"
+	want := map[string]string{
+		"pkg/mysql/agent_test.go":                               "TestSource",
+		"tests/mysql/workloads/results_helpers/fixture_test.go": "TestSource",
+		"tests/mysql/workloads/fixture_test.go":                 "TestSource",
+	}
+	writeTest := func(file string) {
+		t.Helper()
+		path := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("package p; import \"testing\"; func TestSource(t *testing.T) {}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file := range want {
+		writeTest(file)
+	}
+	writeTest(archive)
+	got := make(map[string]string)
+	walkMySQLGoTests(t, root, func(file, name string) { got[file] = name })
+	if !maps.Equal(got, want) {
+		t.Fatalf("inventoried tests = %v, want %v", got, want)
+	}
 }
 
 type migrationEvidence struct {

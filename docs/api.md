@@ -160,12 +160,20 @@ Executes standard `EXPLAIN` and formats the output into normalized tabular rows 
 | `WithCollation(collation)` | Overrides the collation. |
 | `WithAgentConfig(config)` | Sets the immutable diagnostic, rule, and optimization policies. |
 | `WithResolvedAgentConfig(config)`| Applies a pre-validated configuration snapshot. |
-| `WithTableInfoCacheConfig(cfg)` | Configures two-tier (Base/Sample) table metadata caching. |
+| `WithTableInfoCacheConfig(cfg)` | Overrides two-tier table metadata caching. With no override, the raw sample limit per table is 20,000 rows across MySQL versions (bounded by `DefaultMaxSampledRows = 20000`). Passing `nil` disables the cache. |
 | `WithOptimizationCacheConfig(cfg)`| Configures what-if plan caching. `PersistencePath` is loaded when the file exists; `Close` deletes it. |
 | `WithRuleSet(rs)` | Sets an explicit whitelist of rules. |
 | `WithBuiltinRuleSet(name)` | Selects a named preset rule profile (`"all"`, `"static"`, `"dynamic"`). |
 | `WithLocaleCatalog(cat)` | Injects an external prebuilt localization catalog. |
 | `WithTranslationFiles(files...)` | Appends custom TOML translation files to override default messages. |
+
+### Ordered probe observations
+
+To replay a calibrated MySQL nested `EXISTS`, pass `cost.WithOrderedProbeProfile(ctx, profile)` as the context to `Agent.Analyze`. The caller collects the profile separately, using one immutable data set for the query, catalog and samples. Record `cost.OrderedProbeStatisticsIdentity(infos)` at capture time. A matching statistics fingerprint alone cannot prove that the underlying rows stayed the same.
+
+`cost.OrderedProbeProfile` describes a variable-length linear chain of `len(Levels) >= 2` relation occurrences, local typed equalities, direct parent bindings, unique (possibly composite) outer order (`OuterKey []string`), intermediate traversal keys (`MiddleKey []string` or `Levels[i].OrderKey`), and row goal (`OFFSET + LIMIT`). Column names are normalized case-insensitively on attachment. Supply `Full` counts over all qualifying outer bindings and `Prefix` counts through the requested hit or exhaustion. For each binding, count intermediate rows in ascending key order and stop at the first matching leaf. Verify the physical intermediate-key order and the native column comparison semantics when collecting. Each count includes outer bindings, successful bindings, empty middle lookups (zero for 2-level chains), and all leaf lookups. Exact physical inner-lookup counts and optional `Build` counts apply to 2-level (`outer -> leaf`) and 3-level (`outer -> middle -> leaf`) chains; 4+ level chains retain observed outer population cardinality and prefix rank while falling back to modeled inner probe costs. Regular analysis continues to use its existing sampling budget. An incomplete or inapplicable observation falls back to existing estimates.
+
+Optional `Build` counts describe an independent scan of the middle relation (2-level or 3-level chains only) with its local predicates and constants propagated through outer equality bindings. Include keys with no outer row. Supply eligible middle rows (`EligibleRows`), middle rows with a qualifying leaf (`MatchingRows`), all joined pairs (`JoinedRows`), and distinct complete middle-to-outer key tuples among those pairs (`DistinctKeys`). The planner can price one complete build followed by ordered membership lookups through the observed prefix. This estimate assumes an in-memory temporary key and requires compatible non-null integer bindings covering the outer primary key and a complete leaf equality lookup. Omitting `Build` retains standalone prefix support.
 
 ### Session Switching & Cache Invalidation
 
@@ -361,9 +369,9 @@ config.RulePolicy.MaxWhereInItems = 50
 Controls whole-query what-if candidate search budgets and recommendation thresholds:
 
 ```go
-config.OptimizationConfig.MaxGlobalCandidates = 6
-config.OptimizationConfig.MaxCandidatesPerTable = 3
-config.OptimizationConfig.SearchBudget = 100
+config.OptimizationConfig.MaxGlobalCandidates = 8     // Maximum candidate indexes evaluated globally (default: 8)
+config.OptimizationConfig.MaxNewIndexesPerTable = 3   // Maximum new indexes suggested per table (default: 3)
+config.OptimizationConfig.MaxGlobalDesigns = 4096     // Maximum physical design combinations evaluated (default: 4096)
 config.OptimizationConfig.MinImprovementPercent = 10.0 // Minimum 10% model cost improvement required
 config.OptimizationConfig.EnableOptimizationTrace = false
 ```
@@ -450,6 +458,10 @@ an error. Analysis still uses EXPLAIN without ANALYZE and never executes caller 
   - `action.Kind`: `INDEX`, `REWRITE`, or `OPERATIONAL`.
   - `action.Execution.Availability`: `AVAILABLE` or `ADVISORY_ONLY`.
   - `action.Execution.SQL`: Formatted SQL (e.g. `CREATE INDEX idx_a_b ON t (a, b)`).
+
+MySQL reports `FIRST_MATCH_CONDITIONAL_PROBE_EVIDENCE_MISSING` when FirstMatch uses a driver with deferred ancestor bindings and the nonunique `ref` lookup uses an average or fallback fanout that lacks evidence for the distribution of the actual probe keys. The independent comparison remains available. A selected design with this limitation reports `ADVISE`, `QUALITATIVE`, and `ADVISORY_ONLY` and omits both executable and review-only index SQL.
+
+When MySQL plans carry recorded operator cost intervals (`has_cost_interval`, `cost_lower`, `cost_upper`) or lookup-evidence flags (`loose_scan_uses_row_marginal`, `first_match_uses_unconditioned_fanout`), those fields are persisted on `ModelPlanEstimate` in JSON so report projection preserves publication gates across serialization. Cost-interval gating evaluates the worst-case efficiency improvement `(baseline_cost_lower / candidate_cost_upper - 1) * 100` against `recommendation_threshold_percent` and emits `MODEL_BENEFIT_INTERVAL_CROSSES_THRESHOLD` if the conservative gain falls below the threshold.
 
 ### Assessment & Model Cost Comparisons
 

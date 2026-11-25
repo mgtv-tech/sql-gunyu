@@ -65,8 +65,37 @@ func TestParseOptimizerSwitchKeepsMySQL80Baseline(t *testing.T) {
 	maria := util.MySQLVersion{MySQLDBType: 2, Major: 10, Minor: 6, Patch: 18}
 	require.True(t, DefaultOptimizerSwitchesFor(&maria).HashJoin)
 	mysql57 := util.ParseVersion("5.7.44")
-	require.True(t, DefaultOptimizerSwitchesFor(&mysql57).DerivedMerge)
+	sw57 := DefaultOptimizerSwitchesFor(&mysql57)
+	require.True(t, sw57.DerivedMerge)
+	require.True(t, sw57.ConditionFanoutFilter)
+	require.False(t, sw57.HashJoin, "MySQL 5.7 does not support hash_join")
+	require.False(t, sw57.SkipScan, "MySQL 5.7 does not support skip_scan")
+	require.False(t, sw57.PreferOrderingIndex, "MySQL 5.7 does not support prefer_ordering_index")
 	require.False(t, DefaultOptimizerSwitches().ConditionFanoutFilter == false)
+
+	mysql8012 := util.ParseVersion("8.0.12")
+	require.False(t, DefaultOptimizerSwitchesFor(&mysql8012).SkipScan)
+	require.False(t, DefaultOptimizerSwitchesFor(&mysql8012).HashJoin)
+	mysql8017 := util.ParseVersion("8.0.17")
+	require.True(t, DefaultOptimizerSwitchesFor(&mysql8017).SkipScan)
+	require.False(t, DefaultOptimizerSwitchesFor(&mysql8017).HashJoin)
+	mysql8020 := util.ParseVersion("8.0.20")
+	require.True(t, DefaultOptimizerSwitchesFor(&mysql8020).HashJoin)
+	require.False(t, DefaultOptimizerSwitchesFor(&mysql8020).PreferOrderingIndex)
+	mysql8036 := util.ParseVersion("8.0.36")
+	require.True(t, DefaultOptimizerSwitchesFor(&mysql8036).HashJoin)
+	require.True(t, DefaultOptimizerSwitchesFor(&mysql8036).SkipScan)
+	require.True(t, DefaultOptimizerSwitchesFor(&mysql8036).PreferOrderingIndex)
+
+	// Case-insensitive and whitespace-trimmed parsing of ON/OFF values.
+	upper := ParseOptimizerSwitch("SEMIJOIN=ON, loosescan = On , hash_join = OFF , use_index_extensions=ON , mrr=INVALID")
+	require.True(t, upper.SemijoinKnown&SemijoinTransform != 0)
+	require.True(t, upper.SemijoinEnabled&SemijoinTransform != 0)
+	require.True(t, upper.SemijoinKnown&SemijoinLooseScan != 0)
+	require.True(t, upper.SemijoinEnabled&SemijoinLooseScan != 0)
+	require.False(t, upper.HashJoin)
+	require.True(t, upper.UsesIndexExtensions())
+	require.True(t, upper.MRR, "invalid switch value must not silently toggle baseline ON to OFF")
 }
 
 func TestEqRangeIndexDiveLimitFallbacks(t *testing.T) {
@@ -121,10 +150,11 @@ func TestGetPageConfigSkipsFillFactorBeforeMySQL57(t *testing.T) {
 	gormDB, mock := newMockDB(t)
 	expectPageSize(mock, 16384)
 	expectTableMetrics(mock)
-	config, err := getPageConfig(ctx, gormDB, "app", "orders", 100, &version)
+	config, pageSize, err := getPageConfig(ctx, gormDB, "app", "orders", 100, &version)
 	require.NoError(t, err)
 	require.Equal(t, DefaultFillFactor, config.FillFactor)
 	require.Equal(t, int64(16384), config.PageSize)
+	require.Equal(t, int64(16384), pageSize)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

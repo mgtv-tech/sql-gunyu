@@ -1,6 +1,8 @@
 package db
 
 import (
+	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -46,6 +48,8 @@ type TableInfo struct {
 	columnNamesL      []string
 	primaryKeyColumns []string
 	autoIncrementCol  *TableColumnMeta
+	sampleRevision    uint64 // Identifies the cached metadata and raw samples read together.
+	baseVersion       uint64 // Identifies the cached base metadata snapshot loaded into TableInfoLayeredCache.
 }
 
 func (ti *TableInfo) GetIndexesByCol(colNameL string) []*TableIndexInfo {
@@ -103,6 +107,15 @@ func (ti *TableInfo) HasPageSamples() bool {
 	return ti != nil && ti.Stats != nil && len(ti.Stats.PageSamples) > 0
 }
 
+// hasSampledDetail reports whether sampling ran to completion for this table,
+// either producing raw PageSamples or cleanly degrading to zero sampled rows.
+func (ti *TableInfo) hasSampledDetail() bool {
+	if ti == nil || ti.Stats == nil {
+		return false
+	}
+	return len(ti.Stats.PageSamples) > 0 || ti.Stats.samplesCollected
+}
+
 func (ti *TableInfo) GetPageSampleCount() int {
 	if ti == nil || ti.Stats == nil {
 		return 0
@@ -125,15 +138,63 @@ func (ti *TableInfo) GetVirtualIndexes() []*VirtualIndex {
 }
 
 func (ti *TableInfo) BuildVirtualIndex(tableName string, columns []string, isUnique bool) (*VirtualIndex, error) {
-	index, err := CreateVirtualIndex(tableName, columns, ti.GetStats(), isUnique)
+	return ti.buildVirtualIndex(tableName, columns, isUnique, nil)
+}
+
+func (ti *TableInfo) buildVirtualIndex(tableName string, columns []string, isUnique bool, sampled *IndexStats) (*VirtualIndex, error) {
+	index, err := createVirtualIndex(tableName, columns, ti.GetStats(), isUnique, sampled, ti.existingIndexNames())
 	if err != nil || index == nil || index.Statistics == nil {
 		return index, err
 	}
 	if isUnique && ti != nil && nonNullKey(ti.Meta, columns) {
 		setUniqueIndexCardinality(index.Statistics, len(columns), ti.GetTableRows())
 	}
+	ti.reuseSameMultisetCatalogGeometry(index)
 	index.Statistics.KeyLength = ti.estimateSecondaryIndexKeyLength(columns)
 	return index, nil
+}
+
+func (ti *TableInfo) existingIndexNames() map[string]bool {
+	if ti == nil {
+		return nil
+	}
+	var used map[string]bool
+	record := func(name string) {
+		if name == "" {
+			return
+		}
+		if used == nil {
+			used = make(map[string]bool)
+		}
+		used[strings.ToLower(name)] = true
+	}
+	for _, idx := range ti.Indexes {
+		if idx == nil {
+			continue
+		}
+		if idx.Meta != nil {
+			record(idx.Meta.Name)
+		}
+		if idx.Stats != nil {
+			record(idx.Stats.Name)
+		}
+	}
+	if ti.Meta != nil && ti.Meta.Indexes != nil {
+		ti.Meta.Indexes.Each(func(key string, idx *TableIndexMeta) {
+			record(key)
+			if idx != nil {
+				record(idx.Name)
+			}
+		})
+	}
+	if ti.Stats != nil {
+		for _, idx := range ti.Stats.Indexes {
+			if idx != nil {
+				record(idx.Name)
+			}
+		}
+	}
+	return used
 }
 
 // estimateSecondaryIndexKeyLength approximates TABLE_SHARE::key_info[key].key_length.
@@ -212,24 +273,55 @@ func (ti *TableInfo) GetColumnNames() []string {
 	if ti == nil {
 		return nil
 	}
-	ti.ensureDerivedCaches()
-	return ti.columnNames
+	if ti.columnNames != nil {
+		return ti.columnNames
+	}
+	if len(ti.Columns) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(ti.Columns))
+	for _, col := range ti.Columns {
+		if col == nil || col.Meta == nil {
+			continue
+		}
+		names = append(names, col.Meta.Name)
+	}
+	return names
 }
 
 func (ti *TableInfo) GetColumnNamesL() []string {
 	if ti == nil {
 		return nil
 	}
-	ti.ensureDerivedCaches()
-	return ti.columnNamesL
+	if ti.columnNamesL != nil {
+		return ti.columnNamesL
+	}
+	if len(ti.Columns) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(ti.Columns))
+	for _, col := range ti.Columns {
+		if col == nil || col.Meta == nil {
+			continue
+		}
+		names = append(names, col.Meta.NameL)
+	}
+	return names
 }
 
 func (ti *TableInfo) GetAutoIncrementColumn() *TableColumnMeta {
 	if ti == nil {
 		return nil
 	}
-	ti.ensureDerivedCaches()
-	return ti.autoIncrementCol
+	if ti.columnNames != nil || ti.columnNamesL != nil || ti.primaryKeyColumns != nil {
+		return ti.autoIncrementCol
+	}
+	for _, col := range ti.Columns {
+		if col != nil && col.Meta != nil && col.Meta.AutoIncrement {
+			return col.Meta
+		}
+	}
+	return nil
 }
 
 func (ti *TableInfo) GetIndexMetasByFirstCol(colNameL string) []*TableIndexMeta {
@@ -240,7 +332,7 @@ func (ti *TableInfo) GetIndexMetasByFirstCol(colNameL string) []*TableIndexMeta 
 }
 
 func (ti *TableInfo) GetCompositeIndexMetasByCol(colNameL string) []*TableIndexMeta {
-	if ti == nil || ti.Meta == nil || ti.Meta.Indexes == nil {
+	if ti == nil || ti.Meta == nil || ti.Meta.Indexes == nil || strings.TrimSpace(colNameL) == "" {
 		return nil
 	}
 	var result []*TableIndexMeta
@@ -249,12 +341,16 @@ func (ti *TableInfo) GetCompositeIndexMetasByCol(colNameL string) []*TableIndexM
 			return
 		}
 		for _, col := range value.Columns {
+			if col == nil || col.IsExpression() {
+				continue
+			}
 			if strings.EqualFold(col.ColumnNameL, colNameL) || strings.EqualFold(col.ColumnName, colNameL) {
 				result = append(result, value)
 				return
 			}
 		}
 	})
+	sortTableIndexMetas(result)
 	return result
 }
 
@@ -277,25 +373,65 @@ func (ti *TableInfo) HasIndexOnColumn(colNameL string) bool {
 }
 
 func (ti *TableInfo) GetTableColumns(schema, tableName string) []string {
-	if ti.Meta == nil {
+	if ti == nil || ti.Meta == nil {
 		return nil
 	}
 	if (schema != "" && !strings.EqualFold(schema, ti.Meta.Schema)) || (tableName != "" && !strings.EqualFold(tableName, ti.Meta.Name)) {
 		return nil
 	}
-	ti.ensureDerivedCaches()
-	return ti.columnNamesL
+	return ti.GetColumnNamesL()
 }
 
 func (ti *TableInfo) GetPrimaryKeyColumns(schema, tableName string) []string {
-	if ti.Meta == nil {
+	if ti == nil || ti.Meta == nil {
 		return nil
 	}
 	if (schema != "" && !strings.EqualFold(schema, ti.Meta.Schema)) || (tableName != "" && !strings.EqualFold(tableName, ti.Meta.Name)) {
 		return nil
 	}
-	ti.ensureDerivedCaches()
-	return ti.primaryKeyColumns
+	if ti.primaryKeyColumns != nil {
+		return ti.primaryKeyColumns
+	}
+	if len(ti.Columns) == 0 {
+		return nil
+	}
+	pkCols := make([]string, 0)
+	for _, col := range ti.Columns {
+		if col == nil || col.Meta == nil || !col.Meta.PrimaryKey {
+			continue
+		}
+		pkCols = append(pkCols, col.Meta.NameL)
+	}
+	return pkCols
+}
+
+// PrimaryIndex returns the declared primary key in catalog key-part order.
+func (ti *TableInfo) PrimaryIndex() *VirtualIndex {
+	return tableIndexInfo2VirtualIndex(ti.primaryIndexInfo())
+}
+
+func (ti *TableInfo) primaryIndexInfo() *TableIndexInfo {
+	if ti != nil {
+		for _, index := range ti.Indexes {
+			if index != nil && index.Meta != nil && strings.EqualFold(index.Meta.Name, "PRIMARY") {
+				return index
+			}
+		}
+	}
+	return nil
+}
+
+// PrimaryKeyPartOrder reports the physical properties of a clustered key part.
+// InnoDB copies the clustered key's direction into implicit secondary-index parts.
+func (ti *TableInfo) PrimaryKeyPartOrder(column string) IndexPartOrder {
+	if index := ti.primaryIndexInfo(); index != nil {
+		for i, part := range index.Meta.Columns {
+			if part != nil && (strings.EqualFold(part.ColumnName, column) || strings.EqualFold(part.ColumnNameL, column)) {
+				return part.order(index.Stats, i, column)
+			}
+		}
+	}
+	return IndexPartOrder{}
 }
 
 func (ti *TableInfo) GetTableNameL() string {
@@ -351,17 +487,27 @@ func tableIndexInfo2VirtualIndex(idx *TableIndexInfo) *VirtualIndex {
 		isPrimary = idx.Stats.IsPrimary
 		isUnique = idx.Stats.IsUnique
 	}
+	catalogParts := idx.Meta.Columns
+	if len(catalogParts) != len(colsL) {
+		catalogParts = make([]*IndexColMeta, 0, len(colsL))
+		for _, col := range idx.Meta.Columns {
+			if col != nil {
+				catalogParts = append(catalogParts, col)
+			}
+		}
+	}
 	return &VirtualIndex{
-		TableO:     idx.Meta.Table,
-		TableL:     strings.ToLower(idx.Meta.Table),
-		Name:       idx.Meta.Name,
-		ColumnsL:   colsL,
-		ColumnsO:   colsO,
-		columnSet:  collections.NewSetFromSlice(colsL),
-		IsPrimary:  isPrimary,
-		IsUnique:   isUnique,
-		Statistics: idx.Stats,
-		Exist:      true,
+		TableO:       idx.Meta.Table,
+		TableL:       strings.ToLower(idx.Meta.Table),
+		Name:         idx.Meta.Name,
+		ColumnsL:     colsL,
+		ColumnsO:     colsO,
+		columnSet:    collections.NewSetFromSlice(colsL),
+		IsPrimary:    isPrimary,
+		IsUnique:     isUnique,
+		Statistics:   idx.Stats,
+		catalogParts: catalogParts,
+		Exist:        true,
 	}
 }
 
@@ -388,14 +534,19 @@ func (ti *TableInfo) GetColumnHistogram(column string) *Histogram {
 	if hist, ok := ti.Stats.Histograms[column]; ok {
 		return hist
 	}
-	// Try case-insensitive match
+	// Try case-insensitive match deterministically.
 	columnL := strings.ToLower(column)
+	var matchedKey string
+	var matched *Histogram
 	for key, hist := range ti.Stats.Histograms {
 		if strings.ToLower(key) == columnL {
-			return hist
+			if matched == nil || key < matchedKey {
+				matchedKey = key
+				matched = hist
+			}
 		}
 	}
-	return nil
+	return matched
 }
 
 // GetTableRows
@@ -510,14 +661,20 @@ func buildTableInfo(meta *TableMeta, stats *TableStats, pageConfig *PageConfig, 
 	ti.PageConfig = pageConfig
 	ti.Columns = append(ti.Columns, columns...)
 	ti.Indexes = append(ti.Indexes, indexes...)
+	sortTableIndexInfos(ti.Indexes)
 	ti.initDerivedCaches()
 
 	for _, index := range ti.Indexes {
 		if index == nil || index.Meta == nil {
 			continue
 		}
-		ti.FirstColIndexes[index.GetFirstColumnL()] = append(ti.FirstColIndexes[index.GetFirstColumnL()], index)
+		if firstCol := index.GetFirstColumnL(); firstCol != "" {
+			ti.FirstColIndexes[firstCol] = append(ti.FirstColIndexes[firstCol], index)
+		}
 		for _, col := range index.Meta.Columns {
+			if col == nil || col.IsExpression() || col.ColumnNameL == "" {
+				continue
+			}
 			ti.ColIndexes[col.ColumnNameL] = append(ti.ColIndexes[col.ColumnNameL], index)
 			if len(index.Meta.Columns) > 1 {
 				ti.CompositeIndexCols[col.ColumnNameL] = append(ti.CompositeIndexCols[col.ColumnNameL], index)
@@ -552,16 +709,6 @@ func (ti *TableInfo) initDerivedCaches() {
 	}
 }
 
-func (ti *TableInfo) ensureDerivedCaches() {
-	if ti == nil {
-		return
-	}
-	if ti.columnNames != nil || ti.columnNamesL != nil || ti.primaryKeyColumns != nil || len(ti.Columns) == 0 {
-		return
-	}
-	ti.initDerivedCaches()
-}
-
 type TableColumnInfo struct {
 	// Name *ast.ColumnName
 	// Tp   *types.FieldType
@@ -592,19 +739,22 @@ type TableIndexInfo struct {
 }
 
 func (ti *TableIndexInfo) GetFirstColumnL() string {
-	if ti == nil || len(ti.Meta.Columns) == 0 {
+	if ti == nil || ti.Meta == nil || len(ti.Meta.Columns) == 0 || ti.Meta.Columns[0] == nil {
 		return ""
 	}
 	return ti.Meta.Columns[0].ColumnNameL
 }
 
 func (ti *TableIndexInfo) GetColumnsL() []string {
-	if ti == nil || len(ti.Meta.Columns) == 0 {
+	if ti == nil || ti.Meta == nil || len(ti.Meta.Columns) == 0 {
 		return nil
 	}
-	columns := make([]string, len(ti.Meta.Columns))
-	for i, col := range ti.Meta.Columns {
-		columns[i] = col.ColumnNameL
+	columns := make([]string, 0, len(ti.Meta.Columns))
+	for _, col := range ti.Meta.Columns {
+		if col == nil {
+			continue
+		}
+		columns = append(columns, col.ColumnNameL)
 	}
 	return columns
 }
@@ -613,6 +763,20 @@ type TableIndexMeta struct {
 	Table   string
 	Name    string
 	Columns []*IndexColMeta
+}
+
+// IsInvisible reports whether MySQL 8.0+ catalog metadata marked this index
+// invisible (INFORMATION_SCHEMA.STATISTICS.IS_VISIBLE = 'NO').
+func (m *TableIndexMeta) IsInvisible() bool {
+	if m == nil {
+		return false
+	}
+	for _, col := range m.Columns {
+		if col != nil && col.invisible {
+			return true
+		}
+	}
+	return false
 }
 
 type TableMeta struct {
@@ -680,33 +844,162 @@ func (t *TableMeta) GetColumn(nameL string) *TableColumnMeta {
 }
 
 func (t *TableMeta) GetIndex(name string) *TableIndexMeta {
-	return t.Indexes.Get(strings.ToLower(name))
+	if t == nil || t.Indexes == nil || name == "" {
+		return nil
+	}
+	if idx, ok := t.Indexes.TryGet(name); ok {
+		return idx
+	}
+	nameL := strings.ToLower(name)
+	if idx, ok := t.Indexes.TryGet(nameL); ok {
+		return idx
+	}
+	var matchedKey string
+	var matched *TableIndexMeta
+	t.Indexes.Each(func(key string, value *TableIndexMeta) {
+		if strings.EqualFold(key, name) {
+			if matched == nil || key < matchedKey {
+				matchedKey = key
+				matched = value
+			}
+		}
+	})
+	return matched
 }
 
 func (t *TableMeta) GetIndexByCol(colNameL string) []*TableIndexMeta {
+	if t == nil || t.Indexes == nil || strings.TrimSpace(colNameL) == "" {
+		return nil
+	}
 	var result []*TableIndexMeta
 	t.Indexes.Each(func(key string, value *TableIndexMeta) {
 		// A metadata row can describe an index without columns (for example a
-		// partially loaded catalog). Skip it rather than indexing Columns[0].
-		if value == nil || len(value.Columns) == 0 {
+		// partially loaded catalog) or a functional expression key part.
+		if value == nil || len(value.Columns) == 0 || value.Columns[0].IsExpression() {
 			return
 		}
 		if value.Columns[0].ColumnNameL == colNameL || value.Columns[0].ColumnName == colNameL {
 			result = append(result, value)
 		}
 	})
+	sortTableIndexMetas(result)
+	return result
+}
+
+func indexMetaIsPrimary(meta *TableIndexMeta) bool {
+	if meta == nil {
+		return false
+	}
+	if strings.EqualFold(meta.Name, "PRIMARY") {
+		return true
+	}
+	return len(meta.Columns) > 0 && meta.Columns[0] != nil && meta.Columns[0].IsPrimary
+}
+
+func indexStatsIsPrimary(stats *IndexStats) bool {
+	if stats == nil {
+		return false
+	}
+	return stats.IsPrimary || strings.EqualFold(stats.Name, "PRIMARY")
+}
+
+func indexInfoIdentity(info *TableIndexInfo) (bool, string) {
+	if info == nil {
+		return false, ""
+	}
+	if info.Meta != nil {
+		return indexMetaIsPrimary(info.Meta), info.Meta.Name
+	}
+	if info.Stats != nil {
+		return indexStatsIsPrimary(info.Stats), info.Stats.Name
+	}
+	return false, ""
+}
+
+// compareIndexOrder establishes the canonical index order:
+// (IsPrimary DESC, NameL ASC, Name ASC).
+func compareIndexOrder(aPrimary bool, aName string, bPrimary bool, bName string) bool {
+	if aPrimary != bPrimary {
+		return aPrimary
+	}
+	aLower := strings.ToLower(aName)
+	bLower := strings.ToLower(bName)
+	if aLower != bLower {
+		return aLower < bLower
+	}
+	return aName < bName
+}
+
+func sortTableIndexMetas(indexes []*TableIndexMeta) {
+	sort.SliceStable(indexes, func(i, j int) bool {
+		if indexes[i] == nil || indexes[j] == nil {
+			return indexes[i] != nil
+		}
+		return compareIndexOrder(
+			indexMetaIsPrimary(indexes[i]), indexes[i].Name,
+			indexMetaIsPrimary(indexes[j]), indexes[j].Name,
+		)
+	})
+}
+
+func sortIndexStats(indexes []*IndexStats) {
+	sort.SliceStable(indexes, func(i, j int) bool {
+		if indexes[i] == nil || indexes[j] == nil {
+			return indexes[i] != nil
+		}
+		return compareIndexOrder(
+			indexStatsIsPrimary(indexes[i]), indexes[i].Name,
+			indexStatsIsPrimary(indexes[j]), indexes[j].Name,
+		)
+	})
+}
+
+func sortTableIndexInfos(indexes []*TableIndexInfo) {
+	sort.SliceStable(indexes, func(i, j int) bool {
+		if indexes[i] == nil || indexes[j] == nil {
+			return indexes[i] != nil
+		}
+		aPrimary, aName := indexInfoIdentity(indexes[i])
+		bPrimary, bName := indexInfoIdentity(indexes[j])
+		return compareIndexOrder(aPrimary, aName, bPrimary, bName)
+	})
+}
+
+func sortedIndexMetasFromMap(indexes *collections.Map[string, *TableIndexMeta]) []*TableIndexMeta {
+	if indexes == nil {
+		return nil
+	}
+	result := indexes.Values()
+	sortTableIndexMetas(result)
 	return result
 }
 
 type IndexColMeta struct {
-	fullWidth   bool // Observed SUB_PART IS NULL in the live catalog.
-	IndexName   string
-	ColumnName  string
-	ColumnNameL string
-	IsUnique    bool
-	IsPrimary   bool
-	SeqInIndex  int
-	Cardinality int64
+	fullWidth    bool   // Observed SUB_PART IS NULL for a named column in the live catalog.
+	prefixOnly   bool   // Observed a non-NULL SUB_PART; historical snapshots omit this.
+	isExpression bool   // Observed COLUMN_NAME IS NULL (MySQL 8.0+ functional key part).
+	invisible    bool   // Observed IS_VISIBLE = 'NO' (MySQL 8.0+ invisible index).
+	keyDirection string // INFORMATION_SCHEMA.STATISTICS.COLLATION, A or D.
+	indexType    string
+	IndexName    string
+	ColumnName   string
+	ColumnNameL  string
+	IsUnique     bool
+	IsPrimary    bool
+	SeqInIndex   int
+	Cardinality  int64
+}
+
+// IsExpression reports whether this key part is a functional expression rather
+// than a plain table column (MySQL 8.0+ sets COLUMN_NAME to NULL).
+func (part *IndexColMeta) IsExpression() bool {
+	return part != nil && (part.isExpression || strings.TrimSpace(part.ColumnName) == "")
+}
+
+// IsInvisible reports whether MySQL 8.0+ catalog metadata marked the owning
+// index invisible (INFORMATION_SCHEMA.STATISTICS.IS_VISIBLE = 'NO').
+func (part *IndexColMeta) IsInvisible() bool {
+	return part != nil && part.invisible
 }
 
 type TableColumnMeta struct {
@@ -822,6 +1115,11 @@ func (is *IndexStats) GetTreeHeight() int {
 // OptimizerSwitches represents MySQL optimizer switch settings
 // These affect how the optimizer estimates selectivity and cost
 type OptimizerSwitches struct {
+	// SemijoinKnown and SemijoinEnabled retain explicitly observed session
+	// switches. Older snapshots omit both masks.
+	SemijoinKnown   SemijoinSwitch `json:"SemijoinKnown,omitempty"`
+	SemijoinEnabled SemijoinSwitch `json:"SemijoinEnabled,omitempty"`
+
 	// UseIndexExtensions records that the captured session enabled index extensions.
 	// Older snapshots omit this field and provide no evidence of support.
 	UseIndexExtensions bool `json:"UseIndexExtensions,omitempty"`
@@ -866,9 +1164,10 @@ type TableStats struct {
 	SampledPages      int
 	SamplingMethod    string
 	MySQLVersion      util.MySQLVersion
-	BufferPoolSize    int64 // InnoDB buffer pool size from innodb_buffer_pool_size
-	JoinBufferSize    int64 // join_buffer_size used by BKA batching
-	ReadRndBufferSize int64 // read_rnd_buffer_size used as the MRR row-id buffer budget
+	BufferPoolSize    int64  // InnoDB buffer pool size from innodb_buffer_pool_size
+	JoinBufferSize    int64  // join_buffer_size used by BKA batching
+	MaxHeapTableSize  uint64 `json:",omitempty"` // Captured session limit for weedout planning, zero when unavailable.
+	ReadRndBufferSize int64  // read_rnd_buffer_size used as the MRR row-id buffer budget
 	// EqRangeIndexDiveLimit is the server eq_range_index_dive_limit captured
 	// with these statistics. Zero means it was not captured; IndexDiveLimit
 	// then uses 10 for MySQL 5.6 statistics and 200 otherwise.
@@ -878,6 +1177,7 @@ type TableStats struct {
 	Indexes               []*IndexStats         // Index information
 	Histograms            map[string]*Histogram // MySQL 8.0+ only
 	PageSamples           []*PageSample         // Raw sampled data for composite index cardinality calculation; treat as read-only when sourced from cache
+	samplesCollected      bool                  // True when sampling completed cleanly, even if zero rows were returned.
 	OptimizerSwitches     *OptimizerSwitches    // MySQL optimizer switch settings
 }
 
@@ -970,15 +1270,47 @@ func (pc *PageConfig) GetEstimatedPages() int64 {
 	return pc.EstimatedPages
 }
 
-// Histogram represents a column histogram (MySQL 8.0+)
+// Histogram represents a column histogram (MySQL 8.0+).
+// Bucket cumulative frequencies represent unconditional full-table probabilities
+// over all observed rows (including NULLs), so NonNullMass() + NullValuesFraction == 1.0
+// when the histogram covers the entire distribution.
 type Histogram struct {
-	ColumnName    string
-	Buckets       []HistogramBucket
-	SamplingRate  float64
-	HistogramType string // "singleton" or "equi-height"
-	DataType      string // "numeric", "string", "datetime", "binary"
-	CharsetName   string // e.g., "utf8mb4"
-	CollationName string // e.g., "utf8mb4_general_ci"
+	ColumnName         string
+	Buckets            []HistogramBucket
+	SamplingRate       float64
+	NullValuesFraction float64 // Fraction of NULL rows in [0.0, 1.0]
+	HistogramType      string  // "singleton" or "equi-height"
+	DataType           string  // "numeric", "string", "datetime", "binary"
+	CharsetName        string  // e.g., "utf8mb4"
+	CollationName      string  // e.g., "utf8mb4_general_ci"
+}
+
+// NonNullMass returns the cumulative non-NULL probability mass covered by the
+// histogram's buckets, clamped to [0, 1].
+func (h *Histogram) NonNullMass() float64 {
+	if h == nil || len(h.Buckets) == 0 {
+		return 0
+	}
+	mass := h.Buckets[len(h.Buckets)-1].Frequency
+	if mass < 0 {
+		return 0
+	}
+	if mass > 1 {
+		return 1
+	}
+	return mass
+}
+
+// HasCompleteMass reports whether the histogram's non-NULL bucket mass plus
+// NullValuesFraction accounts for the full population within floating-point tolerance.
+func (h *Histogram) HasCompleteMass() bool {
+	if h == nil || len(h.Buckets) == 0 {
+		return false
+	}
+	if h.NullValuesFraction < 0 || h.NullValuesFraction > 1 {
+		return false
+	}
+	return math.Abs(h.NonNullMass()+h.NullValuesFraction-1.0) <= 1e-9
 }
 
 // HistogramBucket represents a single bucket in the histogram
@@ -986,8 +1318,30 @@ type HistogramBucket struct {
 	BucketNumber  int
 	LowerBound    interface{}
 	UpperBound    interface{}
-	Frequency     float64 // Cumulative frequency (0.0 to 1.0)
+	Frequency     float64 // Cumulative full-table frequency (0.0 to 1.0)
 	DistinctCount int
+}
+
+// PageSampleSource identifies how PageSample.PageNumber was obtained.
+type PageSampleSource uint8
+
+const (
+	// PageSampleSourceUnknown indicates page-number provenance was not recorded.
+	PageSampleSourceUnknown PageSampleSource = iota
+	// PageSampleSourcePhysical indicates PageNumber identifies a real physical data page.
+	PageSampleSourcePhysical
+	// PageSampleSourceCalibratedProxy indicates PageNumber comes from a calibrated
+	// physical-layout proxy (such as an ordered page-partitioned fixture).
+	PageSampleSourceCalibratedProxy
+	// PageSampleSourceLogicalWindow indicates PageNumber is only a logical SQL
+	// range/offset sampling window ordinal and does not prove distinct physical pages.
+	PageSampleSourceLogicalWindow
+)
+
+// HasPhysicalPageOrder reports whether PageSample.PageNumber represents physical
+// or calibrated physical-layout page identities suitable for clustering-factor estimation.
+func (s PageSampleSource) HasPhysicalPageOrder() bool {
+	return s == PageSampleSourcePhysical || s == PageSampleSourceCalibratedProxy
 }
 
 // PageSample represents a sampled page of data
@@ -996,6 +1350,7 @@ type PageSample struct {
 	PageNumber  int
 	RecordCount int
 	ApproxBytes int64
+	PageSource  PageSampleSource
 }
 
 type ColumnInfo struct {

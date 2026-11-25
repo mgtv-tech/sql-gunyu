@@ -8,27 +8,37 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
-// PreparedAnalysis bridges offline checks and a caller-owned pinned connection.
-// Continue consumes it at most once. Facts and rows are invocation-owned; callers
-// must not mutate them or read them concurrently with Continue.
+// PreparedAnalysis bridges offline checks and online database evidence
+// collection. Either Continue or the CollectOnlineSessionEvidence +
+// CollectOnlineMetadata + FinishOnline sequence (or CollectOnlineEvidence +
+// FinishOnline) consumes it at most once. Facts and rows are invocation-owned;
+// callers must not mutate them or read them concurrently with online continuation.
 type PreparedAnalysis struct {
-	mu               sync.Mutex
-	continued        bool
-	optimizer        *Optimizer
-	options          *analyzeOptions
-	context          context.Context
-	stmt             parser.StmtNode
-	facts            *OptimizeResult
-	results          []*RuleResult
-	completedChecks  map[string]bool
-	onlineContext    *AnalyzeContext
-	onlineFactsReady bool
-	rows             []ExplainRow
-	explainErr       error
+	mu                sync.Mutex
+	continued         bool
+	sessionCollected  bool
+	metadataCollected bool
+	finished          bool
+	optimizer         *Optimizer
+	options           *analyzeOptions
+	context           context.Context
+	stmt              parser.StmtNode
+	facts             *OptimizeResult
+	results           []*RuleResult
+	completedChecks   map[string]bool
+	onlineDBCtx       *db.DBContext
+	onlineContext     *AnalyzeContext
+	rawExplain        precollectedExplain
+	onlineFallback    bool
+	onlineCollectErr  error
+	onlineFactsReady  bool
+	rows              []ExplainRow
+	explainErr        error
 }
 
 // PrepareAnalysis parses and executes shared AST checks without opening a connection.
@@ -53,8 +63,14 @@ func (o *Optimizer) PrepareAnalysis(ctx context.Context, sql, lang string, optio
 // StaticFacts returns the completed offline facts before continuation.
 func (p *PreparedAnalysis) StaticFacts() *OptimizeResult { return p.facts }
 
-// OnlineApplicable reports whether native plan and cost stages support this AST.
-func (p *PreparedAnalysis) OnlineApplicable() bool { return supportsExplainAnalysis(p.stmt) }
+// OnlineApplicable reports whether native plan and cost stages support this AST
+// and SQL text safely under the read-only EXPLAIN boundary.
+func (p *PreparedAnalysis) OnlineApplicable() bool {
+	if p == nil || p.facts == nil || !supportsExplainAnalysis(p.stmt) {
+		return false
+	}
+	return explain.ValidateExplainSQL(p.facts.SQL) == nil
+}
 
 // ExplainArtifact returns the traditional rows collected by Continue, without I/O.
 func (p *PreparedAnalysis) ExplainArtifact() ([]ExplainRow, error) { return p.rows, p.explainErr }
@@ -68,36 +84,239 @@ func (p *PreparedAnalysis) OnlineFactsAvailable() bool { return p.onlineFactsRea
 func (p *PreparedAnalysis) Continue(dbCtx *db.DBContext) (*OptimizeResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.continued {
+	if p.continued || p.sessionCollected {
 		return nil, errors.New("analysis continuation already consumed")
 	}
 	p.continued = true
+	p.sessionCollected = true
+	p.metadataCollected = true
 	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
 		return p.facts, err
 	}
 	if dbCtx == nil {
-		return p.facts, errors.New("analysis continuation requires a database context")
+		p.onlineCollectErr = errors.New("analysis continuation requires a database context")
+		return p.facts, p.onlineCollectErr
 	}
 	if p.options.canonicalizerSet && dbCtx.Canonicalizer().Mode() != p.options.canonicalizer.Mode() {
-		return p.facts, errors.New("analysis continuation identifier semantics mismatch")
+		p.onlineCollectErr = errors.New("analysis continuation identifier semantics mismatch")
+		return p.facts, p.onlineCollectErr
 	}
+	p.onlineDBCtx = dbCtx
 	if !p.OnlineApplicable() {
-		return p.facts, nil
+		p.onlineFallback = true
+		return p.finishOnlineLocked()
 	}
 	p.rows, p.explainErr = p.optimizer.ExplainRows(dbCtx, p.facts.SQL)
 	if p.rows == nil && p.explainErr == nil {
 		p.rows = []ExplainRow{}
 	}
 	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
 		return p.facts, err
 	}
-	result, err := p.optimizer.analyzePreparedWithOptions(dbCtx, p.facts.SQL, p.stmt, p.options, p)
+	ctx, fallback, err := p.optimizer.prepareOnlineContext(dbCtx, p.facts.SQL, p.stmt, p.options, p, nil)
+	if err != nil {
+		p.onlineCollectErr = err
+		return p.facts, err
+	}
+	p.onlineContext = ctx
+	p.onlineFallback = fallback
+	return p.finishOnlineLocked()
+}
+
+// CollectOnlineSessionEvidence executes ONLY the session-dependent reads
+// (traditional EXPLAIN, EXPLAIN FORMAT=JSON, and session-scoped
+// @@optimizer_switch / @@SESSION.max_heap_table_size) on the caller's pinned
+// connection and detaches that connection before returning so the caller can
+// release it back to the pool immediately.
+func (p *PreparedAnalysis) CollectOnlineSessionEvidence(dbCtx *db.DBContext) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.collectOnlineSessionEvidenceLocked(dbCtx)
+}
+
+// CollectOnlineMetadata builds the online AnalyzeContext against an unpinned
+// pool handle (attached by the caller via dbCtx.AttachPool), binds the
+// precollected EXPLAIN FORMAT=JSON result, and loads required table metadata
+// and statistics through the shared layered cache singleflight.
+func (p *PreparedAnalysis) CollectOnlineMetadata() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.collectOnlineMetadataLocked()
+}
+
+// CollectOnlineEvidence runs both session evidence collection and metadata
+// loading against dbCtx, then freezes metadata DB access while retaining a
+// read-only global cost config loader.
+func (p *PreparedAnalysis) CollectOnlineEvidence(dbCtx *db.DBContext) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if dbCtx == nil {
+		p.onlineCollectErr = errors.New("analysis continuation requires a database context")
+		return p.onlineCollectErr
+	}
+	poolDB := dbCtx.GetDB()
+	if err := p.collectOnlineSessionEvidenceLocked(dbCtx); err != nil {
+		return err
+	}
+	dbCtx.AttachPool(poolDB)
+	err := p.collectOnlineMetadataLocked()
+	dbCtx.FreezeMetadataForOffline(poolDB)
+	return err
+}
+
+// FinishOnline runs dynamic rules, post-processors, and whole-query what-if
+// evaluation using the collected evidence. Table metadata reads are frozen;
+// global cost constants (mysql.server_cost, mysql.engine_cost, sort_buffer_size)
+// are loaded lazily at most once via sync.Once only if a cost consumer needs them.
+func (p *PreparedAnalysis) FinishOnline() (*OptimizeResult, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.finishOnlineLocked()
+}
+
+func (p *PreparedAnalysis) collectOnlineSessionEvidenceLocked(dbCtx *db.DBContext) error {
+	if p.continued || p.sessionCollected {
+		return errors.New("analysis continuation already consumed")
+	}
+	p.continued = true
+	p.sessionCollected = true
+	if dbCtx != nil {
+		defer dbCtx.DetachPinnedConnection()
+	}
+	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	if dbCtx == nil {
+		p.onlineCollectErr = errors.New("analysis continuation requires a database context")
+		return p.onlineCollectErr
+	}
+	if p.options.canonicalizerSet && dbCtx.Canonicalizer().Mode() != p.options.canonicalizer.Mode() {
+		p.onlineCollectErr = errors.New("analysis continuation identifier semantics mismatch")
+		return p.onlineCollectErr
+	}
+	p.onlineDBCtx = dbCtx
+	if !p.OnlineApplicable() {
+		p.onlineFallback = true
+		p.metadataCollected = true
+		return nil
+	}
+	p.rows, p.explainErr = p.optimizer.ExplainRows(dbCtx, p.facts.SQL)
+	if p.rows == nil && p.explainErr == nil {
+		p.rows = []ExplainRow{}
+	}
+	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	explainRes, explainErr := executeExplainJSON(dbCtx, p.facts.SQL)
+	p.rawExplain = precollectedExplain{done: true, result: explainRes, err: explainErr}
+	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	if explainErr == nil && p.optimizer.hasPendingMetadataOrDynamicRules(p.options, p.completedChecks) {
+		defaultSchema := dbCtx.Schema
+		if p.options != nil && p.options.defaultDatabase != "" {
+			defaultSchema = p.options.defaultDatabase
+		}
+		if stmtNeedsOptimizerSession(p.stmt, dbCtx, defaultSchema) {
+			dbCtx.SnapshotOptimizerSession()
+		}
+	}
+	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	return nil
+}
+
+func (p *PreparedAnalysis) collectOnlineMetadataLocked() error {
+	if !p.sessionCollected {
+		return errors.New("online session evidence was not collected")
+	}
+	if p.metadataCollected {
+		return nil
+	}
+	p.metadataCollected = true
+	if p.onlineCollectErr != nil {
+		return p.onlineCollectErr
+	}
+	if !p.OnlineApplicable() || p.onlineFallback {
+		return nil
+	}
+	if err := p.context.Err(); err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	ctx, fallback, err := p.optimizer.prepareOnlineContext(p.onlineDBCtx, p.facts.SQL, p.stmt, p.options, p, &p.rawExplain)
+	if err != nil {
+		p.onlineCollectErr = err
+		return err
+	}
+	p.onlineContext = ctx
+	p.onlineFallback = fallback
+	if !fallback {
+		p.optimizer.collectOnlineMetadata(ctx, p)
+	}
+	return nil
+}
+
+func (p *PreparedAnalysis) finishOnlineLocked() (*OptimizeResult, error) {
+	if !p.sessionCollected {
+		return p.facts, errors.New("online evidence was not collected")
+	}
+	if p.finished {
+		return nil, errors.New("analysis continuation already finished")
+	}
+	p.finished = true
+	if p.onlineCollectErr != nil {
+		return p.facts, p.onlineCollectErr
+	}
+	if !p.OnlineApplicable() {
+		return p.facts, nil
+	}
+	if p.onlineFallback {
+		result, err := p.optimizer.analyzeUnsupportedOnline(p.onlineDBCtx, p.facts.SQL, p.stmt, p.options)
+		if result == nil {
+			return p.facts, err
+		}
+		p.onlineFactsReady = true
+		result.Sort()
+		return result, err
+	}
+	if p.onlineContext == nil {
+		return p.facts, nil
+	}
+	result, err := p.optimizer.finishPreparedOnlineContext(p.onlineContext, p.facts.SQL, p)
 	if result == nil {
 		return p.facts, err
 	}
 	p.onlineFactsReady = true
 	result.Sort()
 	return result, err
+}
+
+func (p *PreparedAnalysis) needsMetadataEnrichment() bool {
+	if p == nil {
+		return false
+	}
+	for _, res := range p.results {
+		if res == nil {
+			continue
+		}
+		if len(res.conditionFacts) > 0 || len(res.joinOnFacts) > 0 {
+			return true
+		}
+		for _, issue := range res.Issues {
+			if issue != nil && issue.Type == IssueWhereNoWhere {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Enrichment consumes recorded syntax facts; it does not rerun AST checks.
@@ -108,8 +327,12 @@ func (p *PreparedAnalysis) enrichStaticResults(ctx *AnalyzeContext) []*RuleResul
 		}
 		for i := range result.conditionFacts {
 			fact := &result.conditionFacts[i]
-			if info := ctx.TableInfo(fact.RelationKey); info != nil {
-				fact.ExistingIndexColumns = existingIndexNamesForColumn(info, fact.Column)
+			fact.Bound, fact.ExistingIndexColumns = false, nil
+			rebindConditionFact(ctx, fact)
+			if len(fact.ExistingIndexColumns) == 0 {
+				if info := ctx.TableInfo(fact.RelationKey); info != nil {
+					fact.ExistingIndexColumns = existingIndexNamesForColumn(info, fact.Column)
+				}
 			}
 		}
 		for i := range result.joinOnFacts {

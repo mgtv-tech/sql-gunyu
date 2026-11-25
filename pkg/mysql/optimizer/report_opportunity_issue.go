@@ -15,7 +15,8 @@ import (
 func (p *publicReportProjector) projectOpportunityImprovementIssues() {
 	w := p.facts.WhatIf
 	if p.report.Context.Mode == "STATIC" || w == nil || w.Status != StatusEvaluatedImproved || w.CandidateOutcome == nil ||
-		w.CandidateOutcome.Decision != CandidateDecisionRecommended || !validModelComparison(w) || w.Baseline.TotalCost <= 0 ||
+		w.CandidateOutcome.Decision != CandidateDecisionRecommended || w.benefitPublicationCode() != "" ||
+		!validModelComparison(w) || w.Baseline.TotalCost <= 0 ||
 		w.Candidate.TotalCost >= w.Baseline.TotalCost || w.Candidate.TotalCost <= 0 || w.Scope != ScopeWholeQuery {
 		return
 	}

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -139,12 +140,12 @@ func BenchmarkSampledIndexPrefixes(b *testing.B) {
 
 func TestEstimateIndexClusterFactorDistinguishesLocality(t *testing.T) {
 	clustered := []*PageSample{
-		{PageNumber: 1, Rows: []map[string]any{{"k": 1}, {"k": 2}, {"k": 3}}},
-		{PageNumber: 2, Rows: []map[string]any{{"k": 4}, {"k": 5}, {"k": 6}}},
+		{PageNumber: 1, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 1}, {"k": 2}, {"k": 3}}},
+		{PageNumber: 2, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 4}, {"k": 5}, {"k": 6}}},
 	}
 	random := []*PageSample{
-		{PageNumber: 1, Rows: []map[string]any{{"k": 1}, {"k": 3}, {"k": 5}}},
-		{PageNumber: 2, Rows: []map[string]any{{"k": 2}, {"k": 4}, {"k": 6}}},
+		{PageNumber: 1, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 1}, {"k": 3}, {"k": 5}}},
+		{PageNumber: 2, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 2}, {"k": 4}, {"k": 6}}},
 	}
 	clusteredFactor, clusteredOK := estimateIndexClusterFactor([]string{"k"}, clustered)
 	randomFactor, randomOK := estimateIndexClusterFactor([]string{"k"}, random)
@@ -156,11 +157,11 @@ func TestEstimateIndexClusterFactorDistinguishesLocality(t *testing.T) {
 func TestEstimateIndexClusterFactorCountsRepeatedRows(t *testing.T) {
 	pages := []*PageSample{
 		nil,
-		{Rows: []map[string]any{
+		{PageSource: PageSampleSourcePhysical, Rows: []map[string]any{
 			{"k": 1, "suffix": "x"}, {"k": 1, "suffix": "x"},
 			{"k": 2, "suffix": nil}, {"k": 1},
 		}},
-		{PageNumber: 3, Rows: []map[string]any{
+		{PageNumber: 3, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{
 			{"k": 1, "suffix": "x"}, {"k": 1, "suffix": "y"},
 			{"k": 1, "suffix": "y"}, {"k": 2, "suffix": nil},
 		}},
@@ -171,8 +172,8 @@ func TestEstimateIndexClusterFactorCountsRepeatedRows(t *testing.T) {
 	}
 	sameKey := map[string]any{"k": "1"}
 	pages = []*PageSample{
-		{PageNumber: 1, Rows: []map[string]any{sameKey, sameKey}},
-		{PageNumber: 2, Rows: []map[string]any{sameKey}},
+		{PageNumber: 1, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{sameKey, sameKey}},
+		{PageNumber: 2, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{sameKey}},
 	}
 	if factor, valid := estimateIndexClusterFactor([]string{"k"}, pages); !valid || factor != 0 {
 		t.Fatalf("factor = %v/%v, want 0/true", factor, valid)
@@ -187,8 +188,8 @@ func TestEstimateIndexClusterFactorReusesRepeatedKeys(t *testing.T) {
 	const rowsPerPage = 512
 	key := map[string]any{"k": "1"}
 	pages := []*PageSample{
-		{PageNumber: 1, Rows: make([]map[string]any, rowsPerPage)},
-		{PageNumber: 2, Rows: make([]map[string]any, rowsPerPage)},
+		{PageNumber: 1, PageSource: PageSampleSourcePhysical, Rows: make([]map[string]any, rowsPerPage)},
+		{PageNumber: 2, PageSource: PageSampleSourcePhysical, Rows: make([]map[string]any, rowsPerPage)},
 	}
 	for _, page := range pages {
 		for i := range page.Rows {
@@ -223,5 +224,94 @@ func TestAppendSortableSampleValuePreservesEncoding(t *testing.T) {
 		if got := string(appendSortableSampleValue([]byte("prefix:"), tc.value)); got != "prefix:"+tc.want {
 			t.Errorf("encoding of %v = %q, want %q", tc.value, got, "prefix:"+tc.want)
 		}
+	}
+}
+
+func TestEstimateIndexClusterFactorZeroBasedPages(t *testing.T) {
+	// 0-based page numbers (0, 1) from calibrated proxies (e.g. indexmatrix)
+	// must not collide by remapping 0 -> 1.
+	orderedZeroBased := []*PageSample{
+		{PageNumber: 0, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": 1}, {"k": 2}, {"k": 3}}},
+		{PageNumber: 1, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": 4}, {"k": 5}, {"k": 6}}},
+	}
+	factor, ok := estimateIndexClusterFactor([]string{"k"}, orderedZeroBased)
+	if !ok {
+		t.Fatal("0-based 2-page calibrated sample must produce a valid cluster factor")
+	}
+	if math.Abs(factor-0.0) > 1e-9 {
+		t.Fatalf("ordered 0-based factor = %v, want 0.0", factor)
+	}
+
+	interleavedZeroBased := []*PageSample{
+		{PageNumber: 0, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": 1}, {"k": 3}, {"k": 5}}},
+		{PageNumber: 1, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": 2}, {"k": 4}, {"k": 6}}},
+	}
+	factor, ok = estimateIndexClusterFactor([]string{"k"}, interleavedZeroBased)
+	if !ok {
+		t.Fatal("interleaved 0-based 2-page calibrated sample must produce a valid cluster factor")
+	}
+	if math.Abs(factor-1.0) > 1e-9 {
+		t.Fatalf("interleaved 0-based factor = %v, want 1.0", factor)
+	}
+
+	// Counterexample: duplicate non-zero page numbers cannot distinguish >= 2 pages.
+	sameExplicitPage := []*PageSample{
+		{PageNumber: 3, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 1}, {"k": 2}}},
+		{PageNumber: 3, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 3}, {"k": 4}}},
+	}
+	if _, ok := estimateIndexClusterFactor([]string{"k"}, sameExplicitPage); ok {
+		t.Fatal("duplicate non-zero page numbers must not report a cluster factor")
+	}
+
+	// Fallback: unset (all-zero) page numbers on physical pages remain distinguishable by position.
+	unsetPages := []*PageSample{
+		{PageNumber: 0, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 1}, {"k": 2}}},
+		{PageNumber: 0, PageSource: PageSampleSourcePhysical, Rows: []map[string]any{{"k": 3}, {"k": 4}}},
+	}
+	factor, ok = estimateIndexClusterFactor([]string{"k"}, unsetPages)
+	if !ok {
+		t.Fatal("unset page numbers on physical pages should fall back to slice position")
+	}
+	if math.Abs(factor-0.0) > 1e-9 {
+		t.Fatalf("unset page factor = %v, want 0.0", factor)
+	}
+}
+
+// P2-06: Logical SQL sampling window ordinals from sampler.go and unknown
+// page-number provenance do not prove distinct physical InnoDB pages and must
+// fall back rather than produce a valid cluster factor.
+func TestEstimateIndexClusterFactorRejectsLogicalWindows(t *testing.T) {
+	samePhysicalPageRows := []map[string]any{
+		{"k": int64(1)},
+		{"k": int64(2)},
+		{"k": int64(3)},
+		{"k": int64(4)},
+	}
+	// Reading the same 4 rows twice across two logical sampler windows (0 and 1)
+	// previously produced ClusterFactor=1.0, valid=true.
+	logicalWindows := []*PageSample{
+		newPageSample(samePhysicalPageRows, 0),
+		newPageSample(samePhysicalPageRows, 1),
+	}
+	if factor, ok := estimateIndexClusterFactor([]string{"k"}, logicalWindows); ok {
+		t.Fatalf("logical sampling windows must not produce a valid cluster factor, got factor=%v", factor)
+	}
+
+	// Unknown provenance must also fall back.
+	unknownPages := []*PageSample{
+		{PageNumber: 1, Rows: samePhysicalPageRows},
+		{PageNumber: 2, Rows: samePhysicalPageRows},
+	}
+	if factor, ok := estimateIndexClusterFactor([]string{"k"}, unknownPages); ok {
+		t.Fatalf("unknown page provenance must not produce a valid cluster factor, got factor=%v", factor)
+	}
+
+	// Counterexample: calibrated proxy pages still produce a valid cluster factor.
+	calibrated := []*PageSample{
+		{PageNumber: 0, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": int64(1)}, {"k": int64(2)}}},
+		{PageNumber: 1, PageSource: PageSampleSourceCalibratedProxy, Rows: []map[string]any{{"k": int64(3)}, {"k": int64(4)}}},
+	}
+	if factor, ok := estimateIndexClusterFactor([]string{"k"}, calibrated); !ok || math.Abs(factor-0.0) > 1e-9 {
+		t.Fatalf("calibrated proxy pages = (%v, %v), want (0, true)", factor, ok)
 	}
 }

@@ -85,6 +85,9 @@ func (b *ShadowMySQLWhatIfBackend) Optimize(ctx context.Context, query *LogicalQ
 	if sqlText == "" {
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"original SQL text is unavailable"}}, nil
 	}
+	if err := explain.ValidateExplainSQL(sqlText); err != nil {
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{fmt.Sprintf("SQL is not eligible for read-only shadow EXPLAIN: %v", err)}}, nil
+	}
 
 	added := shadowAddedIndexes(design)
 	if len(added) > b.Config.MaxCandidateIndexes {

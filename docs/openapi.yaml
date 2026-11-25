@@ -9,8 +9,8 @@ info:
     authentication, request envelopes, status codes, and error model.
 paths: {}
 x-go-entrypoints:
-  - signature: "(*mysql.Agent).Explain(context.Context, string, ...mysql.RequestOption) (*mysql.SQLExplainResult, error)"
-    responseSchema: "#/components/schemas/SQLExplainResult"
+  - signature: "(*mysql.Agent).Explain(context.Context, string, ...mysql.RequestOption) (*analysis.ExplainResult, error)"
+    responseSchema: "#/components/schemas/AnalysisExplainResult"
   - signature: "(*mysql.Agent).Analyze(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
     responseSchema: "#/components/schemas/OptimizeResult"
   - signature: "(*mysql.Agent).AnalyzeStatic(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
@@ -23,29 +23,6 @@ x-go-entrypoints:
     responseSchema: "#/components/schemas/AnalysisAnalyzeResult"
 components:
   schemas:
-    SQLExplainResult:
-      type: object
-      description: Normalized rows from traditional EXPLAIN. Field names are camelCase for compatibility.
-      required: [sql, explainRowHeaders, explainRows]
-      properties:
-        sql:
-          type: string
-          description: Original SQL supplied by the caller.
-        database:
-          type: string
-          description: Frozen request default database.
-        explainRowHeaders:
-          type: array
-          nullable: true
-          description: Localized labels corresponding to fields in each explain row.
-          items:
-            type: string
-        explainRows:
-          type: array
-          nullable: true
-          items:
-            $ref: "#/components/schemas/ExplainRow"
-
     ExplainRow:
       type: object
       required:
@@ -1085,6 +1062,23 @@ components:
           description: Index used by the summarized first leaf.
         needs_sorting:
           type: boolean
+        loose_scan_uses_row_marginal:
+          type: boolean
+          description: True when a LooseScan lookup-work estimate lacks conditional distinct-key evidence after filtering.
+        first_match_uses_unconditioned_fanout:
+          type: boolean
+          description: True when a FirstMatch or correlated ref lookup uses average fanout without conditioning on ancestor bindings.
+        cost_lower:
+          type: number
+          format: double
+          description: Lower bound of TotalCost within recorded operator cost intervals. Populated when has_cost_interval is true.
+        cost_upper:
+          type: number
+          format: double
+          description: Upper bound of TotalCost within recorded operator cost intervals. Populated when has_cost_interval is true.
+        has_cost_interval:
+          type: boolean
+          description: True when CostLower and CostUpper represent a recorded operator cost interval for this plan.
 
     PredictedChange:
       type: object

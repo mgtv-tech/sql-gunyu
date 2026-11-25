@@ -73,39 +73,62 @@ func (d *PhysicalDesign) Clone() *PhysicalDesign {
 
 // AvailableIndexes returns the normalized set of indexes visible to the
 // optimizer. Baseline indexes retain their name identity for index hints;
-// hypothetical indexes that duplicate an available column definition are
-// removed, and DROP actions are honored.
+// hypothetical indexes that duplicate an available full-width ascending B-tree
+// column definition are removed, non-duplicate hypothetical indexes that collide
+// on name with an existing non-equivalent index receive a deterministic private
+// disambiguated name, and DROP actions are honored.
 func (d *PhysicalDesign) AvailableIndexes(key relation.Key) []*db.VirtualIndex {
 	resolvedKey, td := d.tableDesign(key)
 	if td == nil {
 		return nil
 	}
-	seen := make(map[string]bool)
+	seenExisting := make(map[string]bool)
+	seenNames := make(map[string]bool)
 	seenStructures := make(map[string]bool)
 	result := make([]*db.VirtualIndex, 0, len(td.ExistingIndexes)+len(td.AddedIndexes))
-	appendIndex := func(index *db.VirtualIndex, hypothetical bool) {
+	for _, index := range td.ExistingIndexes {
 		if index == nil || td.RemovedIndexes[strings.ToLower(index.Name)] {
-			return
+			continue
 		}
 		fingerprint := indexFingerprint(resolvedKey, index)
-		if seen[fingerprint] {
-			return
+		if seenExisting[fingerprint] {
+			continue
 		}
-		structure := indexStructureFingerprint(resolvedKey, index)
-		if hypothetical && seenStructures[structure] {
-			return
+		seenExisting[fingerprint] = true
+		seenNames[strings.ToLower(index.Name)] = true
+		if len(td.AddedIndexes) > 0 && matchesHypotheticalKeyDefinition(index) {
+			seenStructures[indexStructureFingerprint(resolvedKey, index)] = true
 		}
-		seen[fingerprint] = true
-		seenStructures[structure] = true
 		result = append(result, index)
 	}
-	for _, index := range td.ExistingIndexes {
-		appendIndex(index, false)
-	}
 	for _, index := range td.AddedIndexes {
-		appendIndex(index, true)
+		if index == nil || td.RemovedIndexes[strings.ToLower(index.Name)] {
+			continue
+		}
+		structure := indexStructureFingerprint(resolvedKey, index)
+		if seenStructures[structure] {
+			continue
+		}
+		seenStructures[structure] = true
+		candidate := index
+		if seenNames[strings.ToLower(candidate.Name)] {
+			cloned := *candidate
+			cloned.Name = disambiguateDesignIndexName(candidate.Name, seenNames)
+			candidate = &cloned
+		}
+		seenNames[strings.ToLower(candidate.Name)] = true
+		result = append(result, candidate)
 	}
 	return result
+}
+
+func disambiguateDesignIndexName(baseName string, usedNames map[string]bool) string {
+	for suffix := 2; ; suffix++ {
+		candidate := fmt.Sprintf("%s_%d", baseName, suffix)
+		if !usedNames[strings.ToLower(candidate)] {
+			return candidate
+		}
+	}
 }
 
 func (d *PhysicalDesign) tableDesign(key relation.Key) (relation.Key, *TablePhysicalDesign) {
@@ -188,8 +211,32 @@ func tableIndexesFingerprint(key relation.Key, indexes []*db.VirtualIndex, forPl
 func indexCostFingerprint(index *db.VirtualIndex) string {
 	flags := fmt.Sprintf(":%t:%t:%t", index.Exist, index.IsPrimary, index.IsUnique)
 	stats := index.Statistics
+	if index.Exist {
+		// Leave legacy keys unchanged when the snapshot has no additional
+		// physical order evidence. Prefix-only differs from missing SUB_PART.
+		for i := range index.ColumnsL {
+			order := index.PartOrder(i)
+			if order.Direction != "" || order.MethodKnown || order.WidthKnown && (stats == nil || order.FullWidth != index.HasFullWidthPart(i) || !order.FullWidth) {
+				flags += fmt.Sprintf(":order%d=%t,%t,%s,%t,%t", i, order.WidthKnown, order.FullWidth, order.Direction, order.MethodKnown, order.Unordered)
+			}
+		}
+	}
 	if stats == nil {
 		return flags
+	}
+	if index.Exist {
+		// A prefix-index comparison can examine extra rows. Only a
+		// verified full key part admits an observed exact lookup.
+		var widths strings.Builder
+		widths.Grow(len(index.ColumnsL))
+		for i := range index.ColumnsL {
+			if index.HasFullWidthPart(i) {
+				widths.WriteByte('1')
+			} else {
+				widths.WriteByte('0')
+			}
+		}
+		flags += ":width=" + widths.String()
 	}
 	return flags + fmt.Sprintf(":%d:%v:%d:%d:%d:%d:%t:%g", stats.Cardinality,
 		stats.PrefixCardinalities, stats.IndexPages, stats.LeafPages, stats.TreeHeight,
@@ -200,8 +247,34 @@ func indexFingerprint(key relation.Key, index *db.VirtualIndex) string {
 	if index == nil {
 		return ""
 	}
-	return key.Encode() + ":" + strings.ToLower(index.Name) +
+	base := key.Encode() + ":" + strings.ToLower(index.Name) +
 		"(" + strings.Join(index.ColumnsL, ",") + ")"
+	if !index.Exist {
+		return base
+	}
+	// Distinguish catalog indexes with non-full-width, descending, unordered,
+	// or expression key parts from full-width ascending B-tree definitions while
+	// keeping legacy/default ascending catalog fingerprints unchanged.
+	var qualifiers strings.Builder
+	for i := range index.ColumnsL {
+		part := index.PartOrder(i)
+		if part.WidthKnown && !part.FullWidth {
+			fmt.Fprintf(&qualifiers, ":p%d=prefix", i)
+		}
+		if part.Direction == "DESC" {
+			fmt.Fprintf(&qualifiers, ":p%d=desc", i)
+		}
+		if part.Unordered {
+			fmt.Fprintf(&qualifiers, ":p%d=unordered", i)
+		}
+		if part.Expression {
+			fmt.Fprintf(&qualifiers, ":p%d=expr", i)
+		}
+	}
+	if qualifiers.Len() == 0 {
+		return base
+	}
+	return base + qualifiers.String()
 }
 
 func indexStructureFingerprint(key relation.Key, index *db.VirtualIndex) string {
@@ -209,4 +282,20 @@ func indexStructureFingerprint(key relation.Key, index *db.VirtualIndex) string 
 		return ""
 	}
 	return key.Encode() + "(" + strings.Join(index.ColumnsL, ",") + ")"
+}
+
+// Proposed model indexes are ascending full-column B-trees. Only suppress a
+// hypothetical duplicate when the existing catalog index is proven to be a
+// full-width ascending B-tree on the same columns; unknown or differing
+// catalog properties must let the hypothetical key compete.
+func matchesHypotheticalKeyDefinition(index *db.VirtualIndex) bool {
+	if index.Exist {
+		for i := range index.ColumnsL {
+			part := index.PartOrder(i)
+			if !part.WidthKnown || !part.FullWidth || part.Direction != "ASC" || !part.MethodKnown || part.Unordered {
+				return false
+			}
+		}
+	}
+	return true
 }

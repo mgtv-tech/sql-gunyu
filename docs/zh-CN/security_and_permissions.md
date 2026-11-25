@@ -173,7 +173,7 @@ ALTER ROLE sqlgunyu_pg_reader SET lock_timeout = '1s';
 `sql-gunyu` 采用与 MySQL 内部采样逻辑一致的有界区间采样算法（`pkg/mysql/db/sampler.go`）：
 
 1. **基于索引键值的区间探查**：优先借助主键或唯一索引确定上下界区间，严禁无限制的全表扫描。
-2. **恒定采样开销**：单次采样限制扫描页数（如默认 `DefaultSamplePages = 20`）或恒定行数（如 `DefaultSampleRangeSize = 1000` 行），带有严格的 `LIMIT` 限制。
+2. **采样上限**。MySQL 5.6／5.7 每表最多尝试 40 个采样窗口，MySQL 8.0+ 最多尝试 100 个窗口。每窗口最多返回 1,000 行，实际检查行数取决于访问路径。
 3. **优先使用直方图元数据**：在 MySQL 8.0+ 或 PostgreSQL 环境下，优先读取 `information_schema.column_statistics` 或 `pg_stats` 中的系统直方图与高频值（MCV），尽量避免直接查询数据表。
 
 ### 4.3 业务数据零落盘与内存生命周期

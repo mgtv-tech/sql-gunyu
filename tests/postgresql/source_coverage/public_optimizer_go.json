@@ -1942,5 +1942,13 @@
       "红测已确认，root正在修现有API：system/view/foreign的WHERE缺index不得发DDL候选；PG普通表/分区表/materialized view保留positive。",
       "最终适配范围：root新增共享relation ownership guard已通过：PG information_schema/pg_catalog、view/foreign/toast不产生index advice；r/p/m允许；bound无metadata无候选；legacy unknownkind兼容。WHERE/composite/JOIN缺index诊断受同一guard。PG保留真实native扫描/JOIN事实，不照搬MySQL全规则静默。"
     ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestFetchTableInfoToleratesNilDBContextContext",
+    "classification": "capability_gap",
+    "reason": "Verifies optimizer metadata loading tolerates a DBContext with nil context without panicking; equivalent PostgreSQL metadata degradation guard test remains open.",
+    "pg_tests": []
   }
 ]

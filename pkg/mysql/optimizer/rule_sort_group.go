@@ -8,8 +8,16 @@ import (
 // 通过 EXPLAIN 结果分析排序和分组问题，并生成索引建议
 type SortGroupRule struct{}
 
-func (r *SortGroupRule) Name() string               { return "sort_group" }
-func (r *SortGroupRule) SubRules() []string         { return []string{"filesort", "temp_table"} }
+func (r *SortGroupRule) Name() string       { return "sort_group" }
+func (r *SortGroupRule) SubRules() []string { return checkNames(r.Checks()) }
+
+// Checks declares execution dependencies for each selectable check.
+func (r *SortGroupRule) Checks() []RuleCheck {
+	return []RuleCheck{
+		{Name: "filesort", Requires: RequiresExplain | RequiresMetadata},
+		{Name: "temp_table", Requires: RequiresExplain | RequiresMetadata},
+	}
+}
 func (r *SortGroupRule) Requires() AnalyzerRequires { return RequiresExplain }
 
 func (r *SortGroupRule) Analyze(ctx *AnalyzeContext) *RuleResult {

@@ -91,25 +91,154 @@ func (c *Cache[T]) Get(key string, now time.Time) (T, bool) {
 	return zero, false
 }
 
-// Set stores or replaces an entry, renewing its TTL and promoting its recency.
-// Empty keys and writes to disabled storage are ignored.
-func (c *Cache[T]) Set(key string, value T, now time.Time) {
-	if c == nil || c.config.MaxEntries <= 0 || key == "" {
-		return
+// PeekEntry returns a live entry's metadata without updating LRU order or
+// hit/miss counters.
+func (c *Cache[T]) PeekEntry(key string, now time.Time) (Entry[T], bool) {
+	var zero Entry[T]
+	if c == nil || c.config.MaxEntries <= 0 {
+		return zero, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.set(Entry[T]{Key: key, Value: value, ExpiresAt: now.Add(c.config.TTL)})
-	if c.config.PruneOnSet {
-		c.pruneExpired(now)
+	if element := c.byKey[key]; element != nil {
+		entry := element.Value.(*weightedEntry[T])
+		if !now.After(entry.ExpiresAt) {
+			return entry.Entry, true
+		}
 	}
+	return zero, false
 }
 
-// set requires mu and performs only capacity eviction, not an expiration scan.
-func (c *Cache[T]) set(entry Entry[T]) {
-	var weight int64
-	if c.config.Weight != nil {
-		weight = c.config.Weight(entry.Value)
+// Set stores or replaces an entry, renewing its TTL and promoting its recency.
+// Empty keys and writes to disabled storage are ignored. Weight estimation runs
+// outside the cache lock. It reports whether the entry remains stored after
+// capacity eviction and optional expiration pruning.
+func (c *Cache[T]) Set(key string, value T, now time.Time) bool {
+	if c == nil || c.config.MaxEntries <= 0 || key == "" {
+		return false
+	}
+	weight := c.computeWeight(value)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	retained := c.setWithWeight(Entry[T]{Key: key, Value: value, ExpiresAt: now.Add(c.config.TTL)}, weight)
+	if c.config.PruneOnSet {
+		c.pruneExpired(now)
+		if retained {
+			_, retained = c.byKey[key]
+		}
+	}
+	return retained
+}
+
+// SetWithExpiry stores or replaces an entry with an explicit absolute expiry.
+// Already-expired entries (now.After(expiresAt)) or zero expiries are not
+// stored; if an expired entry already exists for key, it is removed. Weight
+// estimation runs outside the cache lock. It reports whether the entry remains
+// stored after capacity eviction and optional pruning.
+func (c *Cache[T]) SetWithExpiry(key string, value T, now, expiresAt time.Time) bool {
+	if c == nil || c.config.MaxEntries <= 0 || key == "" {
+		return false
+	}
+	if expiresAt.IsZero() || now.After(expiresAt) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if element := c.byKey[key]; element != nil && now.After(element.Value.(*weightedEntry[T]).ExpiresAt) {
+			c.remove(element)
+		}
+		return false
+	}
+	weight := c.computeWeight(value)
+	return c.SetWithExpiryAndWeight(key, value, weight, now, expiresAt)
+}
+
+// SetWithExpiryAndWeight stores or replaces an entry with an explicit absolute
+// expiry and a caller-precomputed non-negative weight without invoking Config.Weight
+// under the cache lock. When neither Weight nor MaxBytes is configured, weight is
+// treated as zero.
+func (c *Cache[T]) SetWithExpiryAndWeight(key string, value T, weight int64, now, expiresAt time.Time) bool {
+	if c == nil || c.config.MaxEntries <= 0 || key == "" {
+		return false
+	}
+	if c.config.Weight == nil && c.config.MaxBytes <= 0 {
+		weight = 0
+	} else if weight < 0 {
+		weight = 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if expiresAt.IsZero() || now.After(expiresAt) {
+		if element := c.byKey[key]; element != nil && now.After(element.Value.(*weightedEntry[T]).ExpiresAt) {
+			c.remove(element)
+		}
+		return false
+	}
+	retained := c.setWithWeight(Entry[T]{Key: key, Value: value, ExpiresAt: expiresAt}, weight)
+	if c.config.PruneOnSet {
+		c.pruneExpired(now)
+		if retained {
+			_, retained = c.byKey[key]
+		}
+	}
+	return retained
+}
+
+// SetPreserveExpiry updates a live entry's value without extending its
+// ExpiresAt. If no live entry exists for key (absent or expired), it removes
+// any expired entry, does not insert value, and returns (time.Time{}, false).
+// Otherwise it returns the preserved ExpiresAt and whether the entry remained
+// stored after capacity eviction and optional expiration pruning.
+func (c *Cache[T]) SetPreserveExpiry(key string, value T, now time.Time) (time.Time, bool) {
+	if c == nil || c.config.MaxEntries <= 0 || key == "" {
+		return time.Time{}, false
+	}
+	weight := c.computeWeight(value)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element := c.byKey[key]
+	if element == nil {
+		return time.Time{}, false
+	}
+	stored := element.Value.(*weightedEntry[T])
+	if now.After(stored.ExpiresAt) {
+		c.remove(element)
+		return time.Time{}, false
+	}
+	expiresAt := stored.ExpiresAt
+	retained := c.setWithWeight(Entry[T]{Key: key, Value: value, ExpiresAt: expiresAt}, weight)
+	if c.config.PruneOnSet {
+		c.pruneExpired(now)
+		if retained {
+			_, retained = c.byKey[key]
+		}
+	}
+	if !retained {
+		return time.Time{}, false
+	}
+	return expiresAt, true
+}
+
+func (c *Cache[T]) computeWeight(value T) int64 {
+	if c.config.Weight == nil {
+		return 0
+	}
+	weight := c.config.Weight(value)
+	if weight < 0 {
+		return 0
+	}
+	return weight
+}
+
+// setWithWeight requires mu and performs only capacity eviction, not an expiration scan.
+// It reports whether entry.Key remains present in storage after eviction.
+func (c *Cache[T]) setWithWeight(entry Entry[T], weight int64) bool {
+	// Reject an entry that can never fit within capacity or byte limits without
+	// evicting healthy existing entries. If the same key already exists, remove
+	// its stale value so callers never observe outdated data for that key.
+	if c.config.MaxEntries <= 0 || (c.config.MaxBytes > 0 && weight > c.config.MaxBytes) {
+		if element := c.byKey[entry.Key]; element != nil {
+			c.remove(element)
+		}
+		return false
 	}
 	if element := c.byKey[entry.Key]; element != nil {
 		stored := element.Value.(*weightedEntry[T])
@@ -124,6 +253,8 @@ func (c *Cache[T]) set(entry Entry[T]) {
 	for c.lru.Len() > c.config.MaxEntries || (c.config.MaxBytes > 0 && c.stats.UsedBytes > c.config.MaxBytes) {
 		c.remove(c.lru.Back())
 	}
+	_, retained := c.byKey[entry.Key]
+	return retained
 }
 
 func (c *Cache[T]) remove(element *list.Element) {
@@ -221,6 +352,16 @@ func (c *Cache[T]) Restore(entries []Entry[T], now time.Time) {
 	if c == nil {
 		return
 	}
+	var weights []int64
+	if c.config.MaxEntries > 0 && c.config.Weight != nil && len(entries) > 0 {
+		weights = make([]int64, len(entries))
+		for i := len(entries) - 1; i >= 0; i-- {
+			entry := entries[i]
+			if entry.Key != "" && !now.After(entry.ExpiresAt) {
+				weights[i] = c.computeWeight(entry.Value)
+			}
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.clear()
@@ -230,7 +371,11 @@ func (c *Cache[T]) Restore(entries []Entry[T], now time.Time) {
 	for i := len(entries) - 1; i >= 0; i-- {
 		entry := entries[i]
 		if entry.Key != "" && !now.After(entry.ExpiresAt) {
-			c.set(entry)
+			var weight int64
+			if weights != nil {
+				weight = weights[i]
+			}
+			c.setWithWeight(entry, weight)
 		}
 	}
 }

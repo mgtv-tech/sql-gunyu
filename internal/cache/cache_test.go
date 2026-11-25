@@ -55,10 +55,33 @@ func TestCacheCapacityAndWeight(t *testing.T) {
 	if stats := c.Stats(); stats.Entries != 1 || stats.UsedBytes != 4 {
 		t.Fatalf("incorrect replacement accounting: %+v", stats)
 	}
-	c.Set("huge", 6, now)
-	if stats := c.Stats(); stats.Entries != 0 || stats.UsedBytes != 0 {
-		t.Fatalf("oversized entry exceeded budget: %+v", stats)
+	if retained := c.Set("huge", 6, now); retained {
+		t.Fatal("oversized entry should not be retained")
 	}
+	if stats := c.Stats(); stats.Entries != 1 || stats.UsedBytes != 4 {
+		t.Fatalf("oversized entry evicted healthy cache entries: %+v", stats)
+	}
+	if value, ok := c.Get("a", now); !ok || value != 4 {
+		t.Fatalf("healthy entry lost after oversized set: %d, %v", value, ok)
+	}
+	if _, ok := c.Get("huge", now); ok {
+		t.Fatal("oversized entry should not be present")
+	}
+	// Updating an existing key with an oversized value removes its stale entry
+	// without evicting unrelated healthy keys.
+	c.Clear()
+	c.Set("keep", 2, now)
+	c.Set("grow", 2, now)
+	if retained := c.Set("grow", 6, now); retained {
+		t.Fatal("oversized update should not be retained")
+	}
+	if _, ok := c.Get("grow", now); ok {
+		t.Fatal("stale value remained after oversized update")
+	}
+	if value, ok := c.Get("keep", now); !ok || value != 2 {
+		t.Fatalf("unrelated healthy entry lost after oversized update: %d, %v", value, ok)
+	}
+	c.Clear()
 	c.Set("a", 2, now)
 	c.Delete("a")
 	c.Delete("missing")
@@ -219,5 +242,190 @@ func TestCacheConcurrentOperations(t *testing.T) {
 	wg.Wait()
 	if stats := c.Stats(); stats.Entries > 16 || stats.UsedBytes != int64(stats.Entries) {
 		t.Fatalf("concurrent accounting exceeded capacity: %+v", stats)
+	}
+}
+
+func TestCacheSetPreserveExpiryDoesNotExtendOrResurrect(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	c := New[int](Config[int]{MaxEntries: 4, TTL: 10 * time.Second})
+	if !c.Set("k", 1, t0) {
+		t.Fatal("Set should report stored=true")
+	}
+
+	// Updating at t0+6s must keep expiry at t0+10s, not extend to t0+16s.
+	exp, stored := c.SetPreserveExpiry("k", 2, t0.Add(6*time.Second))
+	if !stored || !exp.Equal(t0.Add(10*time.Second)) {
+		t.Fatalf("expected preserved expiry %v and stored=true, got (%v, %t)", t0.Add(10*time.Second), exp, stored)
+	}
+	got, ok := c.Get("k", t0.Add(9*time.Second))
+	if !ok || got != 2 {
+		t.Fatalf("expected updated value 2 before original expiry, got (%d, %t)", got, ok)
+	}
+
+	// Calling SetPreserveExpiry after expiry must remove the expired entry and
+	// must NOT resurrect it with a fresh TTL.
+	exp, stored = c.SetPreserveExpiry("k", 3, t0.Add(12*time.Second))
+	if stored || !exp.IsZero() {
+		t.Fatalf("SetPreserveExpiry must not resurrect an expired entry: got (%v, %t)", exp, stored)
+	}
+	if _, ok := c.Get("k", t0.Add(12*time.Second)); ok {
+		t.Fatal("expired entry was resurrected by SetPreserveExpiry")
+	}
+	if c.Stats().Entries != 0 {
+		t.Fatalf("expected expired entry to be removed, got entries=%d", c.Stats().Entries)
+	}
+
+	// Calling SetPreserveExpiry on a missing or deleted key must not insert it.
+	if _, stored := c.SetPreserveExpiry("missing", 4, t0); stored {
+		t.Fatal("SetPreserveExpiry must not insert a missing key")
+	}
+	if _, ok := c.Get("missing", t0); ok {
+		t.Fatal("missing key was inserted by SetPreserveExpiry")
+	}
+}
+
+func TestCacheSetWithExpiryAndPeekEntry(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	c := New[int](Config[int]{
+		MaxEntries: 4,
+		MaxBytes:   5,
+		TTL:        time.Minute,
+		Weight:     func(v int) int64 { return int64(v) },
+	})
+
+	// Explicit expiry in the past is rejected.
+	if c.SetWithExpiry("past", 1, t0, t0.Add(-time.Second)) {
+		t.Fatal("SetWithExpiry must reject already-expired timestamp")
+	}
+	if c.SetWithExpiry("zero", 1, t0, time.Time{}) {
+		t.Fatal("SetWithExpiry must reject zero expiry")
+	}
+	// Oversized entry is evicted and reports stored=false.
+	if c.SetWithExpiry("huge", 6, t0, t0.Add(5*time.Second)) {
+		t.Fatal("SetWithExpiry must report false when oversized entry is evicted")
+	}
+	// Normal explicit expiry succeeds and PeekEntry observes it without mutating stats.
+	exp := t0.Add(5 * time.Second)
+	if !c.SetWithExpiry("k", 2, t0, exp) {
+		t.Fatal("SetWithExpiry should store valid entry")
+	}
+	before := c.Stats()
+	entry, ok := c.PeekEntry("k", t0.Add(4*time.Second))
+	if !ok || entry.Value != 2 || !entry.ExpiresAt.Equal(exp) {
+		t.Fatalf("PeekEntry unexpected result: (%+v, %t)", entry, ok)
+	}
+	if after := c.Stats(); after != before {
+		t.Fatalf("PeekEntry mutated stats: before=%+v after=%+v", before, after)
+	}
+	if _, ok := c.PeekEntry("k", t0.Add(6*time.Second)); ok {
+		t.Fatal("PeekEntry must not return expired entry")
+	}
+}
+
+func TestCacheWeightRunsOutsideLockAndPanicDoesNotDeadlock(t *testing.T) {
+	now := time.Unix(1000, 0)
+	weightEntered := make(chan struct{})
+	releaseWeight := make(chan struct{})
+	var blockOn int = 999
+	var panicOn int = -999
+
+	c := New[int](Config[int]{
+		MaxEntries: 4,
+		MaxBytes:   100,
+		TTL:        time.Minute,
+		Weight: func(v int) int64 {
+			if v == blockOn {
+				close(weightEntered)
+				<-releaseWeight
+				return 10
+			}
+			if v == panicOn {
+				panic("weight boom")
+			}
+			return int64(v)
+		},
+	})
+	if !c.Set("small", 5, now) {
+		t.Fatal("failed to seed small key")
+	}
+
+	writeDone := make(chan bool, 1)
+	go func() {
+		writeDone <- c.SetWithExpiry("large", blockOn, now, now.Add(time.Minute))
+	}()
+
+	<-weightEntered
+	// Reads of unrelated keys must not be blocked while Weight executes.
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		if got, ok := c.Get("small", now); !ok || got != 5 {
+			t.Errorf("concurrent Get during Weight = (%d, %t), want (5, true)", got, ok)
+		}
+		if stats := c.Stats(); stats.Entries != 1 {
+			t.Errorf("concurrent Stats during Weight = %+v", stats)
+		}
+	}()
+	select {
+	case <-readDone:
+	case <-time.After(2 * time.Second):
+		close(releaseWeight)
+		t.Fatal("concurrent Get/Stats blocked while Weight executed")
+	}
+	close(releaseWeight)
+	if !<-writeDone {
+		t.Fatal("SetWithExpiry should succeed after Weight returns")
+	}
+
+	// A panicking Weight must not deadlock the cache or mutate existing entries.
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatal("expected panic from Weight")
+			}
+		}()
+		c.Set("small", panicOn, now)
+	}()
+	if got, ok := c.Get("small", now); !ok || got != 5 {
+		t.Fatalf("after Weight panic, small = (%d, %t), want (5, true)", got, ok)
+	}
+}
+
+func TestCacheSetWithExpiryAndWeight(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	weightCalls := 0
+	c := New[int](Config[int]{
+		MaxEntries: 4,
+		MaxBytes:   10,
+		TTL:        time.Minute,
+		Weight: func(v int) int64 {
+			weightCalls++
+			return int64(v)
+		},
+	})
+	if !c.SetWithExpiryAndWeight("a", 1, 6, t0, t0.Add(time.Minute)) {
+		t.Fatal("expected entry a to be stored")
+	}
+	if weightCalls != 0 {
+		t.Fatalf("SetWithExpiryAndWeight must not invoke Weight callback, got %d calls", weightCalls)
+	}
+	if !c.SetWithExpiryAndWeight("b", 2, 6, t0, t0.Add(time.Minute)) {
+		t.Fatal("expected entry b to be stored")
+	}
+	if _, ok := c.Get("a", t0); ok {
+		t.Fatal("expected entry a to be evicted by MaxBytes budget")
+	}
+	if c.SetWithExpiryAndWeight("huge", 3, 11, t0, t0.Add(time.Minute)) {
+		t.Fatal("oversized precomputed weight must be rejected")
+	}
+	if got, ok := c.Get("b", t0); !ok || got != 2 {
+		t.Fatalf("healthy entry b should remain after oversized rejection: (%d, %t)", got, ok)
+	}
+	// Negative precomputed weight is clamped to 0.
+	if !c.SetWithExpiryAndWeight("neg", 4, -5, t0, t0.Add(time.Minute)) {
+		t.Fatal("expected entry neg to be stored with clamped weight 0")
+	}
+	if stats := c.Stats(); stats.UsedBytes != 6 {
+		t.Fatalf("UsedBytes = %d, want 6", stats.UsedBytes)
 	}
 }

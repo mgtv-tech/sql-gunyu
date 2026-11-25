@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,16 +15,17 @@ import (
 
 // VirtualIndex represents a hypothetical index that doesn't exist yet
 type VirtualIndex struct {
-	TableO     string
-	TableL     string
-	Name       string
-	ColumnsL   []string // lower column name
-	ColumnsO   []string
-	columnSet  *collections.Set[string]
-	IsUnique   bool
-	IsPrimary  bool
-	Statistics *IndexStats
-	Exist      bool
+	TableO       string
+	TableL       string
+	Name         string
+	ColumnsL     []string // lower column name
+	ColumnsO     []string
+	columnSet    *collections.Set[string]
+	catalogParts []*IndexColMeta // immutable, in declared key order
+	IsUnique     bool
+	IsPrimary    bool
+	Statistics   *IndexStats
+	Exist        bool
 }
 
 func (vi *VirtualIndex) ContainsColumn(columnL string) bool {
@@ -59,12 +61,18 @@ func (index *VirtualIndex) GetStatistics() *IndexStats {
 
 // CreateVirtualIndex creates a virtual index based on column statistics and sampled data
 func CreateVirtualIndex(tableName string, columns []string, tableStats *TableStats, isUnique bool) (*VirtualIndex, error) {
+	return createVirtualIndex(tableName, columns, tableStats, isUnique, nil, nil)
+}
+
+func createVirtualIndex(tableName string, columns []string, tableStats *TableStats, isUnique bool, sampled *IndexStats, existingNames map[string]bool) (*VirtualIndex, error) {
 	if len(columns) == 0 {
 		return nil, fmt.Errorf("virtual index must have at least one column")
 	}
 
-	// Generate index name from table and columns
-	indexName := fmt.Sprintf("idx_%s_%s", tableName, strings.Join(columns, "_"))
+	// Generate index name from table and columns, avoiding collisions with existing
+	// catalog indexes (such as prefix, DESC, or non-BTREE indexes) on the same table.
+	baseName := fmt.Sprintf("idx_%s_%s", tableName, strings.Join(columns, "_"))
+	indexName := uniqueVirtualIndexName(baseName, mergeExistingIndexNames(existingNames, tableStats))
 
 	// Normalize column names to lowercase for case-insensitive matching
 	normalizedColumns := make([]string, len(columns))
@@ -76,7 +84,10 @@ func CreateVirtualIndex(tableName string, columns []string, tableStats *TableSta
 
 	// Prefer sample-based calculation for composite indexes
 	// This is the MySQL-accurate approach: extract prefix combinations and deduplicate
-	if tableStats != nil && len(tableStats.PageSamples) > 0 {
+	if sampled != nil && tableStats != nil && len(tableStats.PageSamples) > 0 {
+		indexStats = *sampled
+		indexStats.PrefixCardinalities = slices.Clone(sampled.PrefixCardinalities)
+	} else if tableStats != nil && len(tableStats.PageSamples) > 0 {
 		indexStats = calculateIndexStatisticsFromSamples(columns, tableStats, tableStats.TotalRows)
 	} else if tableStats != nil {
 		// Fallback to column-based estimation if no sample data available
@@ -98,6 +109,41 @@ func CreateVirtualIndex(tableName string, columns []string, tableStats *TableSta
 		IsPrimary:  false,
 		Statistics: &indexStats,
 	}, nil
+}
+
+func mergeExistingIndexNames(existingNames map[string]bool, tableStats *TableStats) map[string]bool {
+	if len(existingNames) == 0 && (tableStats == nil || len(tableStats.Indexes) == 0) {
+		return nil
+	}
+	used := make(map[string]bool, len(existingNames))
+	for name := range existingNames {
+		if name != "" {
+			used[strings.ToLower(name)] = true
+		}
+	}
+	if tableStats != nil {
+		for _, idx := range tableStats.Indexes {
+			if idx != nil && idx.Name != "" {
+				used[strings.ToLower(idx.Name)] = true
+			}
+		}
+	}
+	return used
+}
+
+// uniqueVirtualIndexName returns baseName unchanged unless an existing index on
+// the same table already uses that name case-insensitively, in which case it
+// returns the first unused deterministic suffixed name (<base>_2, <base>_3, ...).
+func uniqueVirtualIndexName(baseName string, usedNames map[string]bool) string {
+	if len(usedNames) == 0 || !usedNames[strings.ToLower(baseName)] {
+		return baseName
+	}
+	for suffix := 2; ; suffix++ {
+		candidate := fmt.Sprintf("%s_%d", baseName, suffix)
+		if !usedNames[strings.ToLower(candidate)] {
+			return candidate
+		}
+	}
 }
 
 // reuseKnownPrefixes preserves captured joint statistics after the sample cache
@@ -143,6 +189,79 @@ func (stats *IndexStats) reuseKnownPrefixes(columns []string, table *TableStats)
 	if len(stats.PrefixCardinalities) == len(columns) {
 		setIndexCardinality(stats, stats.PrefixCardinalities[len(columns)-1], table.TotalRows)
 	}
+}
+
+// reuseSameMultisetCatalogGeometry aligns a hypothetical secondary B-tree
+// index's physical leaf-page geometry with an existing full-width catalog
+// secondary B-tree index on the exact same column multiset and uniqueness.
+// Permuting full-width key parts stores the same explicit columns and implicit
+// primary-key suffix per leaf record, so comparing observed catalog pages
+// against an idealized compact sample formula would invent a phantom I/O gain.
+func (ti *TableInfo) reuseSameMultisetCatalogGeometry(index *VirtualIndex) {
+	if ti == nil || index == nil || index.Statistics == nil || index.IsPrimary || len(index.ColumnsL) == 0 {
+		return
+	}
+	wantCols := slices.Clone(index.ColumnsL)
+	sort.Strings(wantCols)
+	var matched *IndexStats
+	for _, existing := range ti.Indexes {
+		if existing == nil || existing.Meta == nil || existing.Stats == nil || existing.Stats.LeafPages <= 0 {
+			continue
+		}
+		vi := tableIndexInfo2VirtualIndex(existing)
+		if vi == nil || vi.IsPrimary || vi.IsUnique != index.IsUnique || len(vi.ColumnsL) != len(wantCols) {
+			continue
+		}
+		compatible := true
+		for i := range vi.ColumnsL {
+			if vi.ColumnsL[i] == "" || vi.PartOrder(i).Unordered || !ti.IndexPartCoversValue(vi, i) {
+				compatible = false
+				break
+			}
+		}
+		if !compatible {
+			continue
+		}
+		existingCols := slices.Clone(vi.ColumnsL)
+		sort.Strings(existingCols)
+		if !slices.Equal(existingCols, wantCols) {
+			continue
+		}
+		if matched == nil || catalogIndexGeometryGreater(existing.Stats, matched) {
+			matched = existing.Stats
+		}
+	}
+	if matched == nil {
+		return
+	}
+	index.Statistics.LeafPages = matched.LeafPages
+	if matched.IndexPages > 0 {
+		index.Statistics.IndexPages = matched.IndexPages
+	} else {
+		nonLeafPages := int64(math.Ceil(float64(index.Statistics.LeafPages) / 100.0))
+		index.Statistics.IndexPages = index.Statistics.LeafPages + nonLeafPages
+	}
+	if matched.TreeHeight > 0 {
+		index.Statistics.TreeHeight = matched.TreeHeight
+	} else if index.Statistics.IndexPages > 0 {
+		height := int(math.Ceil(math.Log(float64(index.Statistics.IndexPages)) / math.Log(150.0)))
+		if height < 1 {
+			height = 1
+		}
+		index.Statistics.TreeHeight = height
+	} else {
+		index.Statistics.TreeHeight = 1
+	}
+}
+
+func catalogIndexGeometryGreater(a, b *IndexStats) bool {
+	if a.LeafPages != b.LeafPages {
+		return a.LeafPages > b.LeafPages
+	}
+	if a.IndexPages != b.IndexPages {
+		return a.IndexPages > b.IndexPages
+	}
+	return a.TreeHeight > b.TreeHeight
 }
 
 func nonNullKey(meta *TableMeta, columns []string) bool {
@@ -426,7 +545,11 @@ func sampledIndexPrefixes(columns []string, stats *TableStats) []int64 {
 		if i == 0 || (int64(len(stats.PageSamples)) < stats.TotalPages && float64(observed) < 0.8*float64(maxKeys)) {
 			card = min(estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, stats.TotalRows), maxKeys)
 		}
-		prefixes = append(prefixes, min(card, stats.TotalRows))
+		card = min(card, stats.TotalRows)
+		if n := len(prefixes); n > 0 && card < prefixes[n-1] {
+			card = prefixes[n-1]
+		}
+		prefixes = append(prefixes, card)
 	}
 	return prefixes
 }
@@ -460,11 +583,21 @@ type sampledIndexLocation struct {
 }
 
 // estimateIndexClusterFactor estimates the correlation between index-key order
-// and physical page order. It deliberately uses only sampled page identities;
-// when the sample cannot distinguish at least two pages the value is unknown.
+// and physical page order. It deliberately uses only pages carrying physical
+// or calibrated physical-layout page identities (ignoring logical SQL sampling
+// windows and unknown-provenance samples); when fewer than two distinct
+// physical pages are proven, the cluster factor is unknown and callers fall
+// back to their default lookup model.
 func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64, bool) {
 	if len(columns) == 0 || len(pages) == 0 {
 		return 0, false
+	}
+	hasExplicitPageNumber := false
+	for _, page := range pages {
+		if page != nil && page.PageSource.HasPhysicalPageOrder() && page.PageNumber != 0 {
+			hasExplicitPageNumber = true
+			break
+		}
 	}
 	locations := make([]sampledIndexLocation, 0)
 	distinctPages := make(map[int]struct{})
@@ -472,11 +605,11 @@ func estimateIndexClusterFactor(columns []string, pages []*PageSample) (float64,
 	var key []byte
 	completeRows := 0
 	for pagePosition, page := range pages {
-		if page == nil {
+		if page == nil || !page.PageSource.HasPhysicalPageOrder() {
 			continue
 		}
 		pageNumber := page.PageNumber
-		if pageNumber == 0 {
+		if !hasExplicitPageNumber {
 			pageNumber = pagePosition + 1
 		}
 		clear(seenOnPage)
@@ -747,4 +880,106 @@ func estimateValueSize(val interface{}) int {
 		// For unknown types, use string representation length
 		return len(fmt.Sprintf("%v", val))
 	}
+}
+
+// IndexPartCoversValue reports whether a lookup compares the whole column.
+// Hypothetical keys are built from full columns. Old catalog entries can only
+// prove this property for types MySQL does not allow to be prefix-indexed.
+func (ti *TableInfo) IndexPartCoversValue(index *VirtualIndex, part int) bool {
+	if ti == nil || index == nil || part < 0 || part >= len(index.ColumnsL) {
+		return false
+	}
+	order := index.PartOrder(part)
+	if order.WidthKnown {
+		return order.FullWidth
+	}
+	return ti.GetColumn(index.ColumnsL[part]).IndexKeyAlwaysFullWidth()
+}
+
+// HasFullWidthPart reports whether index statistics record full-width coverage
+// for this specific key part. Missing historical evidence returns false.
+func (index *VirtualIndex) HasFullWidthPart(part int) bool {
+	if index == nil || part < 0 || part >= len(index.ColumnsL) {
+		return false
+	}
+	return statsPartFullWidth(index.Statistics, part, index.ColumnsL[part])
+}
+
+func statsPartFullWidth(s *IndexStats, part int, name string) bool {
+	if strings.TrimSpace(name) == "" {
+		return false
+	}
+	return s != nil && part < len(s.Columns) && s.Columns[part] != nil && s.Columns[part].fullWidth &&
+		strings.EqualFold(s.Columns[part].Name, name)
+}
+
+// IndexPartOrder records physical key properties known from the catalog.
+// An empty direction or an unknown width is possible for a historical snapshot.
+type IndexPartOrder struct {
+	FullWidth   bool
+	WidthKnown  bool
+	Expression  bool   // the catalog key part is a functional expression, not a plain column.
+	Direction   string // ASC or DESC for a catalog key part.
+	MethodKnown bool   // the catalog identifies the index access method.
+	Unordered   bool   // the catalog identifies a non-BTREE access method.
+}
+
+// PartOrder returns the recorded ordering evidence for the given key position.
+func (index *VirtualIndex) PartOrder(part int) IndexPartOrder {
+	if index == nil || part < 0 || part >= len(index.ColumnsL) {
+		return IndexPartOrder{}
+	}
+	if !index.Exist {
+		return IndexPartOrder{WidthKnown: true, FullWidth: true, Direction: "ASC"}
+	}
+	var meta *IndexColMeta
+	if part < len(index.catalogParts) {
+		meta = index.catalogParts[part]
+	}
+	return meta.order(index.Statistics, part, index.ColumnsL[part])
+}
+
+// PartOrder returns the catalog key properties recorded on this column metadata.
+func (meta *IndexColMeta) PartOrder() IndexPartOrder {
+	if meta == nil {
+		return IndexPartOrder{}
+	}
+	return meta.order(nil, 0, meta.ColumnName)
+}
+
+// IndexType returns the recorded INFORMATION_SCHEMA.STATISTICS.INDEX_TYPE value.
+func (meta *IndexColMeta) IndexType() string {
+	if meta == nil {
+		return ""
+	}
+	return meta.indexType
+}
+
+func (meta *IndexColMeta) order(stats *IndexStats, part int, name string) IndexPartOrder {
+	order := IndexPartOrder{}
+	if meta != nil && meta.IsExpression() {
+		order.Expression = true
+		order.WidthKnown = true
+		order.FullWidth = false
+		order.MethodKnown = meta.indexType != ""
+		order.Unordered = order.MethodKnown && !strings.EqualFold(meta.indexType, "BTREE")
+		return order
+	}
+	if meta != nil && strings.TrimSpace(name) != "" && (strings.EqualFold(meta.ColumnName, name) || strings.EqualFold(meta.ColumnNameL, name)) {
+		order.WidthKnown = meta.fullWidth || meta.prefixOnly
+		order.FullWidth = meta.fullWidth
+		order.MethodKnown = meta.indexType != ""
+		order.Unordered = order.MethodKnown && !strings.EqualFold(meta.indexType, "BTREE")
+		switch meta.keyDirection {
+		case "A":
+			order.Direction = "ASC"
+		case "D":
+			order.Direction = "DESC"
+		}
+	}
+	if !order.WidthKnown && statsPartFullWidth(stats, part, name) {
+		order.WidthKnown = true
+		order.FullWidth = true
+	}
+	return order
 }

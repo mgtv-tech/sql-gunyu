@@ -94,6 +94,48 @@ func TestAgentAnalyzeStaticASTRuleBoundaries(t *testing.T) {
 	}
 }
 
+func TestAgentAnalyzeStaticDerivedTableSelfAndMutualAliases(t *testing.T) {
+	catalog, err := buildLocaleCatalog(nil)
+	if err != nil {
+		t.Fatalf("build locale catalog: %v", err)
+	}
+	agent := &Agent{
+		canonicalizerSet: true,
+		opts:             &agentOptions{language: "en"},
+		optimizer:        optimizer.NewOptimizer(),
+		catalog:          catalog,
+	}
+
+	queries := []struct {
+		name string
+		sql  string
+	}{
+		{
+			name: "self alias in derived table",
+			sql:  "SELECT * FROM (SELECT a AS a FROM t) d WHERE d.a = 1",
+		},
+		{
+			name: "mutual aliases in derived table",
+			sql:  "SELECT * FROM (SELECT b AS a, a AS b FROM t) d WHERE d.a = 1",
+		},
+	}
+
+	for _, tc := range queries {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := agent.AnalyzeStatic(context.Background(), tc.sql)
+			if err != nil {
+				t.Fatalf("AnalyzeStatic(%q): %v", tc.sql, err)
+			}
+			if result == nil {
+				t.Fatalf("AnalyzeStatic(%q) returned nil result", tc.sql)
+			}
+			if issue := findIssueByType(result, optimizer.IssueSelectStar); issue == nil {
+				t.Fatalf("expected SELECT * issue for %q, got %#v", tc.sql, result.Issues)
+			}
+		})
+	}
+}
+
 func findIssueByType(result *analysis.AnalyzeResult, issueType optimizer.IssueType) *analysis.Issue {
 	if result == nil {
 		return nil

@@ -49,7 +49,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 125
+                  "eq": 18
                 }
               },
               {
@@ -78,7 +78,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 128
+                  "eq": 21
                 }
               },
               {
@@ -212,7 +212,7 @@
       },
       "provenance": {
         "kind": "synthetic",
-        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+        "rationale": "Reviewed 100000-row population split across adjacent integer keys [1, 2], so sampling converges to 2 disjoint singleton windows ([1, 1] and [2, 2]) without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
       }
     },
     {
@@ -263,7 +263,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 125
+                  "eq": 18
                 }
               },
               {
@@ -292,7 +292,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 128
+                  "eq": 21
                 }
               },
               {
@@ -426,7 +426,7 @@
       },
       "provenance": {
         "kind": "synthetic",
-        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+        "rationale": "Reviewed 100000-row population split across adjacent integer keys [1, 2], so sampling converges to 2 disjoint singleton windows ([1, 1] and [2, 2]) without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
       }
     },
     {
@@ -484,7 +484,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 115
+                  "eq": 16
                 }
               },
               {
@@ -513,7 +513,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 118
+                  "eq": 19
                 }
               },
               {
@@ -569,7 +569,7 @@
       },
       "provenance": {
         "kind": "synthetic",
-        "rationale": "Reviewed 100000-row population repeats this 1000-row block. The nonunique integer sampling key has adjacent bounds, so every random dive reads the same bounded block without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
+        "rationale": "Reviewed 100000-row population split across adjacent integer keys [1, 2], so sampling converges to 2 disjoint singleton windows ([1, 1] and [2, 2]) without seeding or replacing the collector. North is rare, South is common, and NULL is distinct. Synthetic 8.x protocol coverage is not a recording or native version qualification."
       }
     },
     {
@@ -619,7 +619,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 115
+                  "eq": 16
                 }
               },
               {
@@ -648,7 +648,7 @@
                 "id": "io-bound",
                 "kind": "io",
                 "count": {
-                  "eq": 118
+                  "eq": 19
                 }
               },
               {
@@ -704,7 +704,7 @@
       },
       "provenance": {
         "kind": "synthetic",
-        "rationale": "Synthetic two-row population with adjacent integer keys and one NULL city; every bounded read returns the entire population. This is a small-table boundary, not production evidence."
+        "rationale": "Synthetic two-row population with adjacent integer keys [1, 2] and one NULL city; sampling converges to 2 disjoint singleton windows ([1, 1] and [2, 2]) covering the entire population without duplicate-window inflation. This is a small-table boundary, not production evidence."
       }
     }
   ]

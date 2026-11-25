@@ -12,19 +12,23 @@ import (
 
 // estimateExprTreeSelectivity estimates selectivity for an expression tree
 func estimateExprTreeSelectivity(exprTree parser.ExprNode, tableInfo *db.TableInfo) float64 {
+	return estimateExprTreeSelectivityWithCache(exprTree, tableInfo, nil)
+}
+
+func estimateExprTreeSelectivityWithCache(exprTree parser.ExprNode, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if exprTree == nil {
 		return 1.0 // No conditions = all rows match
 	}
 
 	switch expr := exprTree.(type) {
 	case *parser.BinaryOperationExpr:
-		return estimateBinaryOpSelectivity(expr, tableInfo)
+		return estimateBinaryOpSelectivityWithCache(expr, tableInfo, cache)
 
 	case *parser.ParenthesesExpr:
-		return estimateExprTreeSelectivity(expr.Expr, tableInfo)
+		return estimateExprTreeSelectivityWithCache(expr.Expr, tableInfo, cache)
 
 	case *parser.PatternInExpr:
-		return estimateInSelectivity(expr, tableInfo)
+		return estimateInSelectivityWithCache(expr, tableInfo, cache)
 
 	case *parser.BetweenExpr:
 		return estimateBetweenSelectivity(expr, tableInfo)
@@ -36,7 +40,7 @@ func estimateExprTreeSelectivity(exprTree parser.ExprNode, tableInfo *db.TableIn
 		return estimateIsNullSelectivity(expr, tableInfo)
 
 	case *parser.UnaryOperationExpr:
-		return estimateUnaryOpSelectivity(expr, tableInfo)
+		return estimateUnaryOpSelectivityWithCache(expr, tableInfo, cache)
 
 	case *parser.ColumnNameExpr:
 		return COND_FILTER_ALLPASS
@@ -58,49 +62,76 @@ func estimateExprTreeSelectivity(exprTree parser.ExprNode, tableInfo *db.TableIn
 
 // estimateBinaryOpSelectivity handles binary operations (=, <, >, AND, OR, XOR, etc.)
 func estimateBinaryOpSelectivity(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo) float64 {
+	return estimateBinaryOpSelectivityWithCache(expr, tableInfo, nil)
+}
+
+func estimateBinaryOpSelectivityWithCache(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	switch expr.Op {
 	// Logical operators
 	case parser.OpLogicAnd:
-		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
-		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
+		leftSel := estimateExprTreeSelectivityWithCache(expr.L, tableInfo, cache)
+		rightSel := estimateExprTreeSelectivityWithCache(expr.R, tableInfo, cache)
 		return estimateAndSelectivity(leftSel, rightSel)
 
 	case parser.OpLogicOr:
-		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
-		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
+		leftSel := estimateExprTreeSelectivityWithCache(expr.L, tableInfo, cache)
+		rightSel := estimateExprTreeSelectivityWithCache(expr.R, tableInfo, cache)
 		return estimateOrSelectivity(leftSel, rightSel, false)
 
 	case parser.OpLogicXor:
-		leftSel := estimateExprTreeSelectivity(expr.L, tableInfo)
-		rightSel := estimateExprTreeSelectivity(expr.R, tableInfo)
+		leftSel := estimateExprTreeSelectivityWithCache(expr.L, tableInfo, cache)
+		rightSel := estimateExprTreeSelectivityWithCache(expr.R, tableInfo, cache)
 		return estimateXorSelectivity(leftSel, rightSel)
 
 	// Comparison operators
 	case parser.OpEQ:
-		return estimateComparisonSelectivity(expr, parser.OpEQ, tableInfo)
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
+		return estimateComparisonSelectivityWithCache(expr, parser.OpEQ, tableInfo, cache)
 
 	case parser.OpNE:
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
 		columnName, value, ok := extractColumnAndValue(expr)
 		if !ok {
 			return 1.0 - COND_FILTER_EQUALITY
 		}
 		eqSel := estimateEqualitySelectivity80(columnName, value, tableInfo)
-		return 1.0 - eqSel
+		if tableInfo != nil {
+			if hist := tableInfo.GetColumnHistogram(columnName); hist != nil && len(hist.Buckets) > 0 {
+				return math.Max(hist.NonNullMass()-eqSel, 0)
+			}
+		}
+		return math.Max(1.0-eqSel, 0)
 
 	case parser.OpLT:
-		return estimateComparisonSelectivity(expr, parser.OpLT, tableInfo)
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
+		return estimateComparisonSelectivityWithCache(expr, parser.OpLT, tableInfo, cache)
 
 	case parser.OpLE:
-		return estimateComparisonSelectivity(expr, parser.OpLE, tableInfo)
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
+		return estimateComparisonSelectivityWithCache(expr, parser.OpLE, tableInfo, cache)
 
 	case parser.OpGT:
-		return estimateComparisonSelectivity(expr, parser.OpGT, tableInfo)
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
+		return estimateComparisonSelectivityWithCache(expr, parser.OpGT, tableInfo, cache)
 
 	case parser.OpGE:
-		return estimateComparisonSelectivity(expr, parser.OpGE, tableInfo)
+		if isNullValue(expr.L) || isNullValue(expr.R) {
+			return 0.0
+		}
+		return estimateComparisonSelectivityWithCache(expr, parser.OpGE, tableInfo, cache)
 
 	case parser.OpNullEQ:
-		return estimateNullSafeEqualSelectivity(expr, tableInfo)
+		return estimateNullSafeEqualSelectivityWithCache(expr, tableInfo, cache)
 
 	default:
 		return COND_FILTER_ALLPASS
@@ -109,9 +140,13 @@ func estimateBinaryOpSelectivity(expr *parser.BinaryOperationExpr, tableInfo *db
 
 // estimateUnaryOpSelectivity handles unary operations (NOT, -, etc.)
 func estimateUnaryOpSelectivity(expr *parser.UnaryOperationExpr, tableInfo *db.TableInfo) float64 {
+	return estimateUnaryOpSelectivityWithCache(expr, tableInfo, nil)
+}
+
+func estimateUnaryOpSelectivityWithCache(expr *parser.UnaryOperationExpr, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	switch expr.Op {
 	case parser.OpNot:
-		childSel := estimateExprTreeSelectivity(expr.V, tableInfo)
+		childSel := estimateExprTreeSelectivityWithCache(expr.V, tableInfo, cache)
 		return estimateNotSelectivity(childSel)
 
 	default:
@@ -121,6 +156,10 @@ func estimateUnaryOpSelectivity(expr *parser.UnaryOperationExpr, tableInfo *db.T
 
 // estimateNullSafeEqualSelectivity estimates selectivity for NULL-safe equal operator <=>
 func estimateNullSafeEqualSelectivity(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo) float64 {
+	return estimateNullSafeEqualSelectivityWithCache(expr, tableInfo, nil)
+}
+
+func estimateNullSafeEqualSelectivityWithCache(expr *parser.BinaryOperationExpr, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	leftIsNull := isNullValue(expr.L)
 	rightIsNull := isNullValue(expr.R)
 
@@ -137,23 +176,18 @@ func estimateNullSafeEqualSelectivity(expr *parser.BinaryOperationExpr, tableInf
 		}
 
 		columnNameL := extractColumnNameL(columnExpr)
-		if columnNameL == "" || tableInfo == nil {
-			return 0.05
-		}
-
-		colStats := tableInfo.GetColumnStats(columnNameL)
-		if colStats == nil || tableInfo.GetTableRows() == 0 {
-			return 0.05
-		}
-
-		return float64(colStats.NullCount) / float64(tableInfo.GetTableRows())
+		return estimateColumnNullSelectivity(columnNameL, tableInfo)
 	}
 
-	return estimateComparisonSelectivity(expr, parser.OpEQ, tableInfo)
+	return estimateComparisonSelectivityWithCache(expr, parser.OpEQ, tableInfo, cache)
 }
 
 // estimateComparisonSelectivity estimates selectivity for comparison operators
 func estimateComparisonSelectivity(expr *parser.BinaryOperationExpr, op parser.Op, tableInfo *db.TableInfo) float64 {
+	return estimateComparisonSelectivityWithCache(expr, op, tableInfo, nil)
+}
+
+func estimateComparisonSelectivityWithCache(expr *parser.BinaryOperationExpr, op parser.Op, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	columnNameL, value, ok := extractColumnAndValue(expr)
 	if !ok {
 		switch op {
@@ -170,7 +204,7 @@ func estimateComparisonSelectivity(expr *parser.BinaryOperationExpr, op parser.O
 
 	switch op {
 	case parser.OpEQ:
-		return estimateEqualitySelectivityWithIndex(columnNameL, value, tableInfo)
+		return estimateEqualitySelectivityWithIndexWithCache(columnNameL, value, tableInfo, cache)
 
 	case parser.OpGT, parser.OpLT, parser.OpGE, parser.OpLE:
 		return estimateRangeSelectivity(columnNameL, op, value, tableInfo)
@@ -186,8 +220,8 @@ func estimateComparisonSelectivity(expr *parser.BinaryOperationExpr, op parser.O
 
 // estimateEqualitySelectivityWithIndex estimates equality selectivity
 //
-// MySQL's priority order for equality selectivity estimation:
-// 1. Index dive (when eq_range_index_dive_limit not exceeded) - most accurate
+// Evidence order for equality selectivity estimation:
+// 1. Positive page-sample frequency (when within the index dive limit)
 // 2. Index statistics (records_per_key)
 // 3. Histogram - MySQL 8.0+
 // 4. Column NDV - distinct count based
@@ -197,17 +231,20 @@ func estimateComparisonSelectivity(expr *parser.BinaryOperationExpr, op parser.O
 // - sql/handler.cc: handler::records_in_range()
 // - sql/range_optimizer/range_scan_plan.cc
 func estimateEqualitySelectivityWithIndex(columnNameL string, value any, tableInfo *db.TableInfo) float64 {
+	return estimateEqualitySelectivityWithIndexWithCache(columnNameL, value, tableInfo, nil)
+}
+
+func estimateEqualitySelectivityWithIndexWithCache(columnNameL string, value any, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	if tableInfo == nil {
 		return COND_FILTER_EQUALITY
 	}
 
-	// 1. 首先尝试 index dive（模拟 MySQL 的行为）
-	// MySQL 对单个等值条件总是使用 index dive（1 < eq_range_index_dive_limit）
-	estimator := db.NewIndexDiveEstimator(tableInfo)
+	// Page windows can miss values that exist outside the sampled ranges.
+	// Use their frequency only after observing the requested value.
+	estimator := db.NewIndexDiveEstimatorWithCache(tableInfo, cache)
 	if estimator.ShouldUseIndexDive(1) {
 		result := estimator.EstimateEqualityRows(columnNameL, value)
-		if result.UsedIndexDive && result.TotalSampled > 0 {
-			// Index dive 成功，使用其结果
+		if result.UsedIndexDive && result.SampledMatches > 0 {
 			return result.Selectivity
 		}
 	}
@@ -420,11 +457,11 @@ func estimateRangeSelectivity(columnNameL string, op parser.Op, value any, table
 	case parser.OpGE:
 		gtSel := estimateGreaterThan80(value, histogram)
 		eqSel := estimateEqualitySelectivity80(columnNameL, value, tableInfo)
-		return gtSel + eqSel
+		return math.Min(gtSel+eqSel, 1.0)
 	case parser.OpLE:
 		ltSel := estimateLessThan80(value, histogram)
 		eqSel := estimateEqualitySelectivity80(columnNameL, value, tableInfo)
-		return ltSel + eqSel
+		return math.Min(ltSel+eqSel, 1.0)
 	default:
 		return COND_FILTER_INEQUALITY
 	}
@@ -493,6 +530,7 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 		return COND_FILTER_INEQUALITY
 	}
 
+	totalFreq := histogram.NonNullMass()
 	comparator := NewHistogramComparator(histogram)
 	bucketIndex := -1
 	var prevFreq float64 = 0.0
@@ -501,9 +539,9 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 		// A gap has no mass, but later buckets still satisfy the predicate.
 		if comparator.LT(value, histogram.Buckets[i].LowerBound) {
 			if i == 0 {
-				return 1
+				return totalFreq
 			}
-			return 1 - histogram.Buckets[i-1].Frequency
+			return math.Max(totalFreq-histogram.Buckets[i-1].Frequency, 0)
 		}
 		if comparator.ValueInRange(value, histogram.Buckets[i].LowerBound, histogram.Buckets[i].UpperBound) {
 			bucketIndex = i
@@ -516,7 +554,7 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 
 	if bucketIndex == -1 {
 		if comparator.LT(value, histogram.Buckets[0].LowerBound) {
-			return 1.0 // All values are greater
+			return totalFreq // All non-NULL values are greater
 		}
 		return 0.0 // All values are less
 	}
@@ -527,14 +565,14 @@ func estimateGreaterThan80(value any, histogram *db.Histogram) float64 {
 	// For greater than, we want the portion from value to upper bound
 	// A point bucket contains only the boundary value, never a greater value.
 	if comparator.Equal(bucket.LowerBound, bucket.UpperBound) {
-		return 1.0 - bucket.Frequency
+		return math.Max(totalFreq-bucket.Frequency, 0)
 	}
 	position := comparator.EstimatePosition(value, bucket.LowerBound, bucket.UpperBound)
 	intraBucketRatio := 1.0 - position
 
 	bucketHeight := bucket.Frequency - prevFreq
 	intraBucketSelectivity := intraBucketRatio * bucketHeight
-	remainingSelectivity := 1.0 - bucket.Frequency
+	remainingSelectivity := math.Max(totalFreq-bucket.Frequency, 0)
 
 	return intraBucketSelectivity + remainingSelectivity
 }
@@ -545,6 +583,7 @@ func estimateLessThan80(value any, histogram *db.Histogram) float64 {
 		return COND_FILTER_INEQUALITY
 	}
 
+	totalFreq := histogram.NonNullMass()
 	// Create comparator based on histogram type info
 	comparator := NewHistogramComparator(histogram)
 
@@ -572,7 +611,7 @@ func estimateLessThan80(value any, histogram *db.Histogram) float64 {
 		if comparator.LT(value, histogram.Buckets[0].LowerBound) {
 			return 0.0 // No values are less
 		}
-		return 1.0 // All values are less
+		return totalFreq // All non-NULL values are less
 	}
 
 	bucket := &histogram.Buckets[bucketIndex]
@@ -589,14 +628,14 @@ func estimateLessThan80(value any, histogram *db.Histogram) float64 {
 }
 
 func estimateBetween80(leftValue, rightValue any, histogram *db.Histogram, columnNameL string, tableInfo *db.TableInfo) float64 {
-	// P(A ∪ B) = P(A) + P(B) - P(A ∩ B)
-	// => P(A ∩ B) = P(A) + P(B) - P(A ∪ B)
-	// => P(A ∩ B) = P(A) + P(B) - 1
+	// Over non-NULL rows, P(A ∪ B) = NonNullMass when leftValue <= rightValue,
+	// so P(A ∩ B) = P(A) + P(B) - NonNullMass.
+	totalFreq := histogram.NonNullMass()
 	gteSel := estimateGreaterThan80(leftValue, histogram) + estimateEqualitySelectivity80(columnNameL, leftValue, tableInfo)
 	lteSel := estimateLessThan80(rightValue, histogram) + estimateEqualitySelectivity80(columnNameL, rightValue, tableInfo)
-	selectivity := lteSel + gteSel - 1
+	selectivity := lteSel + gteSel - totalFreq
 
-	return math.Max(math.Min(selectivity, 1.0), 0)
+	return math.Max(math.Min(selectivity, totalFreq), 0)
 }
 
 // ==============================================================================
@@ -605,7 +644,11 @@ func estimateBetween80(leftValue, rightValue any, histogram *db.Histogram, colum
 
 // estimateInSelectivity estimates selectivity for IN clause
 func estimateInSelectivity(expr *parser.PatternInExpr, tableInfo *db.TableInfo) float64 {
-	inSel := estimateInSelectivityInternal(expr, tableInfo)
+	return estimateInSelectivityWithCache(expr, tableInfo, nil)
+}
+
+func estimateInSelectivityWithCache(expr *parser.PatternInExpr, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
+	inSel := estimateInSelectivityInternalWithCache(expr, tableInfo, cache)
 	if expr.Not {
 		return 1.0 - inSel
 	}
@@ -613,6 +656,10 @@ func estimateInSelectivity(expr *parser.PatternInExpr, tableInfo *db.TableInfo) 
 }
 
 func estimateInSelectivityInternal(expr *parser.PatternInExpr, tableInfo *db.TableInfo) float64 {
+	return estimateInSelectivityInternalWithCache(expr, tableInfo, nil)
+}
+
+func estimateInSelectivityInternalWithCache(expr *parser.PatternInExpr, tableInfo *db.TableInfo, cache *db.SampleMatchCache) float64 {
 	columnNameL := extractColumnNameL(expr.Expr)
 	if columnNameL == "" {
 		numValues := len(expr.List)
@@ -629,7 +676,7 @@ func estimateInSelectivityInternal(expr *parser.PatternInExpr, tableInfo *db.Tab
 
 	// 1. 首先尝试 index dive（模拟 MySQL 的行为）
 	// MySQL 只有当 IN 列表元素数 < eq_range_index_dive_limit 时才使用 index dive
-	estimator := db.NewIndexDiveEstimator(tableInfo)
+	estimator := db.NewIndexDiveEstimatorWithCache(tableInfo, cache)
 	if estimator.ShouldUseIndexDive(len(values)) {
 		result := estimator.EstimateInListRows(columnNameL, values)
 		if result.UsedIndexDive && result.TotalSampled > 0 {
@@ -858,28 +905,33 @@ func estimateLikeSelectivityInternal(expr *parser.PatternLikeOrIlikeExpr, tableI
 	return COND_FILTER_BETWEEN
 }
 
+// estimateColumnNullSelectivity estimates the fraction of rows where columnNameL IS NULL.
+func estimateColumnNullSelectivity(columnNameL string, tableInfo *db.TableInfo) float64 {
+	if columnNameL == "" || tableInfo == nil {
+		return 0.05
+	}
+	if colMeta := tableInfo.GetColumn(columnNameL); colMeta != nil && !colMeta.IsNullable {
+		return 0.0
+	}
+	tableRows := tableInfo.GetTableRows()
+	colStats := tableInfo.GetColumnStats(columnNameL)
+	if colStats == nil || tableRows <= 0 {
+		return 0.05
+	}
+	nullRatio := float64(colStats.NullCount) / float64(tableRows)
+	if nullRatio < 0 {
+		return 0.0
+	}
+	if nullRatio > 1.0 {
+		return 1.0
+	}
+	return nullRatio
+}
+
 // estimateIsNullSelectivity estimates selectivity for IS NULL / IS NOT NULL
 func estimateIsNullSelectivity(expr *parser.IsNullExpr, tableInfo *db.TableInfo) float64 {
 	columnName := extractColumnNameL(expr.Expr)
-	if columnName == "" || tableInfo == nil {
-		if expr.Not {
-			return 0.95
-		}
-		return 0.05
-	}
-
-	tableRows := tableInfo.GetTableRows()
-
-	colStats := tableInfo.GetColumnStats(columnName)
-	if colStats == nil || tableRows == 0 {
-		if expr.Not {
-			return 0.95
-		}
-		return 0.05
-	}
-
-	nullRatio := float64(colStats.NullCount) / float64(tableRows)
-
+	nullRatio := estimateColumnNullSelectivity(columnName, tableInfo)
 	if expr.Not {
 		return 1.0 - nullRatio
 	}
@@ -1310,21 +1362,46 @@ func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
 
 	var lowerFreq, upperFreq float64
 
-	// Find lower bound frequency
+	// Find lower bound frequency (cumulative fraction strictly excluded below the range)
 	if lowerBound != nil {
 		lowerFound := false
 		for i, bucket := range hist.Buckets {
-			if compareValues(lowerBound, bucket.UpperBound) <= 0 {
+			cmpUpper := compareValues(lowerBound, bucket.UpperBound)
+			if cmpUpper <= 0 {
 				var prevFreq float64
 				if i > 0 {
 					prevFreq = hist.Buckets[i-1].Frequency
 				}
+				bucketFreq := math.Max(bucket.Frequency-prevFreq, 0)
+				cmpLower := compareValues(lowerBound, bucket.LowerBound)
+				isSingleton := compareValues(bucket.LowerBound, bucket.UpperBound) == 0
 
-				// Interpolate within bucket
-				if compareValues(lowerBound, bucket.LowerBound) <= 0 {
+				switch {
+				case cmpLower < 0:
 					lowerFreq = prevFreq
-				} else {
-					bucketFreq := bucket.Frequency - prevFreq
+				case isSingleton:
+					if includeLower {
+						lowerFreq = prevFreq
+					} else {
+						lowerFreq = bucket.Frequency
+					}
+				case cmpLower == 0:
+					if includeLower {
+						lowerFreq = prevFreq
+					} else if bucket.DistinctCount > 0 {
+						lowerFreq = prevFreq + bucketFreq/float64(bucket.DistinctCount)
+					} else {
+						lowerFreq = prevFreq
+					}
+				case cmpUpper == 0:
+					if !includeLower {
+						lowerFreq = bucket.Frequency
+					} else if bucket.DistinctCount > 0 {
+						lowerFreq = math.Max(prevFreq, bucket.Frequency-bucketFreq/float64(bucket.DistinctCount))
+					} else {
+						lowerFreq = bucket.Frequency
+					}
+				default:
 					fraction := estimateFractionInBucket(lowerBound, bucket.LowerBound, bucket.UpperBound)
 					lowerFreq = prevFreq + bucketFreq*fraction
 				}
@@ -1338,20 +1415,46 @@ func getHistogramRangeSelectivity(column string, lowerBound, upperBound any,
 		}
 	}
 
-	// Find upper bound frequency
+	// Find upper bound frequency (cumulative fraction up to the upper end of the range)
 	if upperBound != nil {
 		upperFound := false
 		for i, bucket := range hist.Buckets {
-			if compareValues(upperBound, bucket.UpperBound) <= 0 {
+			cmpUpper := compareValues(upperBound, bucket.UpperBound)
+			if cmpUpper <= 0 {
 				var prevFreq float64
 				if i > 0 {
 					prevFreq = hist.Buckets[i-1].Frequency
 				}
+				bucketFreq := math.Max(bucket.Frequency-prevFreq, 0)
+				cmpLower := compareValues(upperBound, bucket.LowerBound)
+				isSingleton := compareValues(bucket.LowerBound, bucket.UpperBound) == 0
 
-				if compareValues(upperBound, bucket.LowerBound) < 0 {
+				switch {
+				case cmpLower < 0:
 					upperFreq = prevFreq
-				} else {
-					bucketFreq := bucket.Frequency - prevFreq
+				case isSingleton:
+					if includeUpper {
+						upperFreq = bucket.Frequency
+					} else {
+						upperFreq = prevFreq
+					}
+				case cmpUpper == 0:
+					if includeUpper {
+						upperFreq = bucket.Frequency
+					} else if bucket.DistinctCount > 0 {
+						upperFreq = math.Max(prevFreq, bucket.Frequency-bucketFreq/float64(bucket.DistinctCount))
+					} else {
+						upperFreq = bucket.Frequency
+					}
+				case cmpLower == 0:
+					if !includeUpper {
+						upperFreq = prevFreq
+					} else if bucket.DistinctCount > 0 {
+						upperFreq = prevFreq + bucketFreq/float64(bucket.DistinctCount)
+					} else {
+						upperFreq = prevFreq
+					}
+				default:
 					fraction := estimateFractionInBucket(upperBound, bucket.LowerBound, bucket.UpperBound)
 					upperFreq = prevFreq + bucketFreq*fraction
 				}

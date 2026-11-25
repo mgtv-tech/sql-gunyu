@@ -171,7 +171,7 @@ In the absence of complete statistics or histograms, the engine needs local dist
 `sql-gunyu` implements a bounded range sampling algorithm (`pkg/mysql/db/sampler.go`) aligned with internal MySQL sampling logic:
 
 1. **Index-Key Bounded Probing**: Samples are anchored using primary keys or unique index ranges, strictly forbidding unindexed full-table scans.
-2. **Constant Sampling Overhead**: Each sampling probe limits scanned pages (default: `DefaultSamplePages = 20`) or a bounded row count (default: `DefaultSampleRangeSize = 1000` rows) with strict `LIMIT` clauses.
+2. **Sampling Limits**. Per table, the application attempts up to 40 sampling windows on MySQL 5.6/5.7 and 100 on MySQL 8.0+. Each window returns at most 1,000 rows. Rows examined depend on the access path.
 3. **Histogram Preference**: In MySQL 8.0+ or PostgreSQL environments, the engine prefers reading system histograms and Most Common Values (MCVs) from `information_schema.column_statistics` or `pg_stats`, avoiding direct table queries whenever possible.
 
 ### 4.3 Zero Data Persistence and In-Memory Lifecycle

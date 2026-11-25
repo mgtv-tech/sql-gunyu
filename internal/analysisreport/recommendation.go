@@ -1,6 +1,7 @@
 package analysisreport
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -129,7 +130,8 @@ func ScenarioIndexProposal(r *analysis.AnalyzeResult, e *analysis.EvaluationRepo
 
 // ProjectProposalBenefits groups only recorded exact scenarios, then copies comparisons.
 // It never searches for combinations or executes an estimator or database operation.
-func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog, selectedEvaluationID string) {
+// canPublish optionally limits benefit attribution without discarding a comparison.
+func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog, selectedEvaluationID string, canPublish func(*analysis.EvaluationReport) bool) {
 	// Project the engine-selected design before independent comparisons. IDs
 	// identify evidence; their lexical order must not select an optimization plan.
 	sort.Slice(r.Assessment.Evaluations, func(i, j int) bool {
@@ -177,38 +179,77 @@ func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog
 			(e.ID != selectedEvaluationID && !e.Scenario.IndependentEvaluation) {
 			continue
 		}
+		publishable := canPublish == nil || canPublish(e)
 		indices := []int{}
 		actions := []string{}
 		for j, rec := range r.Recommendations {
-			if rec.Decision.Outcome == "RECOMMEND" && contains(rec.Provenance.EvaluationIDs, e.ID) {
-				indices = append(indices, j)
-				for _, a := range rec.Actions {
-					actions = append(actions, a.ID)
-				}
+			if !contains(rec.Provenance.EvaluationIDs, e.ID) {
+				continue
+			}
+			if publishable && rec.Decision.Outcome != "RECOMMEND" {
+				continue
+			}
+			if !publishable && rec.Decision.Outcome != "RECOMMEND" && rec.Decision.Outcome != "ADVISE" {
+				continue
+			}
+			indices = append(indices, j)
+			for _, a := range rec.Actions {
+				actions = append(actions, a.ID)
 			}
 		}
 		if len(indices) == 0 || !sameSet(actions, e.Scenario.ActionIDs) {
 			continue
 		}
-		rec := r.Recommendations[indices[0]]
-		if len(indices) > 0 {
-			rec = combineProposals(r, indices, e.ID, catalog)
-			removed := map[int]bool{}
-			for _, j := range indices[1:] {
-				removed[j] = true
+		rec := combineProposals(r, indices, e.ID, catalog)
+		removed := map[int]bool{}
+		for _, j := range indices[1:] {
+			removed[j] = true
+		}
+		remaining := []analysis.Recommendation{}
+		for j, v := range r.Recommendations {
+			if !removed[j] {
+				if j == indices[0] {
+					v = rec
+				}
+				remaining = append(remaining, v)
 			}
-			remaining := []analysis.Recommendation{}
-			for j, v := range r.Recommendations {
-				if !removed[j] {
-					if j == indices[0] {
-						v = rec
+		}
+		r.Recommendations = remaining
+		if publishable {
+			projectBenefit(&rec, e, r, catalog)
+		} else {
+			if rec.Decision.Outcome == "RECOMMEND" {
+				rec.Decision.Outcome = "ADVISE"
+				rec.Decision.PolicyChecks = []analysis.RecommendationPolicyCheck{}
+				var restrictionNotices []analysis.Notice
+				for _, n := range e.Limitations {
+					if n.Code == "" || n.Code == "MODEL_ROWS_SCOPE" || n.Code == "MODEL_PLAN_TREE_NOT_RECORDED" {
+						continue
 					}
-					remaining = append(remaining, v)
+					restrictionNotices = append(restrictionNotices, n)
+				}
+				switch {
+				case len(restrictionNotices) > 0:
+					rec.Decision.Code = restrictionNotices[0].Code
+					rec.Decision.Message = restrictionNotices[0].Message
+				case e.Decision.ReasonCode != "":
+					rec.Decision.Code = e.Decision.ReasonCode
+					rec.Decision.Message = e.Decision.Message
+				default:
+					rec.Decision.Code = "BENEFIT_PUBLICATION_RESTRICTED"
+					rec.Decision.Message = Message(catalog, r.Context.Language, "report.proposal.publication_restricted", "Quantified benefit could not be published for this proposal; review the recorded evaluation limitations before applying.", nil)
+				}
+				if len(restrictionNotices) > 0 {
+					rec.Benefit.Limitations = dedupeNotices(append(rec.Benefit.Limitations, restrictionNotices...))
+					rec.Limitations = dedupeNotices(append(rec.Limitations, restrictionNotices...))
 				}
 			}
-			r.Recommendations = remaining
+			for k := range rec.Actions {
+				if rec.Actions[k].Execution.Availability == "AVAILABLE" || rec.Actions[k].Execution.SQL != "" {
+					rec.Actions[k].Execution = analysis.ActionExecution{Availability: "ADVISORY_ONLY"}
+				}
+			}
 		}
-		projectBenefit(&rec, e, r, catalog)
 		for j := range r.Recommendations {
 			if r.Recommendations[j].ID == rec.ID {
 				r.Recommendations[j] = isolatedProposal(rec)
@@ -218,7 +259,7 @@ func ProjectProposalBenefits(r *analysis.AnalyzeResult, catalog *sqli18n.Catalog
 	}
 	if len(r.Recommendations) > 1 {
 		for i := range r.Recommendations {
-			r.Recommendations[i].Limitations = append(r.Recommendations[i].Limitations, Notice(catalog, r.Context.Language, "COMBINED_EFFECT_NOT_EVALUATED", "The effect and risks of applying these recommendations together have not been evaluated. Their benefit percentages cannot be added together."))
+			r.Recommendations[i].Limitations = dedupeNotices(append(r.Recommendations[i].Limitations, Notice(catalog, r.Context.Language, "COMBINED_EFFECT_NOT_EVALUATED", "The effect and risks of applying these recommendations together have not been evaluated. Their benefit percentages cannot be added together.")))
 		}
 	}
 
@@ -260,11 +301,10 @@ func projectBenefit(rec *analysis.Recommendation, e *analysis.EvaluationReport, 
 				continue
 			}
 			actual, threshold := *e.Comparison.Cost.ModelCostReductionPercent, *fact.Policy.MinimumImprovementPercent
-			result := "FAILED"
-			if actual >= threshold {
-				result = "PASSED"
+			if rec.Decision.Outcome != "RECOMMEND" || actual < threshold {
+				continue
 			}
-			rec.Decision.PolicyChecks = append(rec.Decision.PolicyChecks, analysis.RecommendationPolicyCheck{Code: "MINIMUM_MODEL_COST_REDUCTION", Metric: "MODEL_COST_REDUCTION_PERCENT", Actual: actual, Operator: "GREATER_THAN_OR_EQUAL", Threshold: threshold, Result: result, EvaluationID: e.ID})
+			rec.Decision.PolicyChecks = append(rec.Decision.PolicyChecks, analysis.RecommendationPolicyCheck{Code: "MINIMUM_MODEL_COST_REDUCTION", Metric: "MODEL_COST_REDUCTION_PERCENT", Actual: actual, Operator: "GREATER_THAN_OR_EQUAL", Threshold: threshold, Result: "PASSED", EvaluationID: e.ID})
 			rec.Decision.Code = "MODEL_BENEFIT_POLICY_PASSED"
 			args := map[string]any{"Percent": actual, "Threshold": threshold}
 			if e.Baseline != nil && e.Baseline.Plan != nil && e.Candidate != nil && e.Candidate.Plan != nil {
@@ -294,13 +334,19 @@ func combineProposals(r *analysis.AnalyzeResult, indices []int, eid string, cata
 		rec.Provenance.RuleCodes = append(rec.Provenance.RuleCodes, other.Provenance.RuleCodes...)
 		rec.Rationale.Observations = append(rec.Rationale.Observations, other.Rationale.Observations...)
 		rec.Rationale.Mechanisms = append(rec.Rationale.Mechanisms, other.Rationale.Mechanisms...)
+		rec.Benefit.Limitations = append(rec.Benefit.Limitations, other.Benefit.Limitations...)
 		rec.Limitations = append(rec.Limitations, other.Limitations...)
+		if rec.Decision.Outcome == "RECOMMEND" && other.Decision.Outcome == "ADVISE" {
+			rec.Decision = other.Decision
+		}
 		if other.Validation.SemanticSafety.Status != "PASSED" {
 			rec.Validation.SemanticSafety = other.Validation.SemanticSafety
 		} else if rec.Validation.SemanticSafety.Status == "PASSED" {
 			rec.Validation.SemanticSafety.EvidenceRefs = append(rec.Validation.SemanticSafety.EvidenceRefs, other.Validation.SemanticSafety.EvidenceRefs...)
 		}
 	}
+	rec.Benefit.Limitations = dedupeNotices(rec.Benefit.Limitations)
+	rec.Limitations = dedupeNotices(rec.Limitations)
 	if len(kinds) > 1 {
 		rec.Kind = "COMPOSITE"
 	}
@@ -343,4 +389,49 @@ func sortedSet(values []string) []string {
 }
 func sameSet(a, b []string) bool {
 	return strings.Join(sortedSet(a), "|") == strings.Join(sortedSet(b), "|")
+}
+
+// dedupeNotices removes exact duplicate notices in first-occurrence order
+// without collapsing notices that share a code but carry distinct targets or
+// message arguments.
+func dedupeNotices(values []analysis.Notice) []analysis.Notice {
+	if len(values) < 2 {
+		return values
+	}
+	out := make([]analysis.Notice, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, n := range values {
+		key := noticeKey(n)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, n)
+	}
+	return out
+}
+
+func noticeKey(n analysis.Notice) string {
+	targets := n.Targets
+	if len(targets) == 0 {
+		targets = nil
+	}
+	ref := n.Message.Ref
+	if len(ref.Args) == 0 {
+		ref.Args = nil
+	}
+	raw, _ := json.Marshal(struct {
+		ID      string               `json:"id"`
+		Code    string               `json:"code"`
+		Text    string               `json:"text"`
+		Ref     analysis.MessageRef  `json:"ref"`
+		Targets []analysis.SQLTarget `json:"targets"`
+	}{
+		ID:      n.ID,
+		Code:    n.Code,
+		Text:    n.Message.Text,
+		Ref:     ref,
+		Targets: targets,
+	})
+	return string(raw)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -29,10 +30,20 @@ const (
 // variable is ignored. Known MySQL versions before 5.7 use getPageConfig, which
 // skips that variable and keeps DefaultFillFactor.
 func GetPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64) (*PageConfig, error) {
-	return getPageConfig(ctx, db, database, tableName, totalRows, nil)
+	config, _, err := getPageConfig(ctx, db, database, tableName, totalRows, nil)
+	return config, err
 }
 
-func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64, version *util.MySQLVersion) (*PageConfig, error) {
+// The second result is the page size actually read, independent of the
+// default geometry used when estimating sample statistics.
+func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string, totalRows int64, version *util.MySQLVersion) (*PageConfig, int64, error) {
+	ctx = samplingContext(ctx, db)
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	if db == nil {
+		return nil, 0, fmt.Errorf("database handle is nil")
+	}
 	config := &PageConfig{
 		PageSize:   DefaultPageSize,
 		FillFactor: DefaultFillFactor,
@@ -42,8 +53,15 @@ func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 	// Get InnoDB page size from system variable
 	var pageSize int64
 	err := db.WithContext(ctx).Raw("SELECT @@innodb_page_size").Scan(&pageSize).Error
-	if err == nil && pageSize > 0 {
+	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, 0, ctxErr
+		}
+		pageSize = 0
+	} else if pageSize > 0 {
 		config.PageSize = pageSize
+	} else {
+		pageSize = 0
 	}
 
 	// innodb_fill_factor exists on MySQL 5.7+. MySQL 5.6 has no such variable;
@@ -51,7 +69,11 @@ func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 	if version == nil || !version.BeforeMySQL57() {
 		var fillFactorPercent int64
 		err = db.WithContext(ctx).Raw("SELECT @@innodb_fill_factor").Scan(&fillFactorPercent).Error
-		if err == nil && fillFactorPercent > 0 {
+		if err != nil {
+			if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+				return nil, 0, ctxErr
+			}
+		} else if fillFactorPercent > 0 {
 			config.FillFactor = float64(fillFactorPercent) / 100.0
 		}
 	}
@@ -59,11 +81,90 @@ func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 	// Get table-specific metrics from INFORMATION_SCHEMA
 	err = fillTableMetrics(ctx, db, database, tableName, config)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get table metrics: %w", err)
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, 0, ctxErr
+		}
+		return nil, 0, fmt.Errorf("failed to get table metrics: %w", err)
 	}
 
+	finalizePageConfig(config)
+	return config, pageSize, nil
+}
+
+// getPageConfigFromTableMeta derives InnoDB page geometry directly from an
+// already-collected TableMeta without issuing extra catalog/variable queries.
+func getPageConfigFromTableMeta(_ context.Context, _ *gorm.DB, tableMeta *TableMeta, _ *util.MySQLVersion) (*PageConfig, int64) {
+	if tableMeta == nil {
+		return nil, 0
+	}
+	config := &PageConfig{
+		PageSize:     DefaultPageSize,
+		FillFactor:   DefaultFillFactor,
+		TotalRows:    tableMeta.Rows,
+		AvgRowLength: tableMeta.AvgRowLength,
+		DataLength:   tableMeta.DataLength,
+	}
+	if config.AvgRowLength == 0 && config.TotalRows > 0 && config.DataLength > 0 {
+		config.AvgRowLength = config.DataLength / config.TotalRows
+	}
+	if config.AvgRowLength == 0 {
+		config.AvgRowLength = config.PageSize / 150
+	}
+	finalizePageConfig(config)
+	return config, 0
+}
+
+// pageConfigWithPageSize returns a copy of base (or derives one from tableMeta)
+// with its derived page geometry recomputed for the observed InnoDB pageSize.
+func pageConfigWithPageSize(base *PageConfig, tableMeta *TableMeta, pageSize int64) *PageConfig {
+	if pageSize <= 0 {
+		return base
+	}
+	var config PageConfig
+	if base != nil {
+		config = *base
+	} else if tableMeta != nil {
+		config = PageConfig{
+			FillFactor:   DefaultFillFactor,
+			TotalRows:    tableMeta.Rows,
+			AvgRowLength: tableMeta.AvgRowLength,
+			DataLength:   tableMeta.DataLength,
+		}
+	} else {
+		config = PageConfig{
+			FillFactor: DefaultFillFactor,
+		}
+	}
+	if config.FillFactor <= 0 {
+		config.FillFactor = DefaultFillFactor
+	}
+	config.PageSize = pageSize
+	if (tableMeta != nil && tableMeta.AvgRowLength == 0) || config.AvgRowLength == 0 {
+		if config.TotalRows > 0 && config.DataLength > 0 {
+			config.AvgRowLength = config.DataLength / config.TotalRows
+		} else {
+			config.AvgRowLength = config.PageSize / 150
+		}
+	}
+	finalizePageConfig(&config)
+	return &config
+}
+
+func finalizePageConfig(config *PageConfig) {
+	if config == nil {
+		return
+	}
+	if config.PageSize <= 0 {
+		config.PageSize = DefaultPageSize
+	}
+	if config.FillFactor <= 0 {
+		config.FillFactor = DefaultFillFactor
+	}
 	// Calculate usable space per page
 	config.UsableSpace = int64(float64(config.PageSize-PageOverhead) * config.FillFactor)
+	if config.UsableSpace < 0 {
+		config.UsableSpace = 0
+	}
 
 	// Calculate rows per page based on actual row size
 	if config.AvgRowLength < MinRowLength {
@@ -82,8 +183,31 @@ func getPageConfig(ctx context.Context, db *gorm.DB, database, tableName string,
 	} else {
 		config.EstimatedPages = config.TotalRows
 	}
+}
 
-	return config, nil
+// For uncompressed, unpartitioned MySQL 8.0+ InnoDB tables, TABLES.DATA_LENGTH
+// estimates the bytes allocated to the clustered index. Compressed tables
+// can use a different page size, and partitions have their own populations.
+func hasClusteredAllocation(meta *TableMeta, version util.MySQLVersion) bool {
+	if meta == nil || !version.IsMySQL() || !mysqlVersionAtLeast(&version, 8, 0, 0) || !strings.EqualFold(meta.Engine, "InnoDB") ||
+		len(meta.Partitions) != 0 || meta.DataLength <= 0 {
+		return false
+	}
+	switch strings.ToLower(meta.RowFormat) {
+	case "dynamic", "compact", "redundant":
+		return true
+	}
+	return false
+}
+
+func clusteredAllocationPages(dataLength, pageSize int64) int64 {
+	switch pageSize {
+	case 4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10:
+		if dataLength > 0 && dataLength%pageSize == 0 {
+			return dataLength / pageSize
+		}
+	}
+	return 0
 }
 
 // getTableMetrics retrieves table-specific metrics from INFORMATION_SCHEMA

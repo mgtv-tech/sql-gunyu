@@ -66,8 +66,12 @@ func TestLiveIndexReplay(t *testing.T) {
 	if err := admin.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	if !strings.Contains(version, "8.0.36") {
-		t.Fatalf("expected MySQL 8.0.36, got %s", version)
+	expectedVersion := os.Getenv("SQL_GUNYU_LIVEIX_EXPECT_VERSION")
+	if expectedVersion == "" {
+		expectedVersion = "8.0.36"
+	}
+	if os.Getenv("SQL_GUNYU_LIVEIX_ALLOW_ANY_VERSION") != "1" && !strings.Contains(version, expectedVersion) {
+		t.Fatalf("expected MySQL %s, got %s (set SQL_GUNYU_LIVEIX_EXPECT_VERSION or SQL_GUNYU_LIVEIX_ALLOW_ANY_VERSION=1 to override)", expectedVersion, version)
 	}
 
 	var created []string

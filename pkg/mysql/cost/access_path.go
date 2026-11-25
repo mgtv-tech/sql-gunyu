@@ -55,6 +55,16 @@ type AccessPathEstimate struct {
 // adding window query-block cost, while join planning can retain alternatives.
 func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	table *explain.VirtualTable, tableInfo TableInfoMap, options *AccessPathOptions) []*AccessPathEstimate {
+	var cache *db.SampleMatchCache
+	if dbCtx != nil {
+		cache = dbCtx.SampleMatchCache()
+	}
+	return enumerateAccessPathsWithCache(dbCtx, indexes, table, tableInfo, options, cache)
+}
+
+func enumerateAccessPathsWithCache(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
+	table *explain.VirtualTable, tableInfo TableInfoMap, options *AccessPathOptions,
+	sampleCache *db.SampleMatchCache) []*AccessPathEstimate {
 
 	if table == nil || tableInfo.Len() == 0 || table.GetTable() == nil {
 		return nil
@@ -70,22 +80,24 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 
 	costCtx := NewCostContext(dbCtx)
 	costCtx.wholeQueryCost = options.WholeQueryCost
-	whereDNF, excludedSubqueryPredicates := accessPathDNFWithoutSubqueryComparisons(table.GetWhereDNF())
+	if sampleCache != nil {
+		costCtx.sampleCache = sampleCache
+	}
+	cache := costCtx.sampleMatchCache()
+	predicates := scopeAccessPredicates(table, options.WholeQueryCost)
+	whereDNF := predicates.dnf
 	var logicalRows int64
 	if options.WholeQueryCost {
-		expr := table.GetWhereExpr()
-		if excludedSubqueryPredicates {
-			expr = nil
-		}
-		if workFilterImpossible(whereDNF) {
+		var impossible bool
+		logicalRows, impossible = predicates.workRowsWithCache(info, cache)
+		if impossible {
 			return []*AccessPathEstimate{{TotalCost: costCtx.Cost.RowEvaluateCost,
 				StartupCost: costCtx.Cost.RowEvaluateCost, impossible: true}}
 		}
-		logicalRows = workLogicalRows(expr, whereDNF, info)
-	} else if excludedSubqueryPredicates {
-		logicalRows = clampRows(float64(info.GetTableRows()) * estimateDNFLogicalSelectivity(whereDNF, info))
+	} else if predicates.deferred {
+		logicalRows = clampRows(float64(info.GetTableRows()) * estimateDNFLogicalSelectivityWithCache(whereDNF, info, cache))
 	} else {
-		logicalRows = maxInt64(estimateVirtualTableOutputRows(table, info), 1)
+		logicalRows = maxInt64(estimateVirtualTableOutputRowsWithCache(table, info, cache), 1)
 	}
 
 	paths := make([]*AccessPathEstimate, 0, len(indexes)+2)
@@ -133,9 +145,14 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	// filtered query, the historical display-cost mode excludes covering-only
 	// alternatives to preserve range/window prefix calibration. Work mode keeps
 	// those legal alternatives and lets their complete costs compete.
-	scanSelectivity := accessPathScanSelectivity(table)
-	if excludedSubqueryPredicates {
+	var scanSelectivity float64
+	switch {
+	case predicates.fullPopulation:
+		scanSelectivity = 1
+	case predicates.deferred:
 		scanSelectivity = estimateDNFLogicalSelectivity(whereDNF, nil)
+	default:
+		scanSelectivity = accessPathScanSelectivity(table)
 	}
 	filteredRows := int64(math.Max(float64(info.GetTableRows())*scanSelectivity, 1))
 	enumerateFullIndexScans := table.HasOrderBy() || table.HasGroupBy() ||
@@ -177,7 +194,7 @@ func EnumerateAccessPaths(dbCtx *db.DBContext, indexes []*db.VirtualIndex,
 	return paths
 }
 
-func accessPathDNFWithoutSubqueryComparisons(dnf *explain.DNFResult) (*explain.DNFResult, bool) {
+func accessPathDNFWithoutDeferredPredicates(dnf *explain.DNFResult, deferPredicate func(parser.ExprNode) bool) (*explain.DNFResult, bool) {
 	if dnf == nil {
 		return nil, false
 	}
@@ -189,7 +206,7 @@ func accessPathDNFWithoutSubqueryComparisons(dnf *explain.DNFResult) (*explain.D
 		}
 		conditions := conjunct.Conditions[:0]
 		for _, condition := range conjunct.Conditions {
-			if expressionContainsSubqueryComparison(condition) {
+			if deferPredicate(condition) {
 				removed = true
 				continue
 			}
@@ -198,12 +215,12 @@ func accessPathDNFWithoutSubqueryComparisons(dnf *explain.DNFResult) (*explain.D
 		conjunct.Conditions = conditions
 		before := conjunct.OpConditions.Len()
 		conjunct.OpConditions = conjunct.OpConditions.Filter(func(_ int, condition *explain.OpCondition) bool {
-			return condition == nil || !expressionContainsSubqueryComparison(condition.Expr)
+			return condition == nil || !deferPredicate(condition.Expr)
 		})
 		removed = removed || conjunct.OpConditions.Len() != before
 		before = conjunct.OtherConditions.Len()
 		conjunct.OtherConditions = conjunct.OtherConditions.Filter(func(_ int, condition parser.ExprNode) bool {
-			return !expressionContainsSubqueryComparison(condition)
+			return !deferPredicate(condition)
 		})
 		removed = removed || conjunct.OtherConditions.Len() != before
 	}
@@ -346,8 +363,15 @@ func accessPathFromQueryCost(qc *QueryCost, logicalRows int64, relation explain.
 	}
 	properties := PhysicalProperties{}
 	if len(selectedIndexes) == 1 && len(used) == 1 {
-		for _, column := range selectedIndexes[0].ColumnsL {
-			properties.Ordering = append(properties.Ordering, OrderKey{Table: table, Column: column, Direction: "ASC"})
+		idx := selectedIndexes[0]
+		if !idx.PartOrder(0).Unordered {
+			for i, column := range idx.ColumnsL {
+				part := idx.PartOrder(i)
+				if part.Unordered || part.Expression || (part.WidthKnown && !part.FullWidth) {
+					break
+				}
+				properties.Ordering = append(properties.Ordering, OrderKey{Table: table, Column: column, Direction: part.Direction})
+			}
 		}
 	}
 	return &AccessPathEstimate{

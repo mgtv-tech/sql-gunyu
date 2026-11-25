@@ -9,6 +9,7 @@ import (
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
@@ -217,19 +218,21 @@ func (p *publicReportProjector) qualifiedIndexSQL(c analysis.CandidateReport, s 
 		if !indexesCollected || len(t.Structure.Indexes) >= 64 {
 			return ""
 		}
+		candidateColumns := make([]string, 0, len(s.Index.KeyParts))
+		for _, k := range s.Index.KeyParts {
+			candidateColumns = append(candidateColumns, k.Column)
+		}
 		for _, existing := range t.Structure.Indexes {
 			if strings.EqualFold(existing.Name, s.Index.Name) {
 				return ""
 			}
-			if len(existing.Keys) >= len(s.Index.KeyParts) {
-				same := true
-				for i, k := range s.Index.KeyParts {
-					same = same && strings.EqualFold(existing.Keys[i].Column, k.Column)
-				}
-				if same {
-					return ""
-				}
+		}
+		if existingCatalog, ok := p.existingCatalogIndexes(t.Identity.Schema, t.Identity.Name); ok {
+			if existingMatchingIndex(existingCatalog, candidateColumns, false) != "" {
+				return ""
 			}
+		} else if existingPublicIndexCovers(t.Structure.Indexes, candidateColumns) {
+			return ""
 		}
 		columns := make([]string, 0, len(s.Index.KeyParts))
 		seen := map[string]bool{}
@@ -261,6 +264,66 @@ func (p *publicReportProjector) qualifiedIndexSQL(c analysis.CandidateReport, s 
 		}
 	}
 	return ""
+}
+
+func (p *publicReportProjector) existingCatalogIndexes(schema, table string) ([]*db.VirtualIndex, bool) {
+	if p == nil || p.facts == nil {
+		return nil, false
+	}
+	for _, structure := range p.facts.TableStructures {
+		if structure.Database == schema && structure.Table == table && structure.existingIndexes != nil {
+			return structure.existingIndexes, true
+		}
+	}
+	return nil, false
+}
+
+func existingPublicIndexCovers(indexes []analysis.IndexDefinition, columns []string) bool {
+	for _, existing := range indexes {
+		if len(existing.Keys) < len(columns) {
+			continue
+		}
+		covered := true
+		for i, col := range columns {
+			if !strings.EqualFold(existing.Keys[i].Column, col) || !existingKeyPartMatchesFullWidthAscending(publicIndexPartOrder(existing, i)) {
+				covered = false
+				break
+			}
+		}
+		if covered {
+			return true
+		}
+	}
+	return false
+}
+
+func publicIndexPartOrder(existing analysis.IndexDefinition, i int) db.IndexPartOrder {
+	if i < 0 || i >= len(existing.Keys) {
+		return db.IndexPartOrder{}
+	}
+	key := existing.Keys[i]
+	part := db.IndexPartOrder{}
+	if existing.Method != "" && !strings.EqualFold(existing.Method, "UNKNOWN") {
+		part.MethodKnown = true
+		part.Unordered = !strings.EqualFold(existing.Method, "BTREE")
+	}
+	if key.ExpressionStatus != "" || strings.TrimSpace(key.Column) == "" {
+		part.Expression = true
+		part.WidthKnown = true
+		part.FullWidth = false
+		return part
+	}
+	if (key.PrefixLength != nil && *key.PrefixLength > 0) || key.PrefixUnit != "" {
+		part.WidthKnown = true
+		part.FullWidth = false
+	}
+	switch strings.ToUpper(key.Direction) {
+	case "ASC":
+		part.Direction = "ASC"
+	case "DESC":
+		part.Direction = "DESC"
+	}
+	return part
 }
 
 // Execution is enabled only for the complete qualified action set after benefit
@@ -311,6 +374,9 @@ func (p *publicReportProjector) projectIndexStatements() {
 	}
 	for i := range p.report.Recommendations {
 		rec := &p.report.Recommendations[i]
+		if recommendationPublicationRestricted(rec) {
+			continue
+		}
 		for j := range rec.Actions {
 			action := &rec.Actions[j]
 			if action.Execution.SQL != "" || action.Kind != "INDEX" || action.Definition.Index == nil {

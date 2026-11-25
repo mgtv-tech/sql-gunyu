@@ -262,16 +262,6 @@ func main() {
 			exitf("prepare fixture: %v", err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(output, "cases"), 0755); err != nil {
-		exitf("create output: %v", err)
-	}
-
-	env, err := collectEnvironment(ctx, sqlDB, cfg.DBName)
-	if err != nil {
-		exitf("collect environment: %v", err)
-	}
-	env.RunID = filepath.Base(output)
-	env.StartedAt = time.Now().Format(time.RFC3339)
 
 	cases, err := loadCases(casesPath)
 	if err != nil {
@@ -292,6 +282,19 @@ func main() {
 			exitf("case %s is DML; DML cases currently require -explain-only", c.ID)
 		}
 	}
+	if err := verifyRequiredTables(ctx, sqlDB, cfg.DBName, selected); err != nil {
+		exitf("%v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(output, "cases"), 0755); err != nil {
+		exitf("create output: %v", err)
+	}
+
+	env, err := collectEnvironment(ctx, sqlDB, cfg.DBName)
+	if err != nil {
+		exitf("collect environment: %v", err)
+	}
+	env.RunID = filepath.Base(output)
+	env.StartedAt = time.Now().Format(time.RFC3339)
 	results := make([]caseResult, 0, len(selected))
 	for _, c := range selected {
 		caseCtx, caseCancel := context.WithTimeout(ctx, caseTimeout)
@@ -365,14 +368,22 @@ func runCase(ctx context.Context, sqlDB *sql.DB, dbCtx *gunyudb.DBContext, analy
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 			cleanupErr := dropGCIndexes(cleanupCtx, sqlDB, schema)
 			if cleanupErr == nil {
+				present, checkErr := existingCandidateIndexes(cleanupCtx, sqlDB, schema, c.CandidateIndexes)
+				if checkErr != nil {
+					cleanupErr = checkErr
+				} else if len(present) > 0 {
+					cleanupErr = fmt.Errorf("candidate indexes remained after cleanup: %s", strings.Join(present, ", "))
+				}
+			}
+			if cleanupErr == nil {
 				cleanupErr = analyzeTables(cleanupCtx, sqlDB, schema, c)
 			}
 			if cleanupErr == nil && result.MySQLBefore.Raw != nil {
 				restored, explainErr := explainJSON(cleanupCtx, sqlDB, c.SQL)
 				if explainErr != nil {
 					cleanupErr = fmt.Errorf("verify restored baseline: %w", explainErr)
-				} else if !baselinePlansEquivalent(result.MySQLBefore, restored) {
-					cleanupErr = fmt.Errorf("baseline plan did not return to its pre-index shape")
+				} else if restoreErr := baselineRestoredAfterCleanup(result.MySQLBefore, restored); restoreErr != nil {
+					cleanupErr = fmt.Errorf("baseline plan did not return to its pre-index shape: %w", restoreErr)
 				} else {
 					result.BaselineRestored = true
 				}
@@ -556,10 +567,10 @@ func prepareLocalFixtureStatements(target, source string) []string {
 		"DROP TABLE IF EXISTS " + q(target) + ".gc_logs",
 		"DROP TABLE IF EXISTS " + q(target) + ".gc_orders",
 		"DROP TABLE IF EXISTS " + q(target) + ".gc_users",
-		"CREATE TABLE " + q(target) + ".gc_users (id bigint NOT NULL, name varchar(64) NOT NULL, city varchar(64) NOT NULL, age int NOT NULL, status tinyint NOT NULL, created_at datetime NOT NULL, bio varchar(255) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-		"CREATE TABLE " + q(target) + ".gc_orders (id bigint NOT NULL, user_id bigint NOT NULL, status varchar(16) NOT NULL, amount decimal(12,2) NOT NULL, created_at datetime NOT NULL, note varchar(255) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-		"CREATE TABLE " + q(target) + ".gc_logs (id bigint NOT NULL, user_id bigint NOT NULL, level varchar(16) NOT NULL, log_text varchar(255) NOT NULL, created_at datetime NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-		"CREATE TABLE " + q(target) + ".gc_events (id bigint NOT NULL, user_id bigint NULL, parent_event_id bigint NULL, event_type varchar(16) NOT NULL, created_at datetime NOT NULL, attributes json NOT NULL, priority varchar(16) GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.priority'))) STORED, PRIMARY KEY (id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci PARTITION BY RANGE COLUMNS(created_at) (PARTITION p2024q1 VALUES LESS THAN ('2024-04-01'), PARTITION p2024q2 VALUES LESS THAN ('2024-07-01'), PARTITION p2024q3 VALUES LESS THAN ('2024-10-01'), PARTITION p2024q4 VALUES LESS THAN ('2025-01-01'), PARTITION pmax VALUES LESS THAN (MAXVALUE))",
+		"CREATE TABLE " + q(target) + ".gc_users (id bigint NOT NULL, name varchar(64) NOT NULL, city varchar(64) NOT NULL, age int NOT NULL, status tinyint NOT NULL, created_at datetime NOT NULL, bio varchar(255) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci STATS_PERSISTENT=1 STATS_AUTO_RECALC=0 STATS_SAMPLE_PAGES=1000",
+		"CREATE TABLE " + q(target) + ".gc_orders (id bigint NOT NULL, user_id bigint NOT NULL, status varchar(16) NOT NULL, amount decimal(12,2) NOT NULL, created_at datetime NOT NULL, note varchar(255) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci STATS_PERSISTENT=1 STATS_AUTO_RECALC=0 STATS_SAMPLE_PAGES=1000",
+		"CREATE TABLE " + q(target) + ".gc_logs (id bigint NOT NULL, user_id bigint NOT NULL, level varchar(16) NOT NULL, log_text varchar(255) NOT NULL, created_at datetime NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci STATS_PERSISTENT=1 STATS_AUTO_RECALC=0 STATS_SAMPLE_PAGES=1000",
+		"CREATE TABLE " + q(target) + ".gc_events (id bigint NOT NULL, user_id bigint NULL, parent_event_id bigint NULL, event_type varchar(16) NOT NULL, created_at datetime NOT NULL, attributes json NOT NULL, priority varchar(16) GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.priority'))) STORED, PRIMARY KEY (id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci STATS_PERSISTENT=1 STATS_AUTO_RECALC=0 STATS_SAMPLE_PAGES=1000 PARTITION BY RANGE COLUMNS(created_at) (PARTITION p2024q1 VALUES LESS THAN ('2024-04-01'), PARTITION p2024q2 VALUES LESS THAN ('2024-07-01'), PARTITION p2024q3 VALUES LESS THAN ('2024-10-01'), PARTITION p2024q4 VALUES LESS THAN ('2025-01-01'), PARTITION pmax VALUES LESS THAN (MAXVALUE))",
 		"INSERT INTO " + q(target) + ".gc_users SELECT id, name, city, age, status, created_at, bio FROM " + q(source) + ".users",
 		"INSERT INTO " + q(target) + ".gc_orders SELECT id, user_id, status, amount, created_at, note FROM " + q(source) + ".orders",
 		"INSERT INTO " + q(target) + ".gc_logs SELECT id, user_id, level, log_text, created_at FROM " + q(source) + ".logs",
@@ -1019,6 +1030,54 @@ func dropGCIndexes(ctx context.Context, db *sql.DB, schema string) error {
 	return nil
 }
 
+func verifyRequiredTables(ctx context.Context, db *sql.DB, schema string, cases []benchCase) error {
+	seen := map[string]bool{}
+	for _, c := range cases {
+		for _, table := range caseTables(c) {
+			seen[table] = true
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	required := sortedSetKeys(seen)
+	placeholders := make([]string, len(required))
+	args := make([]any, 0, len(required)+1)
+	args = append(args, schema)
+	for i, table := range required {
+		placeholders[i] = "?"
+		args = append(args, table)
+	}
+	query := "SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND LOWER(TABLE_NAME) IN (" + strings.Join(placeholders, ", ") + ")"
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("check required tables in schema %s: %w", schema, err)
+	}
+	defer rows.Close()
+	present := map[string]bool{}
+	for rows.Next() {
+		var tableName string
+		if err := rows.Scan(&tableName); err != nil {
+			return fmt.Errorf("scan required table in schema %s: %w", schema, err)
+		}
+		present[strings.ToLower(tableName)] = true
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate required tables in schema %s: %w", schema, err)
+	}
+	var missing []string
+	for _, table := range required {
+		if !present[table] {
+			missing = append(missing, table)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required table(s) in schema %s: %s; pass -prepare-local-from <source_schema> (for example -prepare-local-from %s) to initialize gc_* fixture tables",
+			schema, strings.Join(missing, ", "), schema)
+	}
+	return nil
+}
+
 func analyzeTables(ctx context.Context, db *sql.DB, schema string, c benchCase) error {
 	tables := caseTables(c)
 	if len(tables) == 0 {
@@ -1028,8 +1087,28 @@ func analyzeTables(ctx context.Context, db *sql.DB, schema string, c benchCase) 
 	for _, table := range tables {
 		quoted = append(quoted, q(schema)+"."+q(table))
 	}
-	_, err := db.ExecContext(ctx, "ANALYZE TABLE "+strings.Join(quoted, ", "))
-	return err
+	rows, err := db.QueryContext(ctx, "ANALYZE TABLE "+strings.Join(quoted, ", "))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var failures []string
+	for rows.Next() {
+		var tableName, op, msgType, msgText sql.NullString
+		if err := rows.Scan(&tableName, &op, &msgType, &msgText); err != nil {
+			return fmt.Errorf("scan ANALYZE TABLE output: %w", err)
+		}
+		if strings.EqualFold(strings.TrimSpace(msgType.String), "error") {
+			failures = append(failures, fmt.Sprintf("%s: %s", tableName.String, msgText.String))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read ANALYZE TABLE output: %w", err)
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("ANALYZE TABLE failed: %s", strings.Join(failures, "; "))
+	}
+	return nil
 }
 
 func createIndex(ctx context.Context, db *sql.DB, schema string, index benchIndex) error {
@@ -1394,6 +1473,79 @@ func baselinePlansEquivalent(before, restored mysqlPlan) bool {
 		}
 	}
 	return true
+}
+
+// baselineRestoredAfterCleanup verifies that dropping candidate indexes restored
+// the baseline physical access shape while tolerating benign MySQL optimizer
+// tie-breaks (symmetric join-order flips, equivalent semi-join materialization vs
+// duplicate weedout placeholders) and InnoDB buffer-pool residency cost shifts
+// bounded by memory_block_read_cost (0.25) vs io_block_read_cost (1.0).
+func baselineRestoredAfterCleanup(before, restored mysqlPlan) error {
+	if before.QueryCost == 0 && restored.QueryCost == 0 {
+		// MySQL 8.0 omits query_cost for UPDATE/DELETE EXPLAIN.
+	} else if before.QueryCost <= 0 || restored.QueryCost <= 0 {
+		return fmt.Errorf("query_cost availability changed: before=%.2f restored=%.2f", before.QueryCost, restored.QueryCost)
+	} else {
+		ratio := restored.QueryCost / before.QueryCost
+		if ratio < 0.25 || ratio > 4.0 {
+			return fmt.Errorf("query_cost drifted beyond cache-residency bound [0.25x, 4.0x]: before=%.2f restored=%.2f ratio=%.2fx",
+				before.QueryCost, restored.QueryCost, ratio)
+		}
+	}
+	beforeKeys := physicalUsedKeys(before.UsedKeys)
+	restoredKeys := physicalUsedKeys(restored.UsedKeys)
+	if !equalStrings(beforeKeys, restoredKeys) {
+		return fmt.Errorf("used keys changed: before=%v restored=%v", beforeKeys, restoredKeys)
+	}
+	beforeAccesses := baseTableAccessSignatures(before.Accesses)
+	restoredAccesses := baseTableAccessSignatures(restored.Accesses)
+	if !equalStrings(beforeAccesses, restoredAccesses) {
+		return fmt.Errorf("base-table accesses changed: before=%v restored=%v", beforeAccesses, restoredAccesses)
+	}
+	return nil
+}
+
+func isInternalMySQLIdentifier(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	return len(trimmed) >= 2 && strings.HasPrefix(trimmed, "<") && strings.HasSuffix(trimmed, ">")
+}
+
+func physicalUsedKeys(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		if isInternalMySQLIdentifier(key) {
+			continue
+		}
+		out = append(out, strings.ToLower(strings.TrimSpace(key)))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func baseTableAccessSignatures(accesses []explainAccess) []string {
+	var out []string
+	for _, access := range accesses {
+		if isInternalMySQLIdentifier(access.Table) {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(access.Key))
+		if isInternalMySQLIdentifier(key) {
+			key = ""
+		}
+		parts := make([]string, len(access.UsedKeyParts))
+		for i, part := range access.UsedKeyParts {
+			parts[i] = strings.ToLower(strings.TrimSpace(part))
+		}
+		sig := fmt.Sprintf("%s:%s:%s:(%s)",
+			strings.ToLower(strings.TrimSpace(access.Table)),
+			strings.ToLower(strings.TrimSpace(access.AccessType)),
+			key,
+			strings.Join(parts, ","),
+		)
+		out = append(out, sig)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func queryHasResultOrder(sqlText string) (bool, error) {

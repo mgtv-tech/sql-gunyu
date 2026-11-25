@@ -227,3 +227,53 @@ func TestAnalyzeStaticRequestBuiltinRuleSet(t *testing.T) {
 		t.Fatal("unknown request builtin name should fail")
 	}
 }
+
+// Explicit empty request rule set or zero-match request rule filter must run 0 rules
+// instead of silently falling back to Agent default or all rules.
+func TestAnalyzeStaticHonorsEmptyRequestRuleSetAndZeroMatchFilter(t *testing.T) {
+	agent, err := NewAgent(context.Background(), "", WithBuiltinRuleSet("static"))
+	if err != nil {
+		t.Fatalf("NewAgent failed: %v", err)
+	}
+	t.Cleanup(agent.Close)
+
+	const sql = "SELECT * FROM users"
+
+	// Baseline: Agent default static rule set flags SELECT *.
+	baseRes, err := agent.AnalyzeStatic(context.Background(), sql)
+	if err != nil {
+		t.Fatalf("baseline AnalyzeStatic failed: %v", err)
+	}
+	if len(baseRes.Issues) == 0 {
+		t.Fatalf("expected baseline static analysis to report issues for SELECT *")
+	}
+
+	// Explicit empty RuleSet must execute 0 rules and report 0 issues.
+	emptyRes, err := agent.AnalyzeStatic(context.Background(), sql, WithRequestRuleSet(&optimizer.RuleSet{Name: "empty"}))
+	if err != nil {
+		t.Fatalf("empty RuleSet AnalyzeStatic failed: %v", err)
+	}
+	if len(emptyRes.Issues) != 0 {
+		t.Fatalf("explicit empty request RuleSet must execute 0 rules, got %d issues: %+v", len(emptyRes.Issues), emptyRes.Issues)
+	}
+
+	// Zero-match RuleFilter must execute 0 rules and report 0 issues.
+	zeroFilterRes, err := agent.AnalyzeStatic(context.Background(), sql, WithRequestRuleFilter(optimizer.RuleFilter{
+		Tags: []string{"nonexistent-tag-that-matches-nothing"},
+	}))
+	if err != nil {
+		t.Fatalf("zero-match RuleFilter AnalyzeStatic failed: %v", err)
+	}
+	if len(zeroFilterRes.Issues) != 0 {
+		t.Fatalf("zero-match WithRequestRuleFilter must execute 0 rules, got %d issues: %+v", len(zeroFilterRes.Issues), zeroFilterRes.Issues)
+	}
+
+	// Counterexample: WithRequestRuleSet(nil) restores Agent default rule set.
+	nilRes, err := agent.AnalyzeStatic(context.Background(), sql, WithRequestRuleSet(nil))
+	if err != nil {
+		t.Fatalf("nil RuleSet AnalyzeStatic failed: %v", err)
+	}
+	if len(nilRes.Issues) == 0 {
+		t.Fatalf("WithRequestRuleSet(nil) should fall back to Agent default rule set")
+	}
+}

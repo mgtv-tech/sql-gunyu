@@ -137,8 +137,13 @@ type tableInfoSnapshot struct {
 	Stats              *gunyudb.TableStats        `json:"stats"`
 	PageConfig         *gunyudb.PageConfig        `json:"page_config"`
 	Columns            []*gunyudb.TableColumnInfo `json:"columns"`
-	Indexes            []*gunyudb.TableIndexInfo  `json:"indexes"`
+	Indexes            []*indexInfoSnapshot       `json:"indexes"`
 	OmittedSamplePages int                        `json:"omitted_sample_pages"`
+}
+
+type indexInfoSnapshot struct {
+	*gunyudb.TableIndexInfo
+	CatalogParts map[string]gunyudb.CatalogIndexPart `json:"catalog_parts,omitempty"`
 }
 
 type candidateIndexSnapshot struct {
@@ -256,13 +261,13 @@ func snapshotTableInfo(info *gunyudb.TableInfo) tableInfoSnapshot {
 		}
 		columns = append(columns, &copyColumn)
 	}
-	indexes := make([]*gunyudb.TableIndexInfo, 0, len(info.Indexes))
+	indexes := make([]*indexInfoSnapshot, 0, len(info.Indexes))
 	for _, index := range info.Indexes {
 		if index == nil {
 			continue
 		}
 		copyIndex := *index
-		indexes = append(indexes, &copyIndex)
+		indexes = append(indexes, &indexInfoSnapshot{TableIndexInfo: &copyIndex, CatalogParts: index.CatalogPartSnapshot()})
 	}
 	return tableInfoSnapshot{
 		Meta: meta, Stats: stats, PageConfig: pageConfig,
@@ -282,14 +287,35 @@ func restoreTableInfos(snapshots map[string]tableInfoSnapshot) (map[relation.Key
 		info.Stats = snapshot.Stats
 		info.PageConfig = snapshot.PageConfig
 		info.Columns = append(info.Columns, snapshot.Columns...)
-		info.Indexes = append(info.Indexes, snapshot.Indexes...)
+		restoredStatsByName := make(map[string]*gunyudb.IndexStats, len(snapshot.Indexes))
+		for _, index := range snapshot.Indexes {
+			if index != nil {
+				restored := index.TableIndexInfo.WithCatalogPartSnapshot(index.CatalogParts)
+				info.Indexes = append(info.Indexes, restored)
+				if restored != nil && restored.Stats != nil && restored.Stats.Name != "" {
+					restoredStatsByName[strings.ToLower(restored.Stats.Name)] = restored.Stats
+				}
+			}
+		}
+		for i, idxStats := range info.Stats.Indexes {
+			if idxStats == nil {
+				continue
+			}
+			if restored, ok := restoredStatsByName[strings.ToLower(idxStats.Name)]; ok {
+				info.Stats.Indexes[i] = restored
+			}
+		}
 		for _, index := range info.Indexes {
 			if index == nil || index.Meta == nil || len(index.Meta.Columns) == 0 {
 				continue
 			}
-			first := index.GetFirstColumnL()
-			info.FirstColIndexes[first] = append(info.FirstColIndexes[first], index)
+			if first := index.GetFirstColumnL(); first != "" {
+				info.FirstColIndexes[first] = append(info.FirstColIndexes[first], index)
+			}
 			for _, column := range index.Meta.Columns {
+				if column == nil || column.IsExpression() || column.ColumnNameL == "" {
+					continue
+				}
 				info.ColIndexes[column.ColumnNameL] = append(info.ColIndexes[column.ColumnNameL], index)
 				if len(index.Meta.Columns) > 1 {
 					info.CompositeIndexCols[column.ColumnNameL] = append(info.CompositeIndexCols[column.ColumnNameL], index)

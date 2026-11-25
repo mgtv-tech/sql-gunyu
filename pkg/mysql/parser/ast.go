@@ -491,22 +491,65 @@ func (n *ColumnName) ActualName() CIStr {
 
 // RealItem returns the underlying item, tracing through view/derived table references.
 // Corresponds to MySQL's Item_ref::real_item().
-// For multi-layer derived tables, this recursively finds the base Item_field.
+// For multi-layer derived tables, this iteratively finds the base Item_field
+// while guarding against cyclic RefItem chains.
 func (n *ColumnName) RealItem() *ColumnName {
-	if n.RefItem == nil {
+	if n == nil || n.RefItem == nil {
 		return n
 	}
-	// If RefItem is a ColumnNameExpr, recurse into it
-	if colExpr, ok := n.RefItem.(*ColumnNameExpr); ok && colExpr.Name != nil {
-		return colExpr.Name.RealItem()
+
+	var seenInline [8]*ColumnName
+	seenInline[0] = n
+	seenCount := 1
+	var seenMap map[*ColumnName]struct{}
+
+	curr := n
+	for curr.RefItem != nil {
+		colExpr, ok := curr.RefItem.(*ColumnNameExpr)
+		if !ok || colExpr == nil || colExpr.Name == nil {
+			return curr
+		}
+		next := colExpr.Name
+		if next == curr {
+			return curr
+		}
+		if seenMap != nil {
+			if _, exists := seenMap[next]; exists {
+				return curr
+			}
+			seenMap[next] = struct{}{}
+		} else {
+			for i := 0; i < seenCount; i++ {
+				if seenInline[i] == next {
+					return curr
+				}
+			}
+			if seenCount < len(seenInline) {
+				seenInline[seenCount] = next
+				seenCount++
+			} else {
+				seenMap = make(map[*ColumnName]struct{}, len(seenInline)+1)
+				for i := 0; i < seenCount; i++ {
+					seenMap[seenInline[i]] = struct{}{}
+				}
+				seenMap[next] = struct{}{}
+			}
+		}
+		curr = next
 	}
-	return n
+	return curr
 }
 
 // GetBaseTableInfo returns the base table information by tracing through all references.
 // Returns (schema, table, column) of the underlying base table.
 func (n *ColumnName) GetBaseTableInfo() (schema, table, column CIStr) {
+	if n == nil {
+		return CIStr{}, CIStr{}, CIStr{}
+	}
 	real := n.RealItem()
+	if real == nil {
+		return CIStr{}, CIStr{}, CIStr{}
+	}
 	return real.ActualSchema(), real.ActualTable(), real.ActualName()
 }
 

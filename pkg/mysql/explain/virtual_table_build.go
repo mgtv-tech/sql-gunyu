@@ -910,8 +910,87 @@ func (b *VirtualTableBuilder) BuildVirtualTable(stmt parser.StmtNode) (*VirtualT
 
 	// 后处理：展开 SELECT *，检测阻止标志，计算下推
 	b.postProcess(vt)
+	markPositiveExistsScope(vt, false, 0)
 
 	return vt, nil
+}
+
+func markPositiveExistsScope(node *VirtualTable, inExists bool, activeQueryBlockID int) {
+	if node == nil {
+		return
+	}
+	node.inPositiveExists = inExists
+	if node.QueryBlockID != 0 {
+		activeQueryBlockID = node.QueryBlockID
+	}
+	for _, cte := range node.CTEDefs {
+		markPositiveExistsScope(cte, false, 0)
+	}
+	for _, child := range node.Children {
+		childExists := inExists
+		childBlockID := activeQueryBlockID
+		if child != nil && entersDistinctQueryBlock(child, activeQueryBlockID) {
+			childExists = false
+			childBlockID = child.QueryBlockID
+		}
+		markPositiveExistsScope(child, childExists, childBlockID)
+	}
+	for _, sub := range node.SelectSubs {
+		markPositiveExistsScope(sub, false, 0)
+	}
+	whereExpr := node.WhereExpr
+	if whereExpr == nil {
+		if sel, ok := node.StmtNode.(*parser.SelectStmt); ok {
+			whereExpr = sel.Where
+		}
+	}
+	for _, sub := range node.WhereSubs {
+		subExists := sub != nil && isPositiveExistsInWhereExpr(whereExpr, sub.StmtNode)
+		subBlockID := 0
+		if sub != nil {
+			subBlockID = sub.QueryBlockID
+		}
+		markPositiveExistsScope(sub, subExists, subBlockID)
+	}
+}
+
+func entersDistinctQueryBlock(child *VirtualTable, activeQueryBlockID int) bool {
+	if child == nil {
+		return false
+	}
+	if child.QueryBlockID != 0 && activeQueryBlockID != 0 && child.QueryBlockID != activeQueryBlockID {
+		return true
+	}
+	switch child.Type {
+	case VTableSubquery, VTableUnion, VTableCTE:
+		return true
+	default:
+		return false
+	}
+}
+
+func isPositiveExistsInWhereExpr(where parser.ExprNode, subStmt parser.StmtNode) bool {
+	if where == nil || subStmt == nil {
+		return false
+	}
+	switch e := where.(type) {
+	case *parser.ParenthesesExpr:
+		return isPositiveExistsInWhereExpr(e.Expr, subStmt)
+	case *parser.BinaryOperationExpr:
+		if e.Op == parser.OpLogicAnd {
+			return isPositiveExistsInWhereExpr(e.L, subStmt) || isPositiveExistsInWhereExpr(e.R, subStmt)
+		}
+	case *parser.ExistsSubqueryExpr:
+		if e.Not {
+			return false
+		}
+		if sub, ok := e.Sel.(*parser.SubqueryExpr); ok {
+			if queryStmt, ok := sub.Query.(parser.StmtNode); ok {
+				return queryStmt == subStmt
+			}
+		}
+	}
+	return false
 }
 
 // generateName 生成唯一名称
@@ -1491,6 +1570,7 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 
 	// 创建 JOIN 虚拟表
 	joinVt := NewVirtualTable(parser.NewCIStr(b.generateName("join")), VTableJoin, join)
+	joinVt.QueryBlockID = b.currentQueryBlockID
 	joinVt.JoinLookupFields = NewVirtualFieldSet()
 	joinVt.JoinInfo = &VirtualJoinInfo{
 		JoinType:    join.Tp,
@@ -1573,6 +1653,9 @@ func (b *VirtualTableBuilder) buildFromJoin(join *parser.Join, parent *VirtualTa
 		parent.SelectFields.IsEmpty() && len(parent.Children) == 0 {
 		parent.Type = joinVt.Type
 		parent.Name = joinVt.Name
+		if parent.QueryBlockID == 0 {
+			parent.QueryBlockID = joinVt.QueryBlockID
+		}
 		parent.JoinInfo = joinVt.JoinInfo
 		parent.Children = joinVt.Children
 		parent.JoinFields = joinVt.JoinFields

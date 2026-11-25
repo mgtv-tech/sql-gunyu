@@ -147,7 +147,11 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 			columns = append(columns, column.NameL)
 		}
 	}
-	virtualIndex, err := tableInfo.BuildVirtualIndex(tableInfo.GetTableName(), columns, false)
+	var dbCtx *db.DBContext
+	if ctx != nil {
+		dbCtx = ctx.DB
+	}
+	virtualIndex, err := dbCtx.BuildAnalysisVirtualIndex(tableInfo, tableInfo.GetTableName(), columns, false)
 	if err != nil || virtualIndex == nil {
 		return math.MaxFloat64
 	}
@@ -189,7 +193,7 @@ func FastEstimateForCandidate(ctx *CostContext, index *CandidateIndex, conjunct 
 
 		if needsSort || needsGroup {
 			sortBufferSize := getSortBufferSize(ctx.DB)
-			sortBufferRows := calcSortBufferRows(sortBufferSize, int64(tableInfo.GetRowsPerPage()))
+			sortBufferRows := calcSortBufferRows(sortBufferSize, sortRowSizeBytes(tableInfo))
 			rows := int64(estimatedRows)
 			if rows < 1 {
 				rows = 1

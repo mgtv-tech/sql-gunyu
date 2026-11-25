@@ -45,7 +45,7 @@ func scenarioEvidence(ctx *AnalyzeContext, e *globalCandidateSearchEvaluation) *
 	s.ConstraintFingerprint = e.ConstraintFingerprint
 	if ctx != nil {
 		s.Model = internalCostModelIdentity(ctx)
-		s.StatisticsIdentity = cost.TableStatsVersion(ctx.EnsureTableInfos())
+		s.StatisticsIdentity = cost.AnalysisTableStatsVersion(ctx.DBCtx, ctx.EnsureTableInfos())
 		s.BaselineDesignFingerprint = cost.NewPhysicalDesign(ctx.EnsureTableInfos()).Fingerprint()
 	}
 	for _, c := range e.Candidates {

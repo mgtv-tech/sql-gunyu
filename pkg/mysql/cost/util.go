@@ -133,6 +133,20 @@ type indexMatched struct {
 	// IN 条件信息（用于模拟 MySQL Index Dive 展开行为）
 	InConditionColumns []string // 包含 IN 条件的列（按索引列顺序）
 	InConditionRanges  int      // IN 展开后的总范围数（各 IN 值数量的乘积）
+
+	// PrefixTruncatedColumn records a known prefix-indexed column (SUB_PART)
+	// where matching stopped because the key segment does not cover the full value.
+	PrefixTruncatedColumn string
+
+	// MatchedOtherExprs records OtherConditions expressions (such as IS NULL or <=>)
+	// consumed by index matching so residual filtering and ICP do not double-count them.
+	MatchedOtherExprs map[parser.ExprNode]bool
+
+	// NullMatchedColumns records matched prefix columns bound to SQL NULL via IS NULL or <=> NULL.
+	NullMatchedColumns map[string]bool
+
+	// NullSafeEqValues records matched prefix columns bound to a non-NULL literal via <=>.
+	NullSafeEqValues map[string]any
 }
 
 func (im *indexMatched) GetmatchedEqualityColumns() []string {
@@ -556,10 +570,10 @@ func toFloat64(val any) float64 {
 func toFloat64WithType(val any) (isNumeric bool, result float64) {
 	switch v := val.(type) {
 	case time.Time:
-		return true, float64(v.UnixNano()) / float64(time.Second)
+		return true, costTimeSeconds(v)
 	case *time.Time:
 		if v != nil {
-			return true, float64(v.UnixNano()) / float64(time.Second)
+			return true, costTimeSeconds(*v)
 		}
 		return false, 0
 	case int:
@@ -591,7 +605,7 @@ func toFloat64WithType(val any) (isNumeric bool, result float64) {
 			return true, f
 		}
 		if parsed, ok := parseCostTime(v); ok {
-			return true, float64(parsed.UnixNano()) / float64(time.Second)
+			return true, costTimeSeconds(parsed)
 		}
 		return false, stringToFloat64(v)
 	case []byte:
@@ -600,7 +614,7 @@ func toFloat64WithType(val any) (isNumeric bool, result float64) {
 			return true, f
 		}
 		if parsed, ok := parseCostTime(s); ok {
-			return true, float64(parsed.UnixNano()) / float64(time.Second)
+			return true, costTimeSeconds(parsed)
 		}
 		return false, stringToFloat64(s)
 	default:
@@ -616,10 +630,10 @@ func tryToFloat64(v any) (float64, bool) {
 
 	switch val := v.(type) {
 	case time.Time:
-		return float64(val.UnixNano()) / float64(time.Second), true
+		return costTimeSeconds(val), true
 	case *time.Time:
 		if val != nil {
-			return float64(val.UnixNano()) / float64(time.Second), true
+			return costTimeSeconds(*val), true
 		}
 		return 0, false
 	case int:
@@ -648,7 +662,7 @@ func tryToFloat64(v any) (float64, bool) {
 		return val, true
 	case string:
 		if parsed, ok := parseCostTime(val); ok {
-			return float64(parsed.UnixNano()) / float64(time.Second), true
+			return costTimeSeconds(parsed), true
 		}
 		if parsed, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
 			return parsed, true
@@ -656,7 +670,7 @@ func tryToFloat64(v any) (float64, bool) {
 	case []byte:
 		text := util.BytesToString(val)
 		if parsed, ok := parseCostTime(text); ok {
-			return float64(parsed.UnixNano()) / float64(time.Second), true
+			return costTimeSeconds(parsed), true
 		}
 		if parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
 			return parsed, true
@@ -664,6 +678,14 @@ func tryToFloat64(v any) (float64, bool) {
 	}
 
 	return 0, false
+}
+
+func costTimeSeconds(t time.Time) float64 {
+	// Project temporal values onto a timezone-independent wall-clock axis so
+	// bare SQL DATE/DATETIME literals and offset-tagged snapshot bounds
+	// interpolate identically regardless of the host timezone.
+	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	return float64(wall.UnixNano()) / float64(time.Second)
 }
 
 func parseCostTime(value string) (time.Time, bool) {
@@ -674,7 +696,7 @@ func parseCostTime(value string) (time.Time, bool) {
 		time.RFC3339Nano,
 		"2006-01-02",
 	} {
-		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
+		if parsed, err := time.ParseInLocation(layout, value, time.UTC); err == nil {
 			return parsed, true
 		}
 	}

@@ -204,6 +204,16 @@ reduces the logical result rows. This requirement survives root-operator
 reapplication around correlated filters. Other blocking operators do not gain
 the simple ordered-scan early-stop discount.
 
+For two nested positive equality-correlated `EXISTS` filters, the work model
+can also compare an ordered outer scan with two parameterized index lookups.
+Both lookup prefixes must bind their correlations and local equality filters
+without competing bindings on the same key. The model charges complete probes,
+including misses, and uses known outer equality values to scope the hit-rate
+estimate. A bound value outside the recorded inner domain keeps the full
+probe cost. Implicit InnoDB primary-key suffixes require a captured
+`use_index_extensions=on`. The original strategies remain available and
+account for sorting when the ordered path cannot prove the requested order.
+
 ### 3.2 Derived Relation Materialization Accounting
 
 For derived relations, standalone query blocks include complete lifecycle costs:

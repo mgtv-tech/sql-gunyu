@@ -337,6 +337,10 @@ The `*analysis.AnalyzeResult` returned by `Analyze` is a self-contained tree str
 | `result.Execution` | `*ExecutionReport` | Staged execution progress. `execution.status` indicates whether all stages are `COMPLETED` or `PARTIAL`. |
 | `result.Explain` | `*ExplainResult` | Traditional EXPLAIN table rows collected during the same call. Iterate over `result.Explain.Rows` for tabular display. |
 
+MySQL keeps independent what-if comparisons when a nested FirstMatch lacks conditional probe evidence. A selected design with this limitation is advisory only and omits quantified benefit and index DDL.
+
+For ordered nested MySQL `EXISTS`, a request can use observed prefix hits, empty lookups and optional materialization build counts from the same immutable data. [Request-scoped probe observations](docs/api.md#ordered-probe-observations)
+
 > ⚠️ **Safe Interpretation of Cost Estimates**:
 > 1. **Relative Model Cost**: Cost reduction percentages (e.g. 80% reduction) are internal model comparisons to guide optimization decisions. They do **not** guarantee that real-world wall-clock latency will decrease by the exact same ratio.
 > 2. **Whole-Plan Attribution**: If a recommendation combines multiple indexes, the estimated benefit belongs to the complete action set; do not sum independent candidate gains.
@@ -459,5 +463,5 @@ The library adheres strictly to **semantic equivalence and database safety**:
 
 ### Q4: Can one Agent instance be shared across concurrent requests?
 **Yes, and reuse is strongly recommended**.
-- The Agent maintains concurrent-safe layered caches for table statistics and plan evaluations.
+- The Agent maintains concurrent-safe caches for table statistics and plan evaluations. On MySQL 5.6/5.7, the default table cache can retain up to 40,000 raw sample rows per table.
 - In web servers or background workers, pass a request-specific `context.Context` (with an appropriate timeout) to `Analyze()` / `AnalyzeStatic()`. Do not re-instantiate agents per request.

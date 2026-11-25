@@ -106,6 +106,7 @@ func TestOpportunityImprovementRejectionGates(t *testing.T) {
 		{"different_model", func(f *OptimizeResult) { f.WhatIf.CandidateOutcome.SelectedDesign.Model.Version = "other" }},
 		{"unknown_statistics", func(f *OptimizeResult) { f.WhatIf.CandidateOutcome.SelectedDesign.StatisticsIdentity = "" }},
 		{"missing_stats", func(f *OptimizeResult) { f.WhatIf.Status = StatusNotEvaluableStats }},
+		{"unconditioned_first_match", func(f *OptimizeResult) { f.WhatIf.Candidate.FirstMatchUsesUnconditionedFanout = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := evaluatedOpportunityFacts(t, 0)
@@ -117,6 +118,31 @@ func TestOpportunityImprovementRejectionGates(t *testing.T) {
 			if len(r.Issues) != 0 {
 				t.Fatalf("unqualified opportunity promoted: %+v", r.Issues)
 			}
+		})
+	}
+}
+
+func TestFirstMatchPublicationNoticeLanguage(t *testing.T) {
+	catalog := sqli18n.NewCatalog()
+	if err := catalog.LoadTranslateFile(filepath.Join("..", "..", "..", "locales", "common", "zh.toml")); err != nil {
+		t.Fatal(err)
+	}
+	facts := evaluatedOpportunityFacts(t, 0)
+	facts.Language = ""
+	facts.WhatIf.Candidate.FirstMatchUsesUnconditionedFanout = true
+	for _, tc := range []struct{ language, want string }{
+		{"", "actual probe keys may have a different distribution"},
+		{"zh-CN", "实际传入的探测键可能具有不同分布"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			options := analysis.ResolveRequestOptions(analysis.WithLanguage(tc.language))
+			r := BuildPublicReport(facts, analysis.AnalysisContext{Mode: "CONNECTED"}, options, catalog)
+			for _, n := range r.Assessment.Evaluations[0].Limitations {
+				if n.Code == firstMatchPublicationCode && strings.Contains(n.Message.Text, tc.want) {
+					return
+				}
+			}
+			t.Fatalf("missing localized FirstMatch evidence notice: %+v", r.Assessment.Evaluations[0].Limitations)
 		})
 	}
 }
@@ -247,7 +273,7 @@ func TestOpportunityImprovementMaterializationIsIdempotentAndEstimateSafe(t *tes
 		t.Fatal("repeated materialization changed report")
 	}
 	eid := r.Recommendations[0].Benefit.Assessments[0].EvaluationID
-	analysisreport.ProjectProposalBenefits(r, sqli18n.NewCatalog(), eid)
+	analysisreport.ProjectProposalBenefits(r, sqli18n.NewCatalog(), eid, canPublishMySQLBenefit)
 	for _, rec := range r.Recommendations {
 		for _, claim := range rec.Rationale.Observations {
 			if claim.Code == string(IssueIndexDesignImprovement) && (claim.Basis != "INTERNAL_MODEL" || claim.ClaimStrength != "ESTIMATE") {

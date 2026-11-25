@@ -15,14 +15,14 @@ func (b *InternalWhatIfBackend) optimizeOuterJoin(ctx context.Context, query *Lo
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"OUTER JOIN structure is incomplete"}}, nil
 	}
 	if query.JoinTree != nil {
-		best, err := b.optimizeJoinTree(ctx, query, query.JoinTree, design, options)
+		frontier, err := b.optimizeJoinTreeFrontier(ctx, query, query.JoinTree, design, options)
 		if err != nil {
 			return nil, err
 		}
-		if best == nil || best.plan == nil {
+		best, root := b.cheapestJoinMemoEntryWithRootOperatorsAndOptions(query, frontier, design, options)
+		if best == nil || root == nil {
 			return &QueryPlanEstimate{Valid: false, Unsupported: []string{"OUTER JOIN tree could not be planned"}}, nil
 		}
-		root := b.applyJoinRootOperatorsWithOptions(query, best.plan, design, options)
 		estimate := &QueryPlanEstimate{
 			Valid:      true,
 			Root:       root,
@@ -54,89 +54,113 @@ func (b *InternalWhatIfBackend) optimizeDirectOuterJoin(ctx context.Context, que
 		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"OUTER JOIN relation statistics are unavailable"}}, nil
 	}
 
-	baseRows := make([]int64, len(query.Tables))
-	baseCostRows := make([]int64, len(query.Tables))
-	baseRows[preservedTable.ID] = preserved.plan.OutputRows
-	baseRows[innerTable.ID] = inner.plan.OutputRows
-	baseCostRows[preservedTable.ID] = planCostRows(preserved.plan)
-	baseCostRows[innerTable.ID] = planCostRows(inner.plan)
-	subsetRows, cardinalityConfidence, cardinalityWarnings := b.cachedJoinSubsetRows(query, baseRows)
-	subsetCostRows, _, _ := b.cachedJoinSubsetRows(query, baseCostRows)
-	innerJoinRows := applyResidualSelectivity(subsetRows[(1<<len(query.Tables))-1],
-		b.joinResidualSelectivity(query, join.Residuals))
-	costRows := applyResidualSelectivity(subsetCostRows[(1<<len(query.Tables))-1],
-		b.joinResidualSelectivity(query, join.Residuals))
-	outputRows := innerJoinRows
-	if outputRows < preserved.plan.OutputRows {
-		outputRows = preserved.plan.OutputRows
-	}
-
-	lookup, lookupConfidence, lookupWarnings := b.parameterizedLookupPlanWithResiduals(innerTable,
-		join.Predicates, join.Residuals, design, inner.plan, options)
-	lookupCostRows := parameterizedJoinCostRows(preserved.plan, lookup, costRows)
-	nestedLoop := buildNestedLoopPlan(preserved.plan, lookup, outputRows, lookupCostRows, join.Predicates)
-	hashJoin := b.buildHashJoinPlan(preserved.plan, inner.plan, outputRows, costRows, join.Predicates)
-	algorithm := "NESTED_LOOP"
-	root := nestedLoop
-	confidence := minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence)
-	warnings := append(append(append([]string(nil), preserved.warnings...), lookupWarnings...), cardinalityWarnings...)
-	if bka := b.buildBatchedKeyAccessPlan(preserved.plan, lookup, innerTable,
-		outputRows, lookupCostRows, join.Predicates, options); bka != nil && bka.TotalCost < root.TotalCost {
-		algorithm = "BKA"
-		root = bka
-		confidence = minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence, 0.72)
-	}
-	if hashJoin.TotalCost < nestedLoop.TotalCost {
-		if hashJoin.TotalCost < root.TotalCost {
-			algorithm = "HASH_JOIN"
-			root = hashJoin
-			confidence = minFloat(preserved.confidence, inner.confidence, cardinalityConfidence)
-			warnings = append(append(append([]string(nil), preserved.warnings...), inner.warnings...), cardinalityWarnings...)
+	preservedCandidates := []*joinMemoEntry{preserved}
+	if options.WholeQueryCost && query.Root.HasOrderBy() && tableOwnsAllOrderByColumns(query, preservedTable) {
+		for _, ord := range b.orderedJoinBaseTableEntries(query, preservedTable, design, options, preserved) {
+			preservedCandidates = addJoinMemoCandidate(preservedCandidates, ord)
 		}
 	}
-	if algorithm == "HASH_JOIN" {
-		root.CostRows = clampRows(float64(planCostRows(preserved.plan)) * float64(planCostRows(inner.plan)))
-		applyOuterAntiFilterCost(query, root, preserved.plan, inner.plan,
-			map[int]bool{innerTable.ID: true})
-	}
+	var frontier []*joinMemoEntry
+	for _, p := range preservedCandidates {
+		if p == nil || p.plan == nil {
+			continue
+		}
+		baseRows := make([]int64, len(query.Tables))
+		baseCostRows := make([]int64, len(query.Tables))
+		baseRows[preservedTable.ID] = p.plan.OutputRows
+		baseRows[innerTable.ID] = inner.plan.OutputRows
+		baseCostRows[preservedTable.ID] = planCostRows(p.plan)
+		baseCostRows[innerTable.ID] = planCostRows(inner.plan)
+		subsetRows, cardinalityConfidence, cardinalityWarnings := b.cachedJoinSubsetRows(query, baseRows)
+		subsetCostRows, _, _ := b.cachedJoinSubsetRows(query, baseCostRows)
+		innerJoinRows := applyResidualSelectivity(subsetRows[(1<<len(query.Tables))-1],
+			b.joinResidualSelectivity(query, join.Residuals))
+		costRows := applyResidualSelectivity(subsetCostRows[(1<<len(query.Tables))-1],
+			b.joinResidualSelectivity(query, join.Residuals))
+		outputRows := innerJoinRows
+		if outputRows < p.plan.OutputRows {
+			outputRows = p.plan.OutputRows
+		}
+		nullExtendedRows := outputRows - innerJoinRows
 
-	nullExtendedRows := outputRows - innerJoinRows
-	if nullExtendedRows > 0 {
-		nullCost := float64(nullExtendedRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
-		root.TotalCost += nullCost
-		root.RunCost += nullCost
+		finalizeOuter := func(node *PlanNode, algorithm string) *PlanNode {
+			if algorithm == "HASH_JOIN" {
+				node.CostRows = clampRows(float64(planCostRows(p.plan)) * float64(planCostRows(inner.plan)))
+				applyOuterAntiFilterCost(query, node, p.plan, inner.plan,
+					map[int]bool{innerTable.ID: true})
+			}
+			if algorithm != "NESTED_LOOP" {
+				node.Properties.Ordering = nil
+			}
+			if nullExtendedRows > 0 {
+				nullCost := float64(nullExtendedRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
+				node.TotalCost += nullCost
+				node.RunCost += nullCost
+			}
+			node.OutputRows = outputRows
+			node.Details = map[string]any{
+				"algorithm":          algorithm,
+				"preserved_table":    preservedTable.Alias,
+				"inner_table":        innerTable.Alias,
+				"null_extended_rows": nullExtendedRows,
+				"predicates":         joinPredicateDetails(join.Predicates),
+				"residuals":          joinResidualDetails(join.Residuals),
+			}
+			switch join.Type {
+			case parser.LeftJoin:
+				node.Operator = PlanLeftOuterJoin
+			case parser.RightJoin:
+				node.Operator = PlanRightOuterJoin
+			}
+			node.RunCost = math.Max(node.TotalCost-node.StartupCost, 0)
+			return node
+		}
+
+		if join.Type != parser.LeftJoin && join.Type != parser.RightJoin {
+			return nil, fmt.Errorf("unsupported OUTER JOIN type %d", join.Type)
+		}
+		lookup, lookupConfidence, lookupWarnings := b.parameterizedLookupPlanWithResiduals(innerTable,
+			join.Predicates, join.Residuals, design, inner.plan, options)
+		lookupCostRows := parameterizedJoinCostRows(p.plan, lookup, costRows)
+		nestedLoop := finalizeOuter(buildNestedLoopPlan(p.plan, lookup, outputRows, lookupCostRows, join.Predicates), "NESTED_LOOP")
+		frontier = addJoinMemoCandidate(frontier, &joinMemoEntry{
+			plan:       nestedLoop,
+			confidence: minFloat(p.confidence, lookupConfidence, cardinalityConfidence),
+			warnings:   uniqueCostStrings(append(append(append([]string(nil), p.warnings...), lookupWarnings...), cardinalityWarnings...)),
+		})
+		if bka := b.buildBatchedKeyAccessPlan(p.plan, lookup, innerTable,
+			outputRows, lookupCostRows, join.Predicates, options); bka != nil {
+			frontier = addJoinMemoCandidate(frontier, &joinMemoEntry{
+				plan:       finalizeOuter(bka, "BKA"),
+				confidence: minFloat(p.confidence, lookupConfidence, cardinalityConfidence, 0.72),
+				warnings:   uniqueCostStrings(append(append(append([]string(nil), p.warnings...), lookupWarnings...), cardinalityWarnings...)),
+			})
+		}
+		if hasEquiJoinPredicate(join.Predicates) && b.allowsHashJoin(query) {
+			hashJoin := finalizeOuter(b.buildHashJoinPlan(p.plan, inner.plan, outputRows, costRows, join.Predicates), "HASH_JOIN")
+			frontier = addJoinMemoCandidate(frontier, &joinMemoEntry{
+				plan:       hashJoin,
+				confidence: minFloat(p.confidence, inner.confidence, cardinalityConfidence),
+				warnings:   uniqueCostStrings(append(append(append([]string(nil), p.warnings...), inner.warnings...), cardinalityWarnings...)),
+			})
+		}
 	}
-	root.OutputRows = outputRows
-	root.Details = map[string]any{
-		"algorithm":          algorithm,
-		"preserved_table":    preservedTable.Alias,
-		"inner_table":        innerTable.Alias,
-		"null_extended_rows": nullExtendedRows,
-		"predicates":         joinPredicateDetails(join.Predicates),
-		"residuals":          joinResidualDetails(join.Residuals),
+	best, root := b.cheapestJoinMemoEntryWithRootOperatorsAndOptions(query, frontier, design, options)
+	if best == nil || root == nil {
+		return &QueryPlanEstimate{Valid: false, Unsupported: []string{"OUTER JOIN plan could not be constructed"}}, nil
 	}
-	switch join.Type {
-	case parser.LeftJoin:
-		root.Operator = PlanLeftOuterJoin
-	case parser.RightJoin:
-		root.Operator = PlanRightOuterJoin
-	default:
-		return nil, fmt.Errorf("unsupported OUTER JOIN type %d", join.Type)
-	}
-	root.RunCost = math.Max(root.TotalCost-root.StartupCost, 0)
-	root = b.applyJoinRootOperatorsWithOptions(query, root, design, options)
 	estimate := &QueryPlanEstimate{
 		Valid:      true,
 		Root:       root,
-		Confidence: confidence,
-		Warnings:   uniqueCostStrings(warnings),
+		Confidence: best.confidence,
+		Warnings:   uniqueCostStrings(best.warnings),
 	}
 	finalizePlanEstimate(estimate)
 	return estimate, nil
 }
 
-func (b *InternalWhatIfBackend) optimizeJoinTree(ctx context.Context, query *LogicalQuery, tree *LogicalJoinTree,
-	design *PhysicalDesign, options OptimizeOptions) (*joinMemoEntry, error) {
+func (b *InternalWhatIfBackend) optimizeJoinTreeFrontier(ctx context.Context, query *LogicalQuery, tree *LogicalJoinTree,
+	design *PhysicalDesign, options OptimizeOptions) ([]*joinMemoEntry, error) {
 	if tree == nil {
 		return nil, nil
 	}
@@ -144,31 +168,55 @@ func (b *InternalWhatIfBackend) optimizeJoinTree(ctx context.Context, query *Log
 		if tree.TableID >= len(query.Tables) {
 			return nil, fmt.Errorf("JOIN tree references unknown table id %d", tree.TableID)
 		}
-		return b.estimateJoinBaseTable(ctx, query.Tables[tree.TableID], design, nil, options)
+		table := query.Tables[tree.TableID]
+		base, err := b.estimateJoinBaseTable(ctx, table, design, nil, options)
+		if err != nil || base == nil || base.plan == nil {
+			return nil, err
+		}
+		frontier := []*joinMemoEntry{base}
+		if options.WholeQueryCost && query.Root.HasOrderBy() && tableOwnsAllOrderByColumns(query, table) {
+			for _, ord := range b.orderedJoinBaseTableEntries(query, table, design, options, base) {
+				frontier = addJoinMemoCandidate(frontier, ord)
+			}
+		}
+		return frontier, nil
 	}
-	left, err := b.optimizeJoinTree(ctx, query, tree.Left, design, options)
+	leftFrontier, err := b.optimizeJoinTreeFrontier(ctx, query, tree.Left, design, options)
 	if err != nil {
 		return nil, err
 	}
-	right, err := b.optimizeJoinTree(ctx, query, tree.Right, design, options)
+	rightFrontier, err := b.optimizeJoinTreeFrontier(ctx, query, tree.Right, design, options)
 	if err != nil {
 		return nil, err
 	}
-	if left == nil || right == nil || left.plan == nil || right.plan == nil {
+	if len(leftFrontier) == 0 || len(rightFrontier) == 0 {
 		return nil, nil
 	}
-	switch tree.JoinType {
-	case parser.LeftJoin:
-		return b.buildOuterJoinTreeNode(query, tree, left, right, tree.Left, tree.Right, parser.LeftJoin, design, options)
-	case parser.RightJoin:
-		return b.buildOuterJoinTreeNode(query, tree, right, left, tree.Right, tree.Left, parser.RightJoin, design, options)
-	default:
-		return b.buildInnerJoinTreeNode(query, tree, left, right)
+	var frontier []*joinMemoEntry
+	for _, left := range leftFrontier {
+		for _, right := range rightFrontier {
+			if left == nil || right == nil || left.plan == nil || right.plan == nil {
+				continue
+			}
+			var candidates []*joinMemoEntry
+			switch tree.JoinType {
+			case parser.LeftJoin:
+				candidates = b.buildOuterJoinTreeCandidates(query, tree, left, right, tree.Left, tree.Right, parser.LeftJoin, design, options)
+			case parser.RightJoin:
+				candidates = b.buildOuterJoinTreeCandidates(query, tree, right, left, tree.Right, tree.Left, parser.RightJoin, design, options)
+			default:
+				candidates = b.buildInnerJoinTreeCandidates(query, tree, left, right)
+			}
+			for _, cand := range candidates {
+				frontier = addJoinMemoCandidate(frontier, cand)
+			}
+		}
 	}
+	return frontier, nil
 }
 
-func (b *InternalWhatIfBackend) buildInnerJoinTreeNode(query *LogicalQuery, tree *LogicalJoinTree,
-	left, right *joinMemoEntry) (*joinMemoEntry, error) {
+func (b *InternalWhatIfBackend) buildInnerJoinTreeCandidates(query *LogicalQuery, tree *LogicalJoinTree,
+	left, right *joinMemoEntry) []*joinMemoEntry {
 	leftRows := strictJoinInputRows(tree.Left, left.plan, tree.Predicates)
 	rightRows := strictJoinInputRows(tree.Right, right.plan, tree.Predicates)
 	rows, cardinalityConfidence, cardinalityWarnings := b.estimateJoinRowsForPredicates(query, tree.Predicates, leftRows, rightRows)
@@ -177,22 +225,15 @@ func (b *InternalWhatIfBackend) buildInnerJoinTreeNode(query *LogicalQuery, tree
 	residualSelectivity := b.joinResidualSelectivity(query, tree.Residuals)
 	rows = applyResidualSelectivity(rows, residualSelectivity)
 	costRows = applyResidualSelectivity(costRows, residualSelectivity)
+	warnings := uniqueCostStrings(append(append(append([]string(nil), left.warnings...), right.warnings...), cardinalityWarnings...))
+	conf := minFloat(left.confidence, right.confidence, cardinalityConfidence)
 	nestedLoop := buildNestedLoopPlan(left.plan, right.plan, rows, costRows, tree.Predicates)
-	best := &joinMemoEntry{
-		plan:       nestedLoop,
-		confidence: minFloat(left.confidence, right.confidence, cardinalityConfidence),
-		warnings:   uniqueCostStrings(append(append(append([]string(nil), left.warnings...), right.warnings...), cardinalityWarnings...)),
-	}
-	if hasEquiJoinPredicate(tree.Predicates) {
+	candidates := []*joinMemoEntry{{plan: nestedLoop, confidence: conf, warnings: warnings}}
+	if hasEquiJoinPredicate(tree.Predicates) && b.allowsHashJoin(query) {
 		hashJoin := b.buildHashJoinPlan(left.plan, right.plan, rows, costRows, tree.Predicates)
-		hashEntry := &joinMemoEntry{
-			plan:       hashJoin,
-			confidence: minFloat(left.confidence, right.confidence, cardinalityConfidence),
-			warnings:   best.warnings,
-		}
-		best = cheaperJoinEntry(best, hashEntry)
+		candidates = append(candidates, &joinMemoEntry{plan: hashJoin, confidence: conf, warnings: warnings})
 	}
-	return best, nil
+	return candidates
 }
 
 // A strict parent join predicate rejects rows null-extended by its immediate
@@ -215,9 +256,9 @@ func strictJoinInputRows(child *LogicalJoinTree, plan *PlanNode, predicates []Lo
 	return plan.OutputRows
 }
 
-func (b *InternalWhatIfBackend) buildOuterJoinTreeNode(query *LogicalQuery, tree *LogicalJoinTree,
+func (b *InternalWhatIfBackend) buildOuterJoinTreeCandidates(query *LogicalQuery, tree *LogicalJoinTree,
 	preserved, inner *joinMemoEntry, preservedTree, innerTree *LogicalJoinTree, joinType parser.JoinType,
-	design *PhysicalDesign, options OptimizeOptions) (*joinMemoEntry, error) {
+	design *PhysicalDesign, options OptimizeOptions) []*joinMemoEntry {
 	innerRows, cardinalityConfidence, cardinalityWarnings := b.estimateJoinRowsForPredicates(
 		query, tree.Predicates, preserved.plan.OutputRows, inner.plan.OutputRows)
 	costRows, _, _ := b.estimateJoinRowsForPredicates(
@@ -226,6 +267,37 @@ func (b *InternalWhatIfBackend) buildOuterJoinTreeNode(query *LogicalQuery, tree
 	outputRows := innerRows
 	if outputRows < preserved.plan.OutputRows {
 		outputRows = preserved.plan.OutputRows
+	}
+	nullExtendedRows := outputRows - innerRows
+	finalizeOuter := func(node *PlanNode, algorithm string) *PlanNode {
+		if algorithm == "HASH_JOIN" {
+			node.CostRows = clampRows(float64(planCostRows(preserved.plan)) * float64(planCostRows(inner.plan)))
+			applyOuterAntiFilterCost(query, node, preserved.plan, inner.plan,
+				joinTreeTableIDs(innerTree))
+		}
+		if algorithm != "NESTED_LOOP" {
+			node.Properties.Ordering = nil
+		}
+		if nullExtendedRows > 0 {
+			nullCost := float64(nullExtendedRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
+			node.TotalCost += nullCost
+			node.RunCost += nullCost
+		}
+		node.OutputRows = outputRows
+		node.Operator = PlanLeftOuterJoin
+		if joinType == parser.RightJoin {
+			node.Operator = PlanRightOuterJoin
+		}
+		node.Details = map[string]any{
+			"algorithm":          algorithm,
+			"preserved_table":    joinTreeLabel(query, preservedTree),
+			"inner_table":        joinTreeLabel(query, innerTree),
+			"null_extended_rows": nullExtendedRows,
+			"predicates":         joinPredicateDetails(tree.Predicates),
+			"residuals":          joinResidualDetails(tree.Residuals),
+		}
+		node.RunCost = math.Max(node.TotalCost-node.StartupCost, 0)
+		return node
 	}
 	lookup := inner.plan
 	lookupConfidence := inner.confidence
@@ -236,54 +308,32 @@ func (b *InternalWhatIfBackend) buildOuterJoinTreeNode(query *LogicalQuery, tree
 			tree.Predicates, tree.Residuals, design, inner.plan, options)
 	}
 	lookupCostRows := parameterizedJoinCostRows(preserved.plan, lookup, costRows)
-	nestedLoop := buildNestedLoopPlan(preserved.plan, lookup, outputRows, lookupCostRows, tree.Predicates)
-	algorithm := "NESTED_LOOP"
-	root := nestedLoop
-	confidence := minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence)
-	warnings := uniqueCostStrings(append(append(append([]string(nil), preserved.warnings...), lookupWarnings...), cardinalityWarnings...))
+	nestedLoop := finalizeOuter(buildNestedLoopPlan(preserved.plan, lookup, outputRows, lookupCostRows, tree.Predicates), "NESTED_LOOP")
+	nlWarnings := uniqueCostStrings(append(append(append([]string(nil), preserved.warnings...), lookupWarnings...), cardinalityWarnings...))
+	candidates := []*joinMemoEntry{{
+		plan:       nestedLoop,
+		confidence: minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence),
+		warnings:   nlWarnings,
+	}}
 	if innerTable != nil {
 		if bka := b.buildBatchedKeyAccessPlan(preserved.plan, lookup, innerTable,
-			outputRows, lookupCostRows, tree.Predicates, options); bka != nil && bka.TotalCost < root.TotalCost {
-			algorithm = "BKA"
-			root = bka
-			confidence = minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence, 0.72)
+			outputRows, lookupCostRows, tree.Predicates, options); bka != nil {
+			candidates = append(candidates, &joinMemoEntry{
+				plan:       finalizeOuter(bka, "BKA"),
+				confidence: minFloat(preserved.confidence, lookupConfidence, cardinalityConfidence, 0.72),
+				warnings:   nlWarnings,
+			})
 		}
 	}
-	if hasEquiJoinPredicate(tree.Predicates) {
-		hashJoin := b.buildHashJoinPlan(preserved.plan, inner.plan, outputRows, costRows, tree.Predicates)
-		if hashJoin.TotalCost < root.TotalCost {
-			algorithm = "HASH_JOIN"
-			root = hashJoin
-			confidence = minFloat(preserved.confidence, inner.confidence, cardinalityConfidence)
-			warnings = uniqueCostStrings(append(append(append([]string(nil), preserved.warnings...), inner.warnings...), cardinalityWarnings...))
-		}
+	if hasEquiJoinPredicate(tree.Predicates) && b.allowsHashJoin(query) {
+		hashJoin := finalizeOuter(b.buildHashJoinPlan(preserved.plan, inner.plan, outputRows, costRows, tree.Predicates), "HASH_JOIN")
+		candidates = append(candidates, &joinMemoEntry{
+			plan:       hashJoin,
+			confidence: minFloat(preserved.confidence, inner.confidence, cardinalityConfidence),
+			warnings:   uniqueCostStrings(append(append(append([]string(nil), preserved.warnings...), inner.warnings...), cardinalityWarnings...)),
+		})
 	}
-	if algorithm == "HASH_JOIN" {
-		root.CostRows = clampRows(float64(planCostRows(preserved.plan)) * float64(planCostRows(inner.plan)))
-		applyOuterAntiFilterCost(query, root, preserved.plan, inner.plan,
-			joinTreeTableIDs(innerTree))
-	}
-	nullExtendedRows := outputRows - innerRows
-	if nullExtendedRows > 0 {
-		nullCost := float64(nullExtendedRows) * NewCostContext(b.DBCtx).Cost.RowEvaluateCost
-		root.TotalCost += nullCost
-		root.RunCost += nullCost
-	}
-	root.OutputRows = outputRows
-	root.Operator = PlanLeftOuterJoin
-	if joinType == parser.RightJoin {
-		root.Operator = PlanRightOuterJoin
-	}
-	root.Details = map[string]any{
-		"algorithm":          algorithm,
-		"preserved_table":    joinTreeLabel(query, preservedTree),
-		"inner_table":        joinTreeLabel(query, innerTree),
-		"null_extended_rows": nullExtendedRows,
-		"predicates":         joinPredicateDetails(tree.Predicates),
-		"residuals":          joinResidualDetails(tree.Residuals),
-	}
-	root.RunCost = math.Max(root.TotalCost-root.StartupCost, 0)
-	return &joinMemoEntry{plan: root, confidence: confidence, warnings: warnings}, nil
+	return candidates
 }
 
 func (b *InternalWhatIfBackend) joinResidualSelectivity(query *LogicalQuery, residuals []LogicalJoinResidual) float64 {
@@ -296,7 +346,7 @@ func (b *InternalWhatIfBackend) joinResidualSelectivity(query *LogicalQuery, res
 			table := query.Tables[residual.TableIDs[0]]
 			if table != nil {
 				if info := b.tableInfoForLogical(table); info != nil {
-					selectivity *= clampSelectivity(estimateExprTreeSelectivity(residual.Expr, info))
+					selectivity *= clampSelectivity(estimateExprTreeSelectivityWithCache(residual.Expr, info, b.SampleMatchCache()))
 					continue
 				}
 			}

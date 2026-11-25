@@ -95,3 +95,57 @@ func TestPatternBoundsAndInputIsolation(t *testing.T) {
 		t.Fatalf("range leaders or output are unbounded: %v", x)
 	}
 }
+
+func TestCorrelatedDriverPatternShapesAndMaxColumns(t *testing.T) {
+	p := IndexPattern{
+		Equality:        []string{"invoice_id", "tenant_id", "region_code"},
+		CorrelatedLocal: []string{"tenant_id", "region_code"},
+		CorrelatedKey:   []string{"invoice_id"},
+		Required:        []string{"invoice_id", "tenant_id", "region_code", "shipment_code"},
+	}
+	shapes := PatternIndexAlternatives(p, 4)
+	wantCovering := []string{"region_code", "tenant_id", "invoice_id", "shipment_code"}
+	wantDriver := []string{"region_code", "tenant_id", "invoice_id"}
+	if !slices.ContainsFunc(shapes, func(cols []string) bool { return slices.Equal(cols, wantCovering) }) {
+		t.Fatalf("missing covering correlated driver shape %v in %v", wantCovering, shapes)
+	}
+	if !slices.ContainsFunc(shapes, func(cols []string) bool { return slices.Equal(cols, wantDriver) }) {
+		t.Fatalf("missing correlated driver shape %v in %v", wantDriver, shapes)
+	}
+
+	// Tight maxColumns=3 keeps the 3-column driver shape without silently
+	// truncating the 4-column covering shape, and maxColumns=2 rejects both.
+	narrow3 := PatternIndexAlternatives(p, 3)
+	if slices.ContainsFunc(narrow3, func(cols []string) bool { return slices.Equal(cols, wantCovering) }) {
+		t.Fatalf("over-wide covering shape must not appear under maxColumns=3: %v", narrow3)
+	}
+	if !slices.ContainsFunc(narrow3, func(cols []string) bool { return slices.Equal(cols, wantDriver) }) {
+		t.Fatalf("expected 3-column driver shape under maxColumns=3: %v", narrow3)
+	}
+	narrow2 := PatternIndexAlternatives(p, 2)
+	for _, cols := range narrow2 {
+		if len(cols) > 2 {
+			t.Fatalf("shape exceeded maxColumns=2: %v", cols)
+		}
+		if slices.Equal(cols, []string{"region_code", "tenant_id"}) {
+			t.Fatalf("must not silently truncate correlated driver to local prefix only: %v", narrow2)
+		}
+	}
+}
+
+func TestCorrelatedProbeKeyPatternShapes(t *testing.T) {
+	shapes := PatternIndexAlternatives(IndexPattern{
+		CorrelatedProbeKey: []string{"tenant_id", "customer_id"},
+		In:                 []string{"status"},
+		Range:              []string{"created_at"},
+		Required:           []string{"tenant_id", "customer_id", "status", "created_at", "note"},
+	}, 5)
+	for _, want := range [][]string{
+		{"customer_id", "tenant_id", "status", "created_at"},
+		{"customer_id", "tenant_id", "status"},
+	} {
+		if !slices.ContainsFunc(shapes, func(cols []string) bool { return slices.Equal(cols, want) }) {
+			t.Fatalf("missing forward probe shape %v in %v", want, shapes)
+		}
+	}
+}
