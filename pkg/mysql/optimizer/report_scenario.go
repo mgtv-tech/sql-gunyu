@@ -113,7 +113,7 @@ func (p *publicReportProjector) projectScenarioInto(w *WhatIfEvaluation, e *anal
 	sources := map[string][]source{}
 	for _, input := range collectEvaluationInputs(p.facts.Issues, p.facts.opportunities) {
 		if suggestion := input.Suggestion; suggestion != nil {
-			sources[suggestion.ID] = append(sources[suggestion.ID], source{suggestion, analysis.SemanticID("candidate", input.Origin.reportID(), "INDEX", suggestion.ID)})
+			sources[suggestion.ID] = append(sources[suggestion.ID], source{suggestion, reportCandidateID(input.Origin.reportID(), suggestion)})
 		}
 	}
 	for _, d := range appliedScenarioDesign(w) {

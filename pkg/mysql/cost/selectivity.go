@@ -295,16 +295,7 @@ func estimateSelectivityFromIndexStats(columnNameL string, tableInfo *db.TableIn
 			continue
 		}
 
-		var cardinality int64
-
-		// Use prefix cardinality if available
-		if len(idx.PrefixCardinalities) > 0 && idx.PrefixCardinalities[0] > 0 {
-			cardinality = idx.PrefixCardinalities[0]
-		} else if idx.Cardinality > 0 {
-			// Fallback to full index cardinality
-			cardinality = idx.Cardinality
-		}
-
+		cardinality := fallbackEqualityPrefixNDV(idx, 1)
 		if cardinality > 0 {
 			selectivity := 1.0 / float64(cardinality)
 

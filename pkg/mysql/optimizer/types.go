@@ -893,8 +893,10 @@ func DefaultRulePolicy() *RulePolicy {
 		LargeOffsetWarnThreshold:  50000,
 		LargeOffsetErrorThreshold: 500000,
 		ExplainThresholds:         DefaultExplainThresholdConfig(),
-		DisabledRules:             make(map[string]bool),
-		PriorityOverrides:         make(map[IssueType]int),
+		DisabledRules: map[string]bool{
+			"join.driver_table": true,
+		},
+		PriorityOverrides: make(map[IssueType]int),
 	}
 }
 
@@ -1008,6 +1010,11 @@ func (policy RulePolicy) Resolve() (RulePolicy, error) {
 	}
 	if resolved.ExplainThresholds == nil {
 		resolved.ExplainThresholds = DefaultExplainThresholdConfig()
+	}
+	for name, disabled := range defaults.DisabledRules {
+		if _, configured := resolved.DisabledRules[name]; !configured {
+			resolved.DisabledRules[name] = disabled
+		}
 	}
 	return resolved, nil
 }

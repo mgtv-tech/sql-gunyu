@@ -2,9 +2,16 @@ package mysql
 
 import (
 	"context"
+	sqldriver "database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"syscall"
 	"time"
+
+	gomysql "github.com/go-sql-driver/mysql"
+	"gorm.io/gorm"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -12,8 +19,27 @@ import (
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"gorm.io/gorm"
 )
+
+func isTransientBadConnErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var mysqlErr *gomysql.MySQLError
+	if errors.As(err, &mysqlErr) {
+		return false
+	}
+	return errors.Is(err, sqldriver.ErrBadConn) ||
+		errors.Is(err, gomysql.ErrInvalidConn) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EPIPE)
+}
 
 // analysisArtifacts holds invocation-local evidence before public projection.
 type analysisArtifacts struct {
@@ -181,37 +207,51 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 	enteredConn := false
 	sessionCollected := false
 	var dbCtx *db.DBContext
-	var connAcquireStart time.Time
-	if trace != nil {
-		connAcquireStart = time.Now()
-	}
-	err = online.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
-		enteredConn = true
+	for attempt := 0; attempt < 2; attempt++ {
+		var connAcquireStart time.Time
 		if trace != nil {
+			connAcquireStart = time.Now()
+		}
+		err = online.db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+			enteredConn = true
+			if trace != nil {
+				trace.RecordPoolWait(time.Since(connAcquireStart))
+				holdStart := time.Now()
+				defer func() { trace.RecordConnHold(time.Since(holdStart)) }()
+			}
+
+			// Keep the pinned pool but clone each statement. A failed traditional
+			// EXPLAIN or metadata query must not poison subsequent independent reads.
+			conn = conn.Session(&gorm.Session{NewDB: true, Context: ctx})
+			if err := useDatabase(conn, req.sessionDatabase); err != nil {
+				return fmt.Errorf("switch database: %w: %w", ErrDatabaseSwitchFailed, err)
+			}
+			var newErr error
+			dbCtx, newErr = online.newDBContext(ctx, conn, req)
+			if newErr != nil {
+				return newErr
+			}
+			dbCtx.SetLocaleCatalog(a.catalog)
+
+			sessionCollected = true
+			return prepared.CollectOnlineSessionEvidence(dbCtx)
+		})
+		if !enteredConn && err != nil && trace != nil {
+			// Connection acquisition itself failed or timed out before entering callback.
 			trace.RecordPoolWait(time.Since(connAcquireStart))
-			holdStart := time.Now()
-			defer func() { trace.RecordConnHold(time.Since(holdStart)) }()
 		}
-
-		// Keep the pinned pool but clone each statement. A failed traditional
-		// EXPLAIN or metadata query must not poison subsequent independent reads.
-		conn = conn.Session(&gorm.Session{NewDB: true, Context: ctx})
-		if err := useDatabase(conn, req.sessionDatabase); err != nil {
-			return fmt.Errorf("switch database: %w: %w", ErrDatabaseSwitchFailed, err)
+		sessionErr := err
+		if sessionErr == nil && sessionCollected {
+			sessionErr = prepared.SessionExplainError()
 		}
-		var newErr error
-		dbCtx, newErr = online.newDBContext(ctx, conn, req)
-		if newErr != nil {
-			return newErr
+		if attempt == 0 && ctx.Err() == nil && isTransientBadConnErr(sessionErr) && (!sessionCollected || prepared.ResetSessionCollectionForRetry()) {
+			enteredConn = false
+			sessionCollected = false
+			dbCtx = nil
+			err = nil
+			continue
 		}
-		dbCtx.SetLocaleCatalog(a.catalog)
-
-		sessionCollected = true
-		return prepared.CollectOnlineSessionEvidence(dbCtx)
-	})
-	if !enteredConn && err != nil && trace != nil {
-		// Connection acquisition itself failed or timed out before entering callback.
-		trace.RecordPoolWait(time.Since(connAcquireStart))
+		break
 	}
 
 	// 7. Unpinned pool metadata phase + offline compute phase:

@@ -860,7 +860,11 @@ func calculateColumnStatsWithHistogramForRows(pageSamples []*PageSample, columns
 		// Bound by max(estimatedTotalRows, provenMinRows) so a lagging TABLE_ROWS
 		// estimate never truncates observed single-window rows or distinct values,
 		// without treating summed overlapping observations as a table-row floor.
-		observedDistinct := int64(len(globalFrequencies))
+		observedDistinct, nonNullSampledRows, singletons, doubletons := sampleFrequencyCounts(globalFrequencies)
+		colStats.observedRows = int64(observedRows)
+		colStats.observedNulls = int64(totalNulls)
+		colStats.observedDistinct = observedDistinct
+		colStats.sampleSingletons = singletons
 		provenMinRows := provenMinTableRows(int64(maxPageObserved), int64(maxPageNulls), observedDistinct)
 		rowBound := estimatedTotalRows
 		if rowBound < provenMinRows {
@@ -877,7 +881,7 @@ func calculateColumnStatsWithHistogramForRows(pageSamples []*PageSample, columns
 			if nonNullRowBound < observedDistinct {
 				nonNullRowBound = observedDistinct
 			}
-			colStats.DistinctCount = estimateDistinctFromSampleFrequencies(globalFrequencies, nonNullRowBound)
+			colStats.DistinctCount = estimateDistinctFromCounts(observedDistinct, nonNullSampledRows, singletons, doubletons, nonNullRowBound)
 			if col.GetType() == ColumnDataTypeInt {
 				colStats.DistinctCount = adjustDistinctForDenseIntegerRange(
 					colStats.DistinctCount, observedDistinct, minVal, maxVal, nonNullRowBound,
@@ -932,15 +936,8 @@ func calculateColumnStatsWithHistogramForRows(pageSamples []*PageSample, columns
 	return stats, histograms
 }
 
-// estimateDistinctFromSampleFrequencies uses the Good-Turing sample coverage
-// (1 - singleton/sample_rows) with a Chao-style fallback. It is deliberately
-// bounded by totalRows because index cardinality cannot exceed table rows.
-func estimateDistinctFromSampleFrequencies(frequencies map[string]int, totalRows int64) int64 {
-	observed := int64(len(frequencies))
-	if observed == 0 || totalRows <= 0 {
-		return observed
-	}
-	var sampledRows, singletons, doubletons int64
+func sampleFrequencyCounts(frequencies map[string]int) (observed, sampledRows, singletons, doubletons int64) {
+	observed = int64(len(frequencies))
 	for _, frequency := range frequencies {
 		sampledRows += int64(frequency)
 		switch frequency {
@@ -950,37 +947,66 @@ func estimateDistinctFromSampleFrequencies(frequencies map[string]int, totalRows
 			doubletons++
 		}
 	}
+	return observed, sampledRows, singletons, doubletons
+}
+
+// estimateDistinctFromSampleFrequencies uses the finite-population
+// without-replacement Chao-Lin (2012) estimator. It is deliberately bounded
+// to [observed, totalRows] because cardinality cannot exceed population rows.
+func estimateDistinctFromSampleFrequencies(frequencies map[string]int, totalRows int64) int64 {
+	observed, sampledRows, singletons, doubletons := sampleFrequencyCounts(frequencies)
+	if observed == 0 || totalRows <= 0 {
+		return 0
+	}
 	return estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, totalRows)
 }
 
 func estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, totalRows int64) int64 {
+	if observed <= 0 || totalRows <= 0 {
+		return 0
+	}
 	if sampledRows <= 0 || sampledRows >= totalRows || singletons == 0 {
 		return minInt64DB(observed, totalRows)
 	}
 
-	coverage := 1 - float64(singletons)/float64(sampledRows)
-	estimate := float64(observed)
-	if coverage > 0.01 {
-		estimate = math.Max(estimate, float64(observed)/coverage)
+	f1 := float64(singletons)
+	f2 := float64(doubletons)
+	n := float64(sampledRows)
+	qRatio := n / float64(totalRows-sampledRows)
+	coverage := 1.0 - f1/n
+
+	nFactor := 1.0
+	if n > 1.0 {
+		nFactor = n / (n - 1.0)
 	}
-	if doubletons > 0 {
-		chao := float64(observed) + float64(singletons)*float64(singletons)/(2*float64(doubletons))
-		estimate = math.Max(estimate, chao)
-	} else if coverage <= 0.01 {
-		// A sample consisting almost entirely of singletons is indistinguishable
-		// from a unique column; let the table-row bound provide the safe limit.
-		estimate = float64(totalRows)
-	} else {
-		// Bias-corrected Chao1 for f2 == 0 with high sample coverage:
-		// S_obs + f1*(f1 - 1) / 2. A lone rare value in a saturated sample
-		// must not be mistaken for a unique column.
-		chaoBC := float64(observed) + float64(singletons)*float64(singletons-1)/2.0
-		estimate = math.Max(estimate, chaoBC)
+
+	var estimate float64
+	switch {
+	case doubletons > 0:
+		estimate = float64(observed) + (f1*f1)/(nFactor*2.0*f2+qRatio*f1)
+	case coverage <= 0.01:
+		// A sample consisting almost entirely of singletons approaches the
+		// finite-population bound under WOR Chao-Lin.
+		estimate = float64(observed) + (f1*f1)/(qRatio*f1)
+	default:
+		// Bias-corrected WOR Chao-Lin for f2 == 0 with high sample coverage:
+		// a lone rare value in a saturated sample must not jump to totalRows.
+		if singletons <= 1 {
+			estimate = float64(observed)
+		} else {
+			estimate = float64(observed) + (f1*(f1-1.0))/(nFactor*2.0+qRatio*(f1-1.0))
+		}
+	}
+	if math.IsNaN(estimate) || math.IsInf(estimate, 0) {
+		return minInt64DB(observed, totalRows)
+	}
+	if estimate < float64(observed) {
+		estimate = float64(observed)
 	}
 	if estimate > float64(totalRows) {
 		estimate = float64(totalRows)
 	}
-	return int64(math.Max(math.Round(estimate), float64(observed)))
+	return int64(math.Round(estimate))
 }
 
 func minInt64DB(left, right int64) int64 {

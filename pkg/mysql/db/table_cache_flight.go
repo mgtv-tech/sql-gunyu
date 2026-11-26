@@ -2,24 +2,53 @@ package db
 
 import (
 	"context"
+	sqldriver "database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"syscall"
 	"time"
+
+	mysqldriver "github.com/go-sql-driver/mysql"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 )
 
+func isTransientFlightConnErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var mysqlErr *mysqldriver.MySQLError
+	if errors.As(err, &mysqlErr) {
+		return false
+	}
+	return errors.Is(err, sqldriver.ErrBadConn) ||
+		errors.Is(err, mysqldriver.ErrInvalidConn) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EPIPE)
+}
+
 type tableInfoLoadCall struct {
-	done          chan struct{}
-	startGen      uint64
-	resultGen     uint64
-	info          *TableInfo
-	sharedSamples []*PageSample
-	baseVersion   uint64
-	sampleRev     uint64
-	err           error
-	aborted       bool
+	done                chan struct{}
+	startGen            uint64
+	resultGen           uint64
+	info                *TableInfo
+	sharedSamples       []*PageSample
+	baseVersion         uint64
+	sampleRev           uint64
+	snapshotFP          string
+	snapshotFPCacheable bool
+	snapshotFPSet       bool
+	err                 error
+	aborted             bool
 }
 
 // tableBaseUpgradePolicy describes whether a write is upgrading an existing
@@ -75,6 +104,7 @@ func (c *TableInfoLayeredCache) loadTableInfo(
 	flightKey := fmt.Sprintf("%s:%d", encoded, detail)
 	trace := reqtrace.FromContext(ctx)
 	var call *tableInfoLoadCall
+	retriedTransient := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, startGen, err
@@ -104,6 +134,11 @@ func (c *TableInfoLayeredCache) loadTableInfo(
 					continue
 				}
 				if ctx.Err() == nil && (errors.Is(existing.err, context.Canceled) || errors.Is(existing.err, context.DeadlineExceeded)) {
+					startGen = c.tableGeneration(encoded)
+					continue
+				}
+				if ctx.Err() == nil && !retriedTransient && isTransientFlightConnErr(existing.err) {
+					retriedTransient = true
 					startGen = c.tableGeneration(encoded)
 					continue
 				}
@@ -155,10 +190,16 @@ func (c *TableInfoLayeredCache) loadTableInfo(
 			if wantSamples && hasSampleEntry {
 				call.sharedSamples = pages
 				call.sampleRev = base.sampleRevision
+				call.snapshotFP = base.snapshotFP
+				call.snapshotFPCacheable = base.snapshotFPCacheable
+				call.snapshotFPSet = base.snapshotFPSet
 				call.info.sampleRevision = base.sampleRevision
 				call.info.Stats.samplesCollected = true
 			} else {
 				call.info.sampleRevision = 0
+				call.info.snapshotFP = ""
+				call.info.snapshotFPCacheable = false
+				call.info.snapshotFPSet = false
 			}
 		}
 	}
@@ -174,9 +215,15 @@ func (c *TableInfoLayeredCache) loadTableInfo(
 			loaded := *call.info
 			loaded.baseVersion = written.baseVersion
 			loaded.sampleRevision = written.sampleRevision
+			loaded.snapshotFP = written.snapshotFP
+			loaded.snapshotFPCacheable = written.snapshotFPCacheable
+			loaded.snapshotFPSet = written.snapshotFPSet
 			call.info = &loaded
 			call.baseVersion = written.baseVersion
 			call.sampleRev = written.sampleRevision
+			call.snapshotFP = written.snapshotFP
+			call.snapshotFPCacheable = written.snapshotFPCacheable
+			call.snapshotFPSet = written.snapshotFPSet
 			call.sharedSamples = written.storedPages
 		}
 	}
@@ -193,6 +240,9 @@ func materializeLoadCallResult(call *tableInfoLoadCall, detail tableInfoDetail, 
 	if borrowSamples && call.sampleRev > 0 && call.info.Stats != nil {
 		out := cloneTableInfoWithSamples(call.info, false)
 		out.sampleRevision = call.sampleRev
+		out.snapshotFP = call.snapshotFP
+		out.snapshotFPCacheable = call.snapshotFPCacheable
+		out.snapshotFPSet = call.snapshotFPSet
 		out.Stats.PageSamples = call.sharedSamples
 		out.Stats.samplesCollected = true
 		return out
@@ -200,16 +250,25 @@ func materializeLoadCallResult(call *tableInfoLoadCall, detail tableInfoDetail, 
 	if detail < tableInfoDetailSamples {
 		out := cloneTableInfoWithSamples(call.info, false)
 		out.sampleRevision = 0
+		out.snapshotFP = ""
+		out.snapshotFPCacheable = false
+		out.snapshotFPSet = false
 		return out
 	}
 	if call.sampleRev > 0 && call.info.Stats != nil {
 		out := cloneTableInfoWithSamples(call.info, false)
 		out.sampleRevision = call.sampleRev
+		out.snapshotFP = ""
+		out.snapshotFPCacheable = false
+		out.snapshotFPSet = false
 		out.Stats.PageSamples = clonePageSamples(call.sharedSamples)
 		out.Stats.samplesCollected = true
 		return out
 	}
 	out := cloneTableInfoWithSamples(call.info, true)
 	out.sampleRevision = 0
+	out.snapshotFP = ""
+	out.snapshotFPCacheable = false
+	out.snapshotFPSet = false
 	return out
 }

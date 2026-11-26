@@ -152,7 +152,7 @@ func (stats *IndexStats) reuseKnownPrefixes(columns []string, table *TableStats)
 	measured := 0
 	if len(table.PageSamples) > 0 {
 		measured = len(stats.PrefixCardinalities)
-		if measured == len(columns) {
+		if measured == len(columns) && !slices.Contains(stats.PrefixCardinalities, 0) {
 			return
 		}
 	}
@@ -167,7 +167,7 @@ func (stats *IndexStats) reuseKnownPrefixes(columns []string, table *TableStats)
 				break
 			}
 			card := idx.PrefixCardinalities[i]
-			if i < measured || card <= 0 || card > table.TotalRows {
+			if (i < measured && stats.PrefixCardinalities[i] > 0) || card <= 0 || card > table.TotalRows {
 				continue
 			}
 			// Conflicting estimates from different indexes do not establish a shared value.
@@ -183,7 +183,7 @@ func (stats *IndexStats) reuseKnownPrefixes(columns []string, table *TableStats)
 	}
 	for i, card := range known {
 		if card > 0 {
-			stats.setPrefixCardinality(i, card)
+			stats.fillCatalogPrefix(i, card)
 		}
 	}
 	if len(stats.PrefixCardinalities) == len(columns) {
@@ -279,6 +279,21 @@ func (stats *IndexStats) setPrefixCardinality(i int, card int64) {
 		stats.PrefixCardinalities = append(stats.PrefixCardinalities, make([]int64, i+1-len(stats.PrefixCardinalities))...)
 	}
 	stats.PrefixCardinalities[i] = card
+}
+
+// fillCatalogPrefix checks new catalog evidence against known shorter and
+// longer prefixes. Replacing an existing estimate follows the caller's usual
+// source precedence.
+func (stats *IndexStats) fillCatalogPrefix(i int, card int64) {
+	prefixes := stats.PrefixCardinalities
+	if i >= len(prefixes) || prefixes[i] == 0 {
+		for pos, known := range prefixes {
+			if (pos < i && known > card) || (pos > i && known > 0 && known < card) {
+				return
+			}
+		}
+	}
+	stats.setPrefixCardinality(i, card)
 }
 
 func setUniqueIndexCardinality(stats *IndexStats, width int, rows int64) {
@@ -458,98 +473,40 @@ func sampledIndexPrefixes(columns []string, stats *TableStats) []int64 {
 			columnStats[strings.ToLower(col.Name)] = col
 		}
 	}
+	p := sampledPrefixEstimator{stats: stats, columns: columnStats}
+	for _, page := range stats.PageSamples {
+		if page != nil {
+			p.rows += int64(len(page.Rows))
+		}
+	}
+	if len(columns) > 2 {
+		p.memo = make([]int64, 1<<min(len(columns), maxSampledSubsetWidth))
+		p.wideKey = columns
+	}
 	var prefixes []int64
-	var key []byte
-	for i, col := range columns {
-		hist := stats.Histograms[strings.ToLower(col)]
-		column := columnStats[strings.ToLower(col)]
-		if i == 0 {
-			var card int64
-			if hist != nil && hist.HistogramType == "singleton" && hist.SamplingRate == 1 && len(hist.Buckets) > 0 {
-				// Only full-population singleton buckets enumerate the whole domain.
-				card = int64(len(hist.Buckets))
-			} else if column != nil {
-				card = column.DistinctCount
-			}
-			if column != nil && column.NullCount > 0 && card < stats.TotalRows {
-				card++
-			}
-			if card > 0 {
-				prefixes = append(prefixes, min(card, stats.TotalRows))
-				continue
-			}
+	parts := make([]sampledKeyPart, 0, len(columns))
+	for _, name := range columns {
+		name = strings.ToLower(name)
+		part := sampledKeyPart{name: name, domain: p.columnDomain(name)}
+		if len(parts) < maxSampledSubsetWidth {
+			part.bit = 1 << len(parts)
 		}
-		// Keep the encoded bytes only on the first occurrence of a key.
-		frequencies := make(map[string]*int)
-		var sampledRows, singletons, doubletons int64
-		for _, page := range stats.PageSamples {
-			if page == nil {
-				continue
-			}
-			for _, row := range page.Rows {
-				key = key[:0]
-				for _, name := range columns[:i+1] {
-					v, ok := sampledColumnValue(row, name)
-					if !ok {
-						key = key[:0]
-						break
-					}
-					key = appendSampleKeyPart(key, v)
-				}
-				if len(key) == 0 {
-					continue
-				}
-				count := frequencies[string(key)]
-				if count == nil {
-					count = new(int)
-					frequencies[string(key)] = count
-				}
-				*count++
-				sampledRows++
-				switch *count {
-				case 1:
-					singletons++
-				case 2:
-					singletons--
-					doubletons++
-				case 3:
-					doubletons--
-				}
-			}
+		part.card = part.domain
+		if part.card <= 0 {
+			part.card, _ = p.estimate([]string{name}, 0, stats.TotalRows)
 		}
-		observed := int64(len(frequencies))
-		if observed == 0 {
+		if part.card <= 0 {
 			break
 		}
-		// Preserve the sampled estimator's saturation bound. Include observed NULL
-		// groups, and cap products before multiplying to avoid wide-key overflow.
-		maxKeys := int64(1)
-		for _, name := range columns[:i+1] {
-			cs := columnStats[strings.ToLower(name)]
-			if cs == nil || cs.DistinctCount <= 0 {
-				maxKeys = stats.TotalRows
-				break
-			}
-			card := min(cs.DistinctCount, stats.TotalRows)
-			if cs.NullCount > 0 && card < stats.TotalRows {
-				card++
-			}
-			if maxKeys > stats.TotalRows/card {
-				maxKeys = stats.TotalRows
-				break
-			}
-			maxKeys *= card
+		parts = append(parts, part)
+		card := p.joint(parts)
+		if card == 0 {
+			break
 		}
-		maxKeys = max(observed, maxKeys)
-		card := observed
-		if i == 0 || (int64(len(stats.PageSamples)) < stats.TotalPages && float64(observed) < 0.8*float64(maxKeys)) {
-			card = min(estimateDistinctFromCounts(observed, sampledRows, singletons, doubletons, stats.TotalRows), maxKeys)
-		}
-		card = min(card, stats.TotalRows)
-		if n := len(prefixes); n > 0 && card < prefixes[n-1] {
-			card = prefixes[n-1]
-		}
-		prefixes = append(prefixes, card)
+		prefixes = append(prefixes, max(card, 0))
+	}
+	for len(prefixes) > 0 && prefixes[len(prefixes)-1] == 0 {
+		prefixes = prefixes[:len(prefixes)-1]
 	}
 	return prefixes
 }

@@ -61,9 +61,9 @@ config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueFullTableScan)]
 | `MaxNestedSubqueryDepth` | `int` | `3` | `subquery.max_nested`：子查询最大嵌套深度 |
 | `MaxSubqueryCount` | `int` | `10` | `subquery.max_count`：单条 SQL 中子查询总数上限 |
 | `MaxIndexesPerTable` | `int` | `8` | 建议器为单表保留的最大总索引数约束 |
-| `DriverTableRowRatio` | `float64` | `10.0` | `join.driver_table`：判断驱动表大小倾斜的行数比率 |
+| `DriverTableRowRatio` | `float64` | `10.0` | `join.driver_table`（默认禁用）：显式启用后用于判断驱动表大小倾斜的行数比率 |
 | `ForbiddenFunctions` | `[]string`| `[]` | `sql_style.forbid_func`：禁用的系统函数列表 |
-| `DisabledRules` | `map[string]bool` | `{}` | 按名称禁用的规则集合（键为 `Parent.Sub` 格式） |
+| `DisabledRules` | `map[string]bool` | `{"join.driver_table": true}` | 按名称禁用的规则集合（键为 `Parent.Sub` 格式；对默认禁用的规则设为 `false` 可显式启用） |
 
 ---
 

@@ -166,9 +166,12 @@ func TestZeroRowOffsetDegradationCachesAcrossRepeatedAnalysisAndSampleCalls(t *t
 				if tc.useAnalysis {
 					require.NotZero(t, first.sampleRevision)
 					key := dbCtx.RelationKey("test_db", "uuid_events")
-					fp := dbCtx.MemoizeAnalysisStatsFingerprint(map[relation.Key]*TableInfo{key: first}, true, func() string { return "empty-sample-fp" })
-					assert.Equal(t, "empty-sample-fp", fp)
-					assert.Equal(t, 1, shared.statsFingerprints.Stats().Entries)
+					fp, cacheable, ok := dbCtx.PrecomputedSnapshotFingerprint(key, first)
+					assert.True(t, ok)
+					assert.True(t, cacheable)
+					wantFP, wantCacheable := ComputeTableInfoFingerprint(context.Background(), first)
+					assert.True(t, wantCacheable)
+					assert.Equal(t, wantFP, fp)
 				}
 
 				secondReq := NewDBContextForRequestWithVersion(reqCtx, gormDB, "test_db", shared.Canonicalizer(), shared, util.ParseVersion("8.0.36"))

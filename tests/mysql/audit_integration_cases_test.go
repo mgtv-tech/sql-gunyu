@@ -396,14 +396,19 @@ func runMySQLAuditSubqueryCases(t *testing.T, env *mysqlAuditIntegrationEnv) {
 	// CTE 单次引用却物化（CTE_SINGLE_REF_MATERIALIZE）
 	t.Run("single_referenced_cte_materialization_should_be_reported", func(t *testing.T) {
 		c := auditCase{
-			Name: "single referenced cte materialization should be reported",
-			SQL:  "WITH c AS (SELECT user_id FROM orders WHERE amount > 1000) SELECT COUNT(*) FROM c",
+			Name:            "single referenced cte materialization should be reported",
+			SQL:             "WITH c AS (SELECT user_id FROM orders WHERE amount > 1000) SELECT COUNT(*) FROM c",
+			MinMySQLVersion: "8.0.1",
 			ExpectIssue: []*optimizer.Issue{
 				{Type: optimizer.IssueCTESingleRefMaterialize},
 				// On the init.sql dataset orders.amount is uniform in [0, 9999.9], so
 				// amount > 1000 matches ~90% of rows; whole-query what-if properly rejects
 				// creating idx_orders_amount as below the recommendation threshold.
 				{Type: optimizer.IssueFullTableScan},
+				{Type: optimizer.IssueWhereNoWhere, Table: "c"},
+			},
+			ExpectStaticIssueOnOlderVersion: []*optimizer.Issue{
+				{Type: optimizer.IssueCTESingleRefMaterialize},
 				{Type: optimizer.IssueWhereNoWhere, Table: "c"},
 			},
 		}

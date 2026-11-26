@@ -7,6 +7,13 @@ const nav = document.querySelector('#report-nav');
 const download = document.querySelector('#download');
 const emptyReport = document.querySelector('#empty-report');
 const languageSelect = document.querySelector('#language');
+const presetSelect = document.querySelector('#preset-select');
+const moreComplexButton = document.querySelector('#sql-more-complex');
+const simplerButton = document.querySelector('#sql-simpler');
+const complexityLevel = document.querySelector('#complexity-level');
+const presetBadge = document.querySelector('#preset-badge');
+const presetTitle = document.querySelector('#preset-title');
+const presetNote = document.querySelector('#preset-note');
 
 const metricLabels = {
   MODEL_COST: 'Modeled query cost',
@@ -313,12 +320,50 @@ function delta(metric) {
     value > 0 ? 'delta down' : 'delta up');
 }
 
-function renderBenefit(rec, evaluations, relations) {
+function decisionTag(decision) {
+  if (!decision?.outcome) return null;
+  if (decision.outcome === 'RECOMMEND') return tag(t('Recommended'), 'green');
+  if (decision.outcome === 'ADVISE') return tag(t('Advisory only'), 'amber');
+  return tag(label(decision.outcome));
+}
+
+function uniqueNoticeTexts(notices, seen) {
+  const texts = [];
+  for (const item of notices ?? []) {
+    const text = item?.message?.text?.trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    texts.push(text);
+  }
+  return texts;
+}
+
+function reviewOnlyEvaluation(rec, evaluations) {
+  const actionIds = (rec.actions ?? []).map(action => action.id).filter(Boolean);
+  for (const id of rec.provenance?.evaluation_ids ?? []) {
+    const evaluation = evaluations.get(id);
+    if (!evaluation?.baseline?.plan || !evaluation?.candidate?.plan) continue;
+    if (actionIds.length && evaluation.scenario?.action_ids?.length &&
+      !sameActions(actionIds, evaluation.scenario.action_ids)) {
+      continue;
+    }
+    return evaluation;
+  }
+  return null;
+}
+
+function renderBenefit(rec, evaluations, relations, seenMessages) {
   if (!rec.benefit) return null;
-  const box = element('div', null, 'comparison');
+  const assessments = rec.benefit.assessments ?? [];
+  const advisory = rec.decision?.outcome === 'ADVISE' && !assessments.length;
+  const box = element('div', null, advisory ? 'comparison advisory' : 'comparison');
   box.append(element('h4', t('Estimated benefit')));
-  if (rec.benefit.summary?.text) box.append(element('p', rec.benefit.summary.text));
-  for (const assessment of rec.benefit.assessments ?? []) {
+  const summaryText = rec.benefit.summary?.text?.trim();
+  if (summaryText && !seenMessages.has(summaryText)) {
+    seenMessages.add(summaryText);
+    box.append(element('p', summaryText));
+  }
+  for (const assessment of assessments) {
     const evaluation = evaluations.get(assessment.evaluation_id);
     const related = rec.provenance?.evaluation_ids?.includes(assessment.evaluation_id);
     if (!related || assessment.attribution !== 'EXACT_ACTION_SET' ||
@@ -345,10 +390,26 @@ function renderBenefit(rec, evaluations, relations) {
       box.append(detail.details);
     }
   }
-  if (rec.benefit.assessments?.some(item => item.basis === 'INTERNAL_MODEL')) {
+  if (!assessments.length) {
+    const reviewEval = reviewOnlyEvaluation(rec, evaluations);
+    if (reviewEval) {
+      const detail = disclosure('Inspect model plans (review only)');
+      detail.body.append(element('p', t('Unvalidated internal model plans retained for review only; quantified benefit is not published.')));
+      const sides = element('div', null, 'plan-sides');
+      sides.append(sidePlan('Baseline model plan', reviewEval.baseline.plan, relations),
+        sidePlan('Candidate model plan', reviewEval.candidate.plan, relations));
+      detail.body.append(sides);
+      box.append(detail.details);
+    }
+  }
+  const benefitLimitations = uniqueNoticeTexts(rec.benefit.limitations, seenMessages);
+  if (benefitLimitations.length) {
+    box.append(element('h4', t('Benefit limitations')), list(benefitLimitations));
+  }
+  if (assessments.some(item => item.basis === 'INTERNAL_MODEL')) {
     box.append(element('p', t('Model estimates. Validate the actual MySQL plan and duration on a representative workload.')));
   }
-  return box;
+  return box.children.length > 1 ? box : null;
 }
 
 function renderRecommendations(recommendations, issues, evaluations, relations) {
@@ -358,26 +419,64 @@ function renderRecommendations(recommendations, issues, evaluations, relations) 
     const card = element('article', null, 'report-item');
     target(card, 'recommendation-' + index);
     const heading = element('div', null, 'card-heading');
-    heading.append(tag(label(rec.kind), 'blue'), element('h3', rec.title?.text || t('Recommendation')));
+    heading.append(tag(label(rec.kind), 'blue'));
+    const outcome = decisionTag(rec.decision);
+    if (outcome) heading.append(outcome);
+    heading.append(element('h3', rec.title?.text || t('Recommendation')));
     card.append(heading);
     const related = element('div', null, 'jump-list');
     issues.forEach((issue, position) => {
       if (rec.issue_ids?.includes(issue.id)) related.append(link(t('Related finding: {title}', {title: issue.title?.text || issue.code}), 'finding-' + position));
     });
     if (related.children.length) card.append(related);
-    if (rec.summary?.text && rec.summary.text !== rec.benefit?.summary?.text) card.append(element('p', rec.summary.text));
 
+    const seenMessages = new Set();
+    const decisionText = rec.decision?.message?.text?.trim();
+    if (rec.decision?.outcome === 'ADVISE' && decisionText) {
+      seenMessages.add(decisionText);
+      card.append(element('p', decisionText, 'result-note warning'));
+    }
+    const summaryText = rec.summary?.text?.trim();
+    if (summaryText && !seenMessages.has(summaryText) && summaryText !== rec.benefit?.summary?.text?.trim()) {
+      seenMessages.add(summaryText);
+      card.append(element('p', summaryText));
+    }
+
+    let missingIndexSQL = false;
     for (const action of rec.actions ?? []) {
       const design = action.definition?.index;
       const relation = tableLabel(relations, action.target);
-      if (design) card.append(element('code', [relation, '(' + indexKeys(design) + ')'].filter(Boolean).join(' ')));
+      if (design) {
+        const line = element('div', null, 'action-design');
+        const labelParts = [relation];
+        if (design.name) labelParts.push(design.name);
+        line.append(
+          element('span', t('Index design'), 'quiet'),
+          element('code', [labelParts.filter(Boolean).join(' · '), '(' + indexKeys(design) + ')'].filter(Boolean).join(' ')),
+        );
+        card.append(line);
+      }
       const sql = action.execution?.sql || action.statement?.text;
-      if (sql) card.append(codeBlock(action.execution?.sql ? 'Suggested SQL' : 'SQL for review', sql));
+      if (sql) {
+        card.append(codeBlock(action.execution?.sql ? 'Suggested SQL' : 'SQL for review', sql));
+      } else if (design) {
+        missingIndexSQL = true;
+      }
       if (action.definition?.operational?.text) card.append(element('p', action.definition.operational.text));
     }
+    if (missingIndexSQL) {
+      card.append(element('p', t('CREATE INDEX SQL was not generated because this proposal is advisory-only or subject to evidence publication restrictions.'), 'result-note'));
+    }
 
-    const benefit = renderBenefit(rec, evaluations, relations);
+    const benefit = renderBenefit(rec, evaluations, relations, seenMessages);
     if (benefit) card.append(benefit);
+
+    const proposalLimitations = uniqueNoticeTexts(rec.limitations, seenMessages);
+    if (proposalLimitations.length) {
+      const note = element('div', null, 'result-note warning');
+      note.append(element('h4', t('Proposal limitations')), list(proposalLimitations));
+      card.append(note);
+    }
 
     const details = disclosure('Rationale, trade-offs, and validation');
     const claims = [...(rec.rationale?.observations ?? []), ...(rec.rationale?.mechanisms ?? [])];
@@ -465,12 +564,92 @@ download.addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-for (const button of document.querySelectorAll('.example')) {
-  button.addEventListener('click', () => {
-    editor.value = button.dataset.sql;
-    editor.focus();
-  });
+const presets = [...presetSelect.options].map(option => ({
+  id: option.value,
+  level: Number(option.dataset.level),
+  titleEn: option.dataset.titleEn,
+  titleZh: option.dataset.titleZh,
+  noteEn: option.dataset.noteEn,
+  noteZh: option.dataset.noteZh,
+  sql: option.dataset.sql,
+  option,
+}));
+
+let currentPresetIndex = Math.max(0, presets.findIndex(item => item.id === presetSelect.dataset.defaultPreset));
+let isCustomSQL = false;
+
+function presetText(preset) {
+  return language === 'zh'
+    ? {title: preset.titleZh, note: preset.noteZh}
+    : {title: preset.titleEn, note: preset.noteEn};
 }
+
+function localizePresets() {
+  for (const group of presetSelect.querySelectorAll('optgroup')) {
+    group.label = language === 'zh' ? group.dataset.labelZh : group.dataset.labelEn;
+  }
+  for (const preset of presets) {
+    const {title} = presetText(preset);
+    preset.option.textContent = 'L' + preset.level + ' · ' + title;
+  }
+  syncPresetUI();
+}
+
+function syncPresetUI() {
+  if (!presets.length) return;
+  const preset = presets[currentPresetIndex];
+  const {title, note} = presetText(preset);
+  complexityLevel.textContent = preset.level + '/' + presets.length;
+  simplerButton.disabled = currentPresetIndex <= 0;
+  moreComplexButton.disabled = currentPresetIndex >= presets.length - 1;
+  presetSelect.value = preset.id;
+  if (isCustomSQL) {
+    presetBadge.className = 'tag amber';
+    presetBadge.textContent = t('Custom');
+    presetTitle.textContent = t('Custom SQL');
+    presetNote.textContent = t('Edited from L{level} · Click + or − to load another preset', {level: preset.level});
+  } else {
+    presetBadge.className = 'tag blue';
+    presetBadge.textContent = t('Level {level}', {level: preset.level});
+    presetTitle.textContent = title;
+    presetNote.textContent = note;
+  }
+}
+
+function selectPreset(index, focusEditor = true) {
+  if (index < 0 || index >= presets.length) return;
+  currentPresetIndex = index;
+  isCustomSQL = false;
+  editor.value = presets[currentPresetIndex].sql;
+  editor.scrollTop = 0;
+  syncPresetUI();
+  if (focusEditor) editor.focus();
+}
+
+moreComplexButton.addEventListener('click', () => {
+  selectPreset(currentPresetIndex + 1);
+});
+
+simplerButton.addEventListener('click', () => {
+  selectPreset(currentPresetIndex - 1);
+});
+
+presetSelect.addEventListener('change', () => {
+  const index = presets.findIndex(item => item.id === presetSelect.value);
+  if (index >= 0) selectPreset(index);
+});
+
+editor.addEventListener('input', () => {
+  const value = editor.value.trim();
+  const matched = presets.findIndex(item => item.sql.trim() === value);
+  if (matched >= 0) {
+    currentPresetIndex = matched;
+    isCustomSQL = false;
+  } else {
+    isCustomSQL = true;
+  }
+  syncPresetUI();
+});
 
 report.append(emptyReport.content.cloneNode(true));
 const languagePreferenceKey = 'sql-gunyu-language';
@@ -481,6 +660,7 @@ try {
 }
 languageSelect.value = language;
 localizePage();
+localizePresets();
 
 languageSelect.addEventListener('change', () => {
   language = languageSelect.value;
@@ -490,6 +670,7 @@ languageSelect.addEventListener('change', () => {
     // Keep the selected language for this page.
   }
   localizePage();
+  localizePresets();
   if (latestQuery !== undefined) runAnalysis(latestQuery);
 });
 

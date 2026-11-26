@@ -1122,12 +1122,8 @@ func calculateIndexSelectivityForConjunctWithCache(conjunct *explain.Conjunct, m
 		selectivity = histogramSel
 	} else {
 		// Fallback: 使用前缀基数计算 selectivity
-		prefixIdx := match.MatchedPrefixLen - 1
-		if prefixIdx < len(stats.PrefixCardinalities) && stats.PrefixCardinalities[prefixIdx] > 0 {
-			selectivity = 1.0 / float64(stats.PrefixCardinalities[prefixIdx])
-		} else if stats.Cardinality > 0 {
-			// 回退到完整索引基数
-			selectivity = 1.0 / float64(stats.Cardinality)
+		if card := fallbackEqualityPrefixNDV(stats, match.MatchedPrefixLen); card > 0 {
+			selectivity = 1.0 / float64(card)
 		} else {
 			selectivity = COND_FILTER_EQUALITY
 		}

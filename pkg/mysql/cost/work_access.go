@@ -61,15 +61,7 @@ func workFallbackEqualityPrefixSelectivity(match *indexMatched, info *db.TableIn
 	if match == nil || match.Index == nil || match.MatchedPrefixLen <= 0 {
 		return COND_FILTER_EQUALITY
 	}
-	var cardinality int64
-	if stats := match.Index.GetStatistics(); stats != nil {
-		prefixIdx := match.MatchedPrefixLen - 1
-		if prefixIdx < len(stats.PrefixCardinalities) && stats.PrefixCardinalities[prefixIdx] > 0 {
-			cardinality = stats.PrefixCardinalities[prefixIdx]
-		} else if stats.Cardinality > 0 {
-			cardinality = stats.Cardinality
-		}
-	}
+	cardinality := fallbackEqualityPrefixNDV(match.Index.GetStatistics(), match.MatchedPrefixLen)
 	if match.MatchedPrefixLen == 1 && info != nil && len(match.Index.ColumnsL) > 0 {
 		if col := info.GetColumnStats(match.Index.ColumnsL[0]); col != nil && col.DistinctCount > cardinality {
 			cardinality = col.DistinctCount

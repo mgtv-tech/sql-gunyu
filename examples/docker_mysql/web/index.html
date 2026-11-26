@@ -28,15 +28,44 @@
           <h2><label for="sql" data-i18n>SQL query</label></h2>
           <span class="tag">SELECT</span>
         </div>
-        <textarea id="sql" name="sql" rows="8" spellcheck="false" required>{{.DefaultSQL}}</textarea>
+        <div class="sql-editor-row">
+          <textarea id="sql" name="sql" rows="10" spellcheck="false" required>{{.DefaultSQL}}</textarea>
+          <div class="complexity-controls" role="group" aria-label="SQL complexity" data-i18n-label>
+            <button type="button" class="secondary complexity-btn" id="sql-more-complex" aria-label="More complex SQL" data-i18n-label title="More complex SQL" data-i18n-title>+</button>
+            <span class="complexity-level" id="complexity-level" aria-live="polite">4/{{.PresetCount}}</span>
+            <button type="button" class="secondary complexity-btn" id="sql-simpler" aria-label="Simpler SQL" data-i18n-label title="Simpler SQL" data-i18n-title>−</button>
+          </div>
+        </div>
+        <div class="preset-meta" id="preset-meta">
+          <div class="preset-meta-heading">
+            <span class="tag blue" id="preset-badge"></span>
+            <strong id="preset-title"></strong>
+          </div>
+          <p class="preset-note" id="preset-note"></p>
+        </div>
         <div class="query-toolbar">
           <button class="primary" type="submit" id="analyze" data-i18n>Analyze SQL</button>
           <span class="quiet" data-i18n>Read-only analysis</span>
         </div>
         <div class="examples">
-          <p data-i18n>Example queries</p>
-          <button type="button" class="secondary example" data-sql="{{.DefaultSQL}}" data-i18n>Recent paid orders</button>
-          <button type="button" class="secondary example" data-sql="{{.LookupSQL}}" data-i18n>Customer primary key lookup</button>
+          <label for="preset-select" data-i18n>Example queries</label>
+          <select id="preset-select" data-default-preset="{{.DefaultPresetID}}">
+            {{range .PresetGroups}}
+            <optgroup label="{{.TierEN}}" data-label-en="{{.TierEN}}" data-label-zh="{{.TierZH}}">
+              {{range .Presets}}
+              <option value="{{.ID}}"{{if eq .ID $.DefaultPresetID}} selected{{end}}
+                data-level="{{.Level}}"
+                data-tier-en="{{.TierEN}}"
+                data-tier-zh="{{.TierZH}}"
+                data-title-en="{{.TitleEN}}"
+                data-title-zh="{{.TitleZH}}"
+                data-note-en="{{.NoteEN}}"
+                data-note-zh="{{.NoteZH}}"
+                data-sql="{{.SQL}}">L{{.Level}} · {{.TitleEN}}</option>
+              {{end}}
+            </optgroup>
+            {{end}}
+          </select>
         </div>
       </form>
 
@@ -45,7 +74,7 @@
           <h2 id="schema-heading" data-i18n>Demo schema</h2>
           <code class="tag">sql_gunyu_demo</code>
         </div>
-        <p class="dataset-note" data-i18n>The orders table starts with no indexes. Tenant 1001 has half of the orders, and about one in ten orders is paid.</p>
+        <p class="dataset-note" data-i18n>Four e-commerce tables: orders and order_items start with primary keys only (enabling sampling, with no secondary indexes; order_items has nullable coupon_code and ~10% orders have no items), products has idx_category, and Tenant 1001 owns half of all orders (~10% paid).</p>
         {{range .Tables}}
         <details class="disclosure">
           <summary><code>{{.Name}}</code><span data-row-count="{{.Count}}">{{.Count}} rows</span></summary>

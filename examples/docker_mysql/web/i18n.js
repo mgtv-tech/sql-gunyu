@@ -5,13 +5,18 @@ const chinese = {
   'Language': '界面语言',
   'Query workspace': '查询工作区',
   'SQL query': 'SQL 查询',
+  'SQL complexity': 'SQL 复杂度',
+  'More complex SQL': '切换更复杂的 SQL',
+  'Simpler SQL': '切换更简单的 SQL',
+  'Level {level}': '难度 L{level}',
+  'Custom': '自定义',
+  'Custom SQL': '自定义 SQL',
+  'Edited from L{level} · Click + or − to load another preset': '基于 L{level} 修改 · 点击 + 或 − 可切换到相邻示例',
   'Analyze SQL': '分析 SQL',
   'Read-only analysis': '只读分析',
   'Example queries': '示例查询',
-  'Recent paid orders': '近期已支付订单',
-  'Customer primary key lookup': '客户主键查询',
   'Demo schema': '示例库结构',
-  'The orders table starts with no indexes. Tenant 1001 has half of the orders, and about one in ten orders is paid.': '订单表初始没有索引。租户 1001 占订单总数的一半，约十分之一的订单已支付。',
+  'Four e-commerce tables: orders and order_items start with primary keys only (enabling sampling, with no secondary indexes; order_items has nullable coupon_code and ~10% orders have no items), products has idx_category, and Tenant 1001 owns half of all orders (~10% paid).': '共 4 张电商表：orders 和 order_items 初始仅带主键（支持采样，无二级索引；order_items 的 coupon_code 可空，约 10% 订单无明细），products 带 idx_category 索引；租户 1001 占订单总数一半，约 10% 已支付。',
   'Sample rows': '样例数据',
   '{table} sample rows': '{table} 的样例数据',
   '{count} rows': '{count} 行',
@@ -91,6 +96,14 @@ const chinese = {
   'Model estimates. Validate the actual MySQL plan and duration on a representative workload.': '以上为模型估算。请用有代表性的负载验证 MySQL 实际选择的计划和查询耗时。',
   'No recommendation was reported for this query.': '该查询没有优化建议。',
   'Recommendation': '建议',
+  'Recommended': '推荐',
+  'Advisory only': '仅供审阅',
+  'Index design': '索引设计',
+  'CREATE INDEX SQL was not generated because this proposal is advisory-only or subject to evidence publication restrictions.': '因该方案为仅供审阅状态或受限于证据发布规则，未自动生成 CREATE INDEX 语句。',
+  'Benefit limitations': '收益评估限制',
+  'Proposal limitations': '方案限制说明',
+  'Inspect model plans (review only)': '查看模型访问路径（仅供审阅）',
+  'Unvalidated internal model plans retained for review only; quantified benefit is not published.': '以下为仅供审阅的内部模型访问路径，未发布量化收益结论。',
   'Related finding: {title}': '相关诊断：{title}',
   'Suggested SQL': '建议 SQL',
   'SQL for review': '待评审 SQL',
@@ -147,7 +160,8 @@ const chineseLabels = {
   INTERNAL_MODEL: '内部模型', NATIVE_PLANNER: '原生优化器', WHOLE_QUERY: '整条查询',
   LOCAL_OCCURRENCE: '局部访问', PASSED: '通过', NOT_VALIDATED: '未验证',
   NOT_ASSESSED: '未评估', NOT_EVALUABLE: '无法评估',
-  RECOMMENDED: '已推荐', REJECTED: '未采纳', SUPERSEDED: '已被替代',
+  RECOMMENDED: '已推荐', RECOMMEND: '推荐', ADVISE: '仅供审阅', ADVISORY_ONLY: '仅供审阅',
+  REJECTED: '未采纳', SUPERSEDED: '已被替代', QUANTIFIED: '已量化', QUALITATIVE: '定性',
   MERGED: '已合并', EVALUATED: '已评估', GENERATED: '已生成',
 };
 
@@ -178,6 +192,10 @@ function localizePage() {
   for (const element of document.querySelectorAll('[data-i18n-label]')) {
     element.dataset.i18nLabel ||= element.getAttribute('aria-label');
     element.setAttribute('aria-label', t(element.dataset.i18nLabel));
+  }
+  for (const element of document.querySelectorAll('[data-i18n-title]')) {
+    element.dataset.i18nTitle ||= element.getAttribute('title');
+    element.setAttribute('title', t(element.dataset.i18nTitle));
   }
   for (const element of document.querySelectorAll('[data-row-count]')) {
     const count = formats[language].format(Number(element.dataset.rowCount));

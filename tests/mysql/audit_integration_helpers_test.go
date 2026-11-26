@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
+	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
@@ -33,19 +34,22 @@ var fixtureMinRows = map[string]int64{
 }
 
 type auditCase struct {
-	Name          string
-	SQL           string
-	BeforeSQL     []string
-	AfterSQL      []string
-	TouchedTables []string
-	ExpectIssue   []*optimizer.Issue
-	ForbidIssue   []string
+	Name                            string
+	SQL                             string
+	MinMySQLVersion                 string
+	BeforeSQL                       []string
+	AfterSQL                        []string
+	TouchedTables                   []string
+	ExpectIssue                     []*optimizer.Issue
+	ExpectStaticIssueOnOlderVersion []*optimizer.Issue
+	ForbidIssue                     []string
 }
 
 type mysqlAuditIntegrationEnv struct {
-	schema string
-	sqlDB  *sql.DB
-	agent  *mysql.Agent
+	schema        string
+	serverVersion testdbversion.Version
+	sqlDB         *sql.DB
+	agent         *mysql.Agent
 }
 
 func mustNewMySQLAuditIntegrationEnv(t *testing.T) *mysqlAuditIntegrationEnv {
@@ -58,6 +62,10 @@ func mustNewMySQLAuditIntegrationEnv(t *testing.T) *mysqlAuditIntegrationEnv {
 
 	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	var rawVersion string
+	require.NoError(t, sqlDB.QueryRowContext(initCtx, "SELECT VERSION()").Scan(&rawVersion), "query MySQL server version")
+	serverVersion, err := testdbversion.Parse(testdbversion.MySQL, rawVersion)
+	require.NoErrorf(t, err, "parse MySQL server version %q", rawVersion)
 	ensureFixtureReady(t, initCtx, sqlDB)
 
 	cacheCfg := db.DefaultTableInfoCacheConfig()
@@ -70,10 +78,43 @@ func mustNewMySQLAuditIntegrationEnv(t *testing.T) *mysqlAuditIntegrationEnv {
 	require.NoError(t, err)
 
 	return &mysqlAuditIntegrationEnv{
-		schema: dsnCfg.DBName,
-		sqlDB:  sqlDB,
-		agent:  agent,
+		schema:        dsnCfg.DBName,
+		serverVersion: serverVersion,
+		sqlDB:         sqlDB,
+		agent:         agent,
 	}
+}
+
+func mysqlServerAtLeast(v testdbversion.Version, minVersion string) (bool, error) {
+	return testdbversion.Constraint{MinInclusive: minVersion}.Match(testdbversion.MySQL, v.Raw)
+}
+
+func assertUnsupportedMySQLOnlineSyntaxCase(t *testing.T, env *mysqlAuditIntegrationEnv, c auditCase, expectedStaticIssues []*optimizer.Issue) {
+	t.Helper()
+
+	ctx, caseCancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer caseCancel()
+
+	t.Logf("SQL (server %s lacks online syntax support): %s", env.serverVersion.Canonical(), oneLineSQL(c.SQL))
+	_, err := env.agent.Analyze(ctx, c.SQL)
+	var analysisErr *analysis.AnalysisError
+	require.ErrorAs(t, err, &analysisErr, "online analysis should return structured AnalysisError on unsupported server syntax")
+	require.Equal(t, analysis.EngineMySQL, analysisErr.Engine)
+	require.Equal(t, analysis.ErrExplain, analysisErr.Code)
+	require.Equal(t, analysis.StageExplain, analysisErr.Stage)
+
+	staticResult, staticErr := env.agent.AnalyzeStatic(ctx, c.SQL)
+	require.NoErrorf(t, staticErr, "offline static analysis should still succeed on server %s", env.serverVersion.Canonical())
+	observed := legacyAuditView(staticResult)
+	assertAuditCase(t, auditCase{
+		Name:        c.Name + " (static fallback)",
+		SQL:         c.SQL,
+		ExpectIssue: expectedStaticIssues,
+	}, observed)
+	for _, recommendation := range staticResult.Recommendations {
+		require.Empty(t, recommendationSQL(recommendation), "static fallback must not emit executable index DDL")
+	}
+	t.Logf("Static fallback result: %s", summarizeResult(observed))
 }
 
 func (env *mysqlAuditIntegrationEnv) Close() {
@@ -99,6 +140,18 @@ func invalidateTouchedTables(env *mysqlAuditIntegrationEnv, tables []string) {
 
 func runMySQLAuditCase(t *testing.T, env *mysqlAuditIntegrationEnv, c auditCase) {
 	t.Helper()
+
+	if strings.TrimSpace(c.MinMySQLVersion) != "" {
+		supported, err := mysqlServerAtLeast(env.serverVersion, c.MinMySQLVersion)
+		require.NoError(t, err)
+		if !supported {
+			if len(c.ExpectStaticIssueOnOlderVersion) > 0 {
+				assertUnsupportedMySQLOnlineSyntaxCase(t, env, c, c.ExpectStaticIssueOnOlderVersion)
+				return
+			}
+			t.Skipf("case %q requires MySQL >= %s; connected server is %s", c.Name, c.MinMySQLVersion, env.serverVersion.Canonical())
+		}
+	}
 
 	ctx, caseCancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer caseCancel()

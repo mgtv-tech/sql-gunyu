@@ -2,6 +2,7 @@ package cost
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -227,6 +228,32 @@ func matchCompositeIndex(expr parser.ExprNode, index *db.VirtualIndex, tableInfo
 	return match
 }
 
+// fallbackEqualityPrefixNDV estimates an equality prefix when no value-specific
+// evidence is available. At a gap followed by a known wider prefix, a shorter
+// prefix gives a conservative average fanout. The wider prefix includes key
+// parts that the access does not constrain.
+func fallbackEqualityPrefixNDV(stats *db.IndexStats, prefix int) int64 {
+	if stats == nil || prefix <= 0 {
+		return 0
+	}
+	cards := stats.PrefixCardinalities
+	if prefix <= len(cards) {
+		if card := cards[prefix-1]; card > 0 {
+			return card
+		}
+		if slices.ContainsFunc(cards[prefix:], func(card int64) bool { return card > 0 }) {
+			for pos := prefix - 2; pos >= 0; pos-- {
+				if cards[pos] > 0 {
+					return cards[pos]
+				}
+			}
+			return 0
+		}
+	}
+	// Full-key estimate or historical fallback for partial statistics.
+	return stats.Cardinality
+}
+
 // calculateCompositeIndexSelectivity calculates selectivity for composite index usage
 //
 // For a composite index (a, b, c) with prefix cardinalities:
@@ -250,19 +277,11 @@ func calculateCompositeIndexSelectivity(match *indexMatched, expr parser.ExprNod
 		return 1.0
 	}
 
-	var selectivity float64
-
-	// Get selectivity from prefix cardinality
-	prefixIdx := match.MatchedPrefixLen - 1
-	if prefixIdx < len(stats.PrefixCardinalities) && stats.PrefixCardinalities[prefixIdx] > 0 {
-		selectivity = 1.0 / float64(stats.PrefixCardinalities[prefixIdx])
-	} else if stats.Cardinality > 0 {
-		// Fallback to full index cardinality (conservative estimate)
-		selectivity = 1.0 / float64(stats.Cardinality)
-	} else {
-		// No cardinality info, use default
+	card := fallbackEqualityPrefixNDV(stats, match.MatchedPrefixLen)
+	if card <= 0 {
 		return COND_FILTER_EQUALITY
 	}
+	selectivity := 1.0 / float64(card)
 
 	// If there's a range condition on the next column, multiply by range selectivity
 	if match.HashRange() {

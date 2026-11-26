@@ -131,6 +131,7 @@ func computeWhatIfEvaluation(ctx *AnalyzeContext, inputs []evaluationInput) *Wha
 		sharedCache, _ = ctx.DBCtx.GetContextValue(cost.OptimizationCacheContextKey).(*cost.SharedOptimizationCache)
 	}
 	backend := cost.NewInternalWhatIfBackendWithCache(ctx.DBCtx, ctx.EnsureTableInfos(), sharedCache)
+	backend.FreezeSnapshotIdentity()
 	goCtx := context.Background()
 	if ctx.DBCtx != nil && ctx.DBCtx.Context != nil {
 		goCtx = ctx.DBCtx.Context
@@ -267,6 +268,9 @@ func collectGlobalIndexCandidates(ctx *AnalyzeContext, inputs []evaluationInput,
 	usedCandidateNames := make(map[relation.Key]map[string]bool)
 	usedSuggestionDDLNames := make(map[relation.Key]map[string]bool)
 	for _, input := range inputs {
+		if ctx != nil && ctx.DBCtx != nil && ctx.DBCtx.Context != nil && ctx.DBCtx.Context.Err() != nil {
+			break
+		}
 		origin, suggestion := &input.Origin, input.Suggestion
 		group := globalCandidateGroup{IssueID: origin.issueID()}
 		if suggestion == nil {
@@ -2014,7 +2018,8 @@ func buildCandidateOutcome(ctx *AnalyzeContext, inputs []evaluationInput, evalua
 	}
 	reasons = canonicalCandidateReasons(reasons)
 	relations := buildCandidateRelationEvidence(ctx, reasons)
-	candidates := buildCandidateDecisionRecords(ctx, inputs, evaluation, state, reasons)
+	sharedEvidence := newScenarioEvidenceContext(ctx)
+	candidates := buildCandidateDecisionRecordsWithContext(ctx, inputs, evaluation, state, reasons, sharedEvidence)
 	counts := buildCandidateCounts(ctx, inputs, candidates, relations)
 	decision, primary, summaryCode := candidateOutcomeSummary(evaluation.Status, reasons, candidates)
 	searchSummary := CandidateSearchSummary{Strategy: CandidateSearchNotStarted}
@@ -2031,7 +2036,7 @@ func buildCandidateOutcome(ctx *AnalyzeContext, inputs []evaluationInput, evalua
 	}
 	var selectedScenario *CandidateScenario
 	if state.Search != nil && state.Search.SearchSummary.DesignsEvaluated > 0 {
-		selectedScenario = scenarioEvidence(ctx, &globalCandidateSearchEvaluation{Candidates: state.Search.BestDesign, Plan: state.Search.BestPlan, Snapshot: modelPlanEstimateFromPlan(state.Search.BestPlan), Valid: state.Search.Valid, DesignFingerprint: state.Search.SelectedFingerprint, ConstraintFingerprint: state.Search.SelectedConstraints})
+		selectedScenario = scenarioEvidenceWithContext(ctx, &globalCandidateSearchEvaluation{Candidates: state.Search.BestDesign, Plan: state.Search.BestPlan, Snapshot: modelPlanEstimateFromPlan(state.Search.BestPlan), Valid: state.Search.Valid, DesignFingerprint: state.Search.SelectedFingerprint, ConstraintFingerprint: state.Search.SelectedConstraints}, sharedEvidence)
 	}
 	return &CandidateOutcome{
 		Decision: decision, PrimaryDisposition: primary, SummaryCode: summaryCode, SelectedDesign: selectedScenario,
@@ -2166,6 +2171,11 @@ func candidateStageRank(stage CandidateStage) int {
 
 func buildCandidateDecisionRecords(ctx *AnalyzeContext, inputs []evaluationInput, evaluation *WhatIfEvaluation,
 	state candidateOutcomeState, reasons []CandidateReason) []CandidateDecisionRecord {
+	return buildCandidateDecisionRecordsWithContext(ctx, inputs, evaluation, state, reasons, newScenarioEvidenceContext(ctx))
+}
+
+func buildCandidateDecisionRecordsWithContext(ctx *AnalyzeContext, inputs []evaluationInput, evaluation *WhatIfEvaluation,
+	state candidateOutcomeState, reasons []CandidateReason, sharedEvidence *scenarioEvidenceContext) []CandidateDecisionRecord {
 	records := make(map[string]*CandidateDecisionRecord)
 	aliases := mergedCandidateAliases(state.Groups)
 	originsBySuggestion := make(map[string]*evaluationOrigin)
@@ -2254,9 +2264,9 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, inputs []evaluationInput
 			record.Used = record.Valid && searchEvaluation.Used
 			record.StageReached = CandidateStageEvaluation
 			record.Evaluation = candidateEvaluationSummary(evaluation, searchEvaluation)
-			record.IndependentEvaluation = scenarioEvidence(ctx, searchEvaluation.Independent)
+			record.IndependentEvaluation = scenarioEvidenceWithContext(ctx, searchEvaluation.Independent, sharedEvidence)
 			if searchEvaluation.BestUsed != nil {
-				record.BestUsedEvaluation = scenarioEvidence(ctx, searchEvaluation.BestUsed)
+				record.BestUsedEvaluation = scenarioEvidenceWithContext(ctx, searchEvaluation.BestUsed, sharedEvidence)
 			}
 			switch {
 			case !record.Valid:
@@ -2327,7 +2337,7 @@ func buildCandidateDecisionRecords(ctx *AnalyzeContext, inputs []evaluationInput
 		}
 
 		if record.Submitted && !record.Evaluated {
-			record.IndependentEvaluation = scenarioEvidence(ctx, nil)
+			record.IndependentEvaluation = scenarioEvidenceWithContext(ctx, nil, sharedEvidence)
 			record.DecisionCode = "SEARCH_INCOMPLETE"
 			record.Disposition = CandidateDispositionInsufficientEvidence
 			record.Reason, record.ReasonRef = localized(ctx, OptCandidateSearchIncomplete, nil)

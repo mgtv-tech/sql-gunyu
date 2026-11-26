@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -48,12 +49,18 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	// Get table metadata
 	tableMeta, err := getTableMeta(ctx, db, database, table, &version)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, fmt.Errorf("failed to get table metadata: %w", err)
 	}
 	indexMetaMap := tableMeta.Indexes
 	indexMeta := sortedIndexMetasFromMap(indexMetaMap)
 	pageConfig, serverPageSize, err := getPageConfig(ctx, db, database, table, tableMeta.Rows, &version)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, fmt.Errorf("failed to get page config: %w", err)
 	}
 
@@ -81,6 +88,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		// MySQL 8.0+ sampling
 		pageSamples, err = sampleTablePages80WithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
+			if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, fmt.Errorf("failed to sample table pages (8.0): %w", err)
 		}
 		if err := ctx.Err(); err != nil {
@@ -92,6 +102,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		if histogramConfig == nil {
 			histogramConfig, err = queryHistogramConfigFromDB(ctx, db, database, table)
 			if err != nil {
+				if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+					return nil, ctxErr
+				}
 				return nil, err
 			}
 		}
@@ -111,6 +124,9 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 		// MySQL 5.7 sampling
 		pageSamples, err = sampleTablePagesWithMethod(ctx, db, tableMeta, samplingIndex, samplingMethod)
 		if err != nil {
+			if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, fmt.Errorf("failed to sample table pages (5.7): %w", err)
 		}
 		if err := ctx.Err(); err != nil {
@@ -183,6 +199,7 @@ func CollectTableInfoWithHistogramConfig(ctx context.Context, db *gorm.DB, datab
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
+	calibrateColumnStatsWithCatalogIndexes(stats, tableMeta, indexMeta)
 
 	// Convert metadata indexes to IndexStats
 	stats.Indexes = convertToIndexStats(indexMeta, stats, tableMeta)
@@ -423,6 +440,7 @@ func CollectTableStatsByTableMetaWithHistogramConfig(ctx context.Context, db *go
 	for _, col := range columnStats {
 		stats.columnsMap.Set(strings.ToLower(col.Name), col)
 	}
+	calibrateColumnStatsWithCatalogIndexes(stats, tableMeta, indexMeta)
 	// Index prefix estimates look up the sampled column statistics by name.
 	stats.Indexes = convertToIndexStats(indexMeta, stats, tableMeta)
 
@@ -560,7 +578,11 @@ func calculateColumnStatsFromPagesForRows(pageSamples []*PageSample, columns []*
 			continue
 		}
 
-		observedDistinct := int64(len(frequencies))
+		observedDistinct, nonNullSampledRows, singletons, doubletons := sampleFrequencyCounts(frequencies)
+		colStats.observedRows = int64(observedRows)
+		colStats.observedNulls = int64(totalNulls)
+		colStats.observedDistinct = observedDistinct
+		colStats.sampleSingletons = singletons
 		provenMinRows := provenMinTableRows(int64(maxPageObserved), int64(maxPageNulls), observedDistinct)
 		rowBound := estimatedTotalRows
 		if rowBound < provenMinRows {
@@ -574,7 +596,7 @@ func calculateColumnStatsFromPagesForRows(pageSamples []*PageSample, columns []*
 			if nonNullRowBound < observedDistinct {
 				nonNullRowBound = observedDistinct
 			}
-			estimatedDistinct := estimateDistinctFromSampleFrequencies(frequencies, nonNullRowBound)
+			estimatedDistinct := estimateDistinctFromCounts(observedDistinct, nonNullSampledRows, singletons, doubletons, nonNullRowBound)
 			if col.GetType() == ColumnDataTypeInt {
 				estimatedDistinct = adjustDistinctForDenseIntegerRange(estimatedDistinct, observedDistinct, minVal, maxVal, nonNullRowBound)
 			}
@@ -702,6 +724,107 @@ func (part *IndexColMeta) coversColumn(column *TableColumnMeta) bool {
 	return part.fullWidth || !part.prefixOnly && column.IndexKeyAlwaysFullWidth()
 }
 
+// calibrateColumnStatsWithCatalogIndexes anchors non-saturated, non-NULL
+// sampled column NDV estimates to full-width visible BTREE/HASH leading-column
+// catalog index cardinalities when sample coverage is partial.
+func calibrateColumnStatsWithCatalogIndexes(stats *TableStats, tableMeta *TableMeta, indexMeta []*TableIndexMeta) {
+	if stats == nil || len(stats.PageSamples) == 0 || len(indexMeta) == 0 || stats.TotalRows <= 0 {
+		return
+	}
+	for _, col := range stats.Columns {
+		if col == nil || col.observedDistinct <= 0 || col.sampleSingletons == 0 {
+			continue
+		}
+		// Guard against innodb_stats_method=nulls_unequal inflating catalog
+		// cardinality when NULL rows exist.
+		if col.observedNulls > 0 || col.NullCount > 0 {
+			continue
+		}
+		colNameL := strings.ToLower(col.Name)
+		if h := stats.Histograms[colNameL]; h != nil && h.HistogramType == "singleton" && h.SamplingRate == 1 && len(h.Buckets) > 0 {
+			continue
+		}
+		nonNullObserved := col.observedRows - col.observedNulls
+		nonNullRowBound := stats.TotalRows - int64(col.NullCount)
+		if nonNullObserved <= 0 || nonNullRowBound <= 0 || nonNullObserved >= nonNullRowBound {
+			continue
+		}
+		var colMeta *TableColumnMeta
+		if tableMeta != nil {
+			colMeta = tableMeta.GetColumn(colNameL)
+		}
+		var valid []int64
+		anchoredExact := false
+		for _, idx := range indexMeta {
+			if idx == nil || len(idx.Columns) == 0 || idx.Columns[0] == nil {
+				continue
+			}
+			part0 := idx.Columns[0]
+			if part0.IsExpression() || part0.IsInvisible() {
+				continue
+			}
+			if !strings.EqualFold(part0.ColumnName, col.Name) && !strings.EqualFold(part0.ColumnNameL, colNameL) {
+				continue
+			}
+			if part0.indexType != "" && !strings.EqualFold(part0.indexType, "BTREE") && !strings.EqualFold(part0.indexType, "HASH") {
+				continue
+			}
+			if !part0.coversColumn(colMeta) {
+				continue
+			}
+			isSinglePrimary := len(idx.Columns) == 1 && (part0.IsPrimary || strings.EqualFold(idx.Name, "PRIMARY"))
+			isSingleUniqueNotNull := len(idx.Columns) == 1 && part0.IsUnique && nonNullKey(tableMeta, []string{col.Name})
+			if isSinglePrimary || isSingleUniqueNotNull {
+				col.DistinctCount = nonNullRowBound
+				col.catalogAnchored = true
+				anchoredExact = true
+				break
+			}
+			if part0.Cardinality >= col.observedDistinct && part0.Cardinality <= nonNullRowBound {
+				valid = append(valid, part0.Cardinality)
+			}
+		}
+		if anchoredExact || len(valid) == 0 {
+			continue
+		}
+		sort.Slice(valid, func(i, j int) bool { return valid[i] < valid[j] })
+		if valid[len(valid)-1] > 2*valid[0] {
+			continue
+		}
+		cand := valid[(len(valid)-1)/2]
+		isInt := false
+		if colMeta != nil && colMeta.DataType != "" {
+			isInt = colMeta.GetType() == ColumnDataTypeInt
+		} else if col.DataType != "" {
+			isInt = isIntegerMySQLTypeName(col.DataType)
+		}
+		if isInt {
+			cand = adjustDistinctForDenseIntegerRange(cand, col.observedDistinct, col.MinValue, col.MaxValue, nonNullRowBound)
+		}
+		if cand < col.observedDistinct {
+			cand = col.observedDistinct
+		}
+		if cand > nonNullRowBound {
+			cand = nonNullRowBound
+		}
+		col.DistinctCount = cand
+		col.catalogAnchored = true
+	}
+}
+
+func isIntegerMySQLTypeName(dataType string) bool {
+	base := strings.ToLower(strings.TrimSpace(dataType))
+	if idx := strings.IndexAny(base, "( "); idx >= 0 {
+		base = base[:idx]
+	}
+	switch base {
+	case "tinyint", "smallint", "mediumint", "int", "integer", "bigint":
+		return true
+	default:
+		return false
+	}
+}
+
 // convertToIndexStats converts metadata IndexColInfo to IndexStats
 func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableStats, meta *TableMeta) []*IndexStats {
 	indexes := make([]*IndexStats, 0, len(metadataIndexes))
@@ -732,8 +855,8 @@ func convertToIndexStats(metadataIndexes []*TableIndexMeta, tableStats *TableSta
 		// The catalog describes each actual prefix, even when no rows containing
 		// its columns were sampled. Zero denotes an unavailable estimate.
 		for i, part := range indexCols.Columns {
-			if i >= len(indexStats.PrefixCardinalities) && part.Cardinality > 0 && part.Cardinality <= tableStats.TotalRows {
-				indexStats.setPrefixCardinality(i, part.Cardinality)
+			if (i >= len(indexStats.PrefixCardinalities) || indexStats.PrefixCardinalities[i] == 0) && part.Cardinality > 0 && part.Cardinality <= tableStats.TotalRows {
+				indexStats.fillCatalogPrefix(i, part.Cardinality)
 			}
 		}
 		if indexStats.IsPrimary || (first.IsUnique && nonNullKey(meta, columns)) {

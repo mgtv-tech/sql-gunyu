@@ -266,7 +266,7 @@ make test-golden
 make test-fixtures
 ```
 
-When MySQL reference data needs to be collected again, use a disposable schema and run the benchmark explicitly. The canonical workload queries dedicated `gc_users`, `gc_orders`, `gc_logs`, and `gc_events` fixture tables without secondary indexes; pass `-prepare-local-from <source_schema>` (for example `test_gunyu` after `make mysql-init`) on the first run to initialize them, and pass `-explain-only -allow-dml` when including the canonical DML cases:
+When MySQL reference data needs to be collected again, use a disposable schema and run the benchmark explicitly. The canonical workload queries dedicated `gc_users`, `gc_orders`, `gc_logs`, and `gc_events` fixture tables without secondary indexes; `make test-mysql-live` passes `-prepare-local-from <schema>` automatically (unless `-prepare-local-from` or `-no-ddl` is already set in `MYSQL_LIVE_PLANBENCH_FLAGS`), while standalone `mysqlplanbench` / `make test-mysql-planbench-live` runs should pass `-prepare-local-from <source_schema>` (for example `test_gunyu` after `make mysql-init`) on the first run to initialize them, and pass `-explain-only -allow-dml` when including the canonical DML cases:
 
 ```bash
 go run ./tests/mysql/mysqlplanbench \

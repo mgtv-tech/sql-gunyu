@@ -247,3 +247,85 @@ func newJoinRuleAnalyzeContext(disabledRules map[string]bool, tableInfos map[str
 		TableInfos:         keyedTableInfos(tableInfos),
 	}, right
 }
+
+func TestJoinDriverTableDisabledByDefaultAndOptIn(t *testing.T) {
+	if !DefaultRulePolicy().DisabledRules["join.driver_table"] {
+		t.Fatal("expected DefaultRulePolicy to disable join.driver_table by default")
+	}
+
+	resolvedDefault, err := (RulePolicy{}).Resolve()
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if !resolvedDefault.DisabledRules["join.driver_table"] {
+		t.Fatal("expected resolved zero RulePolicy to keep join.driver_table disabled by default")
+	}
+
+	resolvedOptIn, err := (RulePolicy{
+		DisabledRules: map[string]bool{"join.driver_table": false},
+	}).Resolve()
+	if err != nil {
+		t.Fatalf("Resolve(opt-in) error = %v", err)
+	}
+	if resolvedOptIn.DisabledRules["join.driver_table"] {
+		t.Fatal("expected explicit opt-in DisabledRules[join.driver_table]=false to remain enabled after Resolve")
+	}
+
+	buildCtx := func(policy *RulePolicy) *AnalyzeContext {
+		root := explain.NewVirtualTable(parser.CIStr{}, explain.VTableSubquery, nil)
+		orders := newJoinRulePhysicalTable("orders", "ALL", 119818)
+		orders.Schema = parser.NewCIStr(testRelationDatabase())
+		customers := newJoinRulePhysicalTable("customers", "eq_ref", 1)
+		customers.Schema = parser.NewCIStr(testRelationDatabase())
+		root.AddChild(orders)
+		root.AddChild(customers)
+
+		return &AnalyzeContext{
+			Language:           "en",
+			Schema:             testRelationDatabase(),
+			RulePolicy:         policy,
+			OptimizationConfig: DefaultOptimizationConfig(),
+			VTable:             root,
+			ExplainJSON: &explain.ExplainResult{
+				QueryBlock: &explain.ExplainQueryBlock{
+					NestedLoop: []*explain.ExplainNestedLoopItem{
+						{Table: orders.TableAccess},
+						{Table: customers.TableAccess},
+					},
+				},
+			},
+			TableInfos: keyedTableInfos(map[string]*db.TableInfo{
+				"orders":    {Meta: &db.TableMeta{Schema: testRelationDatabase(), Name: "orders", Rows: 120000}},
+				"customers": {Meta: &db.TableMeta{Schema: testRelationDatabase(), Name: "customers", Rows: 5000}},
+			}),
+		}
+	}
+
+	rule := &JoinRule{}
+
+	for _, tc := range []struct {
+		name   string
+		policy *RulePolicy
+	}{
+		{name: "DefaultRulePolicy", policy: DefaultRulePolicy()},
+		{name: "resolved default policy", policy: &resolvedDefault},
+		{name: "nil RulePolicy fallback", policy: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := rule.Analyze(buildCtx(tc.policy))
+			if issue := findIssueByTableAndType(result.Issues, "orders", IssueBadDriverTable); issue != nil {
+				t.Fatalf("expected no %s issue by default, got %+v", IssueBadDriverTable, issue)
+			}
+			if issue := findIssueByTableAndType(result.Issues, "orders", IssueJoinFullScan); issue == nil {
+				t.Fatalf("expected other join rules (%s) to remain active", IssueJoinFullScan)
+			}
+		})
+	}
+
+	t.Run("explicit opt-in enables join.driver_table", func(t *testing.T) {
+		result := rule.Analyze(buildCtx(&resolvedOptIn))
+		if issue := findIssueByTableAndType(result.Issues, "orders", IssueBadDriverTable); issue == nil {
+			t.Fatalf("expected %s issue when explicitly opted in", IssueBadDriverTable)
+		}
+	})
+}

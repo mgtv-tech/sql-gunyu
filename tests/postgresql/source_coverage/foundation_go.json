@@ -1767,5 +1767,171 @@
     "classification": "mysql_only",
     "reason": "Verifies read-only column walking over custom MySQL/TiDB AST nodes (windows, derived tables, CTEs, UNION ORDER BY); PostgreSQL uses native pg_query_go AST and binder.",
     "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestAgentExplainDoesNotRetainCatalogAfterClose",
+    "classification": "capability_gap",
+    "reason": "Verifies via runtime.SetFinalizer that i18n.Catalog is garbage-collected after Agent.Explain and Agent.Close; PostgreSQL tests metadata cache and pool release on Close (TestCloseReleasesMetadataCache) but lacks an equivalent GC finalizer retention test for the locale catalog after Explain.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestAgentExplainRejectsUnsafePayloadsBeforeDatabaseAccess",
+    "classification": "existing_pg",
+    "reason": "PostgreSQL AnalysisAgent parses SQL with native pg_query_go before opening a connection, rejecting multi-statement, invalid syntax, unsupported statements, and caller EXPLAIN ANALYZE before database access; MySQL-specific FOR CONNECTION, FORMAT=, /*!..*/ conditional comments, and bare-table EXPLAIN syntax do not apply.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_stages_test.go",
+        "test": "TestExplainPreflightReturnsFailureExecution",
+        "assertion": "AnalysisAgent.Explain rejects SHOW TABLES, invalid syntax, parameterized SQL, and multi-statement payloads before opening a DB connection and returns FAILED execution with nil NativeExplain."
+      },
+      {
+        "file": "pkg/postgresql/agent_runtime_plan_test.go",
+        "test": "TestOrdinaryAnalyzeRejectsCallerExplainAnalyzeBeforeServices",
+        "assertion": "AnalysisAgent.Analyze and NativeExplain reject caller-supplied EXPLAIN ANALYZE at StageParse before touching connected services."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestConnectedAnalyzeDoesNotExecuteExplainForConditionalCommentBypass",
+    "classification": "mysql_only",
+    "reason": "Verifies connected MySQL Agent.Analyze refuses online EXPLAIN without DB execution for MySQL/MariaDB executable conditional comments (/*M!100500 ANALYZE */, /*!80045 ...*/) that TiDB parses as SELECT; PostgreSQL has no executable conditional comment syntax.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestParseSafeMySQLDSNDisablesDangerousFlags",
+    "classification": "mysql_only",
+    "reason": "Verifies parseSafeMySQLDSN disables go-sql-driver/mysql MultiStatements and AllowAllFiles DSN flags while preserving safe parameters; PostgreSQL uses pgx/v5 without MySQL driver DSN flags.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_static_rules_test.go",
+    "source_id": "TestAgentAnalyzeStaticDerivedTableSelfAndMutualAliases",
+    "classification": "capability_gap",
+    "reason": "Verifies offline AnalyzeStatic terminates safely and still emits SELECT_STAR on derived tables with self-referencing (a AS a) and mutual-swapping (b AS a, a AS b) column aliases; PostgreSQL uses immutable value bindings without mutable RefItem pointers, but lacks a dedicated AnalyzeStatic regression test for self and mutual derived-table aliases.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_quantify_test.go",
+    "source_id": "TestConnectionHoldSeparatedFromCostComputation",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL Agent.Analyze releases the pinned DB connection before running offline internal what-if cost computation so concurrent Explain requests are not starved; PostgreSQL what-if runs natively via HypoPG inside PostgreSQL rather than an offline internal cost computation phase.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_quantify_test.go",
+    "source_id": "TestQuantifyAnalyzeDuplicateWorkBeforeAfter",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Quantifies MySQL SampleMatchCache scans, rows compared, and mysql.server_cost/engine_cost reads across baseline and candidate designs in the internal what-if model; PostgreSQL delegates what-if planning to HypoPG without raw-sample matching or MySQL cost tables.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_quantify_test.go",
+    "source_id": "TestReplayTimeoutScenarioFaultStormRecovery",
+    "classification": "capability_gap",
+    "reason": "Replays a multi-wave MySQL fault storm (repeated invalidations and short-cancel sampling leaders under pool contention) followed by recovery windows and concurrent AnalyzeStatic latency measurement; PostgreSQL tests single cancellation with concurrent AnalyzeStatic (TestStagedCancellationAndConcurrentInvocations) but lacks a multi-wave fault-storm pool recovery replay.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_quantify_test.go",
+    "source_id": "TestReplayTimeoutScenarioHotCacheInvalidation",
+    "classification": "capability_gap",
+    "reason": "Replays a hot-cache per-table invalidation storm under concurrency 12 and pool max 5 with recovery windows and sanitized error traces; PostgreSQL tests cache invalidation at MetadataCache level but lacks an agent-level pool-contention hot-invalidation recovery replay.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestCustomCostConstantsSmallTableJoinParity",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies custom mysql.server_cost and mysql.engine_cost constants yield identical internal what-if baseline/candidate costs on Agent.Analyze and PreparedAnalysis.Continue while PK lookups skip cost catalog queries; PostgreSQL relies on native PostgreSQL/HypoPG cost estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestDeterministicFaultStormLeaderCancelAndFollowerRecovery",
+    "classification": "capability_gap",
+    "reason": "Deterministically verifies via channel barriers that canceling an in-flight sampling leader wakes followers so a surviving follower takes over, populates cache, and releases all pool connections; PostgreSQL tests leader cancellation retry at MetadataCache level (TestMetadataCacheLoadRetriesCanceledLeader) but lacks an agent-level pool-return takeover barrier test.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestNotInBothSidesNonNullUsesLiveSessionSwitchesNotCached",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL 8.0.17+ NOT IN with both sides NOT NULL reads live session @@optimizer_switch (semijoin=off) rather than another session's cached TableInfo.Stats.OptimizerSwitches; PostgreSQL has no @@optimizer_switch variable and tracks session planning GUCs via PlanningContext.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestReqtraceSingleflightWaitAndPoolWaitNotDoubleCounted",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL internal reqtrace instrumentation records singleflight wait once and does not double-count USE failure time into PoolWait; PostgreSQL has no reqtrace subsystem or MySQL USE statement.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestSimultaneousColdBurstDoesNotExhaustPool",
+    "classification": "capability_gap",
+    "reason": "Verifies simultaneous cold Analyze requests coalesce in singleflight while holding zero DB connections on waiting followers so concurrent Explain requests acquire free pool connections; PostgreSQL MetadataCache coalesces concurrent loads but lacks an agent-level pool-exhaustion regression verifying waiting followers hold zero DB connections.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestSingleDynamicRuleColdCacheParity",
+    "classification": "capability_gap",
+    "reason": "Verifies on a cold table cache that enabling a single dynamic/metadata rule collects table metadata before freezing and matches PreparedAnalysis.Continue while AST subquery checks remain offline; PostgreSQL tests rule selection and continuation separately but lacks a cold-cache single-dynamic-rule Analyze/Continue parity test.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_latency_regression_test.go",
+    "source_id": "TestUnrelatedRequestDoesNotWaitOnInFlightSampleLeader",
+    "classification": "capability_gap",
+    "reason": "Verifies AST-only rules, Explain, and cached-base requests complete with zero singleflight wait while a slow cold sampling leader is blocked; PostgreSQL lacks a raw-sampling upgrade layer and an agent-level non-blocking isolation test for unrelated requests during slow metadata loads.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestColumnName_RealItemCycleAndDepthSafety",
+    "classification": "mysql_only",
+    "reason": "Verifies nil-receiver, self-cycle, 2-node/lasso cycle termination, and 20-layer chain traversal on MySQL's mutable ColumnName.RefItem pointer graph (RealItem/GetBaseTableInfo); PostgreSQL uses immutable value-based query-block provenance without mutable RefItem pointers.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/parser/fix_fields_test.go",
+    "source_id": "TestFieldResolver_SelfAliasDoesNotCycle",
+    "classification": "capability_gap",
+    "reason": "Verifies FieldResolver prevents self/mutual SELECT-alias cycles, enforces clause visibility (SELECT/WHERE/ON vs GROUP BY/HAVING/ORDER BY), and shields subqueries in the SELECT list from outer aliases; PostgreSQL tests WHERE vs ORDER BY output alias visibility (TestOrderOutputAlias) and uses immutable bindings, but lacks dedicated self/mutual alias and SELECT-subquery shadowing regression cases.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/soak_inspect_test.go",
+    "source_id": "TestSoakInspectDoesNotInitialize",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL-only //go:build soak diagnostic hooks Agent.SoakInspect and SoakFlush do not trigger lazy DB initialization or leak open connections; PostgreSQL AnalysisAgent does not expose soak inspection APIs.",
+    "pg_tests": []
   }
 ]

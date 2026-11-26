@@ -117,7 +117,7 @@
               "startup_cost": 125,
               "total_cost": 1250
             },
-            "statistics_identity": "7b7dccf442265f4e",
+            "statistics_identity": "2de7e6e8f35eb869",
             "status": "EVALUATED",
             "used_candidate_ids": [
               "SUG_USER"
@@ -200,7 +200,7 @@
               "startup_cost": 125,
               "total_cost": 1250
             },
-            "statistics_identity": "7b7dccf442265f4e",
+            "statistics_identity": "2de7e6e8f35eb869",
             "status": "EVALUATED",
             "used_candidate_ids": [
               "SUG_USER"
@@ -267,7 +267,7 @@
             "status": "AVAILABLE",
             "table_rows": 100000,
             "total_pages": 1000,
-            "version": "7b7dccf442265f4e"
+            "version": "2de7e6e8f35eb869"
           },
           "table": "orders",
           "table_structure": {
@@ -340,7 +340,7 @@
           "startup_cost": 125,
           "total_cost": 1250
         },
-        "statistics_identity": "7b7dccf442265f4e",
+        "statistics_identity": "2de7e6e8f35eb869",
         "status": "EVALUATED",
         "used_candidate_ids": [
           "SUG_USER"

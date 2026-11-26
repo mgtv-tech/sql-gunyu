@@ -2361,5 +2361,13 @@
     "scope_boundary": "internal_cost_model",
     "reason": "Checks MySQL internal global design search records PlanSearchTruncated without marking completed global searches as SearchSummary.Truncated.",
     "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_index_suggestion_test.go",
+    "source_id": "TestCorrelatedExistsBlockContext_DerivedTableInMultiTableJoin",
+    "classification": "mysql_only",
+    "reason": "Checks MySQL VirtualTable correlatedExistsBlockContext excludes derived and UNION derived tables inside multi-table EXISTS joins and fails closed on nil rootVTable; PostgreSQL does not use MySQL VirtualTable.",
+    "pg_tests": []
   }
 ]

@@ -363,6 +363,8 @@ func (b *InternalWhatIfBackend) weedoutInputFingerprint(q *LogicalQuery, design 
 			if len(block.Tables) == 1 && s.Type == SubqueryTypeExists && len(s.Query.Tables) == 1 && b.allowsExistsStrategy(block, s, db.SemijoinMaterialize) {
 				middle := s.Query.Tables[0]
 				parts = append(parts, "mat="+strconv.FormatUint(materializeCorrelationWidth(b.tableInfoForLogical(middle), s.Correlations), 10))
+			} else if keyParts, ok := b.multiTableExistsMaterializeKeys(block, s); ok {
+				parts = append(parts, "mat="+strconv.FormatUint(b.materializeMultiTableKeyWidth(keyParts), 10))
 			}
 			visit(s.Query)
 		}

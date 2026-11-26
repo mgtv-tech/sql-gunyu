@@ -2673,5 +2673,161 @@
     "scope_boundary": "internal_cost_model",
     "reason": "Verifies MySQL internal WholeQueryCost PlanSort superlinear scaling and sort_buffer_size spill sensitivity while preserving classic linear calibration.",
     "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_patterns_test.go",
+    "source_id": "TestCorrelatedProbeKeyPatternShapes",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal PatternIndexAlternatives forward correlated-probe key shape enumeration; PostgreSQL candidate generation does not mirror internal MySQL cost-model pattern enumerators.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/inner_hash_work_test.go",
+    "source_id": "TestInnerHashWorkRejectsHighFanoutNonCoveringRefAndAdoptsSelectiveOrCoveringLookup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal recommendation work model rejects high-fanout non-covering ref lookups against hash join and adopts selective or covering lookups; PostgreSQL relies on native HypoPG planning.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/optimization_cache_contract_test.go",
+    "source_id": "TestOptimizationCacheKeyExistsSensitivity",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL internal optimization cache keys distinguish EXISTS column types, collations, optimizer_switch, and OrderedProbeProfile; PostgreSQL does not run the MySQL internal optimization cache.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/shadow_mysql_backend_test.go",
+    "source_id": "TestShadowMySQLBackendRejectsUnsafeExplainSQLBeforeDatabaseAccess",
+    "classification": "mysql_only",
+    "reason": "Verifies ShadowMySQLWhatIfBackend rejects MySQL/MariaDB executable conditional comment bypasses (/*M!100500 ANALYZE */, /*!80045 id */) before shadow DB execution; PostgreSQL uses HypoPG with native pg_query_go parsing and has no MySQL/MariaDB conditional comments.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/work_range_lookup_test.go",
+    "source_id": "TestWorkNonCoveringSecondaryRangeGeneralizesAcrossScaleAndICP",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal work model non-covering secondary range scan scaling and InnoDB ICP clustered lookup cost reduction; PostgreSQL relies on native HypoPG cost estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/work_range_lookup_test.go",
+    "source_id": "TestWorkNonCoveringSecondaryRangeRejectsBroadScanOnSmallInMemoryTable",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal work model rejects broad non-covering secondary range scans on small in-memory InnoDB tables in favor of table scan; PostgreSQL relies on native HypoPG cost estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/work_range_lookup_test.go",
+    "source_id": "TestWorkPrimaryClusteredRangeAndDisplayModeCounterexamples",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal work model distinguishes InnoDB clustered PK range from non-covering secondary range, preserves display-cost mode semantics, and models disk-bound cluster factor; PostgreSQL uses heap tables and native HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/fixture_replay_test.go",
+    "source_id": "TestBaselineRestoredAfterCleanupToleratesBenignTieBreaksAndCacheShifts",
+    "classification": "mysql_only",
+    "reason": "Verifies mysqlplanbench baseline restoration accepts MySQL symmetric join-order tie-breaks, semijoin materialization ties, and InnoDB buffer-pool cost shifts after candidate DDL cleanup; PostgreSQL ordinary what-if uses session-local HypoPG indexes without DDL mutation/restoration.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/fixture_replay_test.go",
+    "source_id": "TestPrepareLocalFixtureStatementsPinDeterministicInnoDBStats",
+    "classification": "mysql_only",
+    "reason": "Verifies mysqlplanbench local fixture CREATE TABLE statements pin InnoDB STATS_PERSISTENT=1, STATS_AUTO_RECALC=0, and STATS_SAMPLE_PAGES=1000 options; those InnoDB table options do not exist in PostgreSQL.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/main_test.go",
+    "source_id": "TestAnalyzeTablesDetectsResultSetErrorRows",
+    "classification": "mysql_only",
+    "reason": "Verifies mysqlplanbench inspects MySQL ANALYZE TABLE result-set rows for Msg_type='Error'; PostgreSQL ANALYZE reports errors directly as SQL/protocol errors rather than MySQL tabular status rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/main_test.go",
+    "source_id": "TestVerifyRequiredTables",
+    "classification": "mysql_only",
+    "reason": "Verifies mysqlplanbench preflight queries information_schema.tables for required MySQL fixture tables and prints -prepare-local-from guidance when missing.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "source_id": "TestQualificationMismatchDiagnosticReportsBranchDiffAndRuntimeState",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies mysqlplanbench qualification mismatch diagnostic formats per-branch index-usage diffs between MySQL internal cost-model PlanNode and native MySQL EXPLAIN plus SQL_GUNYU_PHASE3D_RUNTIME state; PostgreSQL has no independent internal cost model to diff against native plans.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/mysqlplanbench/qualification_contract_test.go",
+    "source_id": "TestQualificationPreflightAggregatesMissingRequirements",
+    "classification": "capability_gap",
+    "reason": "Verifies qualification preflight aggregates all missing opt-in mutation, disposable-database, host-safety, and expected-version requirements into one error without leaking DSN passwords; PostgreSQL validates DSN/schema/major checks individually in internal/postgresqltestenv/env_test.go but lacks an aggregated multi-requirement preflight test asserting password redaction.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_cardinality_cache_test.go",
+    "source_id": "TestCachedJoinSubsetRowsIgnoresPageSamplesAndDetectsNDVMutations",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL internal join-subset cardinality cache keys ignore raw page samples while remaining sensitive to NDV mutations; PostgreSQL delegates plan estimation to HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/join_ndv_dense_bound_test.go",
+    "source_id": "TestColumnNDVConsistentWithRefPrefixFanoutDenseIntegerBound",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost-model dense integer NDV bounding stays consistent with ref-prefix join fanout estimates; PostgreSQL relies on native planner statistics via HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_materialize_test.go",
+    "source_id": "TestMultiTableExistsMaterializeLookup",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost-model semi-join materialization lookup costing for multi-table EXISTS subqueries; PostgreSQL evaluates semi-joins via native EXPLAIN and HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/stats_fingerprint_fastpath_test.go",
+    "source_id": "TestComposeStatsFingerprintPrecomputedMatchesLiveAndHandlesCancellation",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL internal cost statistics fingerprint composition matches precomputed single-table snapshot fingerprints and honors context cancellation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/stats_fingerprint_fastpath_test.go",
+    "source_id": "TestInternalWhatIfBackendFreezeSnapshotIdentity",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL InternalWhatIfBackend freezes borrowed snapshot identity for optimization-cache fingerprinting; PostgreSQL uses HypoPG rather than an internal what-if backend.",
+    "pg_tests": []
   }
 ]

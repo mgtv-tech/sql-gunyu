@@ -1,6 +1,7 @@
 package db
 
 import (
+	"math/rand"
 	"testing"
 )
 
@@ -43,6 +44,61 @@ func TestEstimateDistinctFromSampleFrequencies(t *testing.T) {
 		frequencies := map[string]int{"North": 1, "South": 989}
 		if got := estimateDistinctFromSampleFrequencies(frequencies, 100000); got != 2 {
 			t.Fatalf("distinct=%d, want 2 (lone singleton in high-coverage sample must not jump to totalRows)", got)
+		}
+	})
+
+	t.Run("finite population WOR simulation is unbiased", func(t *testing.T) {
+		const (
+			totalRows  = 200000
+			domainSize = 50000
+			sampleSize = 20000
+			draws      = 20
+		)
+		rng := rand.New(rand.NewSource(42))
+		pop := make([]int, totalRows)
+		for i := range pop {
+			pop[i] = i % domainSize
+		}
+		var sum float64
+		for d := 0; d < draws; d++ {
+			// Partial Fisher-Yates draw of sampleSize elements without replacement.
+			freq := make(map[string]int, sampleSize)
+			for i := 0; i < sampleSize; i++ {
+				j := i + rng.Intn(totalRows-i)
+				pop[i], pop[j] = pop[j], pop[i]
+				freq[itoaForSamplerTest(pop[i])]++
+			}
+			est := estimateDistinctFromSampleFrequencies(freq, totalRows)
+			sum += float64(est)
+		}
+		mean := sum / float64(draws)
+		if mean < float64(domainSize)*0.95 || mean > float64(domainSize)*1.05 {
+			t.Fatalf("WOR mean distinct estimate = %.1f, want within ±5%% of %d ([%.0f, %.0f])",
+				mean, domainSize, float64(domainSize)*0.95, float64(domainSize)*1.05)
+		}
+	})
+
+	t.Run("WOR boundary and counterexample cases", func(t *testing.T) {
+		if got := estimateDistinctFromCounts(1, 1, 1, 0, 100000); got != 100000 {
+			t.Fatalf("n=1, f1=1, f2=0: got %d, want 100000", got)
+		}
+		if got := estimateDistinctFromCounts(2, 1000, 2, 0, 100000); got != 3 {
+			t.Fatalf("observed=2, n=1000, f1=2, f2=0, N=100000: got %d, want 3", got)
+		}
+		if got := estimateDistinctFromCounts(500, 1000, 100, 50, 1000); got != 500 {
+			t.Fatalf("sampledRows == totalRows: got %d, want 500", got)
+		}
+		if got := estimateDistinctFromCounts(1200, 1500, 100, 50, 1000); got != 1000 {
+			t.Fatalf("sampledRows > totalRows: got %d, want min(observed, totalRows)=1000", got)
+		}
+		if got := estimateDistinctFromCounts(12, 1000, 0, 0, 100000); got != 12 {
+			t.Fatalf("f1=0: got %d, want 12", got)
+		}
+		if got := estimateDistinctFromCounts(10, 10, 5, 2, 0); got != 0 {
+			t.Fatalf("totalRows=0: got %d, want 0", got)
+		}
+		if got := estimateDistinctFromCounts(10, 10, 5, 2, -5); got != 0 {
+			t.Fatalf("totalRows=-5: got %d, want 0", got)
 		}
 	})
 }

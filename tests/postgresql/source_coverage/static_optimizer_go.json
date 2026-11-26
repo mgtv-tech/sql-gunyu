@@ -2984,5 +2984,13 @@
       }
     ],
     "reason": "PG public table snapshots replace MySQL-specific reconstructed CREATE TABLE text; native bytes and private samples are never fabricated."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/rule_join_test.go",
+    "source_id": "TestJoinDriverTableDisabledByDefaultAndOptIn",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL join.driver_table nested-loop driving-table rule is disabled by default in DefaultRulePolicy and can be explicitly opted in; PostgreSQL uses native planner join strategies and does not implement MySQL BAD_DRIVER_TABLE.",
+    "pg_tests": []
   }
 ]

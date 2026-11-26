@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
@@ -45,7 +46,14 @@ func runBoundedGlobalSearch(ctx context.Context, backend cost.WhatIfBackend, que
 		}
 	}
 	count := len(groups)
-	sort.SliceStable(groups, func(i, j int) bool { return groups[i].IssueID < groups[j].IssueID })
+	sort.SliceStable(groups, func(i, j int) bool {
+		ki := globalCandidateSortKey(groups[i].Candidates[0])
+		kj := globalCandidateSortKey(groups[j].Candidates[0])
+		if ki != kj {
+			return ki < kj
+		}
+		return groups[i].IssueID < groups[j].IssueID
+	})
 	result := globalSearchResult{Valid: true, BestPlan: before, SearchSummary: CandidateSearchSummary{Strategy: CandidateSearchExhaustive, CandidateLimit: maxCandidates, DesignLimit: maxDesigns}}
 	if count > maxCandidates {
 		result.SearchSummary.Strategy = CandidateSearchGreedy
@@ -573,6 +581,32 @@ func marginalGainMeetsThreshold(withoutCost, withCost, minImprovement float64) b
 		return true
 	}
 	return improvementPercent(withoutCost, withCost) >= minImprovement
+}
+
+func globalCandidateSortKey(c *globalIndexCandidate) string {
+	if c == nil {
+		return ""
+	}
+	indexName := ""
+	if c.Index != nil {
+		indexName = strings.ToLower(c.Index.Name)
+	}
+	var hints []string
+	if len(c.HintChanges) > 0 {
+		hints = make([]string, len(c.HintChanges))
+		for i, h := range c.HintChanges {
+			hints[i] = h.HintID + ":" + string(h.Operation)
+		}
+		sort.Strings(hints)
+	}
+	return strings.Join([]string{
+		c.Relation.Encode(),
+		strings.Join(c.Columns, ","),
+		indexName,
+		strings.Join(hints, ","),
+		strings.ToLower(c.TableAlias),
+		strconv.Itoa(c.QueryBlockID),
+	}, "|")
 }
 
 func globalIndexMatches(candidate *globalIndexCandidate, index cost.IndexRef) bool {

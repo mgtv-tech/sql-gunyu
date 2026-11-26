@@ -86,11 +86,13 @@ func TestAnalysisSnapshotsFollowSampleOwnership(t *testing.T) {
 		req, infos := request(ctx)
 		require.Equal(t, profile.StatisticsIdentity, analysisStatsFingerprint(req, infos, true))
 		next, same := request(ctx)
-		got := next.MemoizeAnalysisStatsFingerprint(same, true, func() string {
-			t.Fatal("identical borrowed snapshots should reuse the fingerprint")
-			return ""
-		})
-		require.Equal(t, profile.StatisticsIdentity, got)
+		for k, info := range same {
+			preFP, cacheable, ok := next.PrecomputedSnapshotFingerprint(k, info)
+			require.True(t, ok, "borrowed snapshot %s must expose precomputed fingerprint", k.Encode())
+			require.True(t, cacheable)
+			require.NotEmpty(t, preFP)
+		}
+		require.Equal(t, profile.StatisticsIdentity, composeStatsFingerprint(next, same))
 		require.NotNil(t, NewInternalWhatIfBackend(next, same).observedNestedPopulation(query, opts))
 	})
 }

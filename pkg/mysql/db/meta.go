@@ -108,6 +108,9 @@ func scanTableColumnMeta(ctx context.Context, db *gorm.DB, schema, table string,
 	dbCols := []*tableColumnMeta{}
 	query := columnMetaSelectSQL(includeGenerationExpression)
 	if err := db.WithContext(ctx).Raw(query, schema, table).Scan(&dbCols).Error; err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 
@@ -212,6 +215,9 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 	query := "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, ENGINE, VERSION, ROW_FORMAT, TABLE_ROWS, AVG_ROW_LENGTH, DATA_LENGTH, MAX_DATA_LENGTH, INDEX_LENGTH, DATA_FREE, AUTO_INCREMENT, CREATE_TIME, UPDATE_TIME, CHECK_TIME, TABLE_COLLATION, CHECKSUM, CREATE_OPTIONS, TABLE_COMMENT FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
 	err := db.WithContext(ctx).Raw(query, schema, table).Scan(&rows).Error
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 	if len(rows) == 0 {
@@ -247,11 +253,17 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 
 	meta.Partitions, err = GetPartitionMeta(ctx, db, schema, table)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, fmt.Errorf("failed to get partition metadata: %w", err)
 	}
 
 	meta.Columns, err = getTableColumnMeta(ctx, db, schema, table, version)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 	for _, col := range meta.Columns {
@@ -260,6 +272,9 @@ func getTableMeta(ctx context.Context, db *gorm.DB, schema, table string, versio
 
 	indexMetaMap, err := getIndexMeta(ctx, db, schema, table, version)
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, fmt.Errorf("failed to get index metadata: %w", err)
 	}
 	meta.Indexes = indexMetaMap
@@ -295,6 +310,9 @@ func GetPartitionMeta(ctx context.Context, db *gorm.DB, schema, table string) ([
 		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 		ORDER BY PARTITION_ORDINAL_POSITION`
 	if err := db.WithContext(ctx).Raw(query, schema, table).Scan(&rows).Error; err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 	result := make([]*PartitionMeta, 0, len(rows))
@@ -332,6 +350,9 @@ func GetSchemaMeta(ctx context.Context, db *gorm.DB, schema string) (*SchemaMeta
 	metadata := &schemaMeta{}
 	query := "SELECT CATALOG_NAME, SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME, SQL_PATH FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?"
 	if err := db.WithContext(ctx).Raw(query, schema).Scan(&metadata).Error; err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 	return &SchemaMeta{
@@ -401,6 +422,9 @@ func getIndexMetaFromStatisticsWithVisibility(ctx context.Context, db *gorm.DB, 
 	indexes := collections.NewMap[string, *TableIndexMeta]()
 	err := db.WithContext(ctx).Raw(query, database, table).Scan(&indexList).Error
 	if err != nil {
+		if ctxErr := contextFailure(ctx, err); ctxErr != nil {
+			return indexes, ctxErr
+		}
 		return indexes, err
 	}
 

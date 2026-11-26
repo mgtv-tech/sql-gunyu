@@ -223,6 +223,8 @@ Metadata/Statistics tests must cover:
 - Cache key components: database, role, profile, session settings, and snapshot identity;
 - Defensive copying, invalidation scopes, and concurrent reads.
 
+For MySQL sampled index cardinality, compare permutations of the same key set on frozen rows. Include partially projected rows, SQL NULL, mixed catalog and sampled marginals, and wider keys with an unavailable intermediate estimate. Verify collision counts by enumerating row pairs independently. Compare estimation error against an enumerated population and report timing and allocations separately for complete and partial projections. Run `go test ./pkg/mysql/db -run '^$' -bench '^BenchmarkSampledIndexPrefixes(ByEvidence|BlockSample)$' -benchmem` for the two- and four-column workloads.
+
 Lightweight or static analysis paths must never unconditionally trigger expensive statistics collection or sampling purely for testing convenience.
 
 ## Cost and What-if

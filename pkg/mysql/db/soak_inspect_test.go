@@ -12,7 +12,6 @@ func TestSoakInspectDoesNotChangeCounters(t *testing.T) {
 	defer c.Close()
 
 	c.SetTableInfo("test", "users", buildTestTableInfoWithSamples(10))
-	c.statsFingerprints.Set("key", "fingerprint", time.Now())
 	c.virtualIndexStats.Set("vidx", IndexStats{
 		Name:                "idx_test",
 		Columns:             []*IndexColumn{{Name: "id", NameL: "id", Position: 1}},
@@ -20,17 +19,14 @@ func TestSoakInspectDoesNotChangeCounters(t *testing.T) {
 	}, time.Now())
 
 	a, b := c.SoakInspect(), c.SoakInspect()
-	if a.Layers["statsFingerprints"] != b.Layers["statsFingerprints"] || a.Layers["statsFingerprints"].Entries != 1 {
-		t.Fatal(a, b)
-	}
 	if a.Layers["base"] != b.Layers["base"] || a.Layers["base"].Entries != 1 {
 		t.Fatal(a, b)
 	}
 	if a.Layers["virtualIndexStats"] != b.Layers["virtualIndexStats"] || a.Layers["virtualIndexStats"].Entries != 1 {
 		t.Fatal(a, b)
 	}
-	if a.EstimatedBytes["statsFingerprints"] != 14 {
-		t.Fatal(a.EstimatedBytes)
+	if _, exists := a.Layers["statsFingerprints"]; exists {
+		t.Fatal("statsFingerprints layer should be removed")
 	}
 	if a.EstimatedBytes["base"] <= 0 || a.EstimatedBytes["base"] != b.EstimatedBytes["base"] {
 		t.Fatalf("unexpected base estimated bytes: %v vs %v", a.EstimatedBytes["base"], b.EstimatedBytes["base"])
@@ -43,7 +39,7 @@ func TestSoakInspectDoesNotChangeCounters(t *testing.T) {
 	}
 
 	c.Close()
-	if c.SoakInspect().Layers["statsFingerprints"].Entries != 0 {
+	if c.SoakInspect().Layers["base"].Entries != 0 || c.SoakInspect().Layers["virtualIndexStats"].Entries != 0 {
 		t.Fatal("not cleared")
 	}
 }

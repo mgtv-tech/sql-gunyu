@@ -92,8 +92,8 @@ func (ctx *AnalyzeContext) IsEnabled(name string) bool {
 	if i := strings.IndexByte(name, '.'); i >= 0 {
 		parent = name[:i]
 	}
-	if ctx.RulePolicy != nil {
-		if ctx.RulePolicy.DisabledRules[name] || (parent != name && ctx.RulePolicy.DisabledRules[parent]) {
+	if policy := ctx.rulePolicy(); policy != nil {
+		if policy.DisabledRules[name] || (parent != name && policy.DisabledRules[parent]) {
 			return false
 		}
 	}

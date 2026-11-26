@@ -117,6 +117,9 @@ func (b *InternalWhatIfBackend) optimizeInnerJoinWithCTEMode(ctx context.Context
 
 	fullMask := (1 << tableCount) - 1
 	for size := 2; size <= tableCount; size++ {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		for mask := 1; mask <= fullMask; mask++ {
 			if bitsSet(mask) != size {
 				continue
@@ -649,6 +652,27 @@ func (b *InternalWhatIfBackend) estimateJoinSubsetRows(query *LogicalQuery, base
 	return rowsByMask, confidence, uniqueCostStrings(warnings)
 }
 
+func columnAllowsDenseIntegerBound(info *db.TableInfo, colNameL string, colStats *db.ColumnStats) bool {
+	if info != nil {
+		if colMeta := info.GetColumn(colNameL); colMeta != nil && colMeta.DataType != "" {
+			return colMeta.GetType() == db.ColumnDataTypeInt
+		}
+	}
+	if colStats != nil && colStats.DataType != "" {
+		base := strings.ToLower(strings.TrimSpace(colStats.DataType))
+		if idx := strings.IndexAny(base, "( "); idx >= 0 {
+			base = base[:idx]
+		}
+		switch base {
+		case "tinyint", "smallint", "mediumint", "int", "integer", "bigint":
+			return true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (b *InternalWhatIfBackend) columnNDV(table *LogicalTable, column string) (float64, float64, string) {
 	info := b.tableInfoForLogical(table)
 	if info == nil && table.SourceQuery != nil {
@@ -657,8 +681,19 @@ func (b *InternalWhatIfBackend) columnNDV(table *LogicalTable, column string) (f
 	if info == nil {
 		return 1, 0.2, fmt.Sprintf("statistics for %s.%s are unavailable", table.Alias, column)
 	}
-	if stats := info.GetColumnStats(strings.ToLower(column)); stats != nil && stats.DistinctCount > 0 {
-		return math.Min(float64(stats.DistinctCount), float64(info.GetTableRows())), 0.85, ""
+	colL := strings.ToLower(column)
+	tableRows := info.GetTableRows()
+	if stats := info.GetColumnStats(colL); stats != nil && stats.DistinctCount > 0 {
+		ndv := stats.DistinctCount
+		if tableRows > 0 && ndv > tableRows {
+			ndv = tableRows
+		}
+		if columnAllowsDenseIntegerBound(info, colL, stats) {
+			if bound, ok := denseIntegerCardinalityBound(stats.MinValue, stats.MaxValue, ndv, tableRows); ok {
+				ndv = minInt64(ndv, bound)
+			}
+		}
+		return float64(ndv), 0.85, ""
 	}
 	for _, index := range info.GetVirtualIndexes() {
 		if index == nil || len(index.ColumnsL) == 0 || !strings.EqualFold(index.ColumnsL[0], column) || index.Statistics == nil {
@@ -669,10 +704,18 @@ func (b *InternalWhatIfBackend) columnNDV(table *LogicalTable, column string) (f
 			cardinality = index.Statistics.PrefixCardinalities[0]
 		}
 		if cardinality > 0 {
-			return math.Min(float64(cardinality), float64(info.GetTableRows())), 0.75, ""
+			if tableRows > 0 && cardinality > tableRows {
+				cardinality = tableRows
+			}
+			if colStats := info.GetColumnStats(colL); colStats != nil && columnAllowsDenseIntegerBound(info, colL, colStats) {
+				if bound, ok := denseIntegerCardinalityBound(colStats.MinValue, colStats.MaxValue, cardinality, tableRows); ok {
+					cardinality = minInt64(cardinality, bound)
+				}
+			}
+			return float64(cardinality), 0.75, ""
 		}
 	}
-	defaultNDV := math.Max(math.Sqrt(float64(info.GetTableRows())), 1)
+	defaultNDV := math.Max(math.Sqrt(float64(tableRows)), 1)
 	return defaultNDV, 0.4, fmt.Sprintf("NDV for %s.%s uses sqrt(rows) fallback", table.Alias, column)
 }
 

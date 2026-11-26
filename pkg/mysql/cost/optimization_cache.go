@@ -1,12 +1,11 @@
 package cost
 
 import (
+	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -895,15 +894,16 @@ func (b *InternalWhatIfBackend) CacheVersion() string {
 }
 
 func TableStatsVersion(tableInfos map[relation.Key]*db.TableInfo) string {
-	return tableStatsFingerprint(tableInfos)
+	return composeStatsFingerprint(nil, tableInfos)
 }
 
 // AnalysisTableStatsVersion returns the public statistics identity, reusing
-// fingerprints only for the request's registered statistics snapshots.
+// precomputed per-table fingerprints for registered immutable snapshots.
 func AnalysisTableStatsVersion(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo) string {
-	stats := ctx.MemoizeAnalysisStatsFingerprint(infos, false, func() string {
-		return planningStatsFingerprint(infos, false)
-	})
+	stats := composeStatsFingerprint(ctx, infos)
+	if stats == "" {
+		return ""
+	}
 	if id := orderedProbeIdentity(ctx); id != "" {
 		sum := sha256.Sum256([]byte(stats + "|ordered-probe=" + id))
 		return hex.EncodeToString(sum[:8])
@@ -911,13 +911,8 @@ func AnalysisTableStatsVersion(ctx *db.DBContext, infos map[relation.Key]*db.Tab
 	return stats
 }
 
-func analysisStatsFingerprint(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo, wholeQuery bool) string {
-	if !wholeQuery {
-		return cacheStatsFingerprint(infos, false)
-	}
-	return ctx.MemoizeAnalysisStatsFingerprint(infos, true, func() string {
-		return cacheStatsFingerprint(infos, true)
-	})
+func analysisStatsFingerprint(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo, _ bool) string {
+	return composeStatsFingerprint(ctx, infos)
 }
 
 // The plan cache and each calibrated operator validate the same immutable
@@ -926,7 +921,49 @@ func (b *InternalWhatIfBackend) planningSnapshot(wholeQuery bool) string {
 	if wholeQuery && b.probeSnapshot != "" {
 		return b.probeSnapshot
 	}
-	return analysisStatsFingerprint(b.DBCtx, b.TableInfos, wholeQuery)
+	if b.immutableSnapshots && b.snapshotMemo != nil {
+		b.snapshotMemo.mu.RLock()
+		if b.snapshotMemo.fullFPSet {
+			fp := b.snapshotMemo.fullFP
+			b.snapshotMemo.mu.RUnlock()
+			return fp
+		}
+		b.snapshotMemo.mu.RUnlock()
+
+		fp := composeStatsFingerprint(b.DBCtx, b.TableInfos)
+		if fp == "" && b.DBCtx != nil && b.DBCtx.Context != nil && b.DBCtx.Context.Err() != nil {
+			return ""
+		}
+		b.snapshotMemo.mu.Lock()
+		b.snapshotMemo.fullFP = fp
+		b.snapshotMemo.fullFPSet = true
+		b.snapshotMemo.mu.Unlock()
+		return fp
+	}
+	return composeStatsFingerprint(b.DBCtx, b.TableInfos)
+}
+
+func (b *InternalWhatIfBackend) singleTableStatsFingerprint(tableKey relation.Key, info *db.TableInfo) string {
+	if b.immutableSnapshots && b.snapshotMemo != nil && b.TableInfos[tableKey] == info {
+		b.snapshotMemo.mu.RLock()
+		fp, ok := b.snapshotMemo.singleTable[tableKey]
+		b.snapshotMemo.mu.RUnlock()
+		if ok {
+			return fp
+		}
+		fp = composeStatsFingerprint(b.DBCtx, map[relation.Key]*db.TableInfo{tableKey: info})
+		if fp == "" && b.DBCtx != nil && b.DBCtx.Context != nil && b.DBCtx.Context.Err() != nil {
+			return ""
+		}
+		b.snapshotMemo.mu.Lock()
+		if b.snapshotMemo.singleTable == nil {
+			b.snapshotMemo.singleTable = make(map[relation.Key]string)
+		}
+		b.snapshotMemo.singleTable[tableKey] = fp
+		b.snapshotMemo.mu.Unlock()
+		return fp
+	}
+	return composeStatsFingerprint(b.DBCtx, map[relation.Key]*db.TableInfo{tableKey: info})
 }
 
 func (b *InternalWhatIfBackend) optimizationCacheKey(query *LogicalQuery, design *PhysicalDesign,
@@ -984,7 +1021,7 @@ func (b *InternalWhatIfBackend) joinAccessPathCacheKey(table *LogicalTable, desi
 	}
 	tableKey := logicalRelationKey(table)
 	info := b.tableInfoForLogical(table)
-	stats := analysisStatsFingerprint(b.DBCtx, map[relation.Key]*db.TableInfo{tableKey: info}, true)
+	stats := b.singleTableStatsFingerprint(tableKey, info)
 	if stats == "" {
 		return ""
 	}
@@ -1119,7 +1156,7 @@ func (b *InternalWhatIfBackend) cachedJoinSubsetRows(query *LogicalQuery, baseRo
 	if !hasQueryCacheIdentity(query) {
 		return b.estimateJoinSubsetRows(query, baseRows)
 	}
-	keyText := logicalQueryFingerprint(query) + "|" + tableStatsFingerprint(b.TableInfos) + fmt.Sprintf("|%v", baseRows)
+	keyText := logicalQueryFingerprint(query) + "|" + b.joinCardinalityStatsFingerprint(query) + fmt.Sprintf("|%v", baseRows)
 	sum := sha256.Sum256([]byte(keyText))
 	key := hex.EncodeToString(sum[:])
 	if b.cardinalityCache != nil {
@@ -1141,6 +1178,68 @@ func (b *InternalWhatIfBackend) cachedJoinSubsetRows(query *LogicalQuery, baseRo
 		b.cardinalityCache.mu.Unlock()
 	}
 	return rows, confidence, warnings
+}
+
+func (b *InternalWhatIfBackend) joinCardinalityStatsFingerprint(query *LogicalQuery) string {
+	if query == nil {
+		return ""
+	}
+	buf := make([]byte, 0, 128)
+	appendJoinEndpointStats := func(buf []byte, ref ColumnRef) []byte {
+		if ref.TableID < 0 || ref.TableID >= len(query.Tables) {
+			return append(buf, "oob"...)
+		}
+		table := query.Tables[ref.TableID]
+		info := b.tableInfoForLogical(table)
+		col := ref.Column
+		if info == nil && table != nil && table.SourceQuery != nil {
+			info, col = b.resolveCTEOutputColumn(table, col)
+		}
+		if info == nil {
+			buf = append(buf, "nil:"...)
+			return append(buf, col...)
+		}
+		rows := info.GetTableRows()
+		if stats := info.GetColumnStats(strings.ToLower(col)); stats != nil && stats.DistinctCount > 0 {
+			buf = append(buf, "c:"...)
+			buf = strconv.AppendInt(buf, rows, 10)
+			buf = append(buf, ':')
+			return strconv.AppendInt(buf, stats.DistinctCount, 10)
+		}
+		for _, index := range info.GetVirtualIndexes() {
+			if index == nil || len(index.ColumnsL) == 0 || !strings.EqualFold(index.ColumnsL[0], col) || index.Statistics == nil {
+				continue
+			}
+			card := index.Statistics.Cardinality
+			if len(index.Statistics.PrefixCardinalities) > 0 {
+				card = index.Statistics.PrefixCardinalities[0]
+			}
+			if card > 0 {
+				buf = append(buf, "i:"...)
+				buf = strconv.AppendInt(buf, rows, 10)
+				buf = append(buf, ':')
+				return strconv.AppendInt(buf, card, 10)
+			}
+		}
+		buf = append(buf, "r:"...)
+		buf = strconv.AppendInt(buf, rows, 10)
+		buf = append(buf, ':')
+		return append(buf, col...)
+	}
+	for _, predicate := range query.Joins {
+		if !isEquiJoinPredicate(predicate) {
+			buf = append(buf, "ne:"...)
+			buf = strconv.AppendInt(buf, int64(predicate.Op), 10)
+			buf = append(buf, ';')
+			continue
+		}
+		buf = append(buf, "eq:"...)
+		buf = appendJoinEndpointStats(buf, predicate.Left)
+		buf = append(buf, '=')
+		buf = appendJoinEndpointStats(buf, predicate.Right)
+		buf = append(buf, ';')
+	}
+	return string(buf)
 }
 
 func cloneSubsetRows(rows map[int]int64) map[int]int64 {
@@ -1208,324 +1307,63 @@ func logicalQueryFingerprint(query *LogicalQuery) string {
 }
 
 func tableStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo) string {
-	return planningStatsFingerprint(tableInfos, false)
+	return composeStatsFingerprint(nil, tableInfos)
 }
 
-func planningStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWorkMetadata bool) string {
-	return encodeStatsFingerprint(tableInfos, includeWorkMetadata, false)
+func planningStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, _ bool) string {
+	return composeStatsFingerprint(nil, tableInfos)
 }
 
-// Private plan and leaf cache keys always include typed evidence (column
-// bindings, histogram data types/collations, and page geometry) in both
-// whole-query and classic modes. The reported and legacy planning identities
-// retain their encoding.
-func cacheStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, wholeQuery bool) string {
-	return encodeStatsFingerprint(tableInfos, wholeQuery, true)
+func cacheStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, _ bool) string {
+	return composeStatsFingerprint(nil, tableInfos)
 }
 
-func encodeStatsFingerprint(tableInfos map[relation.Key]*db.TableInfo, includeWorkMetadata, typedEvidence bool) string {
-	keys := make([]relation.Key, 0, len(tableInfos))
-	for key := range tableInfos {
+// composeStatsFingerprint builds a deterministic Merkle fingerprint over
+// tableInfos, reusing each table's precomputed strongly-typed snapshot
+// fingerprint when info is an immutable borrowed snapshot registered on ctx.
+func composeStatsFingerprint(ctx *db.DBContext, infos map[relation.Key]*db.TableInfo) string {
+	var goCtx context.Context
+	if ctx != nil {
+		goCtx = ctx.Context
+	}
+	if goCtx != nil && goCtx.Err() != nil {
+		return ""
+	}
+	keys := make([]relation.Key, 0, len(infos))
+	for key := range infos {
 		keys = append(keys, key)
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].Encode() < keys[j].Encode() })
-	// Preserve the fingerprint's byte format while hashing sampled rows
-	// incrementally. Scratch storage grows with row width, not row count.
 	digest := sha256.New()
 	var buffer []byte
-	var rowKeys []string
 	for i, key := range keys {
-		info := tableInfos[key]
+		if goCtx != nil && goCtx.Err() != nil {
+			return ""
+		}
 		buffer = buffer[:0]
 		if i > 0 {
 			buffer = append(buffer, '|')
 		}
 		buffer = append(buffer, key.Encode()...)
 		buffer = append(buffer, ':')
+		info := infos[key]
 		if info == nil {
 			buffer = append(buffer, "nil"...)
 			digest.Write(buffer)
 			continue
 		}
-		var metaPart string
-		if info.Meta != nil {
-			metaPart = fmt.Sprintf("%d:%d:%d:%d:%d", info.Meta.Version, info.Meta.Rows,
-				info.Meta.DataLength, info.Meta.IndexLength, info.Meta.UpdateTime.UnixNano())
-			if includeWorkMetadata {
-				metaPart += fmt.Sprintf(":%s:%d:%s", info.Meta.Engine, len(info.Meta.Partitions), columnBindingFingerprint(info.Meta, typedEvidence))
-			} else if typedEvidence {
-				metaPart += fmt.Sprintf(":%s", columnBindingFingerprint(info.Meta, true))
-			}
+		fp, cacheable, ok := ctx.PrecomputedSnapshotFingerprint(key, info)
+		if !ok {
+			fp, cacheable = db.ComputeTableInfoFingerprint(goCtx, info)
 		}
-		var statsParts []string
-		if typedEvidence && info.PageConfig != nil {
-			pc := info.PageConfig
-			statsParts = append(statsParts, fmt.Sprintf("pc=%d:%g:%d:%d:%d:%d:%d:%d",
-				pc.PageSize, pc.FillFactor, pc.AvgRowLength, pc.DataLength,
-				pc.TotalRows, pc.UsableSpace, pc.RowsPerPage, pc.EstimatedPages))
+		if !cacheable || fp == "" {
+			return ""
 		}
-		if info.Stats != nil {
-			statsParts = append(statsParts, fmt.Sprintf("rows=%d:pages=%d:rpp=%d:samples=%d:method=%s",
-				info.Stats.TotalRows, info.Stats.TotalPages, info.Stats.RowsPerPage,
-				len(info.Stats.PageSamples), info.Stats.SamplingMethod))
-			if includeWorkMetadata {
-				statsParts = append(statsParts, fmt.Sprintf("version=%v", info.Stats.MySQLVersion))
-			}
-			if limit := db.IndexDiveLimit(info); limit != db.EqRangeIndexDiveLimit {
-				statsParts = append(statsParts, fmt.Sprintf("in-dive-limit=%d", limit))
-			}
-			if info.Stats.OptimizerSwitches.UsesIndexExtensions() {
-				statsParts = append(statsParts, "index-extensions=on")
-			}
-			columns := append([]*db.ColumnStats(nil), info.Stats.Columns...)
-			sort.SliceStable(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })
-			for _, column := range columns {
-				if column != nil {
-					statsParts = append(statsParts, fmt.Sprintf("c:%s:%d:%d:%v:%v:%.6f", column.Name,
-						column.DistinctCount, column.NullCount, column.MinValue, column.MaxValue, column.AvgLength))
-				}
-			}
-			indexes := append([]*db.IndexStats(nil), info.Stats.Indexes...)
-			sort.SliceStable(indexes, func(i, j int) bool { return indexes[i].Name < indexes[j].Name })
-			for _, index := range indexes {
-				if index != nil {
-					statsParts = append(statsParts, fmt.Sprintf("i:%s:%d:%v:%d:%d:%d:%d:%.6f", index.Name,
-						index.Cardinality, index.PrefixCardinalities, index.IndexPages, index.LeafPages,
-						index.TreeHeight, index.KeyLength, index.Selectivity))
-				}
-			}
-			histogramNames := make([]string, 0, len(info.Stats.Histograms))
-			for name := range info.Stats.Histograms {
-				histogramNames = append(histogramNames, name)
-			}
-			sort.Strings(histogramNames)
-			for _, name := range histogramNames {
-				histogram := info.Stats.Histograms[name]
-				if histogram == nil {
-					statsParts = append(statsParts, "h:"+name+":nil")
-					continue
-				}
-				if typedEvidence {
-					if histogram.HistogramType == "singleton" && histogram.ColumnName != "" && !strings.EqualFold(histogram.ColumnName, name) {
-						statsParts = append(statsParts, fmt.Sprintf("singleton-column-mismatch=%q", name))
-					}
-					// Domain coverage and string comparison rules depend on data type,
-					// charset, collation, and typed bucket bounds for both singleton and
-					// equi-height histograms.
-					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%g:%g:%q:%q:%q", name,
-						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate,
-						histogram.NullValuesFraction,
-						histogram.DataType, histogram.CharsetName, histogram.CollationName))
-					for _, bucket := range histogram.Buckets {
-						statsParts = append(statsParts, fmt.Sprintf("b:%d:%T:%v:%T:%v:%g:%d", bucket.BucketNumber,
-							bucket.LowerBound, bucket.LowerBound, bucket.UpperBound, bucket.UpperBound, bucket.Frequency, bucket.DistinctCount))
-					}
-					continue
-				}
-				if histogram.NullValuesFraction != 0 {
-					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f:nf=%.6f", name,
-						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate, histogram.NullValuesFraction))
-				} else {
-					statsParts = append(statsParts, fmt.Sprintf("h:%s:%s:%d:%.6f", name,
-						histogram.HistogramType, len(histogram.Buckets), histogram.SamplingRate))
-				}
-				for _, bucket := range histogram.Buckets {
-					statsParts = append(statsParts, fmt.Sprintf("b:%d:%v:%v:%.8f:%d", bucket.BucketNumber,
-						bucket.LowerBound, bucket.UpperBound, bucket.Frequency, bucket.DistinctCount))
-				}
-			}
-		}
-		buffer = append(buffer, metaPart...)
-		buffer = append(buffer, ':')
-		buffer = append(buffer, strings.Join(statsParts, ",")...)
+		buffer = append(buffer, fp...)
 		digest.Write(buffer)
-		if info.Stats == nil {
-			continue
-		}
-		for _, sample := range info.Stats.PageSamples {
-			if sample == nil {
-				continue
-			}
-			buffer = append(buffer[:0], ",p:"...)
-			buffer = strconv.AppendInt(buffer, int64(sample.PageNumber), 10)
-			if typedEvidence || sample.PageSource != db.PageSampleSourceUnknown {
-				buffer = strconv.AppendInt(append(buffer, ':'), int64(sample.PageSource), 10)
-			}
-			buffer = strconv.AppendInt(append(buffer, ':'), int64(sample.RecordCount), 10)
-			buffer = strconv.AppendInt(append(buffer, ':'), sample.ApproxBytes, 10)
-			digest.Write(buffer)
-			for _, row := range sample.Rows {
-				rowKeys = rowKeys[:0]
-				for name := range row {
-					rowKeys = append(rowKeys, name)
-				}
-				sort.Strings(rowKeys)
-				buffer = append(buffer[:0], ",r:"...)
-				if typedEvidence {
-					buffer = binary.AppendUvarint(buffer, uint64(len(rowKeys)))
-					for _, name := range rowKeys {
-						buffer = appendSizedText(buffer, name)
-						var ok bool
-						buffer, ok = appendCacheSampleValue(buffer, row[name])
-						if !ok {
-							return ""
-						}
-					}
-					digest.Write(buffer)
-					continue
-				}
-				for j, name := range rowKeys {
-					if j > 0 {
-						buffer = append(buffer, ',')
-					}
-					buffer = append(buffer, name...)
-					buffer = appendSampleValue(append(buffer, '='), row[name])
-				}
-				digest.Write(buffer)
-			}
-		}
 	}
 	sum := digest.Sum(nil)
 	return hex.EncodeToString(sum[:8])
-}
-
-func appendSizedText(buffer []byte, s string) []byte {
-	buffer = binary.AppendUvarint(buffer, uint64(len(s)))
-	return append(buffer, s...)
-}
-
-// appendCacheSampleValue writes a type tag and one self-delimiting SQL value.
-// Unsupported representations bypass private memoization.
-func appendCacheSampleValue(buffer []byte, value any) ([]byte, bool) {
-	const (
-		nullTag byte = iota
-		stringTag
-		bytesTag
-		nilBytesTag
-		intTag
-		int8Tag
-		int16Tag
-		int32Tag
-		int64Tag
-		uintTag
-		uint8Tag
-		uint16Tag
-		uint32Tag
-		uint64Tag
-		float32Tag
-		float64Tag
-		falseTag
-		trueTag
-		numberTag
-		timeTag
-	)
-	switch x := value.(type) {
-	case nil:
-		return append(buffer, nullTag), true
-	case string:
-		return appendSizedText(append(buffer, stringTag), x), true
-	case []byte:
-		if x == nil {
-			return append(buffer, nilBytesTag), true
-		}
-		buffer = binary.AppendUvarint(append(buffer, bytesTag), uint64(len(x)))
-		return append(buffer, x...), true
-	case int:
-		return binary.AppendVarint(append(buffer, intTag), int64(x)), true
-	case int8:
-		return binary.AppendVarint(append(buffer, int8Tag), int64(x)), true
-	case int16:
-		return binary.AppendVarint(append(buffer, int16Tag), int64(x)), true
-	case int32:
-		return binary.AppendVarint(append(buffer, int32Tag), int64(x)), true
-	case int64:
-		return binary.AppendVarint(append(buffer, int64Tag), x), true
-	case uint:
-		return binary.AppendUvarint(append(buffer, uintTag), uint64(x)), true
-	case uint8:
-		return binary.AppendUvarint(append(buffer, uint8Tag), uint64(x)), true
-	case uint16:
-		return binary.AppendUvarint(append(buffer, uint16Tag), uint64(x)), true
-	case uint32:
-		return binary.AppendUvarint(append(buffer, uint32Tag), uint64(x)), true
-	case uint64:
-		return binary.AppendUvarint(append(buffer, uint64Tag), x), true
-	case float32:
-		return binary.LittleEndian.AppendUint32(append(buffer, float32Tag), math.Float32bits(x)), true
-	case float64:
-		return binary.LittleEndian.AppendUint64(append(buffer, float64Tag), math.Float64bits(x)), true
-	case bool:
-		if x {
-			return append(buffer, trueTag), true
-		}
-		return append(buffer, falseTag), true
-	case json.Number:
-		return appendSizedText(append(buffer, numberTag), string(x)), true
-	case time.Time:
-		if x != x.Round(0) {
-			return buffer, false // Monotonic clock readings are not SQL timestamps.
-		}
-		zone, offset := x.Zone()
-		buffer = binary.AppendVarint(append(buffer, timeTag), x.Unix())
-		buffer = binary.AppendUvarint(buffer, uint64(x.Nanosecond()))
-		buffer = binary.AppendVarint(buffer, int64(offset))
-		return appendSizedText(buffer, zone), true
-	default:
-		return buffer, false
-	}
-}
-
-// Grouped access and parameterized predicates also depend on the bound
-// column metadata when the statistics snapshot is otherwise identical.
-func columnBindingFingerprint(meta *db.TableMeta, typedEvidence bool) string {
-	types := make([]string, 0, len(meta.Columns))
-	add := func(name string, column *db.TableColumnMeta) {
-		if column == nil {
-			return
-		}
-		binding := name + ":" + column.DataType + ":" + column.ColumnType + ":" +
-			strconv.Itoa(int(column.DataTypeClass)) + ":" + strconv.FormatBool(column.IsNullable) + ":" + strconv.FormatBool(column.PrimaryKey)
-		if typedEvidence && (column.CharacterSetName != "" || column.CollationName != "" ||
-			isStringCostType(column.DataType) || column.DataTypeClass == db.ColumnDataTypeString) {
-			binding += ":" + column.CharacterSetName + ":" + column.CollationName
-		}
-		types = append(types, binding)
-	}
-	if meta.ColumnMap != nil {
-		meta.ColumnMap.Each(add)
-	} else {
-		for _, column := range meta.Columns {
-			if column != nil {
-				add(column.NameL+":"+column.Name, column)
-			}
-		}
-	}
-	sort.Strings(types)
-	return strings.Join(types, ",")
-}
-
-// appendSampleValue uses the default fmt representation of sampled values.
-func appendSampleValue(buffer []byte, value any) []byte {
-	switch value := value.(type) {
-	case nil:
-		return append(buffer, "<nil>"...)
-	case string:
-		return append(buffer, value...)
-	case int:
-		return strconv.AppendInt(buffer, int64(value), 10)
-	case int64:
-		return strconv.AppendInt(buffer, value, 10)
-	case uint64:
-		return strconv.AppendUint(buffer, value, 10)
-	case float32:
-		return strconv.AppendFloat(buffer, float64(value), 'g', -1, 32)
-	case float64:
-		return strconv.AppendFloat(buffer, value, 'g', -1, 64)
-	case bool:
-		return strconv.AppendBool(buffer, value)
-	default:
-		return fmt.Append(buffer, value)
-	}
 }
 
 func costModelFingerprint(model *costModel) string {

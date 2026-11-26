@@ -35,7 +35,29 @@ type CandidateScenarioAction struct {
 	HintChanges  []ConstraintChangeTrace `json:"hint_changes,omitempty"`
 }
 
+type scenarioEvidenceContext struct {
+	model                     CostModelIdentity
+	statisticsIdentity        string
+	baselineDesignFingerprint string
+}
+
+func newScenarioEvidenceContext(ctx *AnalyzeContext) *scenarioEvidenceContext {
+	if ctx == nil {
+		return nil
+	}
+	infos := ctx.EnsureTableInfos()
+	return &scenarioEvidenceContext{
+		model:                     internalCostModelIdentity(ctx),
+		statisticsIdentity:        cost.AnalysisTableStatsVersion(ctx.DBCtx, infos),
+		baselineDesignFingerprint: cost.NewPhysicalDesign(infos).Fingerprint(),
+	}
+}
+
 func scenarioEvidence(ctx *AnalyzeContext, e *globalCandidateSearchEvaluation) *CandidateScenario {
+	return scenarioEvidenceWithContext(ctx, e, nil)
+}
+
+func scenarioEvidenceWithContext(ctx *AnalyzeContext, e *globalCandidateSearchEvaluation, shared *scenarioEvidenceContext) *CandidateScenario {
 	s := &CandidateScenario{Status: "NOT_EVALUATED", Actions: []CandidateScenarioAction{}, UsedCandidateIDs: []string{}}
 	if e == nil {
 		return s
@@ -43,7 +65,11 @@ func scenarioEvidence(ctx *AnalyzeContext, e *globalCandidateSearchEvaluation) *
 	s.Status = "NOT_EVALUABLE"
 	s.DesignFingerprint = e.DesignFingerprint
 	s.ConstraintFingerprint = e.ConstraintFingerprint
-	if ctx != nil {
+	if shared != nil {
+		s.Model = shared.model
+		s.StatisticsIdentity = shared.statisticsIdentity
+		s.BaselineDesignFingerprint = shared.baselineDesignFingerprint
+	} else if ctx != nil {
 		s.Model = internalCostModelIdentity(ctx)
 		s.StatisticsIdentity = cost.AnalysisTableStatsVersion(ctx.DBCtx, ctx.EnsureTableInfos())
 		s.BaselineDesignFingerprint = cost.NewPhysicalDesign(ctx.EnsureTableInfos()).Fingerprint()

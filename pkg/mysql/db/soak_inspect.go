@@ -27,7 +27,6 @@ func (c *TableInfoLayeredCache) SoakInspect() SoakCacheSnapshot {
 		Layers: map[string]cachecore.Stats{
 			"base":              c.base.Stats(),
 			"samples":           c.samples.Stats(),
-			"statsFingerprints": c.statsFingerprints.Stats(),
 			"virtualIndexStats": c.virtualIndexStats.Stats(),
 		},
 		TableGenerations: len(c.tableGenerations),
@@ -36,9 +35,6 @@ func (c *TableInfoLayeredCache) SoakInspect() SoakCacheSnapshot {
 	now := time.Now()
 	for _, e := range c.base.Snapshot(now).Entries {
 		s.EstimatedBytes["base"] += int64(len(e.Key)) + estimateSoakTableInfoBytes(e.Value)
-	}
-	for _, e := range c.statsFingerprints.Snapshot(now).Entries {
-		s.EstimatedBytes["statsFingerprints"] += int64(len(e.Key) + len(e.Value))
 	}
 	for _, e := range c.virtualIndexStats.Snapshot(now).Entries {
 		s.EstimatedBytes["virtualIndexStats"] += int64(len(e.Key)) + estimateSoakIndexStatsBytes(&e.Value, nil)
@@ -55,7 +51,7 @@ func estimateSoakTableInfoBytes(ti *TableInfo) int64 {
 		return 0
 	}
 	var total int64 = 240
-	total += int64(len(ti.CreateTableSQL) + len(ti.CreateTableError))
+	total += int64(len(ti.CreateTableSQL) + len(ti.CreateTableError) + len(ti.snapshotFP))
 	total += estimateSoakStringSliceBytes(ti.columnNames)
 	total += estimateSoakStringSliceBytes(ti.columnNamesL)
 	total += estimateSoakStringSliceBytes(ti.primaryKeyColumns)

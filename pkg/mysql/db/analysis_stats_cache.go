@@ -2,7 +2,6 @@ package db
 
 import (
 	"encoding/binary"
-	"sort"
 	"strings"
 	"time"
 
@@ -24,20 +23,24 @@ func (ctx *DBContext) getAnalysisSnapshot(key relation.Key) *TableInfo {
 	return ctx.analysisSnapshotPtrs[key]
 }
 
-func (ctx *DBContext) registerAnalysisSnapshot(key relation.Key, info *TableInfo) {
+func (ctx *DBContext) registerAnalysisSnapshot(key relation.Key, info *TableInfo) *TableInfo {
 	if ctx == nil || info == nil || info.sampleRevision == 0 {
-		return
+		return info
 	}
 	ctx.analysisSnapshotsMu.Lock()
 	defer ctx.analysisSnapshotsMu.Unlock()
 	if ctx.analysisSnapshotPtrs == nil {
 		ctx.analysisSnapshotPtrs = make(map[relation.Key]*TableInfo)
 	}
-	if prev := ctx.analysisSnapshotPtrs[key]; prev != nil && prev != info {
+	if prev := ctx.analysisSnapshotPtrs[key]; prev != nil {
+		if prev == info || prev.sampleRevision >= info.sampleRevision {
+			return prev
+		}
 		ctx.analysisSnapshots.Delete(prev)
 	}
 	ctx.analysisSnapshotPtrs[key] = info
 	ctx.analysisSnapshots.Store(info, analysisSnapshot{relation: key, revision: info.sampleRevision})
+	return info
 }
 
 func (ctx *DBContext) deleteAnalysisSnapshot(key relation.Key) {
@@ -80,15 +83,14 @@ func (ctx *DBContext) GetTableInfoForAnalysis(schema, table string) (*TableInfo,
 	}
 	// A cache-borrowed view is read-only and never exposed by ordinary getters.
 	if borrowed := ctx.tableCache.borrowSampledTableInfo(key.Encode(), now); borrowed != nil {
-		ctx.registerAnalysisSnapshot(key, borrowed)
-		return borrowed, nil
+		return ctx.registerAnalysisSnapshot(key, borrowed), nil
 	}
 	loaded, borrowed, err := ctx.getTableInfoWithBorrow(schema, table, tableInfoDetailSamples, true)
 	if err != nil || loaded == nil {
 		return loaded, err
 	}
 	if borrowed && loaded.sampleRevision > 0 {
-		ctx.registerAnalysisSnapshot(key, loaded)
+		return ctx.registerAnalysisSnapshot(key, loaded), nil
 	}
 	return loaded, nil
 }
@@ -129,45 +131,36 @@ func (ctx *DBContext) AllRegisteredAnalysisSnapshots(infos map[relation.Key]*Tab
 	return true
 }
 
-// MemoizeAnalysisStatsFingerprint reuses a deterministic fingerprint for the
-// exact registered snapshots and encoding mode. Unregistered inputs are always
-// encoded from their current content.
-func (ctx *DBContext) MemoizeAnalysisStatsFingerprint(infos map[relation.Key]*TableInfo, wholeQuery bool, compute func() string) string {
-	if ctx == nil || ctx.tableCache == nil || len(infos) == 0 || !analysisctx.SharesSamples(ctx.Context) {
-		return compute()
+// PrecomputedSnapshotFingerprint returns the single-table typed fingerprint
+// precomputed when info was written into the shared cache. It returns ok=false
+// unless info is an immutable borrowed snapshot registered on ctx for key with
+// a matching sampleRevision and precomputed fingerprint.
+func (ctx *DBContext) PrecomputedSnapshotFingerprint(key relation.Key, info *TableInfo) (fp string, cacheable bool, ok bool) {
+	if ctx == nil || info == nil || info.sampleRevision == 0 || !info.snapshotFPSet || !analysisctx.SharesSamples(ctx.Context) {
+		return "", false, false
 	}
-	snapshots := make([]analysisSnapshot, 0, len(infos))
-	for key, info := range infos {
-		record, ok := ctx.analysisSnapshots.Load(info)
-		if !ok || record.(analysisSnapshot).relation != key {
-			return compute()
-		}
-		snapshots = append(snapshots, record.(analysisSnapshot))
+	record, loaded := ctx.analysisSnapshots.Load(info)
+	if !loaded {
+		return "", false, false
 	}
-	sort.Slice(snapshots, func(i, j int) bool {
-		left, right := snapshots[i].relation, snapshots[j].relation
-		if left.Database != right.Database {
-			return left.Database < right.Database
-		}
-		return left.Table < right.Table
-	})
-	mode := byte(0)
-	if wholeQuery {
-		mode = 1
+	snap, valid := record.(analysisSnapshot)
+	if !valid || snap.relation != key || snap.revision != info.sampleRevision {
+		return "", false, false
 	}
-	key := []byte{mode}
-	for _, snapshot := range snapshots {
-		key = binary.AppendUvarint(key, snapshot.revision)
+	return info.snapshotFP, info.snapshotFPCacheable, true
+}
+
+func vidxLockShard(key string) uint32 {
+	const (
+		offset32 = 2166136261
+		prime32  = 16777619
+	)
+	var h uint32 = offset32
+	for i := 0; i < len(key); i++ {
+		h ^= uint32(key[i])
+		h *= prime32
 	}
-	// Revisions are unique within this cache. The length and order of the
-	// encoded revisions distinguish table subsets as well as snapshots.
-	memo := ctx.tableCache.statsFingerprints
-	if fingerprint, ok := memo.Get(string(key), time.Now()); ok {
-		return fingerprint
-	}
-	fingerprint := compute()
-	memo.Set(string(key), fingerprint, time.Now())
-	return fingerprint
+	return h & 63
 }
 
 // BuildAnalysisVirtualIndex reuses the sample-derived part of an index's
@@ -187,17 +180,35 @@ func (ctx *DBContext) BuildAnalysisVirtualIndex(info *TableInfo, table string, c
 	if !ok {
 		return info.BuildVirtualIndex(table, columns, unique)
 	}
-	key := binary.AppendUvarint(nil, record.(analysisSnapshot).revision)
+	snap, ok := record.(analysisSnapshot)
+	if !ok || snap.revision == 0 || snap.revision != info.sampleRevision {
+		return info.BuildVirtualIndex(table, columns, unique)
+	}
+	key := binary.AppendUvarint(nil, snap.revision)
 	for _, column := range columns {
 		normalized := strings.ToLower(strings.TrimSpace(column))
 		key = binary.AppendUvarint(key, uint64(len(normalized)))
 		key = append(key, normalized...)
 	}
+	keyStr := string(key)
 	memo := ctx.tableCache.virtualIndexStats
-	sampled, ok := memo.Get(string(key), time.Now())
-	if !ok {
-		sampled = calculateIndexStatisticsFromSamples(columns, info.Stats, info.Stats.TotalRows)
-		memo.Set(string(key), sampled, time.Now())
+	if sampled, ok := memo.Get(keyStr, time.Now()); ok {
+		return info.buildVirtualIndex(table, columns, unique, &sampled)
 	}
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return nil, ctx.Context.Err()
+	}
+
+	mu := &ctx.tableCache.vidxLocks[vidxLockShard(keyStr)]
+	mu.Lock()
+	defer mu.Unlock()
+	if sampled, ok := memo.Get(keyStr, time.Now()); ok {
+		return info.buildVirtualIndex(table, columns, unique, &sampled)
+	}
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return nil, ctx.Context.Err()
+	}
+	sampled := calculateIndexStatisticsFromSamples(columns, info.Stats, info.Stats.TotalRows)
+	memo.Set(keyStr, sampled, time.Now())
 	return info.buildVirtualIndex(table, columns, unique, &sampled)
 }

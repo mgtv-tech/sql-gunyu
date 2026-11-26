@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
@@ -48,6 +49,13 @@ type WhatIfBackend interface {
 	Optimize(context.Context, *LogicalQuery, *PhysicalDesign, OptimizeOptions) (*QueryPlanEstimate, error)
 }
 
+type immutableSnapshotCache struct {
+	mu          sync.RWMutex
+	fullFP      string
+	fullFPSet   bool
+	singleTable map[relation.Key]string
+}
+
 type InternalWhatIfBackend struct {
 	DBCtx            *db.DBContext
 	TableInfos       map[relation.Key]*db.TableInfo
@@ -57,8 +65,26 @@ type InternalWhatIfBackend struct {
 	sampleCache      *db.SampleMatchCache
 	// Set only on the stack-local backend for one Optimize call and its
 	// subqueries. An independent call must revalidate a mutable caller map.
-	probeSnapshot string
-	sampleScope   string
+	probeSnapshot      string
+	sampleScope        string
+	immutableSnapshots bool
+	snapshotMemo       *immutableSnapshotCache
+}
+
+// FreezeSnapshotIdentity opts this backend into search-scoped memoization of
+// full-map and per-table statistics fingerprints. Callers must only invoke
+// FreezeSnapshotIdentity when the backend's TableInfos map and every TableInfo
+// entry inside it remain immutable for the lifetime of the backend.
+func (b *InternalWhatIfBackend) FreezeSnapshotIdentity() {
+	if b == nil {
+		return
+	}
+	b.immutableSnapshots = true
+	if b.snapshotMemo == nil {
+		b.snapshotMemo = &immutableSnapshotCache{
+			singleTable: make(map[relation.Key]string),
+		}
+	}
 }
 
 func NewInternalWhatIfBackend(dbCtx *db.DBContext, tableInfos map[relation.Key]*db.TableInfo) *InternalWhatIfBackend {
@@ -160,7 +186,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 	// Optimize calls never reuse stale match counts.
 	if b.sampleScope == "" && !b.DBCtx.AllRegisteredAnalysisSnapshots(b.TableInfos) {
 		local := *b
-		statsScope := analysisStatsFingerprint(b.DBCtx, b.TableInfos, options.WholeQueryCost)
+		statsScope := b.planningSnapshot(options.WholeQueryCost)
 		local.sampleScope = statsScope
 		if baseCache := b.SampleMatchCache(); baseCache != nil {
 			local.sampleCache = baseCache.WithScope(statsScope)
@@ -171,7 +197,7 @@ func (b *InternalWhatIfBackend) Optimize(ctx context.Context, query *LogicalQuer
 		b = &local
 	} else if options.WholeQueryCost && b.probeSnapshot == "" && orderedProbeIdentity(b.DBCtx) != "" {
 		local := *b
-		local.probeSnapshot = analysisStatsFingerprint(b.DBCtx, b.TableInfos, true)
+		local.probeSnapshot = b.planningSnapshot(true)
 		b = &local
 	}
 	cacheKey := b.optimizationCacheKey(query, design, options)

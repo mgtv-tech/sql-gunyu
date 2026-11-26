@@ -180,6 +180,12 @@ func (a *Agent) Explain(ctx context.Context, sql string, opts ...RequestOption) 
 | `WithLocaleCatalog(cat *sqli18n.Catalog)` | 注入外部构建的多语言文案目录，完全接管多语言翻译源。 |
 | `WithTranslationFiles(files ...string)` | 追加加载自定义的 TOML 翻译文件，覆盖内置的默认文案。 |
 
+### 索引前缀采样基数
+
+MySQL 为完整列宽的索引前缀估算不同键值组合数。同一前缀内调换列顺序，联合估算值相同。样本行缺少投影列时跳过该行，已采到的 SQL `NULL` 则参与键值去重。联合估计会考虑各列及其子集的已有估计，这些统计本身可能与真实总体有偏差。
+
+六列以内最多检查 57 个多列投影。更宽的前缀在统计上界足以确定结果时直接给出估计。其他情况可复用相容的目录统计，成本模型也可回退到较短的前缀。`db.IndexStats.PrefixCardinalities` 中的 0 表示该位置缺少可用估计，尾部连续缺失的位置可省略。
+
 ### 有序探测观测
 
 回放 MySQL 正向 `EXISTS` 链时，可将 `cost.WithOrderedProbeProfile(ctx, profile)` 返回的上下文传给 `Agent.Analyze`。调用方在同一份不可变数据上独立采证，采集时保存 `cost.OrderedProbeStatisticsIdentity(infos)`。统计指纹只能核对目录和样本，底表数据的一致性仍需由采集方保证。

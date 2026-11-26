@@ -154,9 +154,11 @@ type demoTable struct {
 	Samples [][]string
 }
 
+var demoTableNames = []string{"customers", "products", "orders", "order_items"}
+
 func loadDemoTables(ctx context.Context, db *sql.DB) ([]demoTable, error) {
-	tables := make([]demoTable, 0, 2)
-	for _, name := range []string{"customers", "orders"} {
+	tables := make([]demoTable, 0, len(demoTableNames))
+	for _, name := range demoTableNames {
 		var table demoTable
 		if err := db.QueryRowContext(ctx, "SHOW CREATE TABLE "+name).Scan(&table.Name, &table.DDL); err != nil {
 			return nil, fmt.Errorf("read schema for %s: %w", name, err)
@@ -183,13 +185,21 @@ func loadSamples(ctx context.Context, db *sql.DB, table *demoTable) error {
 		return err
 	}
 	for rows.Next() {
-		row := make([]string, len(table.Columns))
-		dest := make([]any, len(row))
-		for i := range row {
-			dest[i] = &row[i]
+		raw := make([]sql.NullString, len(table.Columns))
+		dest := make([]any, len(raw))
+		for i := range raw {
+			dest[i] = &raw[i]
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return err
+		}
+		row := make([]string, len(raw))
+		for i, value := range raw {
+			if value.Valid {
+				row[i] = value.String
+			} else {
+				row[i] = "NULL"
+			}
 		}
 		table.Samples = append(table.Samples, row)
 	}

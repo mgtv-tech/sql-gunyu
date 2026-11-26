@@ -39,7 +39,7 @@ define run_required_postgresql_tests
 			}' "$$output"
 endef
 
-.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-mysql-qualification test-mysql-planbench-live test-mysql-liveix test-mysql-live test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
+.PHONY: ci ci-fast test test-unit test-offline test-common-contract test-matrix-lint test-golden test-golden-mysql test-golden-postgresql test-fixtures test-race check-no-archive-go vet diff-check mysql-init capture-mysql-fixtures test-mysql test-mysql-offline test-mysql-static test-mysql-explain test-mysql-metadata test-mysql-dynamic test-mysql-advisor test-mysql-cost test-mysql-whatif test-mysql-fixtures test-mysql-smoke test-mysql-matrix test-mysql-qualification test-mysql-planbench-live test-mysql-liveix test-mysql-live test-shadow test-postgresql test-postgresql-offline test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-smoke test-postgresql-matrix test-postgresql-no-hypopg test-postgresql-hypopg benchmark benchmark-mysql benchmark-postgresql
 
 ci-fast: vet test-offline diff-check
 
@@ -47,7 +47,19 @@ ci: ci-fast test-race
 
 test: test-offline
 
-test-unit:
+check-no-archive-go:
+	@found=$$( \
+		for dir in tests/*/workloads/results; do \
+			[ -d "$$dir" ] || continue; \
+			find "$$dir" -name '*.go' -print; \
+		done | LC_ALL=C sort \
+	); \
+	if [ -n "$$found" ]; then \
+		printf 'error: loose .go files found under tests/*/workloads/results (archive them into .tar.gz or remove them before running go ./...):\n%s\n' "$$found" >&2; \
+		exit 1; \
+	fi
+
+test-unit: check-no-archive-go
 	$(GO) test ./... -count=1
 
 test-offline: test-unit test-common-contract test-matrix-lint test-fixtures
@@ -165,7 +177,7 @@ test-postgresql-fixtures:
 	$(call assert_named_tests,./tests/postgresql,^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$)
 	$(GO) test ./tests/postgresql -run '^(TestCanonicalPG17NativePlanFixture|TestCanonicalPG17NativeFixtureRejectsDifferentVersion)$$' -count=1
 
-.PHONY: test-postgresql-diversity test-postgresql-diversity-live test-postgresql-source-coverage test-postgresql-source-coverage-live test-postgresql-hypopg-missing
+.PHONY: test-postgresql-diversity test-postgresql-diversity-live test-postgresql-source-inventory test-postgresql-source-coverage test-postgresql-source-coverage-live test-postgresql-hypopg-missing
 
 test-postgresql-diversity:
 	$(call assert_named_tests,./internal/postgresqltestworkload,^TestDiversity)
@@ -177,6 +189,10 @@ test-postgresql-diversity:
 test-postgresql-diversity-live:
 	@test -n "$$SQL_GUNYU_POSTGRES_TEST_DSN" || (echo "set SQL_GUNYU_POSTGRES_TEST_DSN for a disposable PostgreSQL database"; exit 1)
 	$(GO) test -tags $(POSTGRES_INTEGRATION_TAGS) ./tests/postgresql -run '^TestSQLDiversityNativeSemantics$$' -count=1 -v
+
+test-postgresql-source-inventory:
+	$(call assert_named_tests,./internal/postgresqltestworkload,^TestSourceCoverageInventory$$)
+	$(GO) test ./internal/postgresqltestworkload -run '^TestSourceCoverage' -count=1
 
 # Check source inventory and evidence in the active HypoPG scope.
 # Inventory integrity is not proof that the remaining capability gaps are closed.
@@ -193,16 +209,17 @@ test-postgresql-source-coverage-live:
 
 test-postgresql-source-coverage-live: export SQL_GUNYU_POSTGRES_VERIFY_RESIDUE = 1
 
-test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-diversity
+test-postgresql-offline: test-postgresql-static test-postgresql-explain test-postgresql-metadata test-postgresql-dynamic test-postgresql-advisor test-postgresql-whatif test-postgresql-fixtures test-postgresql-diversity test-postgresql-source-inventory
 
 test-race:
 	$(GO) test -race ./pkg/mysql/... ./pkg/postgresql/... ./tests/mysql/testkit ./tests/mysql/mysqlfixture ./tests/mysql/static ./tests/mysql/dynamic -count=1
 
-vet:
+vet: check-no-archive-go
 	$(GO) vet ./...
 
 diff-check:
 	git diff --check
+	git diff --cached --check
 
 mysql-init:
 	@test -n "$$SQL_GUNYU_MYSQL_TEST_DSN" || (echo "set SQL_GUNYU_MYSQL_TEST_DSN for disposable MySQL test schema"; exit 1)
@@ -269,6 +286,19 @@ test-mysql-live:
 			printf "missing required environment variables for test-mysql-live:\n%b" "$$missing" >&2; \
 			exit 1; \
 		fi; \
+		test_schema=$$(awk 'BEGIN { \
+			dsn = ENVIRON["SQL_GUNYU_MYSQL_TEST_DSN"]; \
+			at = 0; \
+			for (i = 1; i <= length(dsn); i++) { if (substr(dsn, i, 1) == "@") at = i; } \
+			rest = substr(dsn, at + 1); \
+			slash = index(rest, "/"); \
+			if (slash == 0) exit 1; \
+			after = substr(rest, slash + 1); \
+			q = index(after, "?"); \
+			schema = (q > 0) ? substr(after, 1, q - 1) : after; \
+			if (schema == "") exit 1; \
+			printf "%s", schema; \
+		}') || { echo "failed to parse target schema from SQL_GUNYU_MYSQL_TEST_DSN" >&2; exit 1; }; \
 		qual_dsn="$$SQL_GUNYU_MYSQL_QUALIFICATION_DSN"; \
 		if [ -z "$$qual_dsn" ]; then \
 			qual_dsn=$$(awk 'BEGIN { \
@@ -288,6 +318,11 @@ test-mysql-live:
 		qual_runtime="$${SQL_GUNYU_PHASE3D_RUNTIME:-1}"; \
 		qual_out="$${SQL_GUNYU_PHASE3D_OUTPUT:-/tmp/sql-gunyu-phase3d-$$(date +%Y%m%d-%H%M%S)-$$$$.json}"; \
 		liveix_ver="$${SQL_GUNYU_LIVEIX_EXPECT_VERSION:-$$SQL_GUNYU_MYSQL_LIVE_VERSION}"; \
+		planbench_flags="$(MYSQL_LIVE_PLANBENCH_FLAGS)"; \
+		case " $$planbench_flags " in \
+			*" -prepare-local-from "*|*" -prepare-local-from="*|*" -no-ddl "*) ;; \
+			*) planbench_flags="$$planbench_flags -prepare-local-from $$test_schema" ;; \
+		esac; \
 		$(MAKE) mysql-init || exit $$?; \
 		status=0; \
 		$(MAKE) test-mysql-smoke || status=1; \
@@ -298,7 +333,8 @@ test-mysql-live:
 			SQL_GUNYU_PHASE3D_RUNTIME="$$qual_runtime" \
 			SQL_GUNYU_PHASE3D_OUTPUT="$$qual_out" \
 			$(MAKE) test-mysql-qualification || status=1; \
-		$(MAKE) test-mysql-planbench-live || status=1; \
+		MYSQL_LIVE_PLANBENCH_FLAGS="$$planbench_flags" \
+			$(MAKE) test-mysql-planbench-live || status=1; \
 		SQL_GUNYU_LIVEIX_EXPECT_VERSION="$$liveix_ver" \
 			$(MAKE) test-mysql-liveix || status=1; \
 		exit $$status

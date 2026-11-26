@@ -138,7 +138,7 @@
               "rows_examined": 100000,
               "total_cost": 10250
             },
-            "statistics_identity": "6e47a37755165871",
+            "statistics_identity": "2762c1d791eb1283",
             "status": "EVALUATED",
             "used_candidate_ids": []
           },
@@ -206,7 +206,7 @@
             "status": "AVAILABLE",
             "table_rows": 100000,
             "total_pages": 1000,
-            "version": "6e47a37755165871"
+            "version": "2762c1d791eb1283"
           },
           "table": "orders",
           "table_structure": {
@@ -261,7 +261,7 @@
           "rows_examined": 100000,
           "total_cost": 10250
         },
-        "statistics_identity": "6e47a37755165871",
+        "statistics_identity": "2762c1d791eb1283",
         "status": "EVALUATED",
         "used_candidate_ids": []
       },

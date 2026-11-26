@@ -337,6 +337,8 @@ The `*analysis.AnalyzeResult` returned by `Analyze` is a self-contained tree str
 | `result.Execution` | `*ExecutionReport` | Staged execution progress. `execution.status` indicates whether all stages are `COMPLETED` or `PARTIAL`. |
 | `result.Explain` | `*ExplainResult` | Traditional EXPLAIN table rows collected during the same call. Iterate over `result.Explain.Rows` for tabular display. |
 
+MySQL prices existing and hypothetical indexes using distinct-value estimates for each index prefix. Wide prefixes can fall back to catalog statistics or a shorter prefix. [Sampled index cardinality](docs/api.md#sampled-index-cardinality)
+
 MySQL keeps independent what-if comparisons when a nested FirstMatch lacks conditional probe evidence. A selected design with this limitation is advisory only and omits quantified benefit and index DDL.
 
 For ordered nested MySQL `EXISTS`, a request can use observed prefix hits, empty lookups and optional materialization build counts from the same immutable data. [Request-scoped probe observations](docs/api.md#ordered-probe-observations)

@@ -15,7 +15,7 @@ import (
 // against which a separately acquired ordered probe census must be replayed.
 // Callers must also establish that the underlying data is the same snapshot.
 func OrderedProbeStatisticsIdentity(infos map[relation.Key]*db.TableInfo) string {
-	return cacheStatsFingerprint(infos, true)
+	return composeStatsFingerprint(nil, infos)
 }
 
 // existsLinearChain walks a linear positive-EXISTS chain starting at query

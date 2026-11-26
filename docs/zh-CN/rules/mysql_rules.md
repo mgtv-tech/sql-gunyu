@@ -548,9 +548,9 @@
 
 ### 2. `join.driver_table`
 - **IssueType**: `BAD_DRIVER_TABLE`
-- **默认级别**: `WARNING`
-- **触发条件**: 驱动表行数远大于被驱动表（倾斜比率超过 `DriverTableRowRatio = 10`）。
-- **排查与建议**: 遵循“小表驱动大表”原则，调整过滤条件使得更小数据集的表成为驱动表。
+- **默认级别**: `WARNING`（**默认禁用**，位于 `DefaultRulePolicy().DisabledRules`；如需启用请显式设置 `RulePolicy.DisabledRules["join.driver_table"] = false`）
+- **触发条件**: 驱动表扫描行数远大于被驱动表总行数（倾斜比率超过 `DriverTableRowRatio = 10`）。
+- **排查与建议**: 由于现代 MySQL 优化器会自动重排 `INNER JOIN` 顺序，且缺索引与全表扫描已由 `join.no_index`、`join.full_scan`、`join.buffer` 及全查询成本模型精准覆盖，该启发式规则默认关闭；仅在需要额外审计大表驱动（例如显式 `STRAIGHT_JOIN`）时按需开启。
 
 ### 3. `join.buffer`
 - **IssueType**: `JOIN_BUFFER_USED`

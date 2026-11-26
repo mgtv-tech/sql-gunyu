@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -239,7 +240,7 @@ func (p *publicReportProjector) projectIssues() {
 		if len(old.Columns) == 1 {
 			issue.Column = old.Columns[0]
 		}
-		issue.Suggestions = p.publicIssueSuggestions(old)
+		issue.Suggestions = p.publicIssueSuggestions(old, issue.ID)
 		findingID := analysis.SemanticID("evidence", issue.ID, "rule_finding")
 		dependencies := []analysis.EvidenceRef{}
 		if target.TableID != "" {
@@ -312,7 +313,7 @@ func ToPublicSuggestions(old *Issue) []*analysis.Suggestion {
 	return out
 }
 
-func (p *publicReportProjector) publicIssueSuggestions(old *Issue) []*analysis.Suggestion {
+func (p *publicReportProjector) publicIssueSuggestions(old *Issue, issueID string) []*analysis.Suggestion {
 	out := make([]*analysis.Suggestion, 0, len(old.Suggestions))
 	for _, suggestion := range old.Suggestions {
 		if suggestion == nil {
@@ -324,13 +325,127 @@ func (p *publicReportProjector) publicIssueSuggestions(old *Issue) []*analysis.S
 		}
 		summary := analysisreport.FromRef(p.catalog, p.report.Context.Language, publicMessageRef(suggestion.MessageRef, suggestion.Message), "report.mysql.suggestion", "SQL guidance")
 		out = append(out, &analysis.Suggestion{
-			ID: suggestion.ID, Type: suggestionType,
+			ID: reportIssueSuggestionID(issueID, suggestion), Type: suggestionType,
 			Summary: summary.Text, SummaryRef: &summary.Ref,
 			Reason: suggestion.Reason, Target: &analysis.RelationRef{Schema: old.Database, Relation: old.Table},
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+func reportSuggestionPhysicalKey(s *Suggestion) string {
+	if s == nil {
+		return ""
+	}
+	type hintKey struct {
+		HintID     string   `json:"hint_id,omitempty"`
+		Operation  string   `json:"operation,omitempty"`
+		Table      string   `json:"table,omitempty"`
+		HintType   string   `json:"hint_type,omitempty"`
+		HintScope  string   `json:"hint_scope,omitempty"`
+		IndexNames []string `json:"index_names,omitempty"`
+	}
+	var hints []hintKey
+	if len(s.HintChanges) > 0 {
+		hints = make([]hintKey, len(s.HintChanges))
+		for i, h := range s.HintChanges {
+			names := append([]string(nil), h.IndexNames...)
+			sort.Strings(names)
+			hints[i] = hintKey{
+				HintID:     h.HintID,
+				Operation:  string(h.Operation),
+				Table:      h.Table,
+				HintType:   h.HintType,
+				HintScope:  h.HintScope,
+				IndexNames: names,
+			}
+		}
+		sort.Slice(hints, func(i, j int) bool {
+			a, b := hints[i], hints[j]
+			if a.HintID != b.HintID {
+				return a.HintID < b.HintID
+			}
+			if a.Operation != b.Operation {
+				return a.Operation < b.Operation
+			}
+			if a.Table != b.Table {
+				return a.Table < b.Table
+			}
+			if a.HintType != b.HintType {
+				return a.HintType < b.HintType
+			}
+			if a.HintScope != b.HintScope {
+				return a.HintScope < b.HintScope
+			}
+			return strings.Join(a.IndexNames, ",") < strings.Join(b.IndexNames, ",")
+		})
+	}
+	payload := struct {
+		Database string     `json:"database,omitempty"`
+		Table    string     `json:"table,omitempty"`
+		Index    *IndexSpec `json:"index,omitempty"`
+		Columns  []string   `json:"columns,omitempty"`
+		Actions  string     `json:"actions,omitempty"`
+		Hints    []hintKey  `json:"hints,omitempty"`
+	}{
+		Database: s.Database,
+		Table:    s.Table,
+		Index:    s.Index,
+		Columns:  s.IndexColumns,
+		Actions:  s.ActionTypesKey(),
+		Hints:    hints,
+	}
+	b, _ := json.Marshal(payload)
+	return string(b)
+}
+
+func reportCandidateID(originID string, s *Suggestion) string {
+	return analysis.SemanticID("candidate", originID, "INDEX", reportSuggestionPhysicalKey(s))
+}
+
+func reportIssueSuggestionID(issueID string, s *Suggestion) string {
+	if s == nil {
+		return analysis.SemanticID("suggestion", issueID)
+	}
+	suggestionType := string(analysis.SuggestionRewrite)
+	if s.Index != nil || s.HasIndexAction() {
+		suggestionType = string(analysis.SuggestionIndex)
+	}
+	type actionKey struct {
+		Type SuggestionType `json:"type"`
+		SQL  string         `json:"sql,omitempty"`
+	}
+	var actions []actionKey
+	for _, a := range s.Actions {
+		if a == nil {
+			continue
+		}
+		actions = append(actions, actionKey{
+			Type: a.Type,
+			SQL:  strings.TrimSpace(a.SQL),
+		})
+	}
+	actionsJSON := ""
+	if len(actions) > 0 {
+		b, _ := json.Marshal(actions)
+		actionsJSON = string(b)
+	}
+	msgRefID := ""
+	msgRefArgsJSON := ""
+	if s.MessageRef != nil {
+		msgRefID = s.MessageRef.ID
+		if len(s.MessageRef.Args) > 0 {
+			b, _ := json.Marshal(s.MessageRef.Args)
+			msgRefArgsJSON = string(b)
+		}
+	}
+	reason := strings.TrimSpace(s.Reason)
+	fallbackMsg := ""
+	if s.Index == nil && len(actions) == 0 && msgRefID == "" && reason == "" {
+		fallbackMsg = strings.TrimSpace(s.Message)
+	}
+	return analysis.SemanticID("suggestion", issueID, suggestionType, reportSuggestionPhysicalKey(s), actionsJSON, reason, msgRefID, msgRefArgsJSON, fallbackMsg)
 }
 
 // reportIssueID creates an opaque report-local reference.
@@ -666,7 +781,7 @@ func (p *publicReportProjector) projectCandidates() {
 			if target.TableID == "" {
 				continue
 			}
-			candidateID := analysis.SemanticID("candidate", issueID, "INDEX", suggestion.ID)
+			candidateID := reportCandidateID(issueID, suggestion)
 			actionID := analysis.SemanticID("action", candidateID, "INDEX")
 			index := publicIndexDefinition(suggestion.Index, target)
 			if p.recordedIndex(suggestion) && target.TableID == tableID(suggestion.Index.Schema, suggestion.Index.Table) {

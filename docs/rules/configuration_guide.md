@@ -59,9 +59,9 @@ config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueFullTableScan)]
 | `MaxNestedSubqueryDepth` | `int` | `3` | `subquery.max_nested`: Maximum subquery nesting depth |
 | `MaxSubqueryCount` | `int` | `10` | `subquery.max_count`: Maximum total subqueries in a single SQL statement |
 | `MaxIndexesPerTable` | `int` | `8` | Constraint on total indexes per table retained by advisor |
-| `DriverTableRowRatio` | `float64` | `10.0` | `join.driver_table`: Row count skew ratio for driving table determination |
+| `DriverTableRowRatio` | `float64` | `10.0` | `join.driver_table` (disabled by default): Row count skew ratio when explicitly enabled |
 | `ForbiddenFunctions` | `[]string`| `[]` | `sql_style.forbid_func`: Blacklisted system functions |
-| `DisabledRules` | `map[string]bool` | `{}` | Map of rules disabled by name (formatted as `Parent.Sub`) |
+| `DisabledRules` | `map[string]bool` | `{"join.driver_table": true}` | Map of rules disabled by name (formatted as `Parent.Sub`; set a default-disabled rule to `false` to opt in) |
 
 ---
 

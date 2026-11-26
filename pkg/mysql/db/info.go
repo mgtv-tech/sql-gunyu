@@ -44,12 +44,15 @@ type TableInfo struct {
 	CreateTableSQL   string
 	CreateTableError string
 
-	columnNames       []string
-	columnNamesL      []string
-	primaryKeyColumns []string
-	autoIncrementCol  *TableColumnMeta
-	sampleRevision    uint64 // Identifies the cached metadata and raw samples read together.
-	baseVersion       uint64 // Identifies the cached base metadata snapshot loaded into TableInfoLayeredCache.
+	columnNames         []string
+	columnNamesL        []string
+	primaryKeyColumns   []string
+	autoIncrementCol    *TableColumnMeta
+	sampleRevision      uint64 // Identifies the cached metadata and raw samples read together.
+	baseVersion         uint64 // Identifies the cached base metadata snapshot loaded into TableInfoLayeredCache.
+	snapshotFP          string // Precomputed single-table typed fingerprint for borrowed cached snapshots.
+	snapshotFPCacheable bool
+	snapshotFPSet       bool
 }
 
 func (ti *TableInfo) GetIndexesByCol(colNameL string) []*TableIndexInfo {
@@ -1056,13 +1059,18 @@ func (col *TableColumnMeta) GetCharset() string {
 
 // ColumnStats represents statistical information about a column
 type ColumnStats struct {
-	Name          string
-	DataType      string
-	NullCount     int
-	DistinctCount int64 // Estimated using MySQL's algorithm
-	MinValue      any
-	MaxValue      any
-	AvgLength     float64
+	Name             string
+	DataType         string
+	NullCount        int
+	DistinctCount    int64 // Estimated using MySQL's algorithm
+	MinValue         any
+	MaxValue         any
+	AvgLength        float64
+	observedRows     int64
+	observedNulls    int64
+	observedDistinct int64
+	sampleSingletons int64
+	catalogAnchored  bool
 }
 
 func (cs *ColumnStats) GetDistinctCount() int64 {

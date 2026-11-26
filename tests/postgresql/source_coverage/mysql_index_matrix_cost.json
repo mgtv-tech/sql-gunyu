@@ -525,6 +525,78 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_collision_test.go",
+    "source_id": "TestSampledIndexPrefixCollisionsMatchRowPairs",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL joint NDV estimator's conditional collision counts against enumerated row pairs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_collision_test.go",
+    "source_id": "TestSampledPrefixProjectionBatchesMatchRawRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that batching repeated MySQL sample rows preserves the estimator's projected tuple frequencies and anchor collisions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_order_test.go",
+    "source_id": "TestSampledIndexPrefixOrderWithCatalogAndSampleMarginals",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks that the MySQL model reconciles catalog and sampled marginal NDVs for both index column orders.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_order_test.go",
+    "source_id": "TestSampledIndexPrefixOrderWithThreeColumns",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks joint NDV across permutations of a three-column MySQL key, including partial row projections and NULL values.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_order_test.go",
+    "source_id": "TestSampledIndexPrefixWideCompleteRows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks how the MySQL estimator reconciles wide sampled keys with full-population singleton histogram evidence.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_prefix_order_test.go",
+    "source_id": "TestSampledIndexPrefixWideSubsetBudget",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL subset-estimation budget and catalog fallback between known prefix estimates on existing and hypothetical indexes.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_prefix_gap_test.go",
+    "source_id": "TestEqualityAccessWithMissingInteriorPrefix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks modeled MySQL equality access selectivity for missing and recovered composite-prefix statistics.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/index_prefix_gap_test.go",
+    "source_id": "TestSingleColumnEqualityWithRecoveredCompositePrefix",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Checks the MySQL selectivity estimator's unknown result when a composite index supplies joint NDV but lacks its leading-column NDV.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/db/semijoin_switches_test.go",
     "source_id": "TestPinnedSemijoinSwitchesSeparateRequestsAndUnknownCapture",
     "classification": "mysql_only",
@@ -1720,6 +1792,159 @@
     "classification": "out_of_scope",
     "scope_boundary": "internal_cost_model",
     "reason": "Checks MySQL internal what-if evaluation for non-numeric composite GROUP BY with an existing prefix-index counterexample.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_exists_recommendation_test.go",
+    "source_id": "TestAgentAnalyze_ExistsRecommendationAndBilingual",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Uses synthetic indexmatrix MySQL TableInfo and mock EXPLAIN to validate MySQL internal what-if EXISTS index candidate generation, publication, literal-value design independence, and bilingual EN/ZH rendering; PostgreSQL uses HypoPG native planning for what-if adoption (and verifies bilingual EN/ZH request overrides independently in pkg/postgresql/agent_locale_test.go).",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/analysis_snapshot_identity_test.go",
+    "source_id": "TestSampleMatchCacheRecomputesOnMutableTableInfoMutation",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache recomputes selectivity after in-place row mutation on unregistered mutable TableInfo and reuses cached sample matches on registered immutable snapshots during InternalWhatIfBackend.Optimize.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestEstimateExistencePopulationPure",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Unit-tests MySQL internal estimateExistencePopulation NDV coverage, mean fanout, unique-equality cap, zero-filtered short-circuit, and missing-NDV nil fallback.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/existence_evidence_test.go",
+    "source_id": "TestExistenceStringCorrelationKeys",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal parameterizedExistenceLookupWithNested for VARCHAR/CHAR correlation keys, charset/collation matching, prefix-index rejection, and nullable heuristic downgrade.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestOuterLeftJoinAndNotExistsExcludeReverseSemijoinDrivers",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost model excludes reverse Weedout and LooseScan semijoin drivers for multi-table outer LEFT JOIN and NOT EXISTS queries.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/parameterized_existence_test.go",
+    "source_id": "TestParameterizedExistsLimitEarlyStopGate",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost model early-stop gate for parameterized EXISTS queries with ORDER BY and LIMIT.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/post_where_order_limit_regression_test.go",
+    "source_id": "TestPostWhereRootOperatorsRepricedWithExists",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal cost model reprices post-WHERE root operators (ORDER BY, LIMIT, GROUP BY) using EXISTS selectivity.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/selectivity_test.go",
+    "source_id": "TestIsNullSelectivityNotClampedTo100PercentOnOverlappingSamples",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal selectivity estimator does not clamp IS NULL selectivity to 100% when overlapping page samples inflate raw observation counts.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/selectivity_test.go",
+    "source_id": "TestNullableHistogramSelectivityMatchesFullTableProbability",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal selectivity, range, inequality, workEqualityMarginal, and existence lookup estimators consume unconditional full-table probabilities from nullable MySQL histograms.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_phase3_phase4_test.go",
+    "source_id": "TestPhase3_MultiTableInnerJoinReverseWeedoutAndSmallDatasetOracle",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal semijoin reverse Weedout plan enumeration and small-dataset oracle in InternalWhatIfBackend.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_phase3_phase4_test.go",
+    "source_id": "TestPhase3_OuterRowIdentityAndSemiJoinScopeInvariants",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal semijoin outer-row identity (InnoDB primary key vs missing PK/storage engine) and scope invariants in InternalWhatIfBackend.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_phase3_phase4_test.go",
+    "source_id": "TestPhase3_ReverseDriverGeneralizedKeyTypesAndCounterexamples",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal semijoin reverse-driver eligibility across generalized column types and counterexamples.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_phase3_phase4_test.go",
+    "source_id": "TestPhase4_ScopedObservedEvidenceFourScopesAndIndexSwapFallback",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal OrderedProbeProfile four-scope observed evidence and index-swap fallback in InternalWhatIfBackend.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_predicates_test.go",
+    "source_id": "TestBindParameterizedIndexAccessAndFirstMatchWork",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal parameterized index access binding and FirstMatch work estimation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_predicates_test.go",
+    "source_id": "TestCheckCorrelationCompatibility",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal correlation-key compatibility checks across MySQL integer display widths, unsigned/zerofill flags, numeric types, and string charsets/collations.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/cost/semijoin_predicates_test.go",
+    "source_id": "TestNullableCorrelationNullEqAndNotInSemantics",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Tests MySQL internal nullable correlation NonNullOuterFrac accounting, early-stop prohibition, <=> NullEQ, and NOT IN semantics in InternalWhatIfBackend.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/index_cluster_test.go",
+    "source_id": "TestEstimateIndexClusterFactorRejectsLogicalWindows",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal estimateIndexClusterFactor rejects logical SQL sampling window ordinals and unknown page provenance while accepting calibrated proxy pages; PostgreSQL uses native pg_stats.correlation and HypoPG.",
     "pg_tests": []
   }
 ]

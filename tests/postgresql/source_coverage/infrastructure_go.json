@@ -30,10 +30,10 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/db/analysis_stats_cache_test.go",
-    "source_id": "TestAnalysisStatsFingerprintUsesExactSnapshotsAndMode",
+    "source_id": "TestPrecomputedSnapshotFingerprintFollowsSnapshotOwnership",
     "classification": "out_of_scope",
     "scope_boundary": "optimization_cache",
-    "reason": "Checks memoization of the MySQL internal cost statistics fingerprint by exact table snapshots, relation keys and fingerprint mode.",
+    "reason": "Checks MySQL precomputed per-table snapshot fingerprint ownership, revision matching, and rejection of unregistered or non-borrowed copies.",
     "pg_tests": []
   },
   {
@@ -1858,9 +1858,9 @@
   {
     "source_kind": "go_test",
     "source_file": "pkg/mysql/db/table_cache_contract_test.go",
-    "source_id": "TestEstimateReferencedBytesDeterministicLargeMap",
+    "source_id": "TestEstimatePageSamplesDeterministicLargeNestedContainers",
     "classification": "capability_gap",
-    "reason": "Verifies deterministic memory-weight estimation for large sampled row maps; PostgreSQL metadata cache does not sample raw maps in active scope.",
+    "reason": "Verifies deterministic byte-weight estimation, bidirectional deep-copy isolation, and MaxSampleBytes eviction for PageSample rows with large nested map[string]any and []any containers; PostgreSQL metadata cache does not store arbitrary untyped nested sample maps in active scope.",
     "pg_tests": []
   },
   {
@@ -2045,6 +2045,491 @@
     "source_id": "TestSamplingBuiltInTimeoutAndNonNilPublicContext",
     "classification": "mysql_only",
     "reason": "Verifies MySQL sampling installs a default per-table timeout when no deadline is set and public helpers propagate non-nil contexts.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_ContextKVConcurrentAndNilZeroSafe",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL DBContext untyped per-request KV map (SetContextKV/GetContextValue/GetContextValueString) is concurrent-safe and nil/zero-value safe; PostgreSQL passes typed context.Context and PlanningContext values without a mutable DBContext KV bag.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_FollowerRetryRecordsEffectiveGenerationAndSkipsStaleBaseHint",
+    "classification": "capability_gap",
+    "reason": "Verifies a MySQL DBContext singleflight follower retrying after leader cancel records the effective cache generation and skips stale base hints; PostgreSQL retries canceled leaders in TestMetadataCacheLoadRetriesCanceledLeader but lacks request-layer effective generation tracking across base-to-sample upgrades.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_GetCachedTableInfo",
+    "classification": "capability_gap",
+    "reason": "Verifies DBContext.GetCachedTableInfo is nil/zero-safe and misses cleanly on cold or base-only entries without DB queries; PostgreSQL MetadataCache.Get is non-querying, but PG has no request-layer stats-only GetCachedTableInfo probe contract.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_GetTableMetaRespectsSharedCacheGeneration",
+    "classification": "capability_gap",
+    "reason": "Verifies DBContext.GetTableMeta refreshes its request-local cache when the shared TableInfoLayeredCache generation advances; PostgreSQL uses PlanningIdentity-keyed MetadataCache snapshots rather than a two-level DBContext local schema cache synchronized by generation counters.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestDBContext_SetTableInfoRefreshesLocalSchemaCacheWithoutInvalidate",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL DBContext.SetTableInfo refreshes the request-local schema cache without invalidating other tables; PostgreSQL has no mutable DBContext local schema cache.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/context_test.go",
+    "source_id": "TestLoadTableInfoWithGenerationReturnsEffectiveGeneration",
+    "classification": "capability_gap",
+    "reason": "Verifies TableInfoLayeredCache.loadTableInfoWithGeneration returns the effective generation when a follower joins a newer-generation leader; PostgreSQL MetadataCache isolates invalidated generations (TestMetadataCacheLoadInvalidationStartsFreshGeneration) but does not expose per-relation effective generation numbers to callers.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/empty_sampling_and_fallback_regression_test.go",
+    "source_id": "TestColdStatsUpgradeFallbackDoesNotAmplifyNonStaleErrors",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL cold base-to-stats upgrade does not retry non-stale MySQL errors (1142 permission denied, 3024 query timeout) by re-fetching metadata; PostgreSQL has no MySQL base-to-sample upgrade retry path or MySQL error-code classifier.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/empty_sampling_and_fallback_regression_test.go",
+    "source_id": "TestColdStatsUpgradeFallbackRetriesOnStaleOrIncompleteBaseMetadata",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL cold base-to-stats upgrade retries fresh metadata on MySQL error 1054 (unknown column) caused by stale cached base schema; PostgreSQL does not run raw-column sampling queries against cached base hints.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/empty_sampling_and_fallback_regression_test.go",
+    "source_id": "TestDBContextEmptyTableAndAllNullBoundsCacheWithoutDuplicateQueries",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL DBContext caches empty-table and all-NULL MIN/MAX sampling results to avoid duplicate sampling queries; PostgreSQL relies on native pg_stats without raw-table sampling in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/empty_sampling_and_fallback_regression_test.go",
+    "source_id": "TestEmptySamplingBoundsDegradesGracefullyAcrossTypesAndVersions",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL sampler degrades gracefully on NULL MIN/MAX bounds across int, string, and temporal column types on MySQL 5.7/8.0; PostgreSQL has no raw-table sampler in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/empty_sampling_and_fallback_regression_test.go",
+    "source_id": "TestEmptyTableSamplingDegradesGracefullyWithoutError",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL sampler degrades gracefully without error on 0 or -1 row empty tables; PostgreSQL relies on native pg_catalog/pg_stats without raw-table sampling in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetIndexMetaReadsVisibilityAndFallsBackBeforeMySQL80",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL getIndexMeta reads INFORMATION_SCHEMA.STATISTICS.IS_VISIBLE on MySQL 8.0+ and falls back on older MySQL versions; PostgreSQL has no INVISIBLE index attribute and reads indisvalid/indisready/indislive from pg_index.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/meta_test.go",
+    "source_id": "TestGetTableMetaReturnsErrorWhenTableDoesNotExist",
+    "classification": "existing_pg",
+    "reason": "PostgreSQL catalog resolution returns an error and nil slice when a requested relation does not exist in pg_catalog rather than fabricating metadata.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/db/catalog_contract_test.go",
+        "test": "TestCatalogResolverFaultBoundaries/missing",
+        "assertion": "ResolveRelationOIDs returns a non-nil error and nil result when pg_catalog returns zero rows for the requested relation."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestFreezeMetadataForOfflineAllowsLazyGlobalCostConfigAndIsolatesSessionSwitches",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL DBContext.FreezeMetadataForOffline permits lazy mysql.server_cost/engine_cost reads while isolating session @@optimizer_switch from shared TableInfo; PostgreSQL has no MySQL optimizer_switch or offline internal cost-config freeze.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheConcurrentRace",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies concurrent read, write, and invalidation race safety of MySQL SampleMatchCache; PostgreSQL does not evaluate predicates over raw PageSamples via SampleMatchCache.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheEqualitySemanticsParity",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache equality matching parity against uncached IndexDiveEstimator over sampled rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheExistenceCollationSensitivity",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache existence-string keys distinguish MySQL collations (such as utf8mb4_bin vs utf8mb4_0900_ai_ci) without collision.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheInListDuplicatesAndDiveLimit",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache IN-list deduplication and eq_range_index_dive_limit parity against IndexDiveEstimator.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheInvalidationScopeAndCapacityBound",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache table-scoped invalidation and max-entry capacity bound.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheRangeSemanticsParity",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache range matching parity against uncached IndexDiveEstimator over sampled rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSampleMatchCacheWithScopeIsolatesInPlaceMutations",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL SampleMatchCache.WithScope isolates cached sample matches when an unregistered TableInfo is mutated in place.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sample_match_cache_test.go",
+    "source_id": "TestSessionSnapshotFreezeAndNilDBGuards",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL DBContext session snapshot freeze of @@optimizer_switch and mysql.server_cost/engine_cost plus nil-DB offline guards; PostgreSQL has no MySQL session cost tables or optimizer_switch snapshot.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_mysql80_test.go",
+    "source_id": "TestBuildHistogramNormalizesFrequencyOverAllObservedRows",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL 8.0 sampled histogram bucket cumulative frequencies normalize over all observed rows including NULLs (matching MySQL 8.0 null-values + cumulative_frequency = 1.0); PostgreSQL reads native pg_stats null_frac/MCV/histogram directly.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_narrow_domain_test.go",
+    "source_id": "TestCollectTableStatsNarrowTableKey12Preserves50PercentNullCount",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL 5.7/8.0 random and systematic table stats collection preserves 50% NULL count on narrow-domain tables; PostgreSQL relies on native pg_stats.null_frac without raw-table sampling in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_narrow_domain_test.go",
+    "source_id": "TestColumnStatsExtrapolationDoesNotUseOverlappingObservationsAsRowLowerBound",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL sampled column stats extrapolation does not treat overlapping window observations as a table-row lower bound; PostgreSQL relies on native pg_stats without raw-table sampling in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_narrow_domain_test.go",
+    "source_id": "TestIntegerRangeSamplingConvergesAndStaysDisjoint",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL integer range sampling converges to disjoint singleton windows on narrow domains without oversampling; PostgreSQL has no raw-table range sampler in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestOffsetSamplingAvoidsOverlappingWindows",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL random and systematic OFFSET sampling issues strictly non-overlapping windows on small tables; PostgreSQL has no raw-table OFFSET sampler in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSamplingUnindexedNumericTableAvoidsFullTableScans",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL sampler degrades with zero SQL queries on large unindexed numeric tables exceeding maxOffsetSamplingRows; PostgreSQL avoids raw-table sampling altogether by reading pg_catalog/pg_stats.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSelectBestIndexRealIndexNamedNOINDEX",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL sampler sentinel NO_INDEX does not misclassify a real BTREE index named NO_INDEX as unindexed; PostgreSQL has no raw-table index-selection sampler.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/sampler_safety_test.go",
+    "source_id": "TestSelectBestIndexSkipsInvisibleIndexes",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL sampler skips MySQL 8.0 invisible indexes (IS_VISIBLE='NO') when selecting a sampling index; PostgreSQL has no INVISIBLE index attribute or raw-table sampler.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/soak_inspect_test.go",
+    "source_id": "TestSoakInspectDoesNotChangeCounters",
+    "classification": "mysql_only",
+    "reason": "Verifies MySQL-only //go:build soak diagnostic hook TableInfoLayeredCache.SoakInspect reads layer counts and estimated bytes without mutating counters; PostgreSQL MetadataCache does not expose soak inspection APIs.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_contract_test.go",
+    "source_id": "TestMonotonicWriteWithOpaqueSamplesDoesNotDowngradeValidSamples",
+    "classification": "capability_gap",
+    "reason": "Verifies monotonic cache writes in TableInfoLayeredCache do not downgrade existing valid PageSamples when a subsequent write contains opaque custom Go types; PostgreSQL metadata cache stores typed catalog structures rather than raw untyped PageSample rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_reliability_regression_test.go",
+    "source_id": "TestEstimatePageSamplesAndCacheWrite_OpaqueCustomTypesContract",
+    "classification": "capability_gap",
+    "reason": "Verifies TableInfoLayeredCache handles opaque custom Go types inside PageSamples safely without panicking or corrupting byte-budget accounting; PostgreSQL metadata cache stores typed catalog structures only.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_reliability_regression_test.go",
+    "source_id": "TestSlowSamplingUpgradeDoesNotOverwriteRefreshedBaseAfterExpiryOrLRU",
+    "classification": "capability_gap",
+    "reason": "Verifies a slow MySQL base-to-sample upgrade does not overwrite fresher base metadata loaded after TTL expiry or LRU eviction; PostgreSQL tests invalidation generations (TestMetadataCacheLoadInvalidationStartsFreshGeneration) but lacks a two-layer upgrade expiry/LRU race test.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_reliability_regression_test.go",
+    "source_id": "TestTableInfoLayeredCache_LargeWriteDoesNotBlockSmallTableReads",
+    "classification": "capability_gap",
+    "reason": "Verifies large sample-layer writes in TableInfoLayeredCache clone and measure byte weight outside the read lock so small-table reads are not blocked; PostgreSQL MetadataCache lacks a write/read lock-contention latency regression test.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_reliability_regression_test.go",
+    "source_id": "TestZeroPageSampledVirtualIndexFallsBackToColumnStatsInSharedCache",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies virtual-index cardinality estimation in TableInfoLayeredCache falls back to column stats when PageSamples is empty; PostgreSQL uses HypoPG rather than internal virtual-index cardinality computation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestLoadTableInfoLeaderPanicUnblocksFollowerAndSubsequentLoads",
+    "classification": "capability_gap",
+    "reason": "Verifies a panic inside a singleflight leader loader unblocks waiting followers, cleans up in-flight tracking, and allows subsequent loads to succeed; PostgreSQL MetadataCache tests leader/follower cancellation and invalidation but lacks a leader-panic recovery test.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_cache_singleflight_test.go",
+    "source_id": "TestTableInfoLayeredCache_SetTableInfoAdvancesGenerationAndEvictsInFlight",
+    "classification": "capability_gap",
+    "reason": "Verifies explicit SetTableInfo advances generation and evicts in-flight singleflight loads so a stale loader cannot overwrite the newer entry; PostgreSQL tests Invalidate/Clear evicting in-flight loads (TestMetadataCacheLoadInvalidationStartsFreshGeneration) and Put replacement, but does not verify Put evicting an active Load.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestSparseBigintZeroRowSamplingCachesAcrossRepeatedLookups",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL TableInfoLayeredCache caches zero-row sparse BIGINT sampling outcomes across repeated lookups; PostgreSQL relies on native pg_stats without raw-table sampling in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestZeroRowColdUpgradeFromBaseCachesAcrossRepeatedAnalysisCalls",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL cold base-to-sample upgrade caches zero-row sampling outcomes across repeated analysis calls; PostgreSQL has no raw-table sample upgrade layer in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestZeroRowOffsetDegradationCachesAcrossRepeatedAnalysisAndSampleCalls",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL zero-row OFFSET sampling degradation caches across repeated analysis and sample lookups; PostgreSQL has no raw-table OFFSET sampler in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestZeroRowSampleCacheConcurrentSingleflightAndGettersNoRace",
+    "classification": "capability_gap",
+    "reason": "Verifies concurrent singleflight and getter access on MySQL zero-row sample cache entries is race-free; PostgreSQL has no zero-row raw-sample cache layer in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestZeroRowSampleCacheExpiresAtSampleTTLAndRefetchesFreshMeta",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL zero-row sample cache markers expire at SampleTTL and refetch fresh metadata; PostgreSQL has no raw-sample SampleTTL marker layer in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/zero_row_sample_cache_test.go",
+    "source_id": "TestZeroRowSampleCacheInvalidationAndMonotonicRankAndErrorCounterexamples",
+    "classification": "capability_gap",
+    "reason": "Verifies invalidation, monotonic rank preservation, and non-caching of errors on MySQL zero-row sample cache entries; PostgreSQL has no zero-row raw-sample cache layer in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "tests/mysql/audit_integration_helpers_test.go",
+    "source_id": "TestExpectedCreateIndexSQLFormatsQualifiedQuotedDDL",
+    "classification": "existing_pg",
+    "reason": "PostgreSQL CREATE INDEX DDL rendering formats schema-qualified, double-quoted identifiers including embedded quote escaping and reserved keywords (adapting MySQL backtick quoting to PostgreSQL double quotes).",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/optimizer/index_test.go",
+        "test": "TestRendererQuotesIdentifiersAndRejectsUnsafeDesign",
+        "assertion": "RenderCreateIndex formats schema-qualified double-quoted PostgreSQL CREATE INDEX DDL with embedded quote escaping and reserved keywords."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_session_retry_test.go",
+    "source_id": "TestAnalyzeRetriesTransientBadConnDuringOnlineSession",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL online analysis retries once on transient bad-conn/EOF errors during USE/EXPLAIN while honoring request context cancellation; PostgreSQL connected pipeline has no equivalent transient session-retry regression in active scope.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_flight_test.go",
+    "source_id": "TestBuildAnalysisVirtualIndexCoalescesConcurrentCallers",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL BuildAnalysisVirtualIndex coalesces concurrent sample-derived virtual-index statistics computations per snapshot revision; PostgreSQL uses HypoPG native planner evaluation.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_flight_test.go",
+    "source_id": "TestGetTableMetaNormalizesCanceledDriverErr",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL GetTableMeta normalizes driver-level canceled errors back to context.Canceled/context.DeadlineExceeded; PostgreSQL catalog fault tests assert direct context cancellation without MySQL driver-error normalization parity.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_flight_test.go",
+    "source_id": "TestLoadTableInfoFollowerRetriesOnTransientLeaderConnErr",
+    "classification": "capability_gap",
+    "reason": "Verifies singleflight followers retry independently when the leader hits a transient connection error during shared table-info loading; PostgreSQL metadata cache has no equivalent singleflight follower-retry regression.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/analysis_stats_cache_flight_test.go",
+    "source_id": "TestPrecomputedSnapshotFingerprintZeroLockConcurrentReads",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies lock-free concurrent reads of MySQL precomputed per-table snapshot fingerprints on borrowed analysis snapshots.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/catalog_anchor_calibration_test.go",
+    "source_id": "TestCatalogAnchorCalibrationAndConditionalOccupancy",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL raw-page sample index-prefix cardinality calibration against catalog anchors and conditional occupancy; PostgreSQL relies on native planner statistics and HypoPG.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/catalog_anchor_calibration_test.go",
+    "source_id": "TestSampledIndexPrefixesContinuousAcrossSingleRowAddition",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies continuity of MySQL sampled index-prefix cardinality estimation across single-row sample additions.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/catalog_anchor_calibration_test.go",
+    "source_id": "TestSampledIndexPrefixesEnumeratedFullTableAccuracy",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies accuracy of MySQL sampled index-prefix cardinality estimation against an independently enumerated population.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/catalog_anchor_calibration_test.go",
+    "source_id": "TestSampledIndexPrefixesRenameAndPermutationInvariant",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL sampled index-prefix estimation is invariant to column renaming and key permutations on frozen rows.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_fingerprint_test.go",
+    "source_id": "TestAppendTypedSampleValueDistinguishesAllScalarsAndRejectsUnsupported",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies typed scalar encoding for MySQL raw-sample table-info cache fingerprinting.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_fingerprint_test.go",
+    "source_id": "TestComputeTableInfoFingerprintHeterogeneousRowsCancellationAndAllocs",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL table-info cache fingerprint computation handles heterogeneous sample rows, honors cancellation, and bounds allocations.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/db/table_fingerprint_test.go",
+    "source_id": "TestPrecomputedSnapshotFingerprintMatchesComputeTableInfoFingerprint",
+    "classification": "out_of_scope",
+    "scope_boundary": "optimization_cache",
+    "reason": "Verifies MySQL precomputed snapshot fingerprints written into the layered table cache match live ComputeTableInfoFingerprint output.",
     "pg_tests": []
   }
 ]

@@ -121,7 +121,7 @@
             "status": "AVAILABLE",
             "table_rows": 100000,
             "total_pages": 1000,
-            "version": "1b478968e4ddf400"
+            "version": "c487ed7a95895080"
           },
           "table": "orders",
           "table_structure": {
@@ -145,7 +145,7 @@
             "status": "AVAILABLE",
             "table_rows": 1000,
             "total_pages": 10,
-            "version": "278aed21840415da"
+            "version": "6b545e06c0782abe"
           },
           "table": "users",
           "table_structure": {

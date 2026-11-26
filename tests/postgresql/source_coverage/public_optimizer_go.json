@@ -1950,5 +1950,95 @@
     "classification": "capability_gap",
     "reason": "Verifies optimizer metadata loading tolerates a DBContext with nil context without panicking; equivalent PostgreSQL metadata degradation guard test remains open.",
     "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/explain_support_test.go",
+    "source_id": "TestExplainExecutionSinksRejectUnsafeSQLBeforeDatabase",
+    "classification": "existing_pg",
+    "reason": "PostgreSQL routes EXPLAIN through explain.Execute and native pg_query_go parsing, rejecting multi-statement, unsupported, syntax-invalid, and caller EXPLAIN ANALYZE inputs before any database query is issued; MySQL-specific FOR CONNECTION and /*!..*/ conditional comments do not exist in PostgreSQL.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/executor_test.go",
+        "test": "TestParamRefAndMultipleStatementsNeverReachExplainExecutor",
+        "assertion": "explain.Execute rejects multi-statement and parameterized inputs before issuing any SQL to the database."
+      },
+      {
+        "file": "pkg/postgresql/explain/executor_contract_test.go",
+        "test": "TestExplainStatementSupportMatrix",
+        "assertion": "explain.Execute rejects unsupported statements and syntax errors before reaching the planner."
+      },
+      {
+        "file": "pkg/postgresql/agent_runtime_plan_test.go",
+        "test": "TestOrdinaryAnalyzeRejectsCallerExplainAnalyzeBeforeServices",
+        "assertion": "Analyze and NativeExplain reject caller-supplied EXPLAIN ANALYZE before connected services run."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoDoesNotResampleAfterSamplingFailure",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL three-tier analysis metadata collector (samples -> cached stats -> base) does not re-issue sampling queries after sampling failure and short-circuits on parent context cancellation; PostgreSQL has no raw-sampling collector tier.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoPrefersCachedStatsOverBase",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL three-tier analysis metadata collector prefers cached aggregate stats over base metadata fallback when sampling fails; PostgreSQL has no three-tier sample/stats/base collector API.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/metadata_degradation_test.go",
+    "source_id": "TestCollectAnalysisTableInfoShortCircuitsOnTableNotFound",
+    "classification": "capability_gap",
+    "reason": "Verifies MySQL three-tier analysis metadata collector short-circuits on ErrTableNotFound and canceled parent context without falling back to cached stats or base metadata; PostgreSQL rejects missing relations in TestCatalogResolverFaultBoundaries but has no equivalent three-tier sample/stats/base degradation collector.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_suggestion_determinism_test.go",
+    "source_id": "TestGlobalSearchDeterministicAcrossSuggestionIDs",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal runBoundedGlobalSearch evaluation order and budget-limited candidate selection do not depend on ephemeral SuggestionID assignments.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_suggestion_determinism_test.go",
+    "source_id": "TestPublicReportCandidateIdentityDistinctKeyOrder",
+    "classification": "capability_gap",
+    "reason": "Verifies public report candidate identities remain distinct when two index designs differ only in composite key column order; PostgreSQL lacks a dedicated public-report candidate-ID collision regression for swapped key-column orders.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_suggestion_determinism_test.go",
+    "source_id": "TestPublicReportCandidateIdentityPermutedHints",
+    "classification": "mysql_only",
+    "reason": "Verifies public report candidate and action IDs remain invariant across permuted MySQL FORCE/IGNORE INDEX hint removal sets; PostgreSQL has no native SQL index hints.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/report_suggestion_determinism_test.go",
+    "source_id": "TestPublicReportDeterministicAcrossSuggestionIDs",
+    "classification": "capability_gap",
+    "reason": "Verifies public report JSON and structured candidate/action/suggestion IDs remain byte-for-byte deterministic across ephemeral internal SuggestionID assignments and locales; PostgreSQL checks input-order stability in TestCandidateResultsAreStableAcrossInputOrder but has no equivalent ephemeral-ID invariance regression on full public report serialization.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/optimizer/semijoin_materialize_report_test.go",
+    "source_id": "TestPublicReportMultiTableExistsMaterializationPublishesQuantifiedDDL",
+    "classification": "out_of_scope",
+    "scope_boundary": "internal_cost_model",
+    "reason": "Verifies MySQL internal semi-join materialization cost modeling drives quantified DDL publication for multi-table EXISTS queries; PostgreSQL evaluates candidate plans via HypoPG.",
+    "pg_tests": []
   }
 ]

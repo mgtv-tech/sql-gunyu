@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"sort"
 	"sync"
 	"time"
@@ -56,7 +57,6 @@ type TableInfoLayeredCache struct {
 	canonicalizer     relation.Canonicalizer
 	base              *cachecore.Cache[*TableInfo]
 	samples           *cachecore.Cache[[]*PageSample]
-	statsFingerprints *cachecore.Cache[string]
 	virtualIndexStats *cachecore.Cache[IndexStats]
 	writeMu           sync.RWMutex
 	baseVersionSeq    uint64
@@ -66,6 +66,7 @@ type TableInfoLayeredCache struct {
 	tableGenerations  map[string]tableGenerationEntry
 	loadMu            sync.Mutex
 	loadCalls         map[string]*tableInfoLoadCall
+	vidxLocks         [64]sync.Mutex
 
 	stopCh        chan struct{}
 	closeStopOnce sync.Once
@@ -107,9 +108,8 @@ func NewTableInfoLayeredCacheWithCanonicalizer(cfg *TableInfoCacheConfig, canoni
 			Weight:     sampleWeightFn,
 			PruneOnSet: true,
 		})
-		// These small derivatives contain no sampled rows. Keep their storage
-		// bounded even when many queries visit different tables or index shapes.
-		cache.statsFingerprints = cachecore.New(cachecore.Config[string]{MaxEntries: 512, TTL: cfg.SampleTTL})
+		// Small sample-derived index statistics contain no raw sampled rows. Keep
+		// their storage bounded even when many queries visit different index shapes.
 		cache.virtualIndexStats = cachecore.New(cachecore.Config[IndexStats]{MaxEntries: 512, TTL: cfg.SampleTTL})
 	}
 	if cfg.SweepInterval > 0 {
@@ -166,6 +166,9 @@ func (c *TableInfoLayeredCache) getTableInfoWithDetailAndGeneration(key string, 
 		return nil, gen, false
 	}
 	out := cloneTableInfoWithSamples(base, false)
+	out.snapshotFP = ""
+	out.snapshotFPCacheable = false
+	out.snapshotFPSet = false
 	if !wantSamples || !hasSampleEntry || out.Stats == nil {
 		out.sampleRevision = 0
 	} else {
@@ -264,14 +267,17 @@ type preparedTableCacheWrite struct {
 }
 
 type tableWriteResult struct {
-	baseVersion    uint64
-	sampleRevision uint64
-	storedPages    []*PageSample
+	baseVersion         uint64
+	sampleRevision      uint64
+	storedPages         []*PageSample
+	snapshotFP          string
+	snapshotFPCacheable bool
+	snapshotFPSet       bool
 }
 
-// prepareTableCacheWrite performs all expensive deep-copying and sample memory
-// weight estimation outside writeMu and cache locks so large writes never block
-// concurrent readers or mutate shared state before estimation completes.
+// prepareTableCacheWrite performs all expensive deep-copying, sample memory
+// weight estimation, and snapshot fingerprinting outside writeMu and cache
+// locks so large writes never block concurrent readers or mutate shared state.
 func (c *TableInfoLayeredCache) prepareTableCacheWrite(ti *TableInfo) preparedTableCacheWrite {
 	if c == nil || ti == nil || c.cfg.MaxBaseEntries <= 0 {
 		return preparedTableCacheWrite{}
@@ -279,6 +285,9 @@ func (c *TableInfoLayeredCache) prepareTableCacheWrite(ti *TableInfo) preparedTa
 	header := *ti
 	header.sampleRevision = 0
 	header.baseVersion = 0
+	header.snapshotFP = ""
+	header.snapshotFPCacheable = false
+	header.snapshotFPSet = false
 	if ti.Stats != nil {
 		stats := *ti.Stats
 		stats.PageSamples = nil
@@ -302,6 +311,12 @@ func (c *TableInfoLayeredCache) prepareTableCacheWrite(ti *TableInfo) preparedTa
 				}
 			}
 		}
+	}
+	if prepared.hasSampleWrite {
+		fp, cacheable := computeTableSnapshotFingerprint(context.Background(), prepared.base, prepared.pages)
+		prepared.base.snapshotFP = fp
+		prepared.base.snapshotFPCacheable = cacheable
+		prepared.base.snapshotFPSet = true
 	}
 	if ti.HasPageSamples() && !prepared.hasSampleWrite && prepared.detailRank > detailRankStats {
 		prepared.detailRank = detailRankStats
@@ -594,6 +609,11 @@ func (c *TableInfoLayeredCache) publishPreparedTableCacheWriteLocked(
 			storedPages = prepared.pages
 		}
 	}
+	if prepared.base.sampleRevision == 0 {
+		prepared.base.snapshotFP = ""
+		prepared.base.snapshotFPCacheable = false
+		prepared.base.snapshotFPSet = false
+	}
 
 	var baseStored bool
 	if upgrade.preserveBaseExpiry {
@@ -608,9 +628,12 @@ func (c *TableInfoLayeredCache) publishPreparedTableCacheWriteLocked(
 		return tableWriteResult{}
 	}
 	return tableWriteResult{
-		baseVersion:    targetBaseVersion,
-		sampleRevision: prepared.base.sampleRevision,
-		storedPages:    storedPages,
+		baseVersion:         targetBaseVersion,
+		sampleRevision:      prepared.base.sampleRevision,
+		storedPages:         storedPages,
+		snapshotFP:          prepared.base.snapshotFP,
+		snapshotFPCacheable: prepared.base.snapshotFPCacheable,
+		snapshotFPSet:       prepared.base.snapshotFPSet,
 	}
 }
 
@@ -660,7 +683,6 @@ func (c *TableInfoLayeredCache) sweepLoop(interval time.Duration) {
 			c.base.PruneExpired(now)
 			if c.samples != nil {
 				c.samples.PruneExpired(now)
-				c.statsFingerprints.PruneExpired(now)
 				c.virtualIndexStats.PruneExpired(now)
 			}
 			func() {
@@ -695,7 +717,6 @@ func (c *TableInfoLayeredCache) Close() {
 		}
 		if c.samples != nil {
 			c.samples.Clear()
-			c.statsFingerprints.Clear()
 			c.virtualIndexStats.Clear()
 		}
 	}()

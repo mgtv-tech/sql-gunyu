@@ -545,9 +545,9 @@ This family evaluates multi-table join execution paths from native execution pla
 
 ### 2. `join.driver_table`
 - **IssueType**: `BAD_DRIVER_TABLE`
-- **Default Severity**: `WARNING`
-- **Trigger**: Driving table row count is significantly larger than driven table (skew ratio exceeds `DriverTableRowRatio = 10`).
-- **Guidance & Troubleshooting**: Adhere to the "small table drives large table" principle. Adjust filter conditions so smaller datasets act as driving tables.
+- **Default Severity**: `WARNING` (**Disabled by default** in `DefaultRulePolicy().DisabledRules`; opt in with `RulePolicy.DisabledRules["join.driver_table"] = false`)
+- **Trigger**: Driving table scanned row count is significantly larger than driven table total rows (skew ratio exceeds `DriverTableRowRatio = 10`).
+- **Guidance & Troubleshooting**: Disabled by default because modern MySQL optimizers reorder `INNER JOIN` automatically and missing indexes or full scans are already diagnosed by `join.no_index`, `join.full_scan`, `join.buffer`, and whole-query cost evaluation. Enable it explicitly if you want heuristic warnings for oversized driving tables (such as forced `STRAIGHT_JOIN` plans).
 
 ### 3. `join.buffer`
 - **IssueType**: `JOIN_BUFFER_USED`

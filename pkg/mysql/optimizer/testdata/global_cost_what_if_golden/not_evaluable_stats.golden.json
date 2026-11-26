@@ -127,7 +127,7 @@
             "status": "AVAILABLE",
             "table_rows": 100000,
             "total_pages": 1000,
-            "version": "950057da9ab41ba6"
+            "version": "623412888e13f6c2"
           },
           "table": "orders",
           "table_structure": {

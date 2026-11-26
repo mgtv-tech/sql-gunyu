@@ -22,7 +22,7 @@ for (( attempt = 0; attempt < 120; attempt++ )); do
     fi
     sleep 0.5
 done
-[[ "$page" == *"5000 rows"* && "$page" == *"120000 rows"* && "$page" == *"CREATE TABLE"* ]]
+[[ "$page" == *"5000 rows"* && "$page" == *"2000 rows"* && "$page" == *"120000 rows"* && "$page" == *"180000 rows"* && "$page" == *"CREATE TABLE"* && "$page" == *"sql-more-complex"* && "$page" == *"sql-simpler"* ]]
 printf 'Fresh container ready in %s seconds\n' "$SECONDS"
 docker stats --no-stream --format 'Idle memory: {{.MemUsage}}' "$cid"
 
@@ -47,7 +47,7 @@ jq -e '
   | select(any(.issues[]; .code == "WHERE_OP_ON_COLUMN" and .source == "AST"
           and .clause == "WHERE" and .column == "created_at"))
   | select(any(.issues[]; .code == "SELECT_STAR" and .source == "AST"))
-  | select(any(.tables[]; .identity.name == "orders" and .structure.indexes == []))
+  | select(any(.tables[]; .identity.name == "orders" and ([.structure.indexes[].name] == ["PRIMARY"])))
   | select(($plan | length) == 1 and any($plan[];
       .relation_label == "orders" and .native_method == "ALL" and
       .rows_examined > 0 and ((.index_used // "") | . == "" or . == "NULL")))
@@ -71,6 +71,27 @@ analyze "$query" zh | jq -e '
 analyze 'SELECT name, region FROM customers WHERE id = 2000;' | jq -e '
   any(.explain.rows[]; .relation_label == "customers" and .index_used == "PRIMARY")
   and (all(.recommendations[].actions[]; .kind != "INDEX"))
+' >/dev/null
+
+# A 3-table JOIN across orders, order_items, and products should complete cleanly.
+join_query="SELECT o.id AS order_id,
+       p.sku,
+       oi.quantity,
+       oi.unit_price,
+       o.created_at
+FROM orders o
+INNER JOIN order_items oi ON oi.order_id = o.id
+INNER JOIN products p ON p.id = oi.product_id
+WHERE o.tenant_id = 1001
+  AND o.status = 'PAID'
+  AND p.category = 'Electronics'
+ORDER BY o.created_at DESC
+LIMIT 30;"
+analyze "$join_query" | jq -e '
+  .execution.status == "COMPLETED"
+  and ((.explain.rows | length) == 3)
+  and any(.tables[]; .identity.name == "order_items")
+  and any(.tables[]; .identity.name == "products")
 ' >/dev/null
 if peak=$(docker exec "$cid" sh -c 'cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes' 2>/dev/null); then
     printf 'Peak container memory through smoke test: %s bytes\n' "$peak"

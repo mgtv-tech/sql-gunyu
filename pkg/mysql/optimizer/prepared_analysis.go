@@ -75,6 +75,45 @@ func (p *PreparedAnalysis) OnlineApplicable() bool {
 // ExplainArtifact returns the traditional rows collected by Continue, without I/O.
 func (p *PreparedAnalysis) ExplainArtifact() ([]ExplainRow, error) { return p.rows, p.explainErr }
 
+// SessionExplainError returns the native EXPLAIN error captured during
+// CollectOnlineSessionEvidence, preferring EXPLAIN FORMAT=JSON over
+// traditional EXPLAIN when both failed.
+func (p *PreparedAnalysis) SessionExplainError() error {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.rawExplain.err != nil {
+		return p.rawExplain.err
+	}
+	return p.explainErr
+}
+
+// ResetSessionCollectionForRetry clears session-stage state so the caller can
+// retry CollectOnlineSessionEvidence on a fresh pinned connection after a
+// transient broken-connection failure. It returns false once metadata
+// collection or online finalization has begun.
+func (p *PreparedAnalysis) ResetSessionCollectionForRetry() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.metadataCollected || p.finished {
+		return false
+	}
+	p.continued = false
+	p.sessionCollected = false
+	p.onlineDBCtx = nil
+	p.onlineFallback = false
+	p.onlineCollectErr = nil
+	p.rawExplain = precollectedExplain{}
+	p.rows = nil
+	p.explainErr = nil
+	return true
+}
+
 // OnlineFactsAvailable reports whether Continue returned newly bound online facts,
 // rather than its static fallback. Read it only after Continue has returned.
 func (p *PreparedAnalysis) OnlineFactsAvailable() bool { return p.onlineFactsReady }

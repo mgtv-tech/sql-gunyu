@@ -211,7 +211,11 @@ func TestGroupHistogramBindingSeparatesSharedPlans(t *testing.T) {
 		p := optimizeOrderTest(t, backend, tables, "SELECT customer_id,COUNT(*) FROM orders WHERE customer_id BETWEEN 101 AND 111 GROUP BY customer_id")
 		require.True(t, p.Valid)
 		require.Equal(t, tc.want, p.OutputRows)
-		require.Equal(t, public, planningStatsFingerprint(infos, true))
+		if tc.header == "priority" {
+			require.NotEqual(t, public, planningStatsFingerprint(infos, true), "mismatched singleton column header must change unified statistics fingerprint")
+		} else {
+			require.Equal(t, public, planningStatsFingerprint(infos, true), "empty and matching singleton column headers share the same statistics fingerprint")
+		}
 	}
 	require.EqualValues(t, 2, shared.stats().Entries)
 	require.EqualValues(t, 1, shared.stats().Hits, "empty and matching headers denote the same bound column")

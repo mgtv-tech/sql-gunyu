@@ -336,6 +336,8 @@ func main() {
 | `result.Execution` | `*ExecutionReport` | 分阶段执行状态。`execution.status` 表明整阶段是否为 `COMPLETED` 或 `PARTIAL`。 |
 | `result.Explain` | `*ExplainResult` | 同次采集的原生传统 EXPLAIN 表格行。前端展示直接遍历 `result.Explain.Rows`。 |
 
+MySQL 使用索引前缀的不同值数估算已有索引与假设索引的查找成本。宽前缀可回退到目录统计或较短前缀。[索引前缀采样基数](docs/zh-CN/api.md#索引前缀采样基数)
+
 MySQL 会保留缺少条件探测证据的嵌套 FirstMatch 独立 what-if 对比。选中的方案仅供定性审阅，不发布量化收益或建索引 SQL。
 
 MySQL 有序嵌套 `EXISTS` 支持在单次分析中使用同一份冻结数据的前缀命中、未命中探测计数及可选的物化构建计数。[请求级前缀观测](docs/zh-CN/api.md#有序探测观测)

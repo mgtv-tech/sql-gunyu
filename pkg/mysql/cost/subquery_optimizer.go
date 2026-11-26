@@ -182,10 +182,18 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlanWithOptions(ctx context.Con
 		}
 		if (subquery.Type == SubqueryTypeExists || subquery.Type == SubqueryTypeNotExists) && len(subquery.Correlations) > 0 {
 			semi := b.buildSemiJoinSubqueryPlan(query, root, inner.Root, subquery, options)
+			var materialize *PlanNode
+			if options.WholeQueryCost && subquery.Type == SubqueryTypeExists {
+				materialize = b.buildMultiTableExistsMaterializePlan(query, root, inner.Root, subquery, options)
+			}
 			// Both plans implement the same semi-join over the same outer
 			// occurrence. Their physical work populations can differ.
-			if options.WholeQueryCost && subquery.Type == SubqueryTypeExists && semi != nil {
-				rowByRow.OutputRows = semi.OutputRows
+			if options.WholeQueryCost && subquery.Type == SubqueryTypeExists {
+				if semi != nil {
+					rowByRow.OutputRows = semi.OutputRows
+				} else if materialize != nil {
+					rowByRow.OutputRows = materialize.OutputRows
+				}
 			}
 			var detail, loose, reverse *PlanNode
 			var reverseConfidence float64
@@ -246,8 +254,8 @@ func (b *InternalWhatIfBackend) attachOneSubqueryPlanWithOptions(ctx context.Con
 				parameterized, paramEarlyStopped = b.finishParameterizedExistencePlan(
 					query, parameterized, paramProbe, design, options, excludeSelectSubquerySort)
 			}
-			semi, detail, loose, reverse = finish(semi), finish(detail), finish(loose), finish(reverse)
-			best, warnings := chooseWeedoutAlternative(warnings, dependent, parameterized, semi, detail, loose, reverse)
+			semi, materialize, detail, loose, reverse = finish(semi), finish(materialize), finish(detail), finish(loose), finish(reverse)
+			best, warnings := chooseWeedoutAlternative(warnings, dependent, parameterized, semi, materialize, detail, loose, reverse)
 			if best != nil && best == reverse {
 				return reverse, minFloat(inner.Confidence, reverseConfidence), append(warnings, reverseWarnings...), false, nil
 			}

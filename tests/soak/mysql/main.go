@@ -7,19 +7,23 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	sqldriver "database/sql/driver"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
@@ -44,7 +48,7 @@ type runner struct {
 	seq         atomic.Uint64
 	phase       atomic.Value
 	failures    atomic.Uint64
-	canaries    map[string]string
+	canaries    map[string]canarySignature
 	gcPoints    []kit.Point
 	start       time.Time
 	loadGate    sync.RWMutex
@@ -161,7 +165,7 @@ func run() error {
 		serveWG.Add(1)
 		go func() { defer serveWG.Done(); _ = server.Serve(ln) }()
 	}
-	r := &runner{a: a, monitor: monitor, rec: rec, out: *out, schema: cfg.DBName, duration: *duration, concurrency: *concurrency, start: time.Now(), canaries: map[string]string{}}
+	r := &runner{a: a, monitor: monitor, rec: rec, out: *out, schema: cfg.DBName, duration: *duration, concurrency: *concurrency, start: time.Now(), canaries: map[string]canarySignature{}}
 	r.phase.Store("warmup")
 	rec.Event(map[string]any{"kind": "config", "version": version, "go": runtime.Version(), "cpus": runtime.NumCPU(), "duration_seconds": duration.Seconds(), "concurrency": *concurrency, "fast_ttl": *fast, "baseline": base, "hot_sql_count": len(hot), "workload_sha256": fmt.Sprintf("%x", sha256.Sum256(b))})
 	// Preflight all hot SQL: errors are fatal, never silently excluded.
@@ -522,7 +526,17 @@ func (r *runner) request(hot []string) {
 			class = "expected_sql_error"
 		default:
 			class = "unexpected_error"
-			r.rec.Event(map[string]any{"kind": "request_error", "entry": entry, "type": fmt.Sprintf("%T", err), "cancel_path": cancelPath, "code": errorCode(err)})
+			analysisCode, analysisStage, causeKind := analysisErrorDetails(err)
+			r.rec.Event(map[string]any{
+				"kind":           "request_error",
+				"entry":          entry,
+				"type":           fmt.Sprintf("%T", err),
+				"cancel_path":    cancelPath,
+				"code":           errorCode(err),
+				"analysis_code":  analysisCode,
+				"analysis_stage": analysisStage,
+				"cause_kind":     causeKind,
+			})
 			r.fail("unexpected_error")
 		}
 	} else if expect {
@@ -565,62 +579,111 @@ func checkCosts(v any, r *runner) {
 }
 func (r *runner) canary(queries []string, initial bool) error {
 	mismatch := false
+	sameSnapshotChecks := 0
+	crossResampleChecks := 0
 	for i, q := range queries {
-		c, cc := context.WithTimeout(context.Background(), 30*time.Second)
-		v, e := r.a.Analyze(c, q, mysql.WithRequestLanguage("en"))
-		cc()
-		if e != nil {
+		c1, cc1 := context.WithTimeout(context.Background(), 30*time.Second)
+		v1, e1 := r.a.Analyze(c1, q, mysql.WithRequestLanguage("en"))
+		cc1()
+		if e1 != nil {
 			return errors.New("canary analysis failed")
 		}
-		digest := semantic(v)
+		c2, cc2 := context.WithTimeout(context.Background(), 30*time.Second)
+		v2, e2 := r.a.Analyze(c2, q, mysql.WithRequestLanguage("en"))
+		cc2()
+		if e2 != nil {
+			return errors.New("canary analysis failed")
+		}
+		sig1 := extractCanarySignature(v1)
+		sig2 := extractCanarySignature(v2)
 		key := fmt.Sprint(i)
+
+		// Gate A1: back-to-back calls on the same statistics snapshot must match byte-for-byte.
+		if slices.Equal(sig1.StatisticsIdentities, sig2.StatisticsIdentities) {
+			sameSnapshotChecks++
+			if sig1.ExactDigest != sig2.ExactDigest {
+				r.rec.Event(map[string]any{
+					"kind":     "canary_mismatch",
+					"gate":     "same_snapshot_back_to_back",
+					"index":    i,
+					"expected": sig1.ExactDigest,
+					"actual":   sig2.ExactDigest,
+				})
+				r.fail("canary_same_snapshot")
+				mismatch = true
+				if err := writeFirst(filepath.Join(r.out, fmt.Sprintf("canary_mismatch_%s_%d.json", key, time.Since(r.start)/time.Second)), semanticRawBytes(v2)); err != nil {
+					return err
+				}
+			}
+		}
+
 		if initial {
-			r.canaries[key] = digest
-			if err := os.WriteFile(filepath.Join(r.out, "canary_T0_"+key+".json"), semanticBytes(v), 0600); err != nil {
+			r.canaries[key] = sig1
+			if err := os.WriteFile(filepath.Join(r.out, "canary_T0_"+key+".json"), semanticRawBytes(v1), 0600); err != nil {
 				return err
 			}
-		} else if r.canaries[key] != digest {
-			r.rec.Event(map[string]any{"kind": "canary_mismatch", "index": i, "expected": r.canaries[key], "actual": digest})
-			mismatch = true
-			if err := writeFirst(filepath.Join(r.out, fmt.Sprintf("canary_mismatch_%s_%d.json", key, time.Since(r.start)/time.Second)), semanticBytes(v)); err != nil {
-				return err
+			continue
+		}
+
+		base := r.canaries[key]
+		if slices.Equal(sig1.StatisticsIdentities, base.StatisticsIdentities) {
+			// Gate A2: cross-round comparison under the same statistics snapshot must match byte-for-byte.
+			sameSnapshotChecks++
+			if sig1.ExactDigest != base.ExactDigest {
+				r.rec.Event(map[string]any{
+					"kind":     "canary_mismatch",
+					"gate":     "same_snapshot",
+					"index":    i,
+					"expected": base.ExactDigest,
+					"actual":   sig1.ExactDigest,
+				})
+				r.fail("canary_same_snapshot")
+				mismatch = true
+				if err := writeFirst(filepath.Join(r.out, fmt.Sprintf("canary_mismatch_%s_%d.json", key, time.Since(r.start)/time.Second)), semanticRawBytes(v1)); err != nil {
+					return err
+				}
+			}
+		} else {
+			// Gate B: cross-resample semantic stability comparison.
+			crossResampleChecks++
+			diffs, metrics := compareCanaryCrossResample(base, sig1)
+			r.rec.Event(map[string]any{
+				"kind":         "canary_resample",
+				"index":        i,
+				"base_stats":   base.StatisticsIdentities,
+				"actual_stats": sig1.StatisticsIdentities,
+				"metrics":      metrics,
+				"diffs_count":  len(diffs),
+			})
+			if len(diffs) > 0 {
+				r.rec.Event(map[string]any{
+					"kind":     "canary_mismatch",
+					"gate":     "cross_resample",
+					"index":    i,
+					"expected": base.ExactDigest,
+					"actual":   sig1.ExactDigest,
+					"diffs":    diffs,
+				})
+				r.fail("canary_semantic_drift")
+				mismatch = true
+				if err := writeFirst(filepath.Join(r.out, fmt.Sprintf("canary_mismatch_%s_%d.json", key, time.Since(r.start)/time.Second)), semanticRawBytes(v1)); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	if mismatch {
 		return errors.New("canary mismatch")
 	}
-	r.rec.Event(map[string]any{"kind": "canary", "at": time.Now(), "initial": initial, "count": len(queries)})
+	r.rec.Event(map[string]any{
+		"kind":                  "canary",
+		"at":                    time.Now(),
+		"initial":               initial,
+		"count":                 len(queries),
+		"same_snapshot_checks":  sameSnapshotChecks,
+		"cross_resample_checks": crossResampleChecks,
+	})
 	return nil
-}
-func semantic(v *analysis.AnalyzeResult) string {
-	return fmt.Sprintf("%x", sha256.Sum256(semanticBytes(v)))
-}
-func semanticBytes(v *analysis.AnalyzeResult) []byte {
-	b, _ := json.Marshal(v)
-	var x any
-	_ = json.Unmarshal(b, &x)
-	var clean func(any)
-	clean = func(v any) {
-		switch t := v.(type) {
-		case map[string]any:
-			for k, v := range t {
-				lower := strings.ToLower(k)
-				if strings.Contains(lower, "duration") || strings.Contains(lower, "elapsed") || strings.Contains(lower, "timestamp") || strings.Contains(lower, "cache") {
-					delete(t, k)
-					continue
-				}
-				clean(v)
-			}
-		case []any:
-			for _, v := range t {
-				clean(v)
-			}
-		}
-	}
-	clean(x)
-	b, _ = json.Marshal(canonicalIDs(x))
-	return b
 }
 func (r *runner) serverSample() {
 	c, cc := context.WithTimeout(context.Background(), 5*time.Second)
@@ -704,6 +767,48 @@ func errorCode(err error) string {
 		return "cancel"
 	}
 	return "other"
+}
+
+func analysisErrorDetails(err error) (analysisCode, analysisStage, causeKind string) {
+	if err == nil {
+		return "", "", ""
+	}
+	var ae *analysis.AnalysisError
+	if errors.As(err, &ae) {
+		analysisCode = string(ae.Code)
+		analysisStage = string(ae.Stage)
+	}
+	root := err
+	for {
+		unwrapped := errors.Unwrap(root)
+		if unwrapped == nil {
+			break
+		}
+		root = unwrapped
+	}
+	var mysqlErr *driver.MySQLError
+	switch {
+	case errors.As(err, &mysqlErr):
+		causeKind = fmt.Sprintf("mysql_%d", mysqlErr.Number)
+	case errors.Is(err, context.DeadlineExceeded):
+		causeKind = "deadline"
+	case errors.Is(err, context.Canceled):
+		causeKind = "cancel"
+	case errors.Is(err, sqldriver.ErrBadConn) || errors.Is(err, driver.ErrInvalidConn):
+		causeKind = "bad_conn"
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		causeKind = "eof"
+	case errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE):
+		causeKind = "net"
+	default:
+		var netErr net.Error
+		if errors.As(err, &netErr) {
+			causeKind = "net"
+		} else {
+			causeKind = fmt.Sprintf("%T", root)
+		}
+	}
+	return analysisCode, analysisStage, causeKind
 }
 
 func expectedSQLError(err error) bool {

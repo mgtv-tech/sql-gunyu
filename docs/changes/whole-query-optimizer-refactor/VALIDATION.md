@@ -62,17 +62,17 @@ Uses `cost.RecommendationOptimizeOptions()` over the production `WholeQueryCost`
 
 ### 1.3.1 Agent End-to-End Acceptance
 
-Reuses in-memory fixtures in `pkg/mysql/agent_acceptance_test.go` and the offline harness in `pkg/mysql/agent_index_matrix_test.go`. Synthetic EXPLAIN plans for complex queries must match query relations, aliases, query blocks, and baseline conditions; applying single-table fixtures to multi-table queries is prohibited. 
+Reuses in-memory fixtures in `pkg/mysql/agent_acceptance_test.go` and the offline harness in `pkg/mysql/agent_index_matrix_test.go`. Synthetic EXPLAIN plans for complex queries must match query relations, aliases, query blocks, and baseline conditions; applying single-table fixtures to multi-table queries is prohibited.
 
-Matches candidates and evaluations by physical table, key columns, alias, and query block, without relying on array indices, generated index names, or fixed block numbers. Validates final recommendations, DDL, non-adoption/zero-benefit reasons, and benefit references. DDL must target physical base tables, never CTE/derived aliases; DDL is verified syntactically without execution. 
+Matches candidates and evaluations by physical table, key columns, alias, and query block, without relying on array indices, generated index names, or fixed block numbers. Validates final recommendations, DDL, non-adoption/zero-benefit reasons, and benefit references. DDL must target physical base tables, never CTE/derived aliases; DDL is verified syntactically without execution.
 
-At least 24 paired groups must be validated through standard Agent pipelines: J01/J02/J04/J05/J07/J08/J09/J10, SQ01/SQ02/SQ03/SQ04/SQ06/SQ08/SQ09/SQ12, G01/G03/G04/G06, P01/P07/P10/P12. Accounting reflects actual pipeline execution; manual candidate benchmarks do not substitute for end-to-end Agent validation. 
+At least 24 paired groups must be validated through standard Agent pipelines: J01/J02/J04/J05/J07/J08/J09/J10, SQ01/SQ02/SQ03/SQ04/SQ06/SQ08/SQ09/SQ12, G01/G03/G04/G06, P01/P07/P10/P12. Accounting reflects actual pipeline execution; manual candidate benchmarks do not substitute for end-to-end Agent validation.
 
 ### 1.3.2 Unevaluable Cases & Missing Evidence Contracts
 
-Currently `pkg/mysql/cost/whole_query_cost.go` explicitly treats as unevaluable: HAVING, DISTINCT aggregation, wrapped aggregate projections, ORDER BY aggregate expressions, unsupported aggregate functions, and multi-table joins involving derived tables within the same query block. These reasons must be preserved. 
+Currently `pkg/mysql/cost/whole_query_cost.go` explicitly treats as unevaluable: HAVING, DISTINCT aggregation, wrapped aggregate projections, ORDER BY aggregate expressions, unsupported aggregate functions, and multi-table joins involving derived tables within the same query block. These reasons must be preserved.
 
-P14–P16 currently lack catalog representations for prefix lengths, physical directions, or index visibility. Their A/B pairs serve as independent facts and expressibility contracts, rather than model cost inputs. Other groups that cannot be quantified report their stage and evidence while retaining executable data/parser/report contract tests. 
+P14–P16 currently lack catalog representations for prefix lengths, physical directions, or index visibility. Their A/B pairs serve as independent facts and expressibility contracts, rather than model cost inputs. Other groups that cannot be quantified report their stage and evidence while retaining executable data/parser/report contract tests.
 
 
 
@@ -138,18 +138,18 @@ SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' AND priority >= 
 
 ##### 01-common A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: High priority selectivity. After binding tenant_id and status, scanning in descending created_at order quickly produces 20 matching rows and eliminates filesort.
 
 ##### 01-rare B Counterexample
 
-Profile: `priority-rare`. 
+Profile: `priority-rare`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, priority)`. Cost: 34,020 → 39.3, Examined rows: 240,000 → 19, Output rows: 20 → 20, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, priority)`. Cost: 34,020 → 39.3, Examined rows: 240,000 → 19, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: Low priority selectivity. Filtering by priority first and sorting the small intermediate result is cheaper than scanning the time index and skipping large volumes of non-matching rows.
 
 #### 02 Ordering Index vs OFFSET
@@ -160,11 +160,11 @@ Profile: `priority-rare`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC LIMIT 20
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: Ordered scan terminates as soon as LIMIT 20 rows are reached. An index on filter columns only must feed all matching rows into a filesort.
 
 ##### 02-beyond B Counterexample
@@ -173,11 +173,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC LIMIT 20 OFFSET 100000
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 0 → 0. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 0 → 0, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 0 → 0.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 0 → 0, Candidate plan eliminates filesort.
 - **Rationale**: When OFFSET reaches or exceeds the result set boundary, the ordered path must still scan the entire equality prefix. The benefit of an ordering suffix comes primarily from eliminating the sort.
 
 ##### 02-at-boundary Boundary Case
@@ -186,11 +186,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC LIMIT 20 OFFSET 99980
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 20,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: OFFSET 99,980 plus LIMIT 20 consumes exactly 100,000 rows within the equality prefix. The ordering key avoids filesort.
 
 #### 03 Composite Ordering Direction
@@ -201,11 +201,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC, amount DESC LIMIT 20
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at, amount)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at, amount)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 2,003.6, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: Both created_at and amount require descending order; a backward scan over a fully ascending composite key satisfies the requirement.
 
 ##### 03-mixed B Counterexample
@@ -214,11 +214,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC, amount ASC LIMIT 20
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, amount)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: created_at is DESC while amount is ASC; a single index scan cannot satisfy mixed directions without explicit sorting. A filter prefix still bounds examined rows.
 
 #### 04 Expression Ordering vs Blocking Sort
@@ -229,11 +229,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created_at DESC LIMIT 12
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,002.16, Examined rows: 240,000 → 12, Output rows: 12 → 12. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,002.16, Examined rows: 240,000 → 12, Output rows: 12 → 12, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,002.16, Examined rows: 240,000 → 12, Output rows: 12 → 12.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 134,000 → 2,002.16, Examined rows: 240,000 → 12, Output rows: 12 → 12, Candidate plan eliminates filesort.
 - **Rationale**: With the prefix fixed to a constant, the index order on created_at satisfies the original column ordering, terminating early once 12 rows are retrieved.
 
 ##### 04-blocking B Counterexample
@@ -242,11 +242,11 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY ABS(created_at) DESC LIMIT 12
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 12 → 12. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 12 → 12, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 12 → 12.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status)`. Cost: 134,000 → 120,000, Examined rows: 240,000 → 100,000, Output rows: 12 → 12, Candidate retains filesort.
 - **Rationale**: ORDER BY ABS(created_at) requires ordering by expression value. A standard created_at index cannot prove this order, requiring a full sort over all qualifying inputs.
 
 #### 05 Hot/Cold Value Skew vs Recommendation Threshold
@@ -257,10 +257,10 @@ Profile: `priority-common`.
 SELECT * FROM events WHERE event_type = 'purchase'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 200.436, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 200.436, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
 - **Rationale**: `purchase` accounts for ~1% of rows; indexing event_type isolates matching rows and substantially reduces examined row volume.
 
 ##### 05-hot B Counterexample
@@ -269,10 +269,10 @@ Profile: `priority-common`.
 SELECT * FROM events WHERE event_type = 'view'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Added Index**: None. `events(event_type)` (benefit below recommendation threshold). 
-- **Report Candidate Benchmark**: Cost: 17,693 → 17,193, Examined rows: 100,000 → 95,000, Output rows: 95,000 → 95,000. 
+- **Added Index**: None. `events(event_type)` (benefit below recommendation threshold).
+- **Report Candidate Benchmark**: Cost: 17,693 → 17,193, Examined rows: 100,000 → 95,000, Output rows: 95,000 → 95,000.
 - **Rationale**: `view` accounts for ~95% of rows; indexing event_type still examines almost the entire table, providing insufficient cost reduction.
 
 #### 06 Data Volume vs Absolute Benefit
@@ -285,19 +285,19 @@ SELECT id, event_type FROM events WHERE event_type = 'purchase'
 
 ##### 06-large A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 100.5, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 100.5, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 100.5, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 100.5, Examined rows: 100,000 → 1,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: On a large table, 1% selectivity skips substantial data, and required `id` and `event_type` columns are covered by the secondary index.
 
 ##### 06-small B Counterexample
 
-Profile: `small-table`. 
+Profile: `small-table`.
 
-- **Added Index**: None. No candidate admitted into evaluation. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 12 → 0.353, Examined rows: 100 → 1, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Added Index**: None. No candidate admitted into evaluation.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 12 → 0.353, Examined rows: 100 → 1, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: On a small table, 1% selectivity matches only a single row; while relative model benefit exists, Agent admission rules suppress recommending indexes on small tables.
 
 #### 07 Marginal Statistics vs Joint Selectivity
@@ -310,18 +310,18 @@ SELECT email FROM customers WHERE region = 'NORTH' AND tier = 3
 
 ##### 07-strong A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `customers(tier, region)`. Cost: 1,023.75 → 75.451, Examined rows: 10,000 → 600, Output rows: 600 → 600, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `customers(tier, region)`. Cost: 1,023.75 → 75.451, Examined rows: 10,000 → 600, Output rows: 600 → 600, Candidate plan eliminates filesort.
 - **Rationale**: Synthetic data exhibits strong joint selectivity on region and tier. A composite key bounds both columns, but current model multiplies marginal frequencies.
 
 ##### 07-weak B Counterexample
 
-Profile: `weak-correlation`. 
+Profile: `weak-correlation`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `customers(tier, region)`. Cost: 1,023.75 → 76.897, Examined rows: 10,000 → 600, Output rows: 600 → 600, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `customers(tier, region)`. Cost: 1,023.75 → 76.897, Examined rows: 10,000 → 600, Output rows: 600 → 600, Candidate plan eliminates filesort.
 - **Rationale**: Weak joint selectivity; the model computes identical marginal frequencies, keeping estimates invariant.
 
 #### 08 Hit Distribution Along Ordered Scans
@@ -334,18 +334,18 @@ SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' AND priority >= 
 
 ##### 08-front A Positive Case
 
-Profile: `priority-front`. 
+Profile: `priority-front`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: In ground-truth data, the 20th match occurs at row 20, but the model observes only marginal uniform distribution.
 
 ##### 08-back B Counterexample
 
-Profile: `priority-back`. 
+Profile: `priority-back`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 59,000 → 2,014.39, Examined rows: 240,000 → 80, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: In ground-truth data, the 20th match occurs at row 75,020; model inputs are identical to A, producing identical estimates.
 
 #### 09 Projection Columns vs Table Lookups
@@ -356,11 +356,11 @@ Profile: `priority-back`.
 SELECT id FROM events WHERE event_type = 'click'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 401.25, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 401.25, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 401.25, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 401.25, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort.
 - **Rationale**: InnoDB secondary indexes include the primary key `id`; looking up by `event_type` returns `id` directly without table lookup.
 
 ##### 09-lookup B Counterexample
@@ -369,11 +369,11 @@ Profile: `priority-common`.
 SELECT payload FROM events WHERE event_type = 'click'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort.
 - **Rationale**: `payload` requires table lookups. A narrow `event_type` index benefits filtering, but a TEXT payload cannot be indexed fully as a secondary key.
 
 #### 10 Covering Index Width
@@ -384,10 +384,10 @@ Profile: `priority-common`.
 SELECT customer_id FROM orders WHERE status = 'CANCELLED'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 34,000 → 2,007.979, Examined rows: 240,000 → 20,000, Output rows: 20,000 → 20,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 34,000 → 2,007.979, Examined rows: 240,000 → 20,000, Output rows: 20,000 → 20,000, Candidate plan eliminates filesort.
 - **Rationale**: Under sparse matches, appending `customer_id` covers the projection, avoiding wide leaf page reads.
 
 ##### 10-dense B Counterexample
@@ -396,10 +396,10 @@ Profile: `priority-common`.
 SELECT customer_id FROM orders WHERE status = 'PAID'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 34,000 → 20,077.441, Examined rows: 240,000 → 199,999, Output rows: 200,000 → 200,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 34,000 → 20,077.441, Examined rows: 240,000 → 199,999, Output rows: 200,000 → 200,000, Candidate plan eliminates filesort.
 - **Rationale**: Under dense matches, table lookup and wide leaf page costs scale; narrow covering keys remain cheaper.
 
 #### 11 Equivalent Existing Index
@@ -412,19 +412,19 @@ SELECT * FROM events WHERE event_type = 'click'
 
 ##### 11-absent A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 17,693 → 801.745, Examined rows: 100,000 → 4,000, Output rows: 4,000 → 4,000, Candidate plan eliminates filesort.
 - **Rationale**: Lacking an event_type key, selective `click` filtering benefits from point lookups.
 
 ##### 11-present B Counterexample
 
-Profile: `existing-event-index`, existing secondary index: `events(event_type)`. 
+Profile: `existing-event-index`, existing secondary index: `events(event_type)`.
 
-- **Added Index**: None. No candidate admitted into evaluation. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 3,477 → 3,477, Examined rows: 4,000 → 4,000, Output rows: 4,000 → 4,000. 
+- **Added Index**: None. No candidate admitted into evaluation.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 3,477 → 3,477, Examined rows: 4,000 → 4,000, Output rows: 4,000 → 4,000.
 - **Rationale**: Existing event_type index provides an identical path; adding an index on the same column yields zero marginal benefit.
 
 #### 12 Existing Filter Prefix with Ordering Suffix
@@ -437,18 +437,18 @@ SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' ORDER BY created
 
 ##### 12-prefix A Positive Case
 
-Profile: `existing-prefix-index`, existing secondary index: `orders(tenant_id,status)`. 
+Profile: `existing-prefix-index`, existing secondary index: `orders(tenant_id,status)`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 120,000 → 2,003.6, Examined rows: 100,000 → 20, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 120,000 → 2,003.6, Examined rows: 100,000 → 20, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
 - **Rationale**: Existing index provides only tenant_id and status equality filtering. Appending created_at provides target ordering and early stopping.
 
 ##### 12-complete B Counterexample
 
-Profile: `existing-order-index`, existing secondary index: `orders(tenant_id,status,created_at)`. 
+Profile: `existing-order-index`, existing secondary index: `orders(tenant_id,status,created_at)`.
 
-- **Added Index**: None. `orders(tenant_id, status)` (candidate not adopted by model). 
-- **Report Candidate Benchmark**: Cost: 2,003.6 → 2,003.6, Examined rows: 20 → 20, Output rows: 20 → 20. 
+- **Added Index**: None. `orders(tenant_id, status)` (candidate not adopted by model).
+- **Report Candidate Benchmark**: Cost: 2,003.6 → 2,003.6, Examined rows: 20 → 20, Output rows: 20 → 20.
 - **Rationale**: Catalog already contains complete filter and order keys; adding identical designs provides zero benefit.
 
 #### 13 Equality Prefix Followed by Range
@@ -459,10 +459,10 @@ Profile: `existing-order-index`, existing secondary index: `orders(tenant_id,sta
 SELECT * FROM orders WHERE tenant_id = 1001 AND status = 'PAID' AND priority >= 90
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, priority)`. Cost: 34,000 → 15,000.8, Examined rows: 240,000 → 24,999, Output rows: 25,000 → 25,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, priority)`. Cost: 34,000 → 15,000.8, Examined rows: 240,000 → 24,999, Output rows: 25,000 → 25,000, Candidate plan eliminates filesort.
 - **Rationale**: Both tenant_id and status are fixed to constants, enabling a range scan on priority within their prefix.
 
 ##### 13-unbound B Counterexample
@@ -471,10 +471,10 @@ Profile: `priority-common`.
 SELECT * FROM orders WHERE status = 'PAID' AND priority >= 90
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(priority, tenant_id, status)`. Cost: 34,000 → 22,001, Examined rows: 240,000 → 60,000, Output rows: 50,000 → 50,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(priority, tenant_id, status)`. Cost: 34,000 → 22,001, Examined rows: 240,000 → 60,000, Output rows: 50,000 → 50,000, Candidate plan eliminates filesort.
 - **Rationale**: tenant_id is unbound; leading keys on tenant_id cannot narrow priority. A design leading with priority scans the entire table range.
 
 #### 14 Index Merge on OR Branches
@@ -485,11 +485,11 @@ Profile: `priority-common`.
 SELECT payload FROM events WHERE user_id = 2000 OR event_type = 'purchase'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(user_id)` + `events(event_type)`. Cost: 17,693 → 1,104.951, Examined rows: 100,000 → 1,024, Output rows: 1,024 → 1,024. 
-- **Adoption Location**: `events (Block 1)` accesses via `range` on `events(user_id)`; `events (Block 1)` accesses via `range` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`, `events(event_type)`. Cost: 17,693 → 1,104.951, Examined rows: 100,000 → 1,024, Output rows: 1,024 → 1,024, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(user_id)` + `events(event_type)`. Cost: 17,693 → 1,104.951, Examined rows: 100,000 → 1,024, Output rows: 1,024 → 1,024.
+- **Adoption Location**: `events (Block 1)` accesses via `range` on `events(user_id)`; `events (Block 1)` accesses via `range` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`, `events(event_type)`. Cost: 17,693 → 1,104.951, Examined rows: 100,000 → 1,024, Output rows: 1,024 → 1,024, Candidate plan eliminates filesort.
 - **Rationale**: user_id and event_type branches can be looked up independently and unioned with de-duplication; the combination covers the entire OR.
 
 ##### 14-wrapped B Counterexample
@@ -498,11 +498,11 @@ Profile: `priority-common`.
 SELECT payload FROM events WHERE user_id = 2000 OR COALESCE(event_type, '') = 'purchase'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Added Index**: None. `events(user_id)` (candidate not adopted by model). 
-- **Report Candidate Benchmark**: Cost: 17,693 → 17,693, Examined rows: 100,000 → 100,000, Output rows: 10,022 → 10,022. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 17,693 → 17,693, Examined rows: 100,000 → 100,000, Output rows: 10,022 → 10,022. 
+- **Added Index**: None. `events(user_id)` (candidate not adopted by model).
+- **Report Candidate Benchmark**: Cost: 17,693 → 17,693, Examined rows: 100,000 → 100,000, Output rows: 10,022 → 10,022.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 17,693 → 17,693, Examined rows: 100,000 → 100,000, Output rows: 10,022 → 10,022.
 - **Rationale**: Wrapping event_type in COALESCE eliminates equality range access; scanning user_id alone would omit rows.
 
 #### 15 Parameterized JOIN & Repeated Work
@@ -515,18 +515,18 @@ SELECT i.price FROM orders AS o LEFT JOIN order_items AS i ON i.order_id = o.id 
 
 ##### 15-low A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id)`. Cost: 49,739.28 → 1.55, Examined rows: 490,001 → 3, Output rows: 3 → 3, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id)`. Cost: 49,739.28 → 1.55, Examined rows: 490,001 → 3, Output rows: 3 → 3, Candidate plan eliminates filesort.
 - **Rationale**: `orders` is pinned to a single row by primary key; `order_items(order_id)` enables parameterized lookups for alias `i`.
 
 ##### 15-high B Counterexample
 
-Profile: `high-fanout`. 
+Profile: `high-fanout`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id)`. Cost: 49,739.28 → 4.35, Examined rows: 490,001 → 11, Output rows: 3 → 3, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id)`. Cost: 49,739.28 → 4.35, Examined rows: 490,001 → 11, Output rows: 3 → 3, Candidate plan eliminates filesort.
 - **Rationale**: Same key binds `i`, but fewer distinct `order_id` values increase matches per lookup. The model lacks exact fanout for individual hot orders.
 
 #### 16 Composite Evidence for Cross-Table UNION
@@ -539,20 +539,20 @@ SELECT id FROM events WHERE event_type = 'purchase' UNION ALL SELECT id FROM ord
 
 ##### 16-both A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)` + `orders(status)`. Cost: 51,693 → 2,105.875, Examined rows: 340,000 → 21,000, Output rows: 21,000 → 21,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`; `orders (Block 2)` accesses via `ref` on `orders(status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`, `orders(status)`. Cost: 51,693 → 2,105.875, Examined rows: 340,000 → 21,000, Output rows: 21,000 → 21,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)` + `orders(status)`. Cost: 51,693 → 2,105.875, Examined rows: 340,000 → 21,000, Output rows: 21,000 → 21,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`; `orders (Block 2)` accesses via `ref` on `orders(status)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`, `orders(status)`. Cost: 51,693 → 2,105.875, Examined rows: 340,000 → 21,000, Output rows: 21,000 → 21,000, Candidate plan eliminates filesort.
 - **Rationale**: Candidate keys on both branches are adopted; whole-query cost reduction reflects the combination of both actions.
 
 ##### 16-one B Counterexample
 
-Profile: `existing-status-index`, existing secondary index: `orders(status)`. 
+Profile: `existing-status-index`, existing secondary index: `orders(status)`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 19,703.021 → 2,110.521, Examined rows: 120,000 → 21,000, Output rows: 21,000 → 21,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 19,703.021 → 2,110.521, Examined rows: 120,000 → 21,000, Output rows: 21,000 → 21,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 19,703.021 → 2,110.521, Examined rows: 120,000 → 21,000, Output rows: 21,000 → 21,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type)`. Cost: 19,703.021 → 2,110.521, Examined rows: 120,000 → 21,000, Output rows: 21,000 → 21,000, Candidate plan eliminates filesort.
 - **Rationale**: Existing `orders(status)` covers the second branch; adding duplicate keys yields no benefit and is attributed solely to adopted actions.
 
 #### 17 Branch Attribution for Same-Table UNION
@@ -563,11 +563,11 @@ Profile: `existing-status-index`, existing secondary index: `orders(status)`.
 SELECT e.id FROM events AS e WHERE e.event_type = 'purchase' UNION ALL SELECT u.id FROM events AS u WHERE u.user_id = 2000
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)` + `events(user_id)`. Cost: 35,386 → 103.157, Examined rows: 200,000 → 1,024, Output rows: 1,024 → 1,024. 
-- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type)`; `u (Block 2)` accesses via `ref` on `events(user_id)`. 
-- **Component Benchmark**: Baseline evaluated using existing catalog. 
+- **Formal Recommendation**: `events(event_type)` + `events(user_id)`. Cost: 35,386 → 103.157, Examined rows: 200,000 → 1,024, Output rows: 1,024 → 1,024.
+- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type)`; `u (Block 2)` accesses via `ref` on `events(user_id)`.
+- **Component Benchmark**: Baseline evaluated using existing catalog.
 - **Rationale**: The same `events` table is filtered on event_type and user_id in respective branches, each using dedicated indexes.
 
 ##### 17-shared B Counterexample
@@ -576,11 +576,11 @@ Profile: `priority-common`.
 SELECT e.id FROM events AS e WHERE e.event_type = 'purchase' UNION ALL SELECT u.id FROM events AS u WHERE u.event_type = 'purchase'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 35,386 → 201, Examined rows: 200,000 → 2,000, Output rows: 2,000 → 2,000. 
-- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type)`; `u (Block 2)` accesses via `ref` on `events(event_type)`. 
-- **Component Benchmark**: Baseline evaluated using existing catalog. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 35,386 → 201, Examined rows: 200,000 → 2,000, Output rows: 2,000 → 2,000.
+- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type)`; `u (Block 2)` accesses via `ref` on `events(event_type)`.
+- **Component Benchmark**: Baseline evaluated using existing catalog.
 - **Rationale**: Both branches filter the same column; preserving query block origins requires only a single physical index design.
 
 #### 18 Access Semantics for Equality and NULL
@@ -591,10 +591,10 @@ Profile: `priority-common`.
 SELECT * FROM events WHERE user_id = 2000
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(user_id)`. Cost: 17,693 → 45.1, Examined rows: 100,000 → 41, Output rows: 41 → 41. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(user_id)`. 
+- **Formal Recommendation**: `events(user_id)`. Cost: 17,693 → 45.1, Examined rows: 100,000 → 41, Output rows: 41 → 41.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(user_id)`.
 - **Rationale**: Non-null equality on user_id locates a small fraction of events.
 
 ##### 18-equals-null B Counterexample
@@ -603,10 +603,10 @@ Profile: `priority-common`.
 SELECT * FROM events WHERE user_id = NULL
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Added Index**: None. `events(user_id)` (candidate not adopted by model). 
-- **Report Candidate Benchmark**: Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0. 
+- **Added Index**: None. `events(user_id)` (candidate not adopted by model).
+- **Report Candidate Benchmark**: Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0.
 - **Rationale**: `user_id = NULL` evaluates to UNKNOWN/FALSE. The `IS NULL` boundary matches NULLs, but the candidate generator does not recommend for `= NULL`.
 
 ##### 18-is-null Boundary Case
@@ -615,9 +615,9 @@ Profile: `priority-common`.
 SELECT * FROM events WHERE user_id IS NULL
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Added Index**: None. No candidate admitted into evaluation. 
+- **Added Index**: None. No candidate admitted into evaluation.
 - **Rationale**: `IS NULL` matches NULL rows; candidate generator does not emit for this matrix case, differing from equality NULL semantics.
 
 #### 19 Retaining Candidates under Missing Statistics
@@ -630,17 +630,17 @@ SELECT * FROM events WHERE event_type IN ('purchase', 'click')
 
 ##### 19-available A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 1,002.182, Examined rows: 100,000 → 5,000, Output rows: 5,000 → 5,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 17,693 → 1,002.182, Examined rows: 100,000 → 5,000, Output rows: 5,000 → 5,000.
+- **Adoption Location**: `events (Block 1)` accesses via `ref` on `events(event_type)`.
 - **Rationale**: Row count and frequency on event_type suffice to estimate filtering benefits across two IN values.
 
 ##### 19-missing B Counterexample
 
-Profile: `missing-stats`. 
+Profile: `missing-stats`.
 
-- **Added Index**: None. `events(event_type)` (missing table statistics; unquantified). 
+- **Added Index**: None. `events(event_type)` (missing table statistics; unquantified).
 - **Rationale**: Lacking table row count evidence, candidate key order is retained but whole-query benefit cannot be quantified into executable advice.
 
 #### 20 Search Budget & Candidate Evaluation Failure
@@ -653,7 +653,7 @@ SELECT id FROM events WHERE event_type = 'click' UNION ALL SELECT id FROM orders
 
 ##### 20-complete A Positive Case
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Search Results**: Selected `events(event_type)`, `orders(status)`. Cost: 51,693 → 2,406.625, Examined rows: 340,000 → 24,000, Output rows: 24,000 → 24,000.
@@ -661,12 +661,12 @@ Profile: `priority-common`.
 
 ##### 20-truncated B Counterexample
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Search Results**: Selected `events(event_type)`. Cost: 51,693 → 34,401.25, Examined rows: 340,000 → 244,000, Output rows: 24,000 → 24,000. 
-- `orders(status)` budget truncated; evaluation incomplete. 
-- **Rationale**: Unattempted candidates are marked as budget-truncated. Deliberately injected failure boundaries are marked as failed after attempt. Both preserve completed evidence. 
+- **Component Search Results**: Selected `events(event_type)`. Cost: 51,693 → 34,401.25, Examined rows: 340,000 → 244,000, Output rows: 24,000 → 24,000.
+- `orders(status)` budget truncated; evaluation incomplete.
+- **Rationale**: Unattempted candidates are marked as budget-truncated. Deliberately injected failure boundaries are marked as failed after attempt. Both preserve completed evidence.
 
 ##### 20-failed Boundary Case
 
@@ -674,11 +674,11 @@ Profile: `priority-common`.
 SELECT id FROM events WHERE event_type = 'click' UNION ALL SELECT id FROM orders WHERE status = 'CANCELLED'
 ```
 
-Profile: `priority-common`. 
+Profile: `priority-common`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Search Results**: Selected `events(event_type)`. Cost: 51,693 → 34,401.25, Examined rows: 340,000 → 244,000, Output rows: 24,000 → 24,000. 
-- `orders(status)` evaluation attempted; synthetic test injection failed. 
+- **Component Search Results**: Selected `events(event_type)`. Cost: 51,693 → 34,401.25, Examined rows: 340,000 → 244,000, Output rows: 24,000 → 24,000.
+- `orders(status)` evaluation attempted; synthetic test injection failed.
 - **Rationale**: Synthetic error injected during `orders(status)` evaluation; completed `events(event_type)` evidence is preserved.
 
 <a id="join"></a>
@@ -698,20 +698,20 @@ WHERE c.region = 'NORTH' AND o.status = 'CANCELLED'
 
 ##### J01-A A Positive Case
 
-Profile: `join-driver-region-rare`. 
+Profile: `join-driver-region-rare`.
 
-- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 35,023.75 → 4.851, Examined rows: 250,000 → 16, Output rows: 2 → 2. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(status, customer_id)`. Cost: 35,023.75 → 4.851, Examined rows: 250,000 → 16, Output rows: 2 → 2, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 35,023.75 → 4.851, Examined rows: 250,000 → 16, Output rows: 2 → 2.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(status, customer_id)`. Cost: 35,023.75 → 4.851, Examined rows: 250,000 → 16, Output rows: 2 → 2, Candidate plan eliminates filesort.
 - **Rationale**: NORTH matches only 1 customer; customer-driven join probes orders only for the filtered customer.
 
 ##### J01-B B Counterexample
 
-Profile: `join-driver-region-common`. 
+Profile: `join-driver-region-common`.
 
-- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 37,773.75 → 5,260.323, Examined rows: 250,000 → 25,008, Output rows: 10,000 → 10,000. 
-- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `c (Block 1)` accesses via `ref` on `customers(region)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`, `customers(region)`. Cost: 37,773.75 → 5,260.323, Examined rows: 250,000 → 25,008, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 37,773.75 → 5,260.323, Examined rows: 250,000 → 25,008, Output rows: 10,000 → 10,000.
+- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `c (Block 1)` accesses via `ref` on `customers(region)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`, `customers(region)`. Cost: 37,773.75 → 5,260.323, Examined rows: 250,000 → 25,008, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: NORTH matches 5,000 customers; customer-driven join causes repeated probes. Whole-query cost must reflect actual join direction.
 
 #### J02 Three-Table JOIN Entry Point & Intermediate Rows
@@ -728,20 +728,20 @@ WHERE c.region = 'NORTH' AND i.sku_id = 42
 
 ##### J02-A A Positive Case
 
-Profile: `join-chain-sku-rare`. 
+Profile: `join-chain-sku-rare`.
 
-- **Formal Recommendation**: `customers(region)` + `order_items(sku_id, order_id, price)`. Cost: 49,808.43 → 86.144, Examined rows: 490,200 → 404, Output rows: 1 → 1. 
-- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id, order_id, price)`; `c (Block 1)` accesses via `ref` on `customers(region)`. 
-- **Lowest Component Cost Benchmark**: Adopts `order_items(sku_id, order_id)`, `customers(region)`. Cost: 49,808.43 → 159.206, Examined rows: 490,200 → 404, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `customers(region)` + `order_items(sku_id, order_id, price)`. Cost: 49,808.43 → 86.144, Examined rows: 490,200 → 404, Output rows: 1 → 1.
+- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id, order_id, price)`; `c (Block 1)` accesses via `ref` on `customers(region)`.
+- **Lowest Component Cost Benchmark**: Adopts `order_items(sku_id, order_id)`, `customers(region)`. Cost: 49,808.43 → 159.206, Examined rows: 490,200 → 404, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: SKU 42 is selective; entering from items on SKU bounds subsequent order and customer lookups.
 
 ##### J02-B B Counterexample
 
-Profile: `join-chain-sku-hot`. 
+Profile: `join-chain-sku-hot`.
 
-- **Formal Recommendation**: `customers(region)` + `order_items(order_id)` + `orders(customer_id)`. Cost: 90,075.18 → 1,953.786, Examined rows: 598,000 → 7,300, Output rows: 980 → 980. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(sku_id, order_id)`. Cost: 90,075.18 → 1,953.786, Examined rows: 598,000 → 7,300, Output rows: 980 → 980, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `customers(region)` + `order_items(order_id)` + `orders(customer_id)`. Cost: 90,075.18 → 1,953.786, Examined rows: 598,000 → 7,300, Output rows: 980 → 980.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(sku_id, order_id)`. Cost: 90,075.18 → 1,953.786, Examined rows: 598,000 → 7,300, Output rows: 980 → 980, Candidate plan eliminates filesort.
 - **Rationale**: SKU 42 is hot; lookups from items multiply. Entering from customers keeps SKU filtering at the items node.
 
 #### J03 Four-Table JOIN Branch Fanout
@@ -760,20 +760,20 @@ WHERE c.region = 'NORTH' AND e.event_type = 'purchase'
 
 ##### J03-A A Positive Case
 
-Profile: `join-branch-event-fanout-1`. 
+Profile: `join-branch-event-fanout-1`.
 
-- **Formal Recommendation**: `orders(customer_id)` + `events(event_type, tenant_id, user_id)` + `order_items(order_id)`. Cost: 151,204.861 → 73.221, Examined rows: 1,320,100 → 338, Output rows: 4 → 4. 
-- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type, tenant_id, user_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, event_type)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 151,204.861 → 10,107.037, Examined rows: 1,320,100 → 100,172, Output rows: 4 → 4, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id)` + `events(event_type, tenant_id, user_id)` + `order_items(order_id)`. Cost: 151,204.861 → 73.221, Examined rows: 1,320,100 → 338, Output rows: 4 → 4.
+- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type, tenant_id, user_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, event_type)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 151,204.861 → 10,107.037, Examined rows: 1,320,100 → 100,172, Output rows: 4 → 4, Candidate plan eliminates filesort.
 - **Rationale**: Each customer has only 1 purchase event; event key aids lookup, while standard join retains matching rows per branch.
 
 ##### J03-B B Counterexample
 
-Profile: `join-branch-event-fanout-100`. 
+Profile: `join-branch-event-fanout-100`.
 
-- **Formal Recommendation**: `order_items(order_id)` + `customers(region, id, tenant_id)` + `events(event_type, tenant_id, user_id)` + `orders(customer_id)`. Cost: 190,515.63 → 2,190.711, Examined rows: 840,000 → 10,717, Output rows: 377 → 377. 
-- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type, tenant_id, user_id)`; `c (Block 1)` accesses via `ref` on `customers(region, id, tenant_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, event_type)`, `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 190,515.63 → 11,232.752, Examined rows: 840,000 → 100,676, Output rows: 377 → 377, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `order_items(order_id)` + `customers(region, id, tenant_id)` + `events(event_type, tenant_id, user_id)` + `orders(customer_id)`. Cost: 190,515.63 → 2,190.711, Examined rows: 840,000 → 10,717, Output rows: 377 → 377.
+- **Adoption Location**: `e (Block 1)` accesses via `ref` on `events(event_type, tenant_id, user_id)`; `c (Block 1)` accesses via `ref` on `customers(region, id, tenant_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`; `i (Block 1)` accesses via `ref` on `order_items(order_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, event_type)`, `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 190,515.63 → 11,232.752, Examined rows: 840,000 → 100,676, Output rows: 377 → 377, Candidate plan eliminates filesort.
 - **Rationale**: Each customer has 100 purchase events; cannot be counted as a single match like semijoins. Joint fanout is verified by independent facts.
 
 #### J04 Multi-Tenant Composite Prefix Binding
@@ -788,11 +788,11 @@ JOIN orders AS o
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-tenant-composite`. 
+Profile: `join-tenant-composite`.
 
-- **Formal Recommendation**: `orders(customer_id, tenant_id)` + `customers(region, id, tenant_id)`. Cost: 59,062.25 → 79.035, Examined rows: 250,000 → 300, Output rows: 185 → 185. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region, id, tenant_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, tenant_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(tenant_id, customer_id)`. Cost: 59,062.25 → 79.098, Examined rows: 250,000 → 300, Output rows: 185 → 185, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, tenant_id)` + `customers(region, id, tenant_id)`. Cost: 59,062.25 → 79.035, Examined rows: 250,000 → 300, Output rows: 185 → 185.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region, id, tenant_id)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, tenant_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(tenant_id, customer_id)`. Cost: 59,062.25 → 79.098, Examined rows: 250,000 → 300, Output rows: 185 → 185, Candidate plan eliminates filesort.
 - **Rationale**: Both join equalities are explicit in SQL; orders can bind tenant_id and customer_id simultaneously from outer rows.
 
 ##### J04-B B Counterexample
@@ -804,11 +804,11 @@ JOIN orders AS o ON o.customer_id = c.id
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-tenant-composite`. 
+Profile: `join-tenant-composite`.
 
-- **Formal Recommendation**: `orders(customer_id)` + `customers(region)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id)` + `customers(region)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort.
 - **Rationale**: SQL omits tenant_id join equality. Even if tenant IDs align in fixtures, only customer_id provides lookup parameters.
 
 #### J05 LEFT JOIN ON vs WHERE Clause Semantics
@@ -823,11 +823,11 @@ LEFT JOIN orders AS o
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-left-on-where`. 
+Profile: `join-left-on-where`.
 
-- **Formal Recommendation**: `orders(customer_id, status)` + `customers(region)`. Cost: 2,435,032.35 → 577.61, Examined rows: 250,000 → 2,500, Output rows: 100 → 100. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id, status)`. Cost: 2,435,032.35 → 577.61, Examined rows: 250,000 → 2,500, Output rows: 100 → 100, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, status)` + `customers(region)`. Cost: 2,435,032.35 → 577.61, Examined rows: 250,000 → 2,500, Output rows: 100 → 100.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, status)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id, status)`. Cost: 2,435,032.35 → 577.61, Examined rows: 250,000 → 2,500, Output rows: 100 → 100, Candidate plan eliminates filesort.
 - **Rationale**: status in ON clause filters order matching; unmatched customers are preserved with NULL-extension.
 
 ##### J05-B B Counterexample
@@ -839,11 +839,11 @@ LEFT JOIN orders AS o ON o.customer_id = c.id
 WHERE c.region = 'NORTH' AND o.status = 'PAID'
 ```
 
-Profile: `join-left-on-where`. 
+Profile: `join-left-on-where`.
 
-- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 49,432.25 → 310.51, Examined rows: 250,000 → 1,300, Output rows: 100 → 100. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id, status)`. Cost: 49,432.25 → 577.51, Examined rows: 250,000 → 2,500, Output rows: 100 → 100, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)` + `customers(region)`. Cost: 49,432.25 → 310.51, Examined rows: 250,000 → 1,300, Output rows: 100 → 100.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id, status)`. Cost: 49,432.25 → 577.51, Examined rows: 250,000 → 2,500, Output rows: 100 → 100, Candidate plan eliminates filesort.
 - **Rationale**: status in WHERE clause rejects NULL-extended rows; candidate generation and cost must reflect the modified filter placement.
 
 #### J06 Nesting INNER JOIN with LEFT JOIN
@@ -859,11 +859,11 @@ LEFT JOIN (
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-mixed-parentheses`. 
+Profile: `join-mixed-parentheses`.
 
 - **Added Index**: None. `orders(customer_id, id)`, `customers(id, region)`, `customers(region, id)`, `orders(customer_id)`, `customers(region)`, `order_items(order_id)` (benefit below recommendation threshold).
-- **Report Candidate Benchmark**: Cost: 129,360,084,762.18 → 129,360,073,236.778, Examined rows: 740,000 → 730,100, Output rows: 4,900 → 4,900. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 129,360,084,762.18 → 129,360,073,236.778, Examined rows: 740,000 → 730,100, Output rows: 4,900 → 4,900, Candidate plan eliminates filesort. 
+- **Report Candidate Benchmark**: Cost: 129,360,084,762.18 → 129,360,073,236.778, Examined rows: 740,000 → 730,100, Output rows: 4,900 → 4,900.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 129,360,084,762.18 → 129,360,073,236.778, Examined rows: 740,000 → 730,100, Output rows: 4,900 → 4,900, Candidate plan eliminates filesort.
 - **Rationale**: Right side evaluates INNER JOIN between orders and order_items first, then top-level LEFT JOIN preserves unmatched customers.
 
 ##### J06-B B Counterexample
@@ -875,11 +875,11 @@ JOIN order_items AS i ON i.order_id = o.id
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-mixed-parentheses`. 
+Profile: `join-mixed-parentheses`.
 
-- **Formal Recommendation**: `orders(customer_id, id)` + `order_items(order_id)` + `customers(region)`. Cost: 1,176,002,484,762.18 → 117,649,721.01, Examined rows: 740,000 → 492,500, Output rows: 4,900 → 4,900. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, id)`; `i (Block 1)` accesses via `index` on `order_items(order_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 1,176,002,484,762.18 → 117,649,721.01, Examined rows: 740,000 → 492,500, Output rows: 4,900 → 4,900, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, id)` + `order_items(order_id)` + `customers(region)`. Cost: 1,176,002,484,762.18 → 117,649,721.01, Examined rows: 740,000 → 492,500, Output rows: 4,900 → 4,900.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id, id)`; `i (Block 1)` accesses via `index` on `order_items(order_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`, `order_items(order_id)`. Cost: 1,176,002,484,762.18 → 117,649,721.01, Examined rows: 740,000 → 492,500, Output rows: 4,900 → 4,900, Candidate plan eliminates filesort.
 - **Rationale**: Orders are LEFT JOINed first, then order_items are INNER JOINed, filtering out unmatched customers. Indexes must serve the physical join tree.
 
 #### J07 Ordering Attribution Across JOINs
@@ -895,11 +895,11 @@ ORDER BY o.created_at DESC, o.id DESC
 LIMIT 20
 ```
 
-Profile: `join-topn-driver-order`. 
+Profile: `join-topn-driver-order`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, customer_id)`. Cost: 51,523.75 → 4,523.75, Examined rows: 250,000 → 20,000, Output rows: 20 → 20. 
-- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`. Cost: 51,523.75 → 37,523.75, Examined rows: 250,000 → 110,000, Output rows: 20 → 20, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, customer_id)`. Cost: 51,523.75 → 4,523.75, Examined rows: 250,000 → 20,000, Output rows: 20 → 20.
+- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`. Cost: 51,523.75 → 37,523.75, Examined rows: 250,000 → 110,000, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: Target ordering originates from the order-driven side. Preserving order on created_at and PK serves Top-N. Public report selects lookup key.
 
 ##### J07-B B Counterexample
@@ -913,11 +913,11 @@ ORDER BY c.tier DESC, o.id DESC
 LIMIT 20
 ```
 
-Profile: `join-topn-driver-order`. 
+Profile: `join-topn-driver-order`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, customer_id)`. Cost: 51,523.75 → 4,523.75, Examined rows: 250,000 → 20,000, Output rows: 20 → 20. 
-- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`. Cost: 51,523.75 → 37,523.75, Examined rows: 250,000 → 110,000, Output rows: 20 → 20, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, customer_id)`. Cost: 51,523.75 → 4,523.75, Examined rows: 250,000 → 20,000, Output rows: 20 → 20.
+- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`. Cost: 51,523.75 → 37,523.75, Examined rows: 250,000 → 110,000, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: Target ordering comes from customer tier; order index cannot prove customer tier ordering. Filesort on customer tier remains.
 
 ##### J07-detail-order Boundary Case
@@ -931,10 +931,10 @@ ORDER BY i.price DESC, o.id DESC, i.id DESC
 LIMIT 20
 ```
 
-Profile: `join-topn-driver-order`. 
+Profile: `join-topn-driver-order`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, price)`. Cost: 143,655.13 → 92,590.264, Examined rows: 730,000 → 440,000, Output rows: 20 → 20, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, price)`. Cost: 143,655.13 → 92,590.264, Examined rows: 730,000 → 440,000, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: ORDER BY leads with `i.price`. Order items are ordered locally per order, but cannot prove global price ordering across orders.
 
 #### J08 LIMIT Constraints on JOIN Output Rows
@@ -952,20 +952,20 @@ LIMIT 20
 
 ##### J08-A A Positive Case
 
-Profile: `join-topn-fanout-1`. 
+Profile: `join-topn-fanout-1`.
 
-- **Formal Recommendation**: `order_items(order_id, price)` + `orders(tenant_id, status, id, created_at)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20. 
-- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, id, created_at)`; `i (Block 1)` accesses via `ref` on `order_items(order_id, price)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`, `order_items(order_id, id)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20, Candidate retains filesort. 
+- **Formal Recommendation**: `order_items(order_id, price)` + `orders(tenant_id, status, id, created_at)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20.
+- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, id, created_at)`; `i (Block 1)` accesses via `ref` on `order_items(order_id, price)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`, `order_items(order_id, id)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: With 1 item per order, examined orders correlate with output rows. Recommended detail key covers price, avoiding table lookups.
 
 ##### J08-B B Counterexample
 
-Profile: `join-topn-fanout-20`. 
+Profile: `join-topn-fanout-20`.
 
-- **Formal Recommendation**: `order_items(order_id, price)` + `orders(tenant_id, status, id, created_at)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20. 
-- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, id, created_at)`; `i (Block 1)` accesses via `ref` on `order_items(order_id, price)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`, `order_items(order_id, id)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20, Candidate retains filesort. 
+- **Formal Recommendation**: `order_items(order_id, price)` + `orders(tenant_id, status, id, created_at)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20.
+- **Adoption Location**: `o (Block 1)` accesses via `ref` on `orders(tenant_id, status, id, created_at)`; `i (Block 1)` accesses via `ref` on `order_items(order_id, price)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at, id)`, `order_items(order_id, id)`. Cost: 111,780.13 → 6,788.186, Examined rows: 730,000 → 29,200, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: With 20 items per order, an outer probe produces multiple rows. Recommended detail key covers price, reducing lookups under high fanout.
 
 #### J09 Column Scope for Covering Indexes on JOINs
@@ -979,11 +979,11 @@ JOIN order_items AS i ON i.order_id = o.id
 WHERE o.tenant_id = 1001 AND i.sku_id = 42
 ```
 
-Profile: `join-cover-filter-column`. 
+Profile: `join-cover-filter-column`.
 
-- **Formal Recommendation**: `order_items(sku_id, order_id)`. Cost: 74,248.58 → 31,544.17, Examined rows: 560,029 → 140,058, Output rows: 35,015 → 35,015. 
-- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id, order_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, sku_id)`. Cost: 74,248.58 → 73,726.15, Examined rows: 560,029 → 560,029, Output rows: 35,015 → 35,015, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `order_items(sku_id, order_id)`. Cost: 74,248.58 → 31,544.17, Examined rows: 560,029 → 140,058, Output rows: 35,015 → 35,015.
+- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id, order_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, sku_id)`. Cost: 74,248.58 → 73,726.15, Examined rows: 560,029 → 560,029, Output rows: 35,015 → 35,015, Candidate plan eliminates filesort.
 - **Rationale**: Item-driven lookup requires order_id for join. sku_id and order_id cover required item columns alongside implicit primary keys.
 
 ##### J09-B B Counterexample
@@ -995,11 +995,11 @@ JOIN order_items AS i ON i.order_id = o.id
 WHERE o.tenant_id = 1001 AND i.sku_id = 42 AND i.quantity >= 3
 ```
 
-Profile: `join-cover-filter-column`. 
+Profile: `join-cover-filter-column`.
 
-- **Formal Recommendation**: `order_items(sku_id)`. Cost: 64,444.38 → 22,447.28, Examined rows: 532,017 → 112,046, Output rows: 21,009 → 21,009. 
-- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, sku_id, quantity)`. Cost: 64,444.38 → 63,985.95, Examined rows: 532,017 → 532,017, Output rows: 21,009 → 21,009, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `order_items(sku_id)`. Cost: 64,444.38 → 22,447.28, Examined rows: 532,017 → 112,046, Output rows: 21,009 → 21,009.
+- **Adoption Location**: `i (Block 1)` accesses via `ref` on `order_items(sku_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `order_items(order_id, sku_id, quantity)`. Cost: 64,444.38 → 63,985.95, Examined rows: 532,017 → 532,017, Output rows: 21,009 → 21,009, Candidate plan eliminates filesort.
 - **Rationale**: Adding quantity filter requires quantity in covering index. Agent selects narrow sku_id key; composite coverage is checked in benchmarks.
 
 #### J10 Index Attribution in Self-Joins
@@ -1016,20 +1016,20 @@ WHERE p.event_type = 'purchase' AND v.occurred_at >= '2026-01-01'
 
 ##### J10-A A Positive Case
 
-Profile: `join-self-no-secondary`. 
+Profile: `join-self-no-secondary`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 35,486.2 → 401.136, Examined rows: 200,000 → 2,000, Output rows: 3 → 3. 
-- **Adoption Location**: `v (Block 1)` accesses via `ref` on `events(event_type)`; `p (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type, tenant_id, user_id)`. Cost: 35,486.2 → 217.308, Examined rows: 200,000 → 1,333, Output rows: 3 → 3, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 35,486.2 → 401.136, Examined rows: 200,000 → 2,000, Output rows: 3 → 3.
+- **Adoption Location**: `v (Block 1)` accesses via `ref` on `events(event_type)`; `p (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type, tenant_id, user_id)`. Cost: 35,486.2 → 217.308, Examined rows: 200,000 → 1,333, Output rows: 3 → 3, Candidate plan eliminates filesort.
 - **Rationale**: `p` filters on purchase; `v` probes on tenant, user, and time. Both accesses on the same physical table are audited separately.
 
 ##### J10-B B Counterexample
 
-Profile: `join-self-existing-probe`, existing secondary index: `existing_event_probe → events(tenant_id,user_id,occurred_at)`. 
+Profile: `join-self-existing-probe`, existing secondary index: `existing_event_probe → events(tenant_id,user_id,occurred_at)`.
 
-- **Formal Recommendation**: `events(event_type)`. Cost: 10,282.1 → 333.6, Examined rows: 100,666 → 1,666, Output rows: 3 → 3. 
-- **Adoption Location**: `p (Block 1)` accesses via `ref` on `events(event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(event_type, tenant_id, user_id)`. Cost: 10,282.1 → 217.308, Examined rows: 100,666 → 1,333, Output rows: 3 → 3, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(event_type)`. Cost: 10,282.1 → 333.6, Examined rows: 100,666 → 1,666, Output rows: 3 → 3.
+- **Adoption Location**: `p (Block 1)` accesses via `ref` on `events(event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(event_type, tenant_id, user_id)`. Cost: 10,282.1 → 217.308, Examined rows: 100,666 → 1,333, Output rows: 3 → 3, Candidate plan eliminates filesort.
 - **Rationale**: `v` already has a probe index; benefits are credited to actual accesses without double-counting existing keys.
 
 #### J11 Presence vs Absence of Join Predicates
@@ -1043,11 +1043,11 @@ JOIN orders AS o ON o.customer_id = c.id
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-disconnected-graph`. 
+Profile: `join-disconnected-graph`.
 
-- **Formal Recommendation**: `orders(customer_id)` + `customers(region)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id)` + `customers(region)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 47,278.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort.
 - **Rationale**: Explicit `customer_id = c.id` provides executable parameterized lookups.
 
 ##### J11-B B Counterexample
@@ -1059,10 +1059,10 @@ CROSS JOIN orders AS o
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-disconnected-graph`. 
+Profile: `join-disconnected-graph`.
 
-- **Added Index**: None. `customers(region)` (query shape unsupported in current whole-query model). 
-- **Component Benchmark**: Logical planner reports Cartesian product boundary lacking ON conditions. 
+- **Added Index**: None. `customers(region)` (query shape unsupported in current whole-query model).
+- **Component Benchmark**: Logical planner reports Cartesian product boundary lacking ON conditions.
 - **Rationale**: CROSS JOIN lacks join equalities; lookups cannot be inferred from business relationships. Benchmarks record Cartesian boundary.
 
 #### J12 Equi-Join vs Non-Equi Outer Join
@@ -1076,11 +1076,11 @@ LEFT JOIN orders AS o ON o.customer_id = c.id
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-theta-boundary`. 
+Profile: `join-theta-boundary`.
 
-- **Formal Recommendation**: `customers(region)` + `orders(customer_id)`. Cost: 2,435,023.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400. 
-- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 2,435,023.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `customers(region)` + `orders(customer_id)`. Cost: 2,435,023.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400.
+- **Adoption Location**: `c (Block 1)` accesses via `ref` on `customers(region)`; `o (Block 1)` accesses via `ref` on `orders(customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 2,435,023.75 → 569.01, Examined rows: 250,000 → 2,500, Output rows: 2,400 → 2,400, Candidate plan eliminates filesort.
 - **Rationale**: Equi-join binds point lookups for orders per customer; unmatched customers are preserved.
 
 ##### J12-B B Counterexample
@@ -1092,11 +1092,11 @@ LEFT JOIN orders AS o ON o.customer_id > c.id
 WHERE c.region = 'NORTH'
 ```
 
-Profile: `join-theta-boundary`. 
+Profile: `join-theta-boundary`.
 
-- **Added Index**: None. `customers(region)` (benefit below recommendation threshold). 
-- **Report Candidate Benchmark**: Cost: 3,401,023.75 → 3,400,010.277, Examined rows: 24,010,000 → 24,000,100, Output rows: 7,920,000 → 7,920,000. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 3,401,023.75 → 2,407,460.277, Examined rows: 24,010,000 → 24,000,100, Output rows: 7,920,000 → 7,920,000, Candidate plan eliminates filesort. 
+- **Added Index**: None. `customers(region)` (benefit below recommendation threshold).
+- **Report Candidate Benchmark**: Cost: 3,401,023.75 → 3,400,010.277, Examined rows: 24,010,000 → 24,000,100, Output rows: 7,920,000 → 7,920,000.
+- **Lowest Component Cost Benchmark**: Adopts `customers(region)`, `orders(customer_id)`. Cost: 3,401,023.75 → 2,407,460.277, Examined rows: 24,010,000 → 24,000,100, Output rows: 7,920,000 → 7,920,000, Candidate plan eliminates filesort.
 - **Rationale**: Greater-than inequality alters matching ranges, preventing reuse of equi-join ref prefix and cost proofs.
 
 <a id="subquery"></a>
@@ -1121,20 +1121,20 @@ WHERE c.tenant_id = 1001
 
 ##### SQ01-A A Positive Case
 
-Profile: `exists-many-drivers`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `exists-many-drivers`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, status)`. Cost: 35,504.652 → 4,224.885, Examined rows: 248,004 → 241,000, Output rows: 8,000 → 8,000. 
-- **Adoption Location**: `o (Block 2)` accesses via `index` on `orders(customer_id, status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id)`. Cost: 35,504.652 → 1,531.052, Examined rows: 248,004 → 8,028, Output rows: 8,000 → 8,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, status)`. Cost: 35,504.652 → 4,224.885, Examined rows: 248,004 → 241,000, Output rows: 8,000 → 8,000.
+- **Adoption Location**: `o (Block 2)` accesses via `index` on `orders(customer_id, status)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id)`. Cost: 35,504.652 → 1,531.052, Examined rows: 248,004 → 8,028, Output rows: 8,000 → 8,000, Candidate plan eliminates filesort.
 - **Rationale**: Many outer customer candidates; composite key on orders reduces work per EXISTS probe, scaling with outer row volume.
 
 ##### SQ01-B B Counterexample
 
-Profile: `exists-few-drivers`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `exists-few-drivers`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, status)`. Cost: 34,301.956 → 85.456, Examined rows: 240,012 → 22, Output rows: 10 → 10. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, status)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, status)`. Cost: 34,301.956 → 85.456, Examined rows: 240,012 → 22, Output rows: 10 → 10, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, status)`. Cost: 34,301.956 → 85.456, Examined rows: 240,012 → 22, Output rows: 10 → 10.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, status)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, status)`. Cost: 34,301.956 → 85.456, Examined rows: 240,012 → 22, Output rows: 10 → 10, Candidate plan eliminates filesort.
 - **Rationale**: Few outer customer candidates; probe iterations decrease accordingly. Cumulative benefits from Case A cannot be assumed.
 
 #### SQ02 NOT EXISTS with Inner NULLs
@@ -1154,20 +1154,20 @@ WHERE NOT EXISTS (
 
 ##### SQ02-A A Positive Case
 
-Profile: `anti-no-null`. 
+Profile: `anti-no-null`.
 
-- **Formal Recommendation**: `events(user_id, event_type)`. Cost: 19,231.75 → 1,643.493, Examined rows: 110,000 → 11,041, Output rows: 10,000 → 10,000. 
-- **Adoption Location**: `e (Block 2)` accesses via `ref` on `events(user_id, event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 19,231.75 → 1,557.574, Examined rows: 110,000 → 10,099, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(user_id, event_type)`. Cost: 19,231.75 → 1,643.493, Examined rows: 110,000 → 11,041, Output rows: 10,000 → 10,000.
+- **Adoption Location**: `e (Block 2)` accesses via `ref` on `events(user_id, event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 19,231.75 → 1,557.574, Examined rows: 110,000 → 10,099, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: Inner side searches for matches via correlated equalities. Antijoin probes matching keys; outer row preservation depends on match absence.
 
 ##### SQ02-B B Counterexample
 
-Profile: `anti-with-null`. 
+Profile: `anti-with-null`.
 
-- **Formal Recommendation**: `events(user_id, event_type)`. Cost: 19,231.75 → 1,643.49, Examined rows: 110,000 → 11,041, Output rows: 10,000 → 10,000. 
-- **Adoption Location**: `e (Block 2)` accesses via `ref` on `events(user_id, event_type)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 19,231.75 → 1,558.46, Examined rows: 110,000 → 10,099, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(user_id, event_type)`. Cost: 19,231.75 → 1,643.49, Examined rows: 110,000 → 11,041, Output rows: 10,000 → 10,000.
+- **Adoption Location**: `e (Block 2)` accesses via `ref` on `events(user_id, event_type)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 19,231.75 → 1,558.46, Examined rows: 110,000 → 10,099, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: Adding inner NULL does not match outer id in equi-join, avoiding global exclusion seen in NOT IN.
 
 #### SQ03 Duplicate Inner Keys in IN Subqueries
@@ -1186,20 +1186,20 @@ WHERE c.id IN (
 
 ##### SQ03-A A Positive Case
 
-Profile: `in-high-ndv`. 
+Profile: `in-high-ndv`.
 
-- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: IN checks membership in the filtered inner set; index accelerates set formation or membership lookup.
 
 ##### SQ03-B B Counterexample
 
-Profile: `in-low-ndv`. 
+Profile: `in-low-ndv`.
 
-- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 89,001 → 64,991.465, Examined rows: 340,000 → 199,500, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Fewer distinct inner customers with higher multiplicity. Duplicate inner values may increase inner work without duplicating outer rows.
 
 #### SQ04 NULL Evaluation in NOT IN
@@ -1217,18 +1217,18 @@ WHERE c.id NOT IN (
 
 ##### SQ04-A A Positive Case
 
-Profile: `not-in-null-free-data`. 
+Profile: `not-in-null-free-data`.
 
-- **Added Index**: None. No candidate admitted into evaluation. 
-- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 29,217.75 → 21,556, Examined rows: 110,000 → 110,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Added Index**: None. No candidate admitted into evaluation.
+- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 29,217.75 → 21,556, Examined rows: 110,000 → 110,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: Fixture contains no NULLs, but column is nullable. Model must enforce NULL-aware semantics rather than assuming non-null data.
 
 ##### SQ04-B B Counterexample
 
-Profile: `not-in-one-null`. 
+Profile: `not-in-one-null`.
 
-- **Added Index**: None. No candidate admitted into evaluation. 
-- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 29,217.75 → 21,556, Examined rows: 110,000 → 110,000, Output rows: 0 → 0, Candidate plan eliminates filesort. 
+- **Added Index**: None. No candidate admitted into evaluation.
+- **Lowest Component Cost Benchmark**: Adopts `events(user_id)`. Cost: 29,217.75 → 21,556, Examined rows: 110,000 → 110,000, Output rows: 0 → 0, Candidate plan eliminates filesort.
 - **Rationale**: An additional inner NULL changes NOT IN WHERE outcome to UNKNOWN. Index scanning cannot bypass this evaluation.
 
 #### SQ05 Scalar Subquery Invocation Count
@@ -1245,10 +1245,10 @@ WHERE o.amount > (
 )
 ```
 
-Profile: `sq05-shared`. 
+Profile: `sq05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 80,000 → 48,135.625, Examined rows: 480,000 → 360,000, Output rows: 240,000 → 240,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 80,000 → 48,135.625, Examined rows: 480,000 → 360,000, Output rows: 240,000 → 240,000, Candidate plan eliminates filesort.
 - **Rationale**: Subquery tenant_id is constant; AVG is evaluated once, and inner index reduces input rows to the aggregation.
 
 ##### SQ05-B B Counterexample
@@ -1263,10 +1263,10 @@ WHERE o.amount > (
 )
 ```
 
-Profile: `sq05-shared`. 
+Profile: `sq05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 8,736,034,000 → 1,550,832,090.25, Examined rows: 57,600,240,000 → 4,431,120,000, Output rows: 79,992 → 79,992, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 8,736,034,000 → 1,550,832,090.25, Examined rows: 57,600,240,000 → 4,431,120,000, Output rows: 79,992 → 79,992, Candidate plan eliminates filesort.
 - **Rationale**: Subquery tenant_id binds to outer query. Reuse depends on plan choices; correlated work cannot be billed as a single evaluation.
 
 #### SQ06 Correlated Aggregation in SELECT List
@@ -1284,11 +1284,11 @@ ORDER BY c.id
 LIMIT 1
 ```
 
-Profile: `sq06-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `sq06-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, amount)`. Cost: 35,101.452 → 1,104.113, Examined rows: 241,004 → 1,028, Output rows: 1 → 1. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 35,101.452 → 1,104.113, Examined rows: 241,004 → 1,028, Output rows: 1 → 1, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(customer_id, amount)`. Cost: 35,101.452 → 1,104.113, Examined rows: 241,004 → 1,028, Output rows: 1 → 1.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 35,101.452 → 1,104.113, Examined rows: 241,004 → 1,028, Output rows: 1 → 1, Candidate retains filesort.
 - **Rationale**: Outer LIMIT 1 requires fewer inner order SUM computations. Inner index locates orders for current customer.
 
 ##### SQ06-B B Counterexample
@@ -1304,11 +1304,11 @@ ORDER BY c.id
 LIMIT 100
 ```
 
-Profile: `sq06-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `sq06-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, amount)`. Cost: 3,401,131.152 → 1,397.212, Examined rows: 24,001,004 → 3,404, Output rows: 100 → 100. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 3,401,131.152 → 1,397.212, Examined rows: 24,001,004 → 3,404, Output rows: 100 → 100, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(customer_id, amount)`. Cost: 3,401,131.152 → 1,397.212, Examined rows: 24,001,004 → 3,404, Output rows: 100 → 100.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 3,401,131.152 → 1,397.212, Examined rows: 24,001,004 → 3,404, Output rows: 100 → 100, Candidate retains filesort.
 - **Rationale**: Outer LIMIT 100 expands customer evaluations; inner probe work scales accordingly.
 
 #### SQ07 Correlated Scalars with AND vs OR
@@ -1327,10 +1327,10 @@ WHERE o.tenant_id = 1001
 LIMIT 20
 ```
 
-Profile: `sq07-shared`. 
+Profile: `sq07-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 2,220,617.222 → 529.448, Examined rows: 14,401,561 → 1,561, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 2,220,617.222 → 529.448, Examined rows: 14,401,561 → 1,561, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: AND allows tenant_id to filter outer rows first; correlated AVG evaluates per bound customer_id.
 
 ##### SQ07-B B Counterexample
@@ -1347,10 +1347,10 @@ WHERE o.tenant_id = 1001
 LIMIT 20
 ```
 
-Profile: `sq07-shared`. 
+Profile: `sq07-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 2,220,617.822 → 520.949, Examined rows: 14,401,501 → 1,501, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, amount)`. Cost: 2,220,617.822 → 520.949, Examined rows: 14,401,501 → 1,501, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: The other OR branch may evaluate to TRUE. Bounding outer scan by tenant_id prefix alone would omit qualifying rows.
 
 #### SQ08 Correlated Top-1 vs Total Ordering
@@ -1368,11 +1368,11 @@ FROM customers AS c
 WHERE c.tenant_id = 1001
 ```
 
-Profile: `sq08-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `sq08-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, amount, created_at)`. Cost: 34,003,101.152 → 5,773.102, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, created_at, id, amount)`. Cost: 34,003,101.152 → 501.152, Examined rows: 240,001,004 → 2,004, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(customer_id, amount, created_at)`. Cost: 34,003,101.152 → 5,773.102, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, created_at, id, amount)`. Cost: 34,003,101.152 → 501.152, Examined rows: 240,001,004 → 2,004, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: created_at and implicit PK id directions align; first order per customer is retrieved in order. Recommended key puts amount first for coverage.
 
 ##### SQ08-B B Counterexample
@@ -1388,11 +1388,11 @@ FROM customers AS c
 WHERE c.tenant_id = 1001
 ```
 
-Profile: `sq08-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`. 
+Profile: `sq08-shared`, existing secondary index: `existing_customer_tenant → customers(tenant_id)`.
 
-- **Formal Recommendation**: `orders(customer_id, amount, created_at)`. Cost: 34,003,101.152 → 5,773.102, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, created_at, id, amount)`. Cost: 34,003,101.152 → 5,776.227, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(customer_id, amount, created_at)`. Cost: 34,003,101.152 → 5,773.102, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `o (Block 2)` accesses via `ref` on `orders(customer_id, amount, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(customer_id, created_at, id, amount)`. Cost: 34,003,101.152 → 5,776.227, Examined rows: 240,001,004 → 25,004, Output rows: 1,000 → 1,000, Candidate retains filesort.
 - **Rationale**: created_at and id have opposite directions; full reverse scan cannot satisfy mixed directions. Filesort cannot be eliminated for LIMIT 1.
 
 #### SQ09 Index Attribution in Nested EXISTS
@@ -1456,10 +1456,10 @@ WHERE c.id IN (
 )
 ```
 
-Profile: `sq10-shared`. 
+Profile: `sq10-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `order_items(price, order_id)`. Cost: 183,673.13 → 164,906.747, Examined rows: 790,534 → 452,434, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `order_items(price, order_id)`. Cost: 183,673.13 → 164,906.747, Examined rows: 790,534 → 452,434, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Standard price range serves as item access evidence; filtering and order join are billed to the inner query.
 
 ##### SQ10-B B Counterexample
@@ -1476,10 +1476,10 @@ WHERE c.id IN (
 )
 ```
 
-Profile: `sq10-shared`. 
+Profile: `sq10-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `order_items(price, order_id)`. Cost: 96,239.73 → 95,717.3, Examined rows: 594,342 → 594,342, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `order_items(price, order_id)`. Cost: 96,239.73 → 95,717.3, Examined rows: 594,342 → 594,342, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: `ABS(price)` wraps range column; standard price index cannot bound the expression. Join column still serves lookups.
 
 #### SQ11 Correlation Determined by Reference Binding
@@ -1497,10 +1497,10 @@ WHERE o.id IN (
 )
 ```
 
-Profile: `sq11-shared`. 
+Profile: `sq11-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 68,000 → 25,690.1, Examined rows: 480,000 → 244,616, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 68,000 → 25,690.1, Examined rows: 480,000 → 244,616, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Inner `x.tenant_id` references outer `o`; inner access is evaluated per external correlation binding.
 
 ##### SQ11-B B Counterexample
@@ -1516,10 +1516,10 @@ WHERE o.id IN (
 )
 ```
 
-Profile: `sq11-shared`. 
+Profile: `sq11-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 50,501 → 22,589.716, Examined rows: 270,000 → 60,000, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 50,501 → 22,589.716, Examined rows: 270,000 → 60,000, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Replaced with a constant; while both queries scan orders, the subquery is evaluated as an uncorrelated subquery.
 
 #### SQ12 Pushdown Boundaries for Derived Table LIMIT
@@ -1537,11 +1537,11 @@ FROM (
 WHERE d.priority >= 90
 ```
 
-Profile: `sq12-shared`. 
+Profile: `sq12-shared`.
 
-- **Formal Recommendation**: `orders(tenant_id, created_at, priority)`. Cost: 35,301 → 392.073, Examined rows: 241,000 → 1,900, Output rows: 334 → 334. 
-- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(tenant_id, created_at, priority)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 35,301 → 1,291, Examined rows: 241,000 → 1,900, Output rows: 334 → 334, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, created_at, priority)`. Cost: 35,301 → 392.073, Examined rows: 241,000 → 1,900, Output rows: 334 → 334.
+- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(tenant_id, created_at, priority)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 35,301 → 1,291, Examined rows: 241,000 → 1,900, Output rows: 334 → 334, Candidate plan eliminates filesort.
 - **Rationale**: Without LIMIT in derived block, priority filtering pushes down to producer when semantic conditions hold.
 
 ##### SQ12-B B Counterexample
@@ -1558,11 +1558,11 @@ FROM (
 WHERE d.priority >= 90
 ```
 
-Profile: `sq12-shared`. 
+Profile: `sq12-shared`.
 
-- **Formal Recommendation**: `orders(tenant_id, created_at, priority)`. Cost: 35,031 → 122.073, Examined rows: 240,100 → 1,000, Output rows: 34 → 34. 
-- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(tenant_id, created_at, priority)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 35,031 → 1,021, Examined rows: 240,100 → 1,000, Output rows: 34 → 34, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, created_at, priority)`. Cost: 35,031 → 122.073, Examined rows: 240,100 → 1,000, Output rows: 34 → 34.
+- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(tenant_id, created_at, priority)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 35,031 → 1,021, Examined rows: 240,100 → 1,000, Output rows: 34 → 34, Candidate plan eliminates filesort.
 - **Rationale**: Inner query takes 100 rows by time before filtering priority. Pushing filter down alters row set. Key feeds derived block on tenant and time.
 
 #### SQ13 Nested Aggregation and HAVING
@@ -1579,11 +1579,11 @@ FROM (
 ) AS d
 ```
 
-Profile: `sq13-shared`. 
+Profile: `sq13-shared`.
 
-- **Formal Recommendation**: `orders(status, customer_id, amount)`. Cost: 34,391 → 111.361, Examined rows: 240,300 → 500, Output rows: 300 → 300. 
-- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(status, customer_id, amount)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id, amount)`. Cost: 34,391 → 111.361, Examined rows: 240,300 → 500, Output rows: 300 → 300, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id, amount)`. Cost: 34,391 → 111.361, Examined rows: 240,300 → 500, Output rows: 300 → 300.
+- **Adoption Location**: `orders (Block 2)` accesses via `ref` on `orders(status, customer_id, amount)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id, amount)`. Cost: 34,391 → 111.361, Examined rows: 240,300 → 500, Output rows: 300 → 300, Candidate plan eliminates filesort.
 - **Rationale**: Standard GROUP BY evaluates work changes from filter prefix and grouping keys.
 
 ##### SQ13-B B Counterexample
@@ -1599,10 +1599,10 @@ FROM (
 ) AS d
 ```
 
-Profile: `sq13-shared`. 
+Profile: `sq13-shared`.
 
 - **Added Index**: None. `orders(status)`, `orders(status, amount, customer_id)`, `orders(status, customer_id, amount)` (query shape unsupported in current whole-query model).
-- **Component Benchmark**: Incomparable cost. Lacks HAVING selectivity model. 
+- **Component Benchmark**: Incomparable cost. Lacks HAVING selectivity model.
 - **Rationale**: With HAVING, the model lacks selectivity evidence on aggregate outputs in current scope, returning unevaluable.
 
 #### SQ14 Multiple Consumers of a CTE
@@ -1620,10 +1620,10 @@ FROM tenant_orders
 WHERE priority >= 90
 ```
 
-Profile: `sq14-shared`. 
+Profile: `sq14-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 44,000 → 30,000, Examined rows: 240,000 → 100,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 44,000 → 30,000, Examined rows: 240,000 → 100,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: With single consumer, candidates are attributed to the `orders` query block producing data.
 
 ##### SQ14-B B Counterexample
@@ -1643,10 +1643,10 @@ FROM tenant_orders
 WHERE priority < 10
 ```
 
-Profile: `sq14-shared`. 
+Profile: `sq14-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 88,000 → 60,000, Examined rows: 480,000 → 200,000, Output rows: 20,000 → 20,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 88,000 → 60,000, Examined rows: 480,000 → 200,000, Output rows: 20,000 → 20,000, Candidate plan eliminates filesort.
 - **Rationale**: Two CTE consumers; origins tracked separately. Physical indexes deduplicate, while materialization/reuse bills to actual strategy.
 
 <a id="aggregate"></a>
@@ -1666,20 +1666,20 @@ GROUP BY customer_id
 
 ##### G01-A A Positive Case
 
-Profile: `g01-group-contiguous`, existing secondary index: `existing_group_contiguous → orders(tenant_id,customer_id)`. 
+Profile: `g01-group-contiguous`, existing secondary index: `existing_group_contiguous → orders(tenant_id,customer_id)`.
 
-- **Added Index**: None. `orders(tenant_id)` (candidate not adopted by model). 
-- **Report Candidate Benchmark**: Cost: 19,998.86 → 19,998.86, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 19,998.86 → 19,998.86, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000. 
+- **Added Index**: None. `orders(tenant_id)` (candidate not adopted by model).
+- **Report Candidate Benchmark**: Cost: 19,998.86 → 19,998.86, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 19,998.86 → 19,998.86, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000.
 - **Rationale**: With tenant_id fixed to constant, contiguous customer_id ordering supports streaming aggregation without filesort.
 
 ##### G01-B B Counterexample
 
-Profile: `g01-group-interrupted`, existing secondary index: `existing_group_interrupted → orders(tenant_id,status,customer_id)`. 
+Profile: `g01-group-interrupted`, existing secondary index: `existing_group_interrupted → orders(tenant_id,status,customer_id)`.
 
-- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 29,998.86 → 19,994.196, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 29,998.86 → 19,994.196, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 29,998.86 → 19,994.196, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 29,998.86 → 19,994.196, Examined rows: 99,500 → 99,500, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: Unbound intermediate key fragments customer_id across ranges, preventing proof of complete group ordering.
 
 #### G02 Scalar Aggregation on Empty Input
@@ -1695,18 +1695,18 @@ WHERE tenant_id = 1001
 
 ##### G02-A A Positive Case
 
-Profile: `g02-scalar-nonempty`. 
+Profile: `g02-scalar-nonempty`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 34,040 → 50.288, Examined rows: 240,000 → 100, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 34,040 → 50.288, Examined rows: 240,000 → 100, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Non-empty input; index reduces examined rows entering COUNT, SUM, MIN, and MAX.
 
 ##### G02-B B Counterexample
 
-Profile: `g02-scalar-empty`. 
+Profile: `g02-scalar-empty`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 34,000 → 12,045.375, Examined rows: 240,000 → 120,000, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, amount)`. Cost: 34,000 → 12,045.375, Examined rows: 240,000 → 120,000, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: Empty input produces 1 row for scalar aggregation (COUNT is 0, others NULL). Zero input rows does not equal zero output rows.
 
 #### G03 Multiplicity in DISTINCT
@@ -1721,20 +1721,20 @@ WHERE tenant_id = 1001
 
 ##### G03-A A Positive Case
 
-Profile: `g03-distinct-high-ndv`. 
+Profile: `g03-distinct-high-ndv`.
 
-- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200, Candidate plan eliminates filesort.
 - **Rationale**: High distinct customer_id count; de-duplication processes many keys. Index influences read volume and order.
 
 ##### G03-B B Counterexample
 
-Profile: `g03-distinct-low-ndv`. 
+Profile: `g03-distinct-low-ndv`.
 
-- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 35,000 → 1,924.313, Examined rows: 240,000 → 9,200, Output rows: 200 → 200, Candidate plan eliminates filesort.
 - **Rationale**: Higher multiplicity reduces distinct keys. Model cannot treat DISTINCT as ordinary projection preserving all input rows.
 
 #### G04 UNION vs UNION ALL
@@ -1747,11 +1747,11 @@ UNION ALL
 SELECT customer_id FROM orders WHERE status = 'PENDING'
 ```
 
-Profile: `g04-shared`. 
+Profile: `g04-shared`.
 
-- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 68,000 → 181.323, Examined rows: 480,000 → 1,800, Output rows: 2,000 → 2,000. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `orders (Block 2)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 68,000 → 181.323, Examined rows: 480,000 → 1,800, Output rows: 2,000 → 2,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 68,000 → 181.323, Examined rows: 480,000 → 1,800, Output rows: 2,000 → 2,000.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `orders (Block 2)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 68,000 → 181.323, Examined rows: 480,000 → 1,800, Output rows: 2,000 → 2,000, Candidate plan eliminates filesort.
 - **Rationale**: UNION ALL retains duplicates across branches; filter indexes reduce input rows to each branch independently.
 
 ##### G04-B B Counterexample
@@ -1762,11 +1762,11 @@ UNION
 SELECT customer_id FROM orders WHERE status = 'PENDING'
 ```
 
-Profile: `g04-shared`. 
+Profile: `g04-shared`.
 
-- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 68,201 → 382.323, Examined rows: 480,000 → 1,800, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `orders (Block 2)` accesses via `ref` on `orders(status, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 68,201 → 382.323, Examined rows: 480,000 → 1,800, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(status, customer_id)`. Cost: 68,201 → 382.323, Examined rows: 480,000 → 1,800, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(status, customer_id)`; `orders (Block 2)` accesses via `ref` on `orders(status, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, customer_id)`. Cost: 68,201 → 382.323, Examined rows: 480,000 → 1,800, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: UNION requires de-duplication across branches; branch filtering savings cannot substitute for de-duplication costs.
 
 #### G05 Branch Top-N vs Global Top-N
@@ -1781,10 +1781,10 @@ UNION ALL
  ORDER BY created_at DESC, id DESC LIMIT 20)
 ```
 
-Profile: `g05-shared`. 
+Profile: `g05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, created_at)`. Cost: 308,000 → 264,077, Examined rows: 480,000 → 240,000, Output rows: 40 → 40, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, created_at)`. Cost: 308,000 → 264,077, Examined rows: 480,000 → 240,000, Output rows: 40 → 40, Candidate retains filesort.
 - **Rationale**: Each branch selects top 20 rows according to its local ordering.
 
 ##### G05-B B Counterexample
@@ -1798,10 +1798,10 @@ UNION ALL
 ORDER BY created_at DESC, id DESC LIMIT 20
 ```
 
-Profile: `g05-shared`. 
+Profile: `g05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(status, created_at)`. Cost: 308,000 → 264,077, Examined rows: 480,000 → 240,000, Output rows: 20 → 20, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(status, created_at)`. Cost: 308,000 → 264,077, Examined rows: 480,000 → 240,000, Output rows: 20 → 20, Candidate retains filesort.
 - **Rationale**: Top-level ORDER BY and LIMIT require global top 20 across combined branches; branch order cannot prove global order.
 
 #### G06 Window Ordering vs Final Output Order
@@ -1822,20 +1822,20 @@ LIMIT 20
 
 ##### G06-A A Positive Case
 
-Profile: `g06-window-compatible`, existing secondary index: `existing_window_compatible → events(tenant_id,event_type,user_id,occurred_at)`. 
+Profile: `g06-window-compatible`, existing secondary index: `existing_window_compatible → events(tenant_id,event_type,user_id,occurred_at)`.
 
 - **Added Index**: None. `events(event_type, tenant_id, occurred_at, user_id)`, `events(event_type, tenant_id)`, `events(event_type, tenant_id, user_id, occurred_at)` (candidate not adopted by model).
-- **Report Candidate Benchmark**: Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10. 
+- **Report Candidate Benchmark**: Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10.
 - **Rationale**: Index matching window partition and peer order reduces preparation; final ORDER BY rn remains independent requirement.
 
 ##### G06-B B Counterexample
 
-Profile: `g06-window-interleaved`, existing secondary index: `existing_window_interleaved → events(tenant_id,event_type,occurred_at,user_id)`. 
+Profile: `g06-window-interleaved`, existing secondary index: `existing_window_interleaved → events(tenant_id,event_type,occurred_at,user_id)`.
 
 - **Added Index**: None. `events(event_type, tenant_id, occurred_at, user_id)`, `events(event_type, tenant_id)`, `events(event_type, tenant_id, user_id, occurred_at)` (candidate not adopted by model).
-- **Report Candidate Benchmark**: Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10. 
+- **Report Candidate Benchmark**: Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.255 → 21.255, Examined rows: 10 → 10, Output rows: 10 → 10.
 - **Rationale**: Existing key inserting unbound column breaks window order. Baseline retained; candidates lack adoption evidence.
 
 #### G07 Peer Rows in Window ROWS vs RANGE
@@ -1859,18 +1859,18 @@ ORDER BY occurred_at, id
 
 ##### G07-A A Positive Case
 
-Profile: `g07-shared`. 
+Profile: `g07-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, occurred_at)`. Cost: 17,695 → 2.857, Examined rows: 100,000 → 16, Output rows: 1 → 1, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, occurred_at)`. Cost: 17,695 → 2.857, Examined rows: 100,000 → 16, Output rows: 1 → 1, Candidate retains filesort.
 - **Rationale**: Without peer ordering ties, cumulative window definitions yield identical results. Prefix narrows input; sort retained.
 
 ##### G07-B B Counterexample
 
-Profile: `g07-shared`. 
+Profile: `g07-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, occurred_at)`. Cost: 17,695 → 2.857, Examined rows: 100,000 → 16, Output rows: 1 → 1, Candidate retains filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id, occurred_at)`. Cost: 17,695 → 2.857, Examined rows: 100,000 → 16, Output rows: 1 → 1, Candidate retains filesort.
 - **Rationale**: Identical timestamps cause RANGE to include peer groups together while ROWS advances row-by-row. Frame definitions preserved.
 
 #### G08 Support Boundaries for Aggregate Expressions
@@ -1883,11 +1883,11 @@ FROM orders WHERE tenant_id = 1001
 GROUP BY customer_id ORDER BY total DESC
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
-- **Formal Recommendation**: `orders(tenant_id, amount, customer_id)`. Cost: 34,330 → 350.364, Examined rows: 240,000 → 200, Output rows: 300 → 300. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, amount, customer_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, amount)`. Cost: 34,330 → 350.364, Examined rows: 240,000 → 200, Output rows: 300 → 300, Candidate retains filesort. 
+- **Formal Recommendation**: `orders(tenant_id, amount, customer_id)`. Cost: 34,330 → 350.364, Examined rows: 240,000 → 200, Output rows: 300 → 300.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, amount, customer_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, amount)`. Cost: 34,330 → 350.364, Examined rows: 240,000 → 200, Output rows: 300 → 300, Candidate retains filesort.
 - **Rationale**: SUM with projection alias ordering admits cost comparison. Recommended key covers input columns; result sorting remains.
 
 ##### G08-B B Counterexample
@@ -1898,10 +1898,10 @@ FROM orders WHERE tenant_id = 1001
 GROUP BY customer_id ORDER BY total DESC
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
 - **Added Index**: None. `orders(tenant_id)`, `orders(tenant_id, amount, customer_id)`, `orders(tenant_id, customer_id, amount)` (query shape unsupported in current whole-query model).
-- **Component Benchmark**: Incomparable cost. Lacks DISTINCT aggregate state model. 
+- **Component Benchmark**: Incomparable cost. Lacks DISTINCT aggregate state model.
 - **Rationale**: `SUM(DISTINCT ...)` requires de-duplication state; component model enforces explicit downgrade.
 
 ##### G08-wrapped Boundary Case
@@ -1910,10 +1910,10 @@ Profile: `g08-shared`.
 SELECT customer_id, COALESCE(SUM(amount),0) AS total FROM orders WHERE tenant_id = 1001 GROUP BY customer_id ORDER BY total DESC
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Incomparable cost. Requires direct projection of aggregate expressions. 
+- **Component Benchmark**: Incomparable cost. Requires direct projection of aggregate expressions.
 - **Rationale**: Wrapping SUM in COALESCE exceeds direct aggregate projection boundary.
 
 ##### G08-expression-order Boundary Case
@@ -1922,10 +1922,10 @@ Profile: `g08-shared`.
 SELECT customer_id, SUM(amount) AS total FROM orders WHERE tenant_id = 1001 GROUP BY customer_id ORDER BY SUM(amount) DESC
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Incomparable cost. Aggregate ordering must reference projection aliases. 
+- **Component Benchmark**: Incomparable cost. Aggregate ordering must reference projection aliases.
 - **Rationale**: ORDER BY references `SUM(amount)` directly; cost model requires projection aliases for aggregate ordering.
 
 ##### G08-having Boundary Case
@@ -1934,10 +1934,10 @@ Profile: `g08-shared`.
 SELECT customer_id, SUM(amount) AS total FROM orders WHERE tenant_id = 1001 GROUP BY customer_id HAVING SUM(amount)>1000 ORDER BY total DESC
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Incomparable cost. Lacks HAVING selectivity model. 
+- **Component Benchmark**: Incomparable cost. Lacks HAVING selectivity model.
 - **Rationale**: HAVING filters on aggregate results; model lacks selectivity estimation capability for post-aggregation filters.
 
 ##### G08-nested-distinct Boundary Case
@@ -1946,10 +1946,10 @@ Profile: `g08-shared`.
 SELECT d.customer_id FROM (SELECT customer_id, SUM(DISTINCT amount) AS total FROM orders WHERE tenant_id = 1001 GROUP BY customer_id) AS d
 ```
 
-Profile: `g08-shared`. 
+Profile: `g08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Incomparable cost. Lacks DISTINCT aggregate state model. 
+- **Component Benchmark**: Incomparable cost. Lacks DISTINCT aggregate state model.
 - **Rationale**: `SUM(DISTINCT amount)` in derived block requires DISTINCT state; capability boundary applies recursively.
 
 <a id="predicate"></a>
@@ -1966,11 +1966,11 @@ WHERE tenant_id = 7 AND status IN ('PAID')
 ORDER BY created_at DESC LIMIT 20
 ```
 
-Profile: `p01-shared`. 
+Profile: `p01-shared`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 74,000 → 37.958, Examined rows: 240,000 → 20, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 74,000 → 37.958, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 74,000 → 37.958, Examined rows: 240,000 → 20, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status, created_at)`. Cost: 74,000 → 37.958, Examined rows: 240,000 → 20, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: Single-value status binds constant prefix; created_at provides uniform ordering.
 
 ##### P01-B B Counterexample
@@ -1981,11 +1981,11 @@ WHERE tenant_id = 7 AND status IN ('PAID', 'PENDING')
 ORDER BY created_at DESC LIMIT 20
 ```
 
-Profile: `p01-shared`. 
+Profile: `p01-shared`.
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 114,000 → 88,071.667, Examined rows: 240,000 → 80,000, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, status)`. Cost: 114,000 → 110.375, Examined rows: 240,000 → 30, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 114,000 → 88,071.667, Examined rows: 240,000 → 80,000, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, status)`. Cost: 114,000 → 110.375, Examined rows: 240,000 → 30, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: Multi-value status creates segmented ranges; concatenating segments breaks global ordering. Status-first key filters first; time-first key enables early stop.
 
 #### P02 Duplicate Values and NULL in IN Lists
@@ -1997,10 +1997,10 @@ SELECT id FROM orders
 WHERE tenant_id = 7 AND customer_id IN (101, 102)
 ```
 
-Profile: `p02-shared`. 
+Profile: `p02-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 34,000 → 4,015.292, Examined rows: 240,000 → 40,000, Output rows: 30,000 → 30,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 34,000 → 4,015.292, Examined rows: 240,000 → 40,000, Output rows: 30,000 → 30,000, Candidate plan eliminates filesort.
 - **Rationale**: Two distinct non-null values provide two index lookup targets.
 
 ##### P02-B B Counterexample
@@ -2010,10 +2010,10 @@ SELECT id FROM orders
 WHERE tenant_id = 7 AND customer_id IN (101, 101, 102, NULL)
 ```
 
-Profile: `p02-shared`. 
+Profile: `p02-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 34,000 → 4,015.292, Examined rows: 240,000 → 40,000, Output rows: 30,000 → 30,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id)`. Cost: 34,000 → 4,015.292, Examined rows: 240,000 → 40,000, Output rows: 30,000 → 30,000, Candidate plan eliminates filesort.
 - **Rationale**: Duplicate 101 and NULL do not expand matching rows where WHERE is TRUE, nor should they inflate probe work.
 
 #### P03 IN Probe Index Dive Threshold
@@ -2026,10 +2026,10 @@ WHERE tenant_id = 7 AND customer_id IN (101, 102, 103)
   AND created_at >= '2026-01-01 00:00:00'
 ```
 
-Profile: `p03-shared`. 
+Profile: `p03-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, created_at)`. Cost: 34,000 → 4,599.68, Examined rows: 240,000 → 22,500, Output rows: 14,998 → 14,998, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, created_at)`. Cost: 34,000 → 4,599.68, Examined rows: 240,000 → 22,500, Output rows: 14,998 → 14,998, Candidate plan eliminates filesort.
 - **Rationale**: 3 distinct values fall below the index dive threshold, using probe statistics.
 
 ##### P03-B B Counterexample
@@ -2040,10 +2040,10 @@ WHERE tenant_id = 7 AND customer_id IN (101, 102, 103, 104)
   AND created_at >= '2026-01-01 00:00:00'
 ```
 
-Profile: `p03-shared`. 
+Profile: `p03-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, created_at)`. Cost: 34,000 → 12,264.154, Examined rows: 240,000 → 60,000, Output rows: 19,998 → 19,998, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, customer_id, created_at)`. Cost: 34,000 → 12,264.154, Examined rows: 240,000 → 60,000, Output rows: 19,998 → 19,998, Candidate plan eliminates filesort.
 - **Rationale**: 4 distinct values cross index dive threshold; statistics source switches to table metadata while preserving IN semantics.
 
 #### P04 Literal Prefix LIKE vs Leading Wildcard
@@ -2055,11 +2055,11 @@ SELECT id, email FROM customers
 WHERE tenant_id = 7 AND email LIKE 'u012%'
 ```
 
-Profile: `p04-shared`. 
+Profile: `p04-shared`.
 
-- **Formal Recommendation**: `customers(tenant_id, email)`. Cost: 1,023.75 → 1.2, Examined rows: 10,000 → 1, Output rows: 1 → 1. 
-- **Adoption Location**: `customers (Block 1)` accesses via `range` on `customers(tenant_id, email)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id, email)`. Cost: 1,023.75 → 1.2, Examined rows: 10,000 → 1, Output rows: 1 → 1, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `customers(tenant_id, email)`. Cost: 1,023.75 → 1.2, Examined rows: 10,000 → 1, Output rows: 1 → 1.
+- **Adoption Location**: `customers (Block 1)` accesses via `range` on `customers(tenant_id, email)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id, email)`. Cost: 1,023.75 → 1.2, Examined rows: 10,000 → 1, Output rows: 1 → 1, Candidate plan eliminates filesort.
 - **Rationale**: `u012%` provides a literal prefix, bounding a range alongside tenant_id equality.
 
 ##### P04-B B Counterexample
@@ -2069,11 +2069,11 @@ SELECT id, email FROM customers
 WHERE tenant_id = 7 AND email LIKE '%012%'
 ```
 
-Profile: `p04-shared`. 
+Profile: `p04-shared`.
 
 - **Added Index**: None. `customers(tenant_id, email)` (benefit below recommendation threshold); `customers(tenant_id)` (candidate not adopted by model).
-- **Report Candidate Benchmark**: Cost: 1,023.75 → 1,006.5, Examined rows: 10,000 → 10,000, Output rows: 1,111 → 1,111. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id, email)`. Cost: 1,023.75 → 1,006.5, Examined rows: 10,000 → 10,000, Output rows: 1,111 → 1,111, Candidate plan eliminates filesort. 
+- **Report Candidate Benchmark**: Cost: 1,023.75 → 1,006.5, Examined rows: 10,000 → 10,000, Output rows: 1,111 → 1,111.
+- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id, email)`. Cost: 1,023.75 → 1,006.5, Examined rows: 10,000 → 10,000, Output rows: 1,111 → 1,111, Candidate plan eliminates filesort.
 - **Rationale**: `%012%` lacks a leading literal prefix; standard email key cannot bound a range, though tenant filtering applies.
 
 #### P05 OR Range De-duplication
@@ -2086,10 +2086,10 @@ WHERE tenant_id = 7
   AND (priority BETWEEN 0 AND 9 OR priority BETWEEN 90 AND 99)
 ```
 
-Profile: `p05-shared`. 
+Profile: `p05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 34,000 → 4,517.679, Examined rows: 240,000 → 22,258, Output rows: 24,000 → 24,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 34,000 → 4,517.679, Examined rows: 240,000 → 22,258, Output rows: 24,000 → 24,000, Candidate plan eliminates filesort.
 - **Rationale**: Two disjoint ranges on the same column; matches evaluate as the union of intervals.
 
 ##### P05-B B Counterexample
@@ -2100,10 +2100,10 @@ WHERE tenant_id = 7
   AND (priority BETWEEN 0 AND 9 OR priority BETWEEN 5 AND 14)
 ```
 
-Profile: `p05-shared`. 
+Profile: `p05-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 34,000 → 4,517.679, Examined rows: 240,000 → 22,258, Output rows: 18,000 → 18,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, priority)`. Cost: 34,000 → 4,517.679, Examined rows: 240,000 → 22,258, Output rows: 18,000 → 18,000, Candidate plan eliminates filesort.
 - **Rationale**: Overlapping ranges; overlapping values must be counted only once, preventing double counting.
 
 #### P06 Half-Open and Empty Time Intervals
@@ -2117,10 +2117,10 @@ WHERE tenant_id = 7
   AND created_at <  '2026-01-02 00:00:00'
 ```
 
-Profile: `p06-shared`. 
+Profile: `p06-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 34,000 → 14,646.73, Examined rows: 240,000 → 72,000, Output rows: 72,000 → 72,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 34,000 → 14,646.73, Examined rows: 240,000 → 72,000, Output rows: 72,000 → 72,000, Candidate plan eliminates filesort.
 - **Rationale**: Lower bound inclusive, upper bound exclusive; composite key locates a half-open time interval.
 
 ##### P06-B B Counterexample
@@ -2132,10 +2132,10 @@ WHERE tenant_id = 7
   AND created_at <  '2026-01-01 00:00:00'
 ```
 
-Profile: `p06-shared`. 
+Profile: `p06-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0. 
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0.
 - **Rationale**: Identical start and end points with upper bound exclusive results in an empty interval with 0 matches.
 
 #### P07 NULL-Safe Equality (<=>)
@@ -2147,11 +2147,11 @@ SELECT id FROM events
 WHERE tenant_id = 7 AND user_id <=> 101
 ```
 
-Profile: `p07-shared`. 
+Profile: `p07-shared`.
 
-- **Formal Recommendation**: `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 1,000 → 1,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `index` on `events(tenant_id, user_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 1,000 → 1,000.
+- **Adoption Location**: `events (Block 1)` accesses via `index` on `events(tenant_id, user_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: Standard non-null literal estimates point lookup based on value frequency.
 
 ##### P07-B B Counterexample
@@ -2161,11 +2161,11 @@ SELECT id FROM events
 WHERE tenant_id = 7 AND user_id <=> NULL
 ```
 
-Profile: `p07-shared`. 
+Profile: `p07-shared`.
 
-- **Formal Recommendation**: `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 10,000 → 10,000. 
-- **Adoption Location**: `events (Block 1)` accesses via `index` on `events(tenant_id, user_id)`. 
-- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 10,000 → 10,000.
+- **Adoption Location**: `events (Block 1)` accesses via `index` on `events(tenant_id, user_id)`.
+- **Lowest Component Cost Benchmark**: Adopts `events(tenant_id, user_id)`. Cost: 17,693 → 10,043, Examined rows: 100,000 → 100,000, Output rows: 10,000 → 10,000, Candidate plan eliminates filesort.
 - **Rationale**: Literal is NULL; `<=>` matches NULL rows, using the null fraction estimate.
 
 #### P08 NULL in NOT IN Lists
@@ -2177,10 +2177,10 @@ SELECT id FROM orders
 WHERE tenant_id = 7 AND status NOT IN ('CANCELLED')
 ```
 
-Profile: `p08-shared`. 
+Profile: `p08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status)`. Cost: 34,000 → 12,042.75, Examined rows: 240,000 → 120,000, Output rows: 80,000 → 80,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, status)`. Cost: 34,000 → 12,042.75, Examined rows: 240,000 → 120,000, Output rows: 80,000 → 80,000, Candidate plan eliminates filesort.
 - **Rationale**: Excluding CANCELLED retains other non-null status values.
 
 ##### P08-B B Counterexample
@@ -2190,10 +2190,10 @@ SELECT id FROM orders
 WHERE tenant_id = 7 AND status NOT IN ('CANCELLED', NULL)
 ```
 
-Profile: `p08-shared`. 
+Profile: `p08-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0. 
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.1 → 0.1, Examined rows: 0 → 0, Output rows: 0 → 0.
 - **Rationale**: NULL in NOT IN list causes predicate to evaluate to UNKNOWN/FALSE for all rows, preventing matches.
 
 #### P09 String Columns Compared with Numeric Literals
@@ -2204,11 +2204,11 @@ Profile: `p08-shared`.
 SELECT id FROM customers WHERE email = '123'
 ```
 
-Profile: `p09-shared`. 
+Profile: `p09-shared`.
 
-- **Formal Recommendation**: `customers(email)`. Cost: 1,023.75 → 250.875, Examined rows: 10,000 → 2,500, Output rows: 2,500 → 2,500. 
-- **Adoption Location**: `customers (Block 1)` accesses via `ref` on `customers(email)`. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 250.875, Examined rows: 10,000 → 2,500, Output rows: 2,500 → 2,500, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `customers(email)`. Cost: 1,023.75 → 250.875, Examined rows: 10,000 → 2,500, Output rows: 2,500 → 2,500.
+- **Adoption Location**: `customers (Block 1)` accesses via `ref` on `customers(email)`.
+- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 250.875, Examined rows: 10,000 → 2,500, Output rows: 2,500 → 2,500, Candidate plan eliminates filesort.
 - **Rationale**: String literal follows string comparison semantics, serving as lookup target on email index.
 
 ##### P09-B B Counterexample
@@ -2217,11 +2217,11 @@ Profile: `p09-shared`.
 SELECT id FROM customers WHERE email = 123
 ```
 
-Profile: `p09-shared`. 
+Profile: `p09-shared`.
 
-- **Added Index**: None. `customers(email)` (benefit below recommendation threshold). 
-- **Report Candidate Benchmark**: Cost: 1,023.75 → 1,002.5, Examined rows: 10,000 → 10,000, Output rows: 7,500 → 7,500. 
-- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,002.5, Examined rows: 10,000 → 10,000, Output rows: 7,500 → 7,500, Candidate plan eliminates filesort. 
+- **Added Index**: None. `customers(email)` (benefit below recommendation threshold).
+- **Report Candidate Benchmark**: Cost: 1,023.75 → 1,002.5, Examined rows: 10,000 → 10,000, Output rows: 7,500 → 7,500.
+- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,002.5, Examined rows: 10,000 → 10,000, Output rows: 7,500 → 7,500, Candidate plan eliminates filesort.
 - **Rationale**: Numeric literal forces implicit conversion and numeric comparison, breaking index range lookups.
 
 #### P10 Row Value Comparisons and Lexicographical Order
@@ -2237,20 +2237,20 @@ ORDER BY created_at, id LIMIT 20
 
 ##### P10-A A Positive Case
 
-Profile: `tuple-boundary-without-ties`. 
+Profile: `tuple-boundary-without-ties`.
 
-- **Formal Recommendation**: `orders(tenant_id, created_at)`. Cost: 113,992 → 104,180.25, Examined rows: 240,000 → 240,000, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `index` on `orders(tenant_id, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, id)`. Cost: 113,992 → 225.501, Examined rows: 240,000 → 61, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, created_at)`. Cost: 113,992 → 104,180.25, Examined rows: 240,000 → 240,000, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `index` on `orders(tenant_id, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, id)`. Cost: 113,992 → 225.501, Examined rows: 240,000 → 61, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: No timestamp ties; tuple order can be verified against independent facts. Scan covers `id` and `created_at`.
 
 ##### P10-B B Counterexample
 
-Profile: `tuple-boundary-with-ties`. 
+Profile: `tuple-boundary-with-ties`.
 
-- **Formal Recommendation**: `orders(tenant_id, created_at)`. Cost: 113,992 → 104,180.25, Examined rows: 240,000 → 240,000, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `index` on `orders(tenant_id, created_at)`. 
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, id)`. Cost: 113,992 → 225.501, Examined rows: 240,000 → 61, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Formal Recommendation**: `orders(tenant_id, created_at)`. Cost: 113,992 → 104,180.25, Examined rows: 240,000 → 240,000, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `index` on `orders(tenant_id, created_at)`.
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, id)`. Cost: 113,992 → 225.501, Examined rows: 240,000 → 61, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: Identical timestamps; `id` determines boundary ordering. Scalar fallback does not estimate exact tuple range bounds.
 
 #### P11 Nullable Composite Unique Keys
@@ -2262,10 +2262,10 @@ SELECT id FROM customers
 WHERE tenant_id = 7 AND email = 'u7@example.test'
 ```
 
-Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`. 
+Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.85 → 0.85, Examined rows: 1 → 1, Output rows: 1 → 1. 
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 0.85 → 0.85, Examined rows: 1 → 1, Output rows: 1 → 1.
 - **Rationale**: Both columns fixed to non-null constants; unique key guarantees at most 1 matching row.
 
 ##### P11-B B Counterexample
@@ -2275,10 +2275,10 @@ SELECT id FROM customers
 WHERE tenant_id = 7 AND email IS NULL
 ```
 
-Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`. 
+Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 251.5 → 251.5, Examined rows: 2,500 → 2,500, Output rows: 156 → 156. 
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 251.5 → 251.5, Examined rows: 2,500 → 2,500, Output rows: 156 → 156.
 - **Rationale**: email is NULL; nullable unique key permits multiple rows with NULLs, invalidating single-row upper bounds.
 
 ##### P11-tenant-only Boundary Case
@@ -2287,10 +2287,10 @@ Profile: `p11-shared`, existing secondary index: `existing_unique_email → cust
 SELECT id FROM customers WHERE tenant_id = 7
 ```
 
-Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`. 
+Profile: `p11-shared`, existing secondary index: `existing_unique_email → customers(tenant_id,email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id)`. Cost: 251.5 → 250.875, Examined rows: 2,500 → 2,500, Output rows: 2,500 → 2,500, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `customers(tenant_id)`. Cost: 251.5 → 250.875, Examined rows: 2,500 → 2,500, Output rows: 2,500 → 2,500, Candidate plan eliminates filesort.
 - **Rationale**: Binding only the first column `tenant_id` of a unique composite key matches multiple customers in the tenant.
 
 #### P12 Index Hints and Baseline
@@ -2303,11 +2303,11 @@ WHERE tenant_id = 7 AND status = 'PAID'
 ORDER BY created_at DESC LIMIT 20
 ```
 
-Profile: `p12-shared`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`, `existing_tenant → orders(tenant_id)`. 
+Profile: `p12-shared`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`, `existing_tenant → orders(tenant_id)`.
 
-- **Added Index**: None. `orders(status, tenant_id, created_at)`, `orders(status, tenant_id)` (candidate not adopted by model). 
-- **Report Candidate Benchmark**: Cost: 21.792 → 21.792, Examined rows: 20 → 20, Output rows: 20 → 20. 
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.792 → 21.792, Examined rows: 20 → 20, Output rows: 20 → 20. 
+- **Added Index**: None. `orders(status, tenant_id, created_at)`, `orders(status, tenant_id)` (candidate not adopted by model).
+- **Report Candidate Benchmark**: Cost: 21.792 → 21.792, Examined rows: 20 → 20, Output rows: 20 → 20.
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 21.792 → 21.792, Examined rows: 20 → 20, Output rows: 20 → 20.
 - **Rationale**: Without hints, existing ordering key serves baseline; candidate equivalent key must demonstrate marginal benefit.
 
 ##### P12-B B Counterexample
@@ -2318,10 +2318,10 @@ WHERE tenant_id = 7 AND status = 'PAID'
 ORDER BY created_at DESC LIMIT 20
 ```
 
-Profile: `p12-shared`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`, `existing_tenant → orders(tenant_id)`. 
+Profile: `p12-shared`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`, `existing_tenant → orders(tenant_id)`.
 
 - **Added Index**: None. Evaluated comparisons involve relaxing constraints on existing indexes.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, status)`. Cost: 62,000 → 113.375, Examined rows: 120,000 → 60, Output rows: 20 → 20, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at, status)`. Cost: 62,000 → 113.375, Examined rows: 120,000 → 60, Output rows: 20 → 20, Candidate plan eliminates filesort.
 - **Rationale**: IGNORE INDEX constrains named existing keys; new keys provide benefit only when adhering to hints and adopted.
 
 #### P13 Explicit Collation and String Statistics
@@ -2333,10 +2333,10 @@ SELECT id FROM customers
 WHERE email COLLATE utf8mb4_general_ci = 'UserA@example.test'
 ```
 
-Profile: `p13-shared`. 
+Profile: `p13-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,004.75, Examined rows: 10,000 → 10,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,004.75, Examined rows: 10,000 → 10,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: Explicit expression collation matches column declaration; expression mapping follows current fallback.
 
 ##### P13-B B Counterexample
@@ -2346,10 +2346,10 @@ SELECT id FROM customers
 WHERE email COLLATE utf8mb4_bin = 'UserA@example.test'
 ```
 
-Profile: `p13-shared`. 
+Profile: `p13-shared`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,004.75, Examined rows: 10,000 → 10,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `customers(email)`. Cost: 1,023.75 → 1,004.75, Examined rows: 10,000 → 10,000, Output rows: 1,000 → 1,000, Candidate plan eliminates filesort.
 - **Rationale**: Binary collation alters casing rules; histogram comparators on the base column cannot prove expression point lookups.
 
 #### P14 Expressibility of String Prefix Indexes
@@ -2363,7 +2363,7 @@ WHERE email = 'abcdefgh001@example.test'
 
 ##### P14-A A Positive Case
 
-Profile: `physical-email-full-key`, existing secondary index: `existing_email → customers(email)`. 
+Profile: `physical-email-full-key`, existing secondary index: `existing_email → customers(email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Catalog cannot represent prefix lengths; both scenarios share an identical expressible baseline.
@@ -2371,7 +2371,7 @@ Profile: `physical-email-full-key`, existing secondary index: `existing_email �
 
 ##### P14-B B Counterexample
 
-Profile: `physical-email-prefix8-key`, existing secondary index: `existing_email → customers(email)`. 
+Profile: `physical-email-prefix8-key`, existing secondary index: `existing_email → customers(email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Catalog cannot represent prefix lengths; both scenarios share an identical expressible baseline.
@@ -2385,7 +2385,7 @@ WHERE email LIKE 'abcdefgh%'
 ORDER BY email
 ```
 
-Profile: `physical-email-full-key`, existing secondary index: `existing_email → customers(email)`. 
+Profile: `physical-email-full-key`, existing secondary index: `existing_email → customers(email)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Incomparable cost. Key direction or prefix length of existing index is unknown, preventing sort cost comparison.
@@ -2403,7 +2403,7 @@ ORDER BY created_at DESC LIMIT 20
 
 ##### P15-A A Positive Case
 
-Profile: `physical-serving-index-visible`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`. 
+Profile: `physical-serving-index-visible`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Catalog cannot represent per-index visibility; both scenarios share an identical expressible baseline.
@@ -2411,7 +2411,7 @@ Profile: `physical-serving-index-visible`, existing secondary index: `idx_tenant
 
 ##### P15-B B Counterexample
 
-Profile: `physical-serving-index-invisible`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`. 
+Profile: `physical-serving-index-invisible`, existing secondary index: `idx_tenant_status_created → orders(tenant_id,status,created_at)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Catalog cannot represent per-index visibility; both scenarios share an identical expressible baseline.
@@ -2429,7 +2429,7 @@ ORDER BY created_at DESC, priority ASC LIMIT 20
 
 ##### P16-A A Positive Case
 
-Profile: `physical-mixed-direction-key`, existing secondary index: `existing_mixed_key → orders(tenant_id,created_at,priority)`. 
+Profile: `physical-mixed-direction-key`, existing secondary index: `existing_mixed_key → orders(tenant_id,created_at,priority)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Incomparable cost. Key direction or prefix length of existing index is unknown, preventing sort cost comparison.
@@ -2437,7 +2437,7 @@ Profile: `physical-mixed-direction-key`, existing secondary index: `existing_mix
 
 ##### P16-B B Counterexample
 
-Profile: `physical-all-ascending-key`, existing secondary index: `existing_mixed_key → orders(tenant_id,created_at,priority)`. 
+Profile: `physical-all-ascending-key`, existing secondary index: `existing_mixed_key → orders(tenant_id,created_at,priority)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
 - **Component Benchmark**: Incomparable cost. Key direction or prefix length of existing index is unknown, preventing sort cost comparison.
@@ -2454,18 +2454,18 @@ WHERE tenant_id = 7 AND DATE(created_at) = '2026-01-02'
 
 ##### P17-A A Positive Case
 
-Profile: `generated-date-defined`, existing secondary index: `existing_generated_date → orders(tenant_id,created_date)`. 
+Profile: `generated-date-defined`, existing secondary index: `existing_generated_date → orders(tenant_id,created_date)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 22,000 → 12,035.625, Examined rows: 120,000 → 120,000, Output rows: 12,000 → 12,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 22,000 → 12,035.625, Examined rows: 120,000 → 120,000, Output rows: 12,000 → 12,000, Candidate plan eliminates filesort.
 - **Rationale**: Catalog includes physical created_date generated column; automatic matching of `DATE(created_at)` represents evidence boundary.
 
 ##### P17-B B Counterexample
 
-Profile: `generated-date-absent`. 
+Profile: `generated-date-absent`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 34,000 → 12,035.625, Examined rows: 240,000 → 120,000, Output rows: 12,000 → 12,000, Candidate plan eliminates filesort. 
+- **Lowest Component Cost Benchmark**: Adopts `orders(tenant_id, created_at)`. Cost: 34,000 → 12,035.625, Examined rows: 240,000 → 120,000, Output rows: 12,000 → 12,000, Candidate plan eliminates filesort.
 - **Rationale**: Removing generated column prevents designs referencing non-existent columns; base column index filters on created_at.
 
 ##### P17-direct-column Boundary Case
@@ -2474,10 +2474,10 @@ Profile: `generated-date-absent`.
 SELECT id FROM orders WHERE tenant_id = 7 AND created_date = '2026-01-02'
 ```
 
-Profile: `generated-date-defined`, existing secondary index: `existing_generated_date → orders(tenant_id,created_date)`. 
+Profile: `generated-date-defined`, existing secondary index: `existing_generated_date → orders(tenant_id,created_date)`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 4,823.7 → 4,823.7, Examined rows: 48,000 → 48,000, Output rows: 48,000 → 48,000. 
+- **Component Benchmark**: Retains baseline; candidate design does not reduce whole-query cost. Cost: 4,823.7 → 4,823.7, Examined rows: 48,000 → 48,000, Output rows: 48,000 → 48,000.
 - **Rationale**: SQL references physical generated column created_date directly, leveraging existing index on `(tenant_id, created_date)`.
 
 #### P18 Character Encoding and Key Width Validity
@@ -2490,19 +2490,19 @@ SELECT id FROM customers WHERE email = 'review@example.test'
 
 ##### P18-A A Positive Case
 
-Profile: `key-width-single-byte`. 
+Profile: `key-width-single-byte`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Validated character encoding width and maximum key length constraints; did not compare candidate costs. 
+- **Component Benchmark**: Validated character encoding width and maximum key length constraints; did not compare candidate costs.
 - **Rationale**: Single-byte character set upper bound is 1,000 bytes; index validity requires full key length constraints.
 
 ##### P18-B B Counterexample
 
-Profile: `key-width-four-byte`. 
+Profile: `key-width-four-byte`.
 
 - **Formal Recommendation**: Component evaluation only for this scenario.
-- **Component Benchmark**: Validated character encoding width and maximum key length constraints; did not compare candidate costs. 
-- **Rationale**: utf8mb4 has a declared upper bound of 4,000 bytes. Short observed samples cannot substitute for upper bounds; without full constraint definitions, candidate DDL legality cannot be proven. 
+- **Component Benchmark**: Validated character encoding width and maximum key length constraints; did not compare candidate costs.
+- **Rationale**: utf8mb4 has a declared upper bound of 4,000 bytes. Short observed samples cannot substitute for upper bounds; without full constraint definitions, candidate DDL legality cannot be proven.
 
 ### 2.6 Appendix: Demo Top-N Regressions
 
@@ -2516,8 +2516,8 @@ ORDER BY created_at DESC
 LIMIT 20;
 ```
 
-- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 14,899 → 96.233, Examined rows: 120,000 → 47, Output rows: 20 → 20. 
-- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`. 
+- **Formal Recommendation**: `orders(tenant_id, status, created_at)`. Cost: 14,899 → 96.233, Examined rows: 120,000 → 47, Output rows: 20 → 20.
+- **Adoption Location**: `orders (Block 1)` accesses via `ref` on `orders(tenant_id, status, created_at)`.
 - **Rationale**: `tenant_id` and `status` fix index prefix, allowing backward scan on `created_at`. `DATE(created_at)` evaluates row-by-row until 20 matches are found.
 
 The table below contrasts the filter key `orders(tenant_id, status)` against the ordering key `orders(tenant_id, status, created_at)`.
@@ -2542,7 +2542,7 @@ GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go test -count=1 \
   -run '^(TestIndexRecommendationMatrixData|TestIndexRecommendationReviewAccessEvidence|TestWholeQueryIndexRecommendationMatrix|TestAgentIndexRecommendationMatrix|TestWholeQueryDemoTopNPlans|TestWholeQueryDemoTopNRecommendation|TestInternalWhatIfTopNUsesClassicMySQLSortCost)$'
 ```
 
-Scenarios and assertions reside in [Legacy Registry](../../../tests/mysql/indexmatrix/cases.go), [Extension Registry](../../../tests/mysql/indexmatrix/review_cases.go), [Methodology](#part-1-qualification-methodology-assertions--data-contracts), [Component Harness](../../../pkg/mysql/optimizer/index_matrix_test.go), [Agent Harness](../../../pkg/mysql/agent_index_matrix_test.go), and [Demo Regressions](../../../pkg/mysql/optimizer/global_cost_topn_test.go). 
+Scenarios and assertions reside in [Legacy Registry](../../../tests/mysql/indexmatrix/cases.go), [Extension Registry](../../../tests/mysql/indexmatrix/review_cases.go), [Methodology](#part-1-qualification-methodology-assertions--data-contracts), [Component Harness](../../../pkg/mysql/optimizer/index_matrix_test.go), [Agent Harness](../../../pkg/mysql/agent_index_matrix_test.go), and [Demo Regressions](../../../pkg/mysql/optimizer/global_cost_topn_test.go).
 
 
 ---
@@ -2568,10 +2568,10 @@ EXPLAIN FORMAT=TREE SELECT 1;
 EXPLAIN ANALYZE SELECT 1;
 ```
 
-The version, format, and iterator fields of `EXPLAIN ANALYZE` depend on the target server. Refer to [MySQL EXPLAIN Documentation](https://dev.mysql.com/doc/refman/8.0/en/explain.html). 
+The version, format, and iterator fields of `EXPLAIN ANALYZE` depend on the target server. Refer to [MySQL EXPLAIN Documentation](https://dev.mysql.com/doc/refman/8.0/en/explain.html).
 
 3. **Ephemeral Schema Isolation**: Experimental schemas follow strict naming `sgy_ixlab_<runid>_<slot>`. All table creation, synthetic loading, index additions/drops, and teardown operations are restricted solely to this schema. Multi-statement execution is disabled in the connection pool.
-4. **Execution Timeouts**: Serial execution strictly enforced. SELECT queries enforce a 20-second client timeout and server `max_execution_time=10000` (10s). DDL operations enforce a 120-second client timeout and `lock_wait_timeout=5`. Global variables, replication configurations, and existing objects are left unmodified. 
+4. **Execution Timeouts**: Serial execution strictly enforced. SELECT queries enforce a 20-second client timeout and server `max_execution_time=10000` (10s). DDL operations enforce a 120-second client timeout and `lock_wait_timeout=5`. Global variables, replication configurations, and existing objects are left unmodified.
 
 ### 3.2 Deterministic Row Generation & Data Loading
 
@@ -2590,17 +2590,17 @@ Data generation imports registered fixtures from `tests/mysql/indexmatrix`. Tabl
 | **$C$** | Baseline $B_0$ plus manual counter-candidates or modified physical index attributes. |
 | **$F$** | Diagnostic forced path or session-level override (e.g. optimizer hints, optimizer_switch toggles). |
 
-Each physical experiment isolates candidate keys to dedicated schemas. Mutually exclusive indexes are evaluated in separate schemas. When comparing B0, R, and C, queries use identical table names routed via default connection schemas. P12 preserves existing index names specified in query hints. P15 visibility and P16 direction variants run in isolated catalogs. 
+Each physical experiment isolates candidate keys to dedicated schemas. Mutually exclusive indexes are evaluated in separate schemas. When comparing B0, R, and C, queries use identical table names routed via default connection schemas. P12 preserves existing index names specified in query hints. P15 visibility and P16 direction variants run in isolated catalogs.
 
-Each scenario executes in the following sequence: 
+Each scenario executes in the following sequence:
 
-1. **Native Plan Estimates**: Collect `EXPLAIN FORMAT=JSON` and `EXPLAIN FORMAT=TREE` across B0, R, L, and C. Recursively record accessed tables, aliases, blocks, key parts, access types, ref conditions, sorting, table lookups, and join strategies. 
-2. **Execution Plans & Metrics**: Run `EXPLAIN ANALYZE` to gather `actual rows`, `loops`, first/last row timing, sort inputs, and inner probe work per iterator. Separately execute the original SELECT to verify client latency and checksums. 
-3. **Semantic Verification**: Verifies duplicate handling, types, and NULL semantics. Computes order-aware and NULL-aware checksums (SHA-256) across results. Verifies independent facts (such as P07 NULL row counts, SQ04 result sets, and J06 unmatched outer rows). 
-4. **Replicated Benchmarks**: Conducts at least 3 warmup runs followed by 5 alternating ABBA/BAAB sample epochs (10 recorded runs per arm). Measures client end-to-end p50/p95. Collects Performance Schema events (`TIMER_WAIT`, `ROWS_EXAMINED`, `ROWS_SENT`) and session handler delta counters. 
-5. **Product vs Native Plan Analysis**: Recreates `mysql.NewAgent` on the real schema, invokes `Agent.Analyze`, and validates emitted recommendations against native EXPLAIN choices. 
+1. **Native Plan Estimates**: Collect `EXPLAIN FORMAT=JSON` and `EXPLAIN FORMAT=TREE` across B0, R, L, and C. Recursively record accessed tables, aliases, blocks, key parts, access types, ref conditions, sorting, table lookups, and join strategies.
+2. **Execution Plans & Metrics**: Run `EXPLAIN ANALYZE` to gather `actual rows`, `loops`, first/last row timing, sort inputs, and inner probe work per iterator. Separately execute the original SELECT to verify client latency and checksums.
+3. **Semantic Verification**: Verifies duplicate handling, types, and NULL semantics. Computes order-aware and NULL-aware checksums (SHA-256) across results. Verifies independent facts (such as P07 NULL row counts, SQ04 result sets, and J06 unmatched outer rows).
+4. **Replicated Benchmarks**: Conducts at least 3 warmup runs followed by 5 alternating ABBA/BAAB sample epochs (10 recorded runs per arm). Measures client end-to-end p50/p95. Collects Performance Schema events (`TIMER_WAIT`, `ROWS_EXAMINED`, `ROWS_SENT`) and session handler delta counters.
+5. **Product vs Native Plan Analysis**: Recreates `mysql.NewAgent` on the real schema, invokes `Agent.Analyze`, and validates emitted recommendations against native EXPLAIN choices.
 
-Refer to [MySQL EXPLAIN Output](https://dev.mysql.com/doc/refman/8.0/en/explain-output.html) and [Performance Schema Statement Tables](https://dev.mysql.com/doc/refman/8.0/en/performance-schema-statement-tables.html). 
+Refer to [MySQL EXPLAIN Output](https://dev.mysql.com/doc/refman/8.0/en/explain-output.html) and [Performance Schema Statement Tables](https://dev.mysql.com/doc/refman/8.0/en/performance-schema-statement-tables.html).
 
 ### 3.4 Physical Secondary Index Inventory for Focus Cases
 
@@ -2630,7 +2630,7 @@ The table below enumerates physical non-unique B-tree secondary indexes for focu
 | P14-A / B, P15-A / B, P16-A / B | Prefix index, index visibility, and mixed key direction variants | Evaluates prefix length collisions, invisible index isolation, and mixed-direction index scans. |
 | P17-A / B / direct-column | Stored generated columns vs date expressions | Verifies automatic generated column expression matching vs half-open range rewrites. |
 
-Optional diagnostic groups include functional expression keys (`14-wrapped`, `SQ10-B`). Refer to [MySQL CREATE INDEX](https://dev.mysql.com/doc/refman/8.0/en/create-index.html) and [Generated Column Index Optimizations](https://dev.mysql.com/doc/refman/8.0/en/generated-column-index-optimizations.html). 
+Optional diagnostic groups include functional expression keys (`14-wrapped`, `SQ10-B`). Refer to [MySQL CREATE INDEX](https://dev.mysql.com/doc/refman/8.0/en/create-index.html) and [Generated Column Index Optimizations](https://dev.mysql.com/doc/refman/8.0/en/generated-column-index-optimizations.html).
 
 ### 3.5 Batched Execution & Qualification Protocol
 
@@ -2638,7 +2638,7 @@ Optional diagnostic groups include functional expression keys (`14-wrapped`, `SQ
 - **Phase 1: Priority Focus Qualification**: Runs `P01-A/B, SQ08-A/B, SQ09-A/B, J10-A/B, P10-A/B, J12-A/B, SQ04-A/B, P12-A/B`, followed by remaining Section 3.4 focus scenarios. Gathers native estimates and single-run validations before multi-sample timing.
 - **Phase 2: Full Matrix Qualification**: Evaluates all 155 registered scenario IDs. Exports $B_0$ and $L$ from the test registry, takes $R$ from offline results, and records $R_{\text{live}}$ from live Agent execution. Re-used physical keys are created once across combinations.
 - **Large Results & Heavy Queries**: For broad queries (e.g. `J11-B`, `J12-B`), tests run bounded `EXPLAIN ANALYZE` first. Client consumption is strictly capped at 1,000,000 rows or 1 GiB. Incomplete runs are recorded as `BUDGET_EXCEEDED`.
-- Demo appendix data uses synthetic statistics. Scenarios 02, 03, and 04 provide reproducible primary Top-N conclusions. 
+- Demo appendix data uses synthetic statistics. Scenarios 02, 03, and 04 provide reproducible primary Top-N conclusions.
 
 ### 3.6 Standard Live Qualification Verdicts
 
@@ -2652,7 +2652,7 @@ Optional diagnostic groups include functional expression keys (`14-wrapped`, `SQ
 | `NATIVE_CONTRADICTS_MODEL` | Valid catalog and semantics, but native engine plan adoption, key prefix usage, or direction contradicts model predictions. |
 | `SEMANTIC_MISMATCH` / `UNSUPPORTED` / `BUDGET_EXCEEDED` | Captures semantic checksum failure, engine error, or budget exhaustion with minimal reproducer. |
 
-The 10% threshold is an experimental significance bar, distinct from production recommendation thresholds. Outliers are preserved in raw sample recordings. 
+The 10% threshold is an experimental significance bar, distinct from production recommendation thresholds. Outliers are preserved in raw sample recordings.
 
 ### 3.7 Deliverables & Ephemeral Cleanup Protocol
 
@@ -2879,13 +2879,13 @@ for case_id in registry P01-B; do
 done
 ```
 
-When loading `manifest.json`, `Columns` generate column DDL in sequence. Non-empty `GeneratedExpression` uses `GENERATED ALWAYS AS (...) STORED`. `Indexes` maps `PRIMARY` to `PRIMARY KEY (...)`, and secondary keys to `UNIQUE KEY` or `KEY`, appending `INVISIBLE` when `Visible=false`. 
+When loading `manifest.json`, `Columns` generate column DDL in sequence. Non-empty `GeneratedExpression` uses `GENERATED ALWAYS AS (...) STORED`. `Indexes` maps `PRIMARY` to `PRIMARY KEY (...)`, and secondary keys to `UNIQUE KEY` or `KEY`, appending `INVISIBLE` when `Visible=false`.
 
-To run additional cases, substitute `P01-B` with target case IDs. Multi-scenario runs execute serially, releasing disk space upon teardown. 
+To run additional cases, substitute `P01-B` with target case IDs. Multi-scenario runs execute serially, releasing disk space upon teardown.
 
 ### Smoke Test Example: P01-B
 
-Execution exports P01-B, creates three isolated schemas, loads identical `orders.jsonl` row sets, builds indexes, gathers plans, benchmarks latencies, and tears down schemas: 
+Execution exports P01-B, creates three isolated schemas, loads identical `orders.jsonl` row sets, builds indexes, gathers plans, benchmarks latencies, and tears down schemas:
 
 ```sql
 -- Connection R
@@ -2897,7 +2897,7 @@ CREATE INDEX ix_topn_trial ON orders (tenant_id, created_at, status);
 ANALYZE NO_WRITE_TO_BINLOG TABLE orders;
 ```
 
-B0, R, and C use identical session settings. Switches (`optimizer_switch`) preserve preflight recorded defaults. 
+B0, R, and C use identical session settings. Switches (`optimizer_switch`) preserve preflight recorded defaults.
 
 ```sql
 SET SESSION time_zone = '+00:00';
@@ -2916,4 +2916,4 @@ WHERE tenant_id = 7 AND status IN ('PAID', 'PENDING')
 ORDER BY created_at DESC LIMIT 20;
 ```
 
-The benchmark compares 20-row ordered checksums across all three arms. Native plans identify indexes via `schema + key name + physical key parts` to distinguish identically named indexes across isolated schemas. 
+The benchmark compares 20-row ordered checksums across all three arms. Native plans identify indexes via `schema + key name + physical key parts` to distinguish identically named indexes across isolated schemas.

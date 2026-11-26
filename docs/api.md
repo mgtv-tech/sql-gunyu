@@ -167,6 +167,12 @@ Executes standard `EXPLAIN` and formats the output into normalized tabular rows 
 | `WithLocaleCatalog(cat)` | Injects an external prebuilt localization catalog. |
 | `WithTranslationFiles(files...)` | Appends custom TOML translation files to override default messages. |
 
+### Sampled index cardinality
+
+MySQL estimates distinct stored tuples for each full-width index prefix. Permuting the columns of that prefix preserves its sampled estimate. Rows with a missing key part supply no joint observation. A sampled SQL `NULL` counts as a key component. The joint estimate accounts for accepted marginal and subset estimates, which can themselves differ from the table population.
+
+For up to six columns, reconciliation can inspect up to 57 multi-column projections. Wider prefixes use the direct estimate when its bounds rule out a larger subset estimate. Unresolved prefixes can use compatible catalog evidence or leave the cost model to use a shorter prefix. In `db.IndexStats.PrefixCardinalities`, a zero denotes an unavailable intermediate estimate and trailing unavailable entries may be omitted.
+
 ### Ordered probe observations
 
 To replay a calibrated MySQL nested `EXISTS`, pass `cost.WithOrderedProbeProfile(ctx, profile)` as the context to `Agent.Analyze`. The caller collects the profile separately, using one immutable data set for the query, catalog and samples. Record `cost.OrderedProbeStatisticsIdentity(infos)` at capture time. A matching statistics fingerprint alone cannot prove that the underlying rows stayed the same.

@@ -23,18 +23,6 @@ var webFiles embed.FS
 
 var page = template.Must(template.ParseFS(webFiles, "web/index.html"))
 
-const defaultSQL = `SELECT *
-FROM orders
-WHERE tenant_id = 1001
-  AND status = 'PAID'
-  AND DATE(created_at) >= '2026-04-01'
-ORDER BY created_at DESC
-LIMIT 20;`
-
-const lookupSQL = `SELECT name, region
-FROM customers
-WHERE id = 2000;`
-
 const maxSQLBytes = 8 << 10
 
 type analyzeFunc func(context.Context, string, ...analysis.RequestOption) (*analysis.AnalyzeResult, error)
@@ -50,13 +38,16 @@ func newDemoHandler(analyze analyzeFunc, tables []demoTable) http.Handler {
 	mux.Handle("GET /i18n.js", files)
 	mux.Handle("GET /style.css", files)
 
+	groups := presetGroups()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		data := struct {
-			DefaultSQL string
-			LookupSQL  string
-			Tables     []demoTable
-		}{defaultSQL, lookupSQL, tables}
+			DefaultPresetID string
+			DefaultSQL      string
+			PresetGroups    []presetGroup
+			PresetCount     int
+			Tables          []demoTable
+		}{defaultPresetID, defaultSQL, groups, len(sqlPresets), tables}
 		_ = page.ExecuteTemplate(w, "index.html", data)
 	})
 

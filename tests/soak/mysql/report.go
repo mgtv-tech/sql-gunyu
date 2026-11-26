@@ -37,8 +37,12 @@ type observation struct {
 	Counts                                          map[string]uint64
 	Histograms                                      map[string]*kit.Histogram
 	Status                                          map[string]string
-	UserSessions                                    int  `json:"user_sessions"`
-	ClientIsClosed                                  bool `json:"client_closed"`
+	UserSessions                                    int            `json:"user_sessions"`
+	ClientIsClosed                                  bool           `json:"client_closed"`
+	Metrics                                         map[string]any `json:"metrics"`
+	DiffsCount                                      int            `json:"diffs_count"`
+	SameSnapshotChecks                              int            `json:"same_snapshot_checks"`
+	CrossResampleChecks                             int            `json:"cross_resample_checks"`
 }
 type gate struct{ Name, Status, Evidence string }
 
@@ -54,6 +58,9 @@ func generateReport(out string) error {
 	counts := map[string]uint64{}
 	reasons := map[string]int{}
 	canaries := 0
+	canaryResamples := 0
+	maxBaseDriftPct := 0.0
+	maxCandDriftPct := 0.0
 	for {
 		var v observation
 		e = dec.Decode(&v)
@@ -79,6 +86,14 @@ func generateReport(out string) error {
 			reasons[v.Reason]++
 		case "canary":
 			canaries++
+		case "canary_resample":
+			canaryResamples++
+			if d, ok := v.Metrics["baseline_cost_drift_pct"].(float64); ok && d > maxBaseDriftPct {
+				maxBaseDriftPct = d
+			}
+			if d, ok := v.Metrics["candidate_cost_drift_pct"].(float64); ok && d > maxCandDriftPct {
+				maxCandDriftPct = d
+			}
 		case "regression":
 			regressions = append(regressions, v)
 		case "quartiles":
@@ -173,7 +188,12 @@ func generateReport(out string) error {
 	add("服务端会话上限与回收", sessions <= 6 && serverClosed, fmt.Sprintf("用户会话峰值=%d，Close 后仅监控连接=%v", sessions, serverClosed))
 	add("Goroutine 回收", closed.Label != "" && closed.Process.Goroutines <= config.Baseline.Goroutines+2, fmt.Sprintf("%d → 峰值 %d → %d", config.Baseline.Goroutines, maxG, closed.Process.Goroutines))
 	add("FD 回收", closed.Label != "" && closed.Process.FD <= config.Baseline.FD+2, fmt.Sprintf("%d → 峰值 %d → %d", config.Baseline.FD, maxFD, closed.Process.FD))
-	add("金丝雀与非预期错误", canaries >= 2 && counts["unexpected_error"] == 0 && reasons["canary"] == 0 && reasons["panic"] == 0 && reasons["nonfinite_or_json"] == 0 && reasons["negative_cost"] == 0, fmt.Sprintf("完成金丝雀轮数=%d，非预期错误=%d", canaries, counts["unexpected_error"]))
+	add("金丝雀与非预期错误",
+		canaries >= 2 && counts["unexpected_error"] == 0 &&
+			reasons["canary"] == 0 && reasons["canary_same_snapshot"] == 0 && reasons["canary_semantic_drift"] == 0 &&
+			reasons["panic"] == 0 && reasons["nonfinite_or_json"] == 0 && reasons["negative_cost"] == 0,
+		fmt.Sprintf("完成金丝雀轮数=%d，跨重采校验=%d（最大成本漂移 base=%.2f%%/cand=%.2f%%），非预期错误=%d",
+			canaries, canaryResamples, maxBaseDriftPct, maxCandDriftPct, counts["unexpected_error"]))
 	// Merge window histograms rather than averaging percentiles.
 	phases := map[string]map[string]*kit.Histogram{}
 	var steady []observation

@@ -1729,5 +1729,37 @@
       }
     ],
     "reason": "PG merged USING output semantics remain distinct from two physical index lookup operands; only explicitly proven INNER comparisons enter candidate generation."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/positive_exists_scope_test.go",
+    "source_id": "TestMarkPositiveExistsScope_DerivedTableInMultiTableJoin",
+    "classification": "capability_gap",
+    "pg_tests": [],
+    "reason": "Verifies positive EXISTS scope marks direct multi-table join members while excluding tables inside derived or UNION derived tables (unless nested EXISTS re-enters scope) and keeping NOT EXISTS false; PostgreSQL does not yet have an equivalent binder/provenance boundary test for derived and UNION derived tables inside multi-table EXISTS joins."
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/explain/safety_test.go",
+    "source_id": "TestValidateExplainSQL",
+    "classification": "existing_pg",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/explain/executor_contract_test.go",
+        "test": "TestExplainStatementSupportMatrix",
+        "assertion": "explain.Execute allows single SELECT/CTE/UNION/UPDATE statements with safe non-ANALYZE EXPLAIN and rejects SHOW/COMMIT/ALTER/invalid syntax before database execution."
+      },
+      {
+        "file": "pkg/postgresql/explain/executor_test.go",
+        "test": "TestParamRefAndMultipleStatementsNeverReachExplainExecutor",
+        "assertion": "explain.Execute rejects parameterized ($1) and multi-statement (SELECT 1; SELECT 2) SQL before touching the database."
+      },
+      {
+        "file": "pkg/postgresql/agent_runtime_plan_test.go",
+        "test": "TestOrdinaryAnalyzeRejectsCallerExplainAnalyzeBeforeServices",
+        "assertion": "Caller-supplied EXPLAIN ANALYZE is rejected at StageParse before touching connected services."
+      }
+    ],
+    "reason": "PostgreSQL explain.Execute validates every statement through native pg_query_go parsing before database access, allowing single explainable SELECT/CTE/UNION/DML statements and rejecting non-explainable statements, syntax errors, multi-statement payloads, parameters, and caller EXPLAIN ANALYZE; MySQL-only lexical cases (# comments, REPLACE, FOR CONNECTION, FORMAT=, /*!..*/ conditional comments, bare-table EXPLAIN) do not apply."
   }
 ]

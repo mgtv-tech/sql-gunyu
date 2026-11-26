@@ -73,7 +73,7 @@ func TestAgentAnalysisBorrowsSamplesWithoutExposingCacheData(t *testing.T) {
 	require.Equal(t, 2, next.Stats.PageSamples[0].Rows[0]["id"])
 }
 
-func TestAnalysisStatsFingerprintUsesExactSnapshotsAndMode(t *testing.T) {
+func TestPrecomputedSnapshotFingerprintFollowsSnapshotOwnership(t *testing.T) {
 	cache := NewTableInfoLayeredCache(nil)
 	t.Cleanup(cache.Close)
 	info := buildTestTableInfoWithSamples(1)
@@ -90,33 +90,44 @@ func TestAnalysisStatsFingerprintUsesExactSnapshotsAndMode(t *testing.T) {
 		return ctx, map[relation.Key]*TableInfo{usersKey: users, ordersKey: orders}
 	}
 	ctx, infos := read()
-	want := func() string { return "legacy snapshot" }
-	require.Equal(t, "legacy snapshot", ctx.MemoizeAnalysisStatsFingerprint(infos, false, want))
+	usersFP, cacheable, ok := ctx.PrecomputedSnapshotFingerprint(usersKey, infos[usersKey])
+	require.True(t, ok)
+	require.True(t, cacheable)
+	liveUsersFP, liveCacheable := ComputeTableInfoFingerprint(context.Background(), infos[usersKey])
+	require.True(t, liveCacheable)
+	require.Equal(t, liveUsersFP, usersFP)
+
 	next, copied := read()
 	require.NotSame(t, infos[usersKey], copied[usersKey])
-	require.Equal(t, "legacy snapshot", next.MemoizeAnalysisStatsFingerprint(copied, false, func() string {
-		t.Fatal("same snapshots should reuse the legacy fingerprint")
-		return ""
-	}))
-	require.Equal(t, "typed snapshot", next.MemoizeAnalysisStatsFingerprint(copied, true, func() string { return "typed snapshot" }))
-	require.Equal(t, "single table", next.MemoizeAnalysisStatsFingerprint(
-		map[relation.Key]*TableInfo{usersKey: copied[usersKey]}, false, func() string { return "single table" }))
+	copiedUsersFP, copiedCacheable, copiedOK := next.PrecomputedSnapshotFingerprint(usersKey, copied[usersKey])
+	require.True(t, copiedOK)
+	require.True(t, copiedCacheable)
+	require.Equal(t, usersFP, copiedUsersFP, "same cached revision across requests must share precomputed fingerprint")
 
 	other := NewDBContextForRequestWithVersion(context.Background(), nil, "test", cache.Canonicalizer(), cache, util.MySQLVersion{})
 	ordinary, err := other.GetTableInfoWithSamples("test", "users")
 	require.NoError(t, err)
 	require.NotSame(t, ordinary, copied[usersKey])
 	ordinary.Stats.PageSamples[0].Rows[0]["id"] = 7
-	require.Equal(t, "unregistered", next.MemoizeAnalysisStatsFingerprint(
-		map[relation.Key]*TableInfo{usersKey: ordinary, ordersKey: copied[ordersKey]}, false, func() string { return "unregistered" }))
-	require.Equal(t, "rekeyed", next.MemoizeAnalysisStatsFingerprint(
-		map[relation.Key]*TableInfo{ordersKey: copied[usersKey]}, false, func() string { return "rekeyed" }))
+	_, _, ok = next.PrecomputedSnapshotFingerprint(usersKey, ordinary)
+	require.False(t, ok, "unregistered writable copy must miss precomputed fingerprint")
+	_, _, ok = next.PrecomputedSnapshotFingerprint(ordersKey, copied[usersKey])
+	require.False(t, ok, "rekeyed snapshot must miss precomputed fingerprint")
 
+	updated := buildTestTableInfoWithSamples(1)
+	updated.Stats.PageSamples[0].Rows[0]["id"] = 42
 	cache.InvalidateRelation(usersKey)
-	cache.SetTableInfo("test", "users", info)
+	cache.SetTableInfo("test", "users", updated)
 	reloaded, fresh := read()
-	require.Equal(t, "new snapshot", reloaded.MemoizeAnalysisStatsFingerprint(fresh, false, func() string { return "new snapshot" }))
-	require.Equal(t, "legacy snapshot", ctx.MemoizeAnalysisStatsFingerprint(infos, false, want))
+	freshFP, freshCacheable, freshOK := reloaded.PrecomputedSnapshotFingerprint(usersKey, fresh[usersKey])
+	require.True(t, freshOK)
+	require.True(t, freshCacheable)
+	require.NotEqual(t, usersFP, freshFP, "reloaded snapshot with new content must produce new precomputed fingerprint")
+
+	origFP, origCacheable, origOK := ctx.PrecomputedSnapshotFingerprint(usersKey, infos[usersKey])
+	require.True(t, origOK)
+	require.True(t, origCacheable)
+	require.Equal(t, usersFP, origFP, "existing request's pinned snapshot must retain its original precomputed fingerprint")
 }
 
 func TestAnalysisSnapshotReadsKeepBaseAndSamplesTogether(t *testing.T) {
@@ -255,29 +266,74 @@ func TestAnalysisLocalSampleCopiesCannotMemoizeVirtualIndexes(t *testing.T) {
 func TestConcurrentBorrowedAnalysisFingerprints(t *testing.T) {
 	cache := NewTableInfoLayeredCache(nil)
 	t.Cleanup(cache.Close)
-	cache.SetTableInfo("test", "users", buildTestTableInfoWithSamples(1))
+	seed := buildTestTableInfoWithSamples(1)
+	wantFP, wantCacheable := ComputeTableInfoFingerprint(context.Background(), seed)
+	require.True(t, wantCacheable)
+	cache.SetTableInfo("test", "users", seed)
 	req := NewDBContextForRequestWithVersion(analysisctx.WithSharedSamples(context.Background()), nil, "test", cache.Canonicalizer(), cache, util.MySQLVersion{})
 	key := req.RelationKey("test", "users")
+	const workers = 6
+	start := make(chan struct{})
+	seenPtrs := make([]*TableInfo, workers)
 	var group sync.WaitGroup
-	for range 6 {
+	for idx := range workers {
 		group.Add(1)
-		go func() {
+		go func(worker int) {
 			defer group.Done()
+			<-start
 			for range 16 {
 				info, err := req.GetTableInfoForAnalysis(key.Database, key.Table)
 				if err != nil {
 					t.Error(err)
 					return
 				}
-				if got := req.MemoizeAnalysisStatsFingerprint(map[relation.Key]*TableInfo{key: info}, true, func() string { return "same snapshot" }); got != "same snapshot" {
-					t.Errorf("unexpected fingerprint %q", got)
+				if seenPtrs[worker] == nil {
+					seenPtrs[worker] = info
+				} else if seenPtrs[worker] != info {
+					t.Errorf("worker %d observed distinct borrowed pointers for the same revision", worker)
+					return
+				}
+				got, cacheable, ok := req.PrecomputedSnapshotFingerprint(key, info)
+				if !ok || !cacheable || got != wantFP {
+					t.Errorf("unexpected precomputed fingerprint (%q, cacheable=%v, ok=%v), want %q", got, cacheable, ok, wantFP)
 					return
 				}
 			}
-		}()
+		}(idx)
 	}
+	close(start)
 	group.Wait()
-	require.Equal(t, 1, cache.statsFingerprints.Stats().Entries)
+
+	for idx := 1; idx < workers; idx++ {
+		require.Same(t, seenPtrs[0], seenPtrs[idx], "all concurrent callers on the same revision must share one registered snapshot pointer")
+	}
+	count := 0
+	req.analysisSnapshots.Range(func(_, _ any) bool {
+		count++
+		return true
+	})
+	require.Equal(t, 1, count, "analysisSnapshots must keep exactly one entry per relation.Key")
+
+	t.Run("same_and_older_revisions_do_not_evict_registered_snapshot", func(t *testing.T) {
+		ctx := NewDBContextForRequestWithVersion(analysisctx.WithSharedSamples(context.Background()), nil, "test", cache.Canonicalizer(), cache, util.MySQLVersion{})
+		rev2A := &TableInfo{sampleRevision: 2, snapshotFP: "fp2", snapshotFPCacheable: true, snapshotFPSet: true}
+		rev2B := &TableInfo{sampleRevision: 2, snapshotFP: "fp2", snapshotFPCacheable: true, snapshotFPSet: true}
+		rev1 := &TableInfo{sampleRevision: 1, snapshotFP: "fp1", snapshotFPCacheable: true, snapshotFPSet: true}
+		rev3 := &TableInfo{sampleRevision: 3, snapshotFP: "fp3", snapshotFPCacheable: true, snapshotFPSet: true}
+
+		require.Same(t, rev2A, ctx.registerAnalysisSnapshot(key, rev2A))
+		// Same revision from a racing clone reuses rev2A without evicting it.
+		require.Same(t, rev2A, ctx.registerAnalysisSnapshot(key, rev2B))
+		require.True(t, ctx.IsRegisteredAnalysisSnapshot(rev2A))
+		// Older revision arriving out of order must not overwrite or evict rev2A.
+		require.Same(t, rev2A, ctx.registerAnalysisSnapshot(key, rev1))
+		require.True(t, ctx.IsRegisteredAnalysisSnapshot(rev2A))
+		require.False(t, ctx.IsRegisteredAnalysisSnapshot(rev1))
+		// Newer revision replaces rev2A cleanly.
+		require.Same(t, rev3, ctx.registerAnalysisSnapshot(key, rev3))
+		require.False(t, ctx.IsRegisteredAnalysisSnapshot(rev2A))
+		require.True(t, ctx.IsRegisteredAnalysisSnapshot(rev3))
+	})
 }
 
 func TestLoadTableInfoBorrowedColdPathReusesSingleSampleCopyAndRegistersSnapshot(t *testing.T) {
@@ -368,12 +424,15 @@ func TestLoadTableInfoBorrowedColdPathReusesSingleSampleCopyAndRegistersSnapshot
 	require.Zero(t, statsOnly.sampleRevision)
 
 	// Verify DBContext registers the cold-loaded borrowed view in analysisSnapshots
-	// and does not expose it through schemaCache.
+	// with its precomputed fingerprint and does not expose it through schemaCache.
 	ctx := NewDBContextForRequestWithVersion(analysisctx.WithSharedSamples(context.Background()), nil, "test", cache.Canonicalizer(), cache, util.MySQLVersion{})
 	ctx.analysisSnapshots.Store(borrowedLeader, analysisSnapshot{key, borrowedLeader.sampleRevision})
-	gotFP := ctx.MemoizeAnalysisStatsFingerprint(map[relation.Key]*TableInfo{key: borrowedLeader}, true, func() string { return "cold-fp" })
-	require.Equal(t, "cold-fp", gotFP)
-	require.Equal(t, 1, cache.statsFingerprints.Stats().Entries)
+	gotFP, cacheable, ok := ctx.PrecomputedSnapshotFingerprint(key, borrowedLeader)
+	require.True(t, ok)
+	require.True(t, cacheable)
+	wantFP, wantCacheable := ComputeTableInfoFingerprint(context.Background(), borrowedLeader)
+	require.True(t, wantCacheable)
+	require.Equal(t, wantFP, gotFP)
 }
 
 func TestGetTableInfoForAnalysisColdPathRegistersSnapshotAndIsolatesSchemaCache(t *testing.T) {
@@ -421,10 +480,14 @@ func TestGetTableInfoForAnalysisColdPathRegistersSnapshotAndIsolatesSchemaCache(
 	require.True(t, ok)
 	require.Same(t, raw[0], loaded.Stats.PageSamples[0], "cold GetTableInfoForAnalysis must borrow cached samples directly without a second deep copy")
 
-	// Cold result must already be registered in analysisSnapshots on the first call.
-	fp := agent.MemoizeAnalysisStatsFingerprint(map[relation.Key]*TableInfo{key: loaded}, true, func() string { return "cold-registered" })
-	require.Equal(t, "cold-registered", fp)
-	require.Equal(t, 1, cache.statsFingerprints.Stats().Entries)
+	// Cold result must already be registered in analysisSnapshots on the first call
+	// with its precomputed snapshot fingerprint.
+	fp, cacheable, ok := agent.PrecomputedSnapshotFingerprint(key, loaded)
+	require.True(t, ok)
+	require.True(t, cacheable)
+	wantColdFP, wantColdCacheable := ComputeTableInfoFingerprint(context.Background(), loaded)
+	require.True(t, wantColdCacheable)
+	require.Equal(t, wantColdFP, fp)
 
 	// Borrowed view must NOT have been exposed via schemaCache to mutable getters.
 	require.Nil(t, agent.schemaCache.Get("test_db").tables.Get(key.Table))

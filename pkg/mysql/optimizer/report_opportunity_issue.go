@@ -110,7 +110,7 @@ func (p *publicReportProjector) projectOpportunityImprovementIssues() {
 		if alias := aliases[id]; alias != "" && alias != id {
 			continue
 		}
-		publicSources[analysis.SemanticID("candidate", input.Origin.reportID(), "INDEX", id)] = id
+		publicSources[reportCandidateID(input.Origin.reportID(), input.Suggestion)] = id
 	}
 	for i := range p.report.Recommendations {
 		rec := &p.report.Recommendations[i]

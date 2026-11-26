@@ -64,6 +64,8 @@ func TestSourceCoverageInventory(t *testing.T) {
 	seen := make(map[string]bool)
 	counts := make(map[string]int)
 	evidence := make(map[string]map[string]bool)
+	matched := 0
+	unknown := 0
 	for _, path := range ledgerFiles {
 		var entries []migrationEntry
 		data, err := os.ReadFile(path)
@@ -80,8 +82,14 @@ func TestSourceCoverageInventory(t *testing.T) {
 			}
 			if seen[key] {
 				t.Errorf("duplicate source: %s", key)
+			} else {
+				seen[key] = true
+				if want[key] {
+					matched++
+				} else {
+					unknown++
+				}
 			}
-			seen[key] = true
 			counts[item.SourceKind+"/"+item.Classification]++
 			for _, err := range validateMigrationEntry(item, func(path string) (map[string]bool, error) {
 				if evidence[path] == nil {
@@ -112,7 +120,7 @@ func TestSourceCoverageInventory(t *testing.T) {
 		summary = append(summary, fmt.Sprintf("%s=%d", key, n))
 	}
 	sort.Strings(summary)
-	t.Logf("source=%d handled=%d missing=%d; %s", len(want), len(seen), len(missing), strings.Join(summary, ", "))
+	t.Logf("source=%d matched=%d handled=%d missing=%d unknown=%d; %s", len(want), matched, len(seen), len(missing), unknown, strings.Join(summary, ", "))
 }
 
 func walkMySQLGoTests(t *testing.T, root string, add func(file, name string)) {

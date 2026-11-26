@@ -1,11 +1,11 @@
 package cost
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +33,8 @@ func fingerprintSampleTable(rowCount int) (map[relation.Key]*db.TableInfo, *db.P
 
 func TestPlanningStatsFingerprintPreservesSampleEvidence(t *testing.T) {
 	infos, sample := fingerprintSampleTable(2)
-	stats := infos[relation.Key{Database: "app", Table: "events"}].Stats
+	eventsKey := relation.Key{Database: "app", Table: "events"}
+	stats := infos[eventsKey].Stats
 	stats.Histograms = map[string]*db.Histogram{"k": {HistogramType: "singleton", DataType: "numeric", SamplingRate: 1,
 		Buckets: []db.HistogramBucket{{LowerBound: 7, UpperBound: 7, Frequency: 1, DistinctCount: 1}}}}
 	sample.Rows[0] = map[string]any{
@@ -41,24 +42,23 @@ func TestPlanningStatsFingerprintPreservesSampleEvidence(t *testing.T) {
 		"float": float64(1e20), "int8": int8(3),
 	}
 	sample.Rows = append(sample.Rows, nil)
+
+	eventsFP, cacheable := db.ComputeTableInfoFingerprint(context.Background(), infos[eventsKey])
+	if !cacheable || eventsFP == "" {
+		t.Fatalf("ComputeTableInfoFingerprint failed: fp=%q cacheable=%v", eventsFP, cacheable)
+	}
+	merkleInput := fmt.Sprintf("3:app6:events:%s|3:app7:missing:nil", eventsFP)
+	sum := sha256.Sum256([]byte(merkleInput))
+	want := hex.EncodeToString(sum[:8])
+
 	for _, includeWorkMetadata := range []bool{false, true} {
 		t.Run(fmt.Sprint(includeWorkMetadata), func(t *testing.T) {
-			parts := []string{"3:app6:events::rows=2:pages=3:rpp=32:samples=2:method=page"}
-			if includeWorkMetadata {
-				parts = append(parts, fmt.Sprintf("version=%v", infos[relation.Key{Database: "app", Table: "events"}].Stats.MySQLVersion))
-			}
-			parts = append(parts,
-				"h:k:singleton:1:1.000000", "b:0:7:7:1.00000000:1",
-				"p:2:2:4096",
-				"r:float=1e+20,int=-2,int8=3,payload=[0 127 255],time=1970-01-01 00:00:00 +0000 UTC,uint=10",
-				"r:enabled=true,fraction=1.25,missing=<nil>,n=1,value=a,b=c",
-				"r:|3:app7:missing:nil",
-			)
-			sum := sha256.Sum256([]byte(strings.Join(parts, ",")))
-			want := hex.EncodeToString(sum[:8])
 			for i := 0; i < 10; i++ {
 				if got := planningStatsFingerprint(infos, includeWorkMetadata); got != want {
-					t.Fatalf("fingerprint = %s, want legacy encoding %s", got, want)
+					t.Fatalf("fingerprint = %s, want Merkle encoding %s", got, want)
+				}
+				if got := TableStatsVersion(infos); got != want {
+					t.Fatalf("TableStatsVersion = %s, want %s", got, want)
 				}
 			}
 			sample.Rows[1]["n"] = int64(9)
@@ -87,7 +87,7 @@ func TestPlanningCacheDistinguishesSampleCells(t *testing.T) {
 	for _, value := range []any{nil, []byte(nil), []byte{}, "", false, true, json.Number("1"),
 		int(1), int8(1), int16(1), int32(1), int64(1), uint(1), uint8(1), uint16(1), uint32(1), uint64(1),
 		float32(1), float64(1), "1", []byte("1"), time.Unix(1, 0).UTC()} {
-		payload, valid := appendCacheSampleValue(nil, value)
+		payload, valid := db.AppendTypedSampleValue(nil, value)
 		if !valid {
 			t.Fatalf("cannot encode supported scalar %T", value)
 		}
@@ -115,12 +115,12 @@ func TestPlanningCacheDistinguishesSampleCells(t *testing.T) {
 			backend := NewInternalWhatIfBackend(nil, infos)
 			design := NewPhysicalDesign(infos)
 			sample.Rows[0] = tc.a
-			legacy := planningStatsFingerprint(infos, true)
+			beforeVersion := TableStatsVersion(infos)
 			wholeKey := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions())
 			leafKey := backend.joinAccessPathCacheKey(table, design, nil)
 			sample.Rows[0] = tc.b
-			if planningStatsFingerprint(infos, true) != legacy {
-				t.Fatal("legacy sample encoding changed")
+			if beforeVersion == "" || beforeVersion == TableStatsVersion(infos) {
+				t.Error("unified TableStatsVersion must distinguish ambiguous sampled rows")
 			}
 			if wholeKey == "" || wholeKey == backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) {
 				t.Error("whole-query memo cannot distinguish the sampled rows")
@@ -137,12 +137,12 @@ func TestPlanningCacheDistinguishesSampleCells(t *testing.T) {
 		binding := &db.TableColumnMeta{Name: "value", NameL: "value", DataType: "varchar", ColumnType: "varchar(64)",
 			DataTypeClass: db.ColumnDataTypeString, CharacterSetName: "utf8mb4", CollationName: "utf8mb4_bin"}
 		infos[key].Meta = &db.TableMeta{Columns: []*db.TableColumnMeta{binding}}
-		legacy := planningStatsFingerprint(infos, true)
+		beforeVersion := TableStatsVersion(infos)
 		work := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions())
 		leaf := backend.joinAccessPathCacheKey(table, design, nil)
 		binding.CollationName = "utf8mb4_0900_bin"
-		if planningStatsFingerprint(infos, true) != legacy {
-			t.Fatal("legacy metadata encoding changed")
+		if beforeVersion == "" || beforeVersion == TableStatsVersion(infos) {
+			t.Fatal("unified TableStatsVersion must distinguish PAD SPACE from NO PAD collations")
 		}
 		if work == "" || work == backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) ||
 			leaf == "" || leaf == backend.joinAccessPathCacheKey(table, design, nil) {
@@ -150,7 +150,7 @@ func TestPlanningCacheDistinguishesSampleCells(t *testing.T) {
 		}
 	})
 	sample.Rows[0]["unsupported"] = struct{}{}
-	if backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) != "" || backend.joinAccessPathCacheKey(table, design, nil) != "" {
+	if TableStatsVersion(infos) != "" || backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()) != "" || backend.joinAccessPathCacheKey(table, design, nil) != "" {
 		t.Fatal("unsupported sample values must bypass plan and leaf caches")
 	}
 }
@@ -179,7 +179,7 @@ func TestPlanningStatsFingerprintSeparatesSingletonEvidence(t *testing.T) {
 		}
 	}
 	stats.Histograms = map[string]*db.Histogram{"k": complete()}
-	legacy := TableStatsVersion(infos)
+	beforeVersion := TableStatsVersion(infos)
 	table := &LogicalTable{RealName: "events", Relation: relation.Key{Database: "app", Table: "events"}}
 	backend := NewInternalWhatIfBackend(nil, infos)
 	design := NewPhysicalDesign(infos)
@@ -200,8 +200,8 @@ func TestPlanningStatsFingerprintSeparatesSingletonEvidence(t *testing.T) {
 			h := complete()
 			tc.change(h)
 			stats.Histograms["k"] = h
-			if got := TableStatsVersion(infos); got != legacy {
-				t.Fatalf("public statistics identity changed: %s != %s", got, legacy)
+			if got := TableStatsVersion(infos); got == beforeVersion {
+				t.Fatalf("unified TableStatsVersion must distinguish %s: got %s", tc.name, got)
 			}
 			if got := backend.optimizationCacheKey(query, design, RecommendationOptimizeOptions()); got == work {
 				t.Fatalf("whole-query cache reused the complete numeric histogram identity %s", got)
