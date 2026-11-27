@@ -2,18 +2,26 @@
 
 [English](README.md) | **简体中文**
 
+[![CI](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/ci.yml/badge.svg)](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/ci.yml)
+[![PostgreSQL Integration](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/postgresql-integration.yml/badge.svg)](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/postgresql-integration.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/mgtv-tech/sql-gunyu.svg)](https://pkg.go.dev/github.com/mgtv-tech/sql-gunyu)
+[![Go Report Card](https://goreportcard.com/badge/github.com/mgtv-tech/sql-gunyu)](https://goreportcard.com/report/github.com/mgtv-tech/sql-gunyu)
+[![Latest Release](https://img.shields.io/github/v/release/mgtv-tech/sql-gunyu?color=brightgreen)](https://github.com/mgtv-tech/sql-gunyu/releases)
+[![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.22-00ADD8?logo=go)](go.mod)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 `sql-gunyu` 是一个面向 **MySQL** 的高性能 SQL 审计与优化分析引擎。
 
 作为 Go 语言库接入，它结合 AST 语法树解析、数据库原生执行计划（`EXPLAIN`）与内部代价估算模型，提供生产级的规则审计、缺陷诊断与索引优化建议：
 
 - 🚀 **研发门禁 (CI/CD)**：纯离线 AST 静态分析，毫秒级拦截不走索引、隐式类型转换、全表更新等反模式。
 - 🔍 **慢查分析与治理**：结合原生执行计划与整查询代价模型，智能推荐最优复合索引与覆盖索引，并估算优化收益。
-- 📊 **标准化结构报告**：提供中英双语、分阶段执行状态与结构化诊断，方便无缝对接 Web 平台与监控告警。
+- 📊 **标准化结构报告**：支持国际化多语言（i18n）、分阶段执行状态与结构化诊断，方便无缝对接 Web 平台与监控告警。
 - 🛡️ **生产级安全保障**：仅采集只读元数据与不带 `ANALYZE` 的只读 `EXPLAIN`，绝不执行业务 DML/DDL，也绝不自动应用任何优化建议。
 
 ## 体验 MySQL 分析
 
-[Docker Demo](examples/docker_mysql/README.md) 把 MySQL、样例数据和分析网页打包到一个镜像。从仓库根目录构建一次镜像：
+[Docker Demo](examples/docker_mysql/README.zh-CN.md) 把 MySQL、样例数据和分析网页打包到一个镜像。从仓库根目录构建一次镜像：
 
 ```bash
 docker build -f examples/docker_mysql/Dockerfile -t sql-gunyu-demo:local .
@@ -38,17 +46,25 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 
 ## 目录
 
-- [安装](#安装)
-- [30 秒快速上手（静态审计）](#30-秒快速上手静态审计)
-- [输入与输出效果展示](#输入与输出效果展示)
-- [核心使用场景](#核心使用场景)
-  - [场景一：本地与 CI/CD 静态审计（无需连接数据库）](#场景一本地与-cicd-静态审计无需连接数据库)
-  - [场景二：线上慢查完整诊断与索引推荐（连接 MySQL）](#场景二线上慢查完整诊断与索引推荐连接-mysql)
-- [如何消费分析报告](#如何消费分析报告)
-- [常用配置示例](#常用配置示例)
-- [多数据库支持（PostgreSQL 16 和 17）](#多数据库支持postgresql-16-和-17)
-- [架构设计与进阶文档](#架构设计与进阶文档)
-- [常见问题 (FAQ)](#常见问题-faq)
+- [SQL GunYu](#sql-gunyu)
+	- [体验 MySQL 分析](#体验-mysql-分析)
+	- [环境支持](#环境支持)
+	- [目录](#目录)
+	- [安装](#安装)
+	- [30 秒快速上手（静态审计）](#30-秒快速上手静态审计)
+	- [输入与输出效果展示](#输入与输出效果展示)
+	- [核心使用场景](#核心使用场景)
+		- [场景一：本地与 CI/CD 静态审计（无需连接数据库）](#场景一本地与-cicd-静态审计无需连接数据库)
+		- [场景二：线上慢查完整诊断与索引推荐（连接 MySQL）](#场景二线上慢查完整诊断与索引推荐连接-mysql)
+	- [如何消费分析报告](#如何消费分析报告)
+	- [常用配置示例](#常用配置示例)
+	- [多数据库支持（PostgreSQL 16 和 17）](#多数据库支持postgresql-16-和-17)
+	- [架构设计与进阶文档](#架构设计与进阶文档)
+	- [常见问题 (FAQ)](#常见问题-faq)
+		- [Q1: 必须连接数据库才能运行吗？](#q1-必须连接数据库才能运行吗)
+		- [Q2: 为什么有些问题没有给出推荐索引或改写 SQL？](#q2-为什么有些问题没有给出推荐索引或改写-sql)
+		- [Q3: 推荐的 `CREATE INDEX` 可以自动执行吗？](#q3-推荐的-create-index-可以自动执行吗)
+		- [Q4: 可以在高并发 API 服务中使用同一个 Agent 吗？](#q4-可以在高并发-api-服务中使用同一个-agent-吗)
 
 ---
 
@@ -354,7 +370,7 @@ MySQL 有序嵌套 `EXISTS` 支持在单次分析中使用同一份冻结数据�
 PostgreSQL 请求可通过 RequestOption 设置 `RequestOptions.RuleNames`：nil 使用默认规则，空列表不选择规则。
 connected 模式显式选择时，需要包含 `PG.INDEX_RECOMMENDATION` 才运行普通索引候选和 what-if；
 禁用规则或建议后，报告合并不会重新添加它们。static、runtime-plan 和 DDL 的适用边界见
-[请求选项](docs/api.md#request-options)。
+[请求级选项](docs/zh-CN/api.md#请求级选项-request-options)。
 
 无需使用复杂的全局变量，所有规则策略、行数阈值与模型参数均通过 `mysql.DefaultAgentConfig()` 配置并冻结保护：
 
@@ -406,7 +422,7 @@ func main() {
 除 MySQL 外，`sql-gunyu` 还通过 `postgresql.NewAnalysisAgent` 提供了对 **PostgreSQL 16 和 17** 的独立适配器：
 
 - 实现统一的 `pkg/analysis.Agent` 接口；阶段失败时保留已完成的诊断和原生计划证据。
-- 构造时只做本地校验，在线方法首次调用时连接，也可显式调用 `Connect(ctx)`；支持静态/动态规则 profiles，以及显式启用的元数据缓存，见 [API 说明](docs/api.md)。
+- 构造时只做本地校验，在线方法首次调用时连接，也可显式调用 `Connect(ctx)`；支持静态/动态规则 profiles，以及显式启用的元数据缓存，见 [API 说明](docs/zh-CN/api.md)。
 - 语法解析基于 `pg_query_go`，编译时需要 CGO 支持。
 - PostgreSQL 在权限不足、缺统计、取消和超时边界保留已完成诊断与目录事实，明确报告阶段原因，不执行调用方 DML。
 - PostgreSQL 的 what-if 仅使用 HypoPG，通过当前数据库的专用会话评估。HypoPG 默认关闭，此时保留原生 EXPLAIN 和诊断并跳过 what-if。
@@ -425,7 +441,7 @@ func main() {
 如果你需要深入了解底层优化器机制、拓展自定义规则或集成到专有数据平台，请参阅以下专项文档：
 
 - 💡 **可运行代码示例**：
-  - [示例工程导航 (静态审计、MySQL 连接分析、PG 治理)](examples/README.md)
+  - [示例工程导航 (静态审计、MySQL 连接分析、PG 治理)](examples/README.zh-CN.md)
 - 🏛️ **系统全景架构**：
   - [SQL GunYu 顶层架构白皮书](docs/zh-CN/architecture.md)
 - 📖 **规则体系总览**：
@@ -437,13 +453,15 @@ func main() {
   - [公共 API 规范与生命周期详解](docs/zh-CN/api.md)
   - [OpenAPI 3.0 数据模型定义](docs/openapi.yaml)
 - 🧠 **优化器算法与代价模型**：
-  - [成本驱动的索引推荐设计方案](docs/changes/cost-driven-index-recommendation/DESIGN.md)
-  - [候选组合搜索与整查询代价模型实现](docs/changes/cost-driven-index-recommendation/IMPLEMENTATION.md)
+  - [成本驱动的索引推荐设计方案](docs/zh-CN/changes/cost-driven-index-recommendation/DESIGN.md)
+  - [候选组合搜索与整查询代价模型实现](docs/zh-CN/changes/cost-driven-index-recommendation/IMPLEMENTATION.md)
   - [PostgreSQL 与 MySQL 索引推荐与全局组合搜索对比](docs/zh-CN/postgresql/index_recommendation_comparison.md)
 - 🧪 **测试规范与环境安全**：
   - [生产环境权限与安全边界说明](docs/zh-CN/security_and_permissions.md)
-  - [完整测试架构与测试安全规范](docs/testing.md)
-  - [MySQL 测试套件说明](tests/mysql/README.md)
+  - [完整测试架构与测试安全规范](docs/zh-CN/testing.md)
+  - [MySQL 测试套件说明](tests/mysql/README.zh-CN.md)
+- 🚀 **版本发布与更新日志**：
+  - [更新日志](CHANGELOG.zh-CN.md)
 
 ---
 

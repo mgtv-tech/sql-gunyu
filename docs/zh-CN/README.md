@@ -1,6 +1,5 @@
 # SQL GunYu 核心技术文档导航
 
-[English](../README.md) | **简体中文**
 
 欢迎查阅 `sql-gunyu` 简体中文技术文档库。本目录收录了引擎架构设计、公共 API 规范、生产权限控制、全量规则字典以及开发者指南。
 
@@ -12,6 +11,7 @@
 - [🏛️ SQL GunYu 顶层架构白皮书](architecture.md)：系统定位、四大设计基石、端到端分析流水线与代价模型概览。
 - [⚙️ 公共 API 规范与生命周期详解](api.md)：Go 语言核心接口（`pkg/analysis.Agent`）、MySQL / PostgreSQL 实例构造、生命周期管理与 JSON 输出契约。
 - [🔒 生产环境权限与安全边界说明](security_and_permissions.md)：只读最小权限、动态与静态审计边界、无锁探查机制及高负载生产防护策略。
+- [🧪 完整测试架构与测试安全规范](testing.md)：分层测试要求、Golden 文件完整性、并发安全及可丢弃数据库协议。
 
 ### 2. 规则引擎与策略配置 (`rules/`)
 - [📖 规则体系总览与内置规则集](rules/README.md)：静态 AST 规则、动态 EXPLAIN 计划规则、元数据驱动规则与内置规则集（RuleSet）过滤。
@@ -33,5 +33,9 @@
   - PostgreSQL 自建成本模型及其历史校准报告保存在 `dev/pg_cost_model` 实验分支。
   - [PostgreSQL 与 MySQL 基线评估对应表](postgresql/mysql_rules_postgresql_assessment.md)
   - [PostgreSQL 与 MySQL 索引推荐与全局组合搜索对比](postgresql/index_recommendation_comparison.md)
+
+### 5. 版本发布说明与质量报告 (`releases/`)
+- [🚀 v0.4.0 版本发布说明](releases/v0.4.0/README.md)
+  - [🧪 v0.4.0 发布测试报告](releases/v0.4.0/TEST_REPORT.md)
 
 历史迁移与发布验收记录保存在 `codex/postgresql-migration-archive`。

@@ -1,6 +1,5 @@
 # SQL GunYu 公共 API 规范与生命周期详解
 
-[English](../api.md) | **简体中文**
 
 本文档详细说明 `sql-gunyu` 提供的 Go 语言公共 API 接口、配置体系、生命周期与可序列化的 JSON 数据契约。
 
@@ -10,35 +9,48 @@
 
 ## 目录
 
-- [架构与设计原则](#架构与设计原则)
-- [核心接口与生命周期 (pkg/analysis)](#核心接口与生命周期-pkganalysis)
-- [MySQL 适配器 (pkg/mysql)](#mysql-适配器-pkgmysql)
-  - [创建 Agent 与懒加载生命周期](#创建-agent-与懒加载生命周期)
-  - [分析入口：AnalyzeStatic / Analyze / Explain](#分析入口analyzestatic--analyze--explain)
-  - [配置选项 (Agent Options)](#配置选项-agent-options)
-  - [数据库切换与缓存管理](#数据库切换与缓存管理)
-- [PostgreSQL 适配器 (pkg/postgresql)](#postgresql-适配器-pkgpostgresql)
-  - [创建 PostgreSQL Agent](#创建-postgresql-agent)
-  - [PostgreSQL 专属扩展接口 (DDL / Batch / RuntimePlan)](#postgresql-专属扩展接口-ddl--batch--runtimeplan)
-  - [HypoPG 虚拟索引与代价空间](#hypopg-虚拟索引与代价空间)
-  - [安全边界与权限要求](#安全边界与权限要求)
-- [请求级选项 (Request Options)](#请求级选项-request-options)
-- [三层策略配置体系 (AgentConfig)](#三层策略配置体系-agentconfig)
-  - [1. 诊断策略 (DiagnosticPolicy)](#1-诊断策略-diagnosticpolicy)
-  - [2. 方言规则策略 (RulePolicy)](#2-方言规则策略-rulepolicy)
-  - [3. 优化与代价配置 (OptimizationConfig)](#3-优化与代价配置-optimizationconfig)
-- [分析报告数据模型 (analysis/v2)](#分析报告数据模型-analysisv2)
-  - [执行报告 (ExecutionReport) 与分阶段状态](#执行报告-executionreport-与分阶段状态)
-  - [问题列表 (Issues) 与严重级别 (Severity)](#问题列表-issues-与严重级别-severity)
-  - [优化建议 (Recommendations) 与可执行 SQL](#优化建议-recommendations-与可执行-sql)
-  - [代价评估 (Assessment) 与方案对比](#代价评估-assessment-与方案对比)
-  - [原生计划证据 (ExplainResult)](#原生计划证据-explainresult)
-- [多语言支持与离线重新渲染](#多语言支持与离线重新渲染)
-- [工程实践、并发与安全性](#工程实践并发与安全性)
-  - [“先检查结果，后处理错误”原则](#先检查结果后处理错误原则)
-  - [并发安全性与生命周期复用](#并发安全性与生命周期复用)
-  - [数据库安全性规范](#数据库安全性规范)
-  - [数值存储舍入规范 (ULP 容差)](#数值存储舍入规范-ulp-容差)
+- [SQL GunYu 公共 API 规范与生命周期详解](#sql-gunyu-公共-api-规范与生命周期详解)
+  - [目录](#目录)
+  - [架构与设计原则](#架构与设计原则)
+    - [核心设计原则](#核心设计原则)
+  - [核心接口与生命周期 (pkg/analysis)](#核心接口与生命周期-pkganalysis)
+  - [MySQL 适配器 (pkg/mysql)](#mysql-适配器-pkgmysql)
+    - [创建 Agent 与懒加载生命周期](#创建-agent-与懒加载生命周期)
+    - [分析入口：AnalyzeStatic / Analyze / Explain](#分析入口analyzestatic--analyze--explain)
+      - [1. AnalyzeStatic（离线静态审计）](#1-analyzestatic离线静态审计)
+      - [2. Analyze（完整综合分析）](#2-analyze完整综合分析)
+      - [3. Explain（执行计划表格化）](#3-explain执行计划表格化)
+    - [配置选项 (Agent Options)](#配置选项-agent-options)
+    - [索引前缀采样基数](#索引前缀采样基数)
+    - [有序探测观测](#有序探测观测)
+    - [数据库切换与缓存管理](#数据库切换与缓存管理)
+  - [PostgreSQL 适配器 (pkg/postgresql)](#postgresql-适配器-pkgpostgresql)
+    - [创建 PostgreSQL Agent](#创建-postgresql-agent)
+    - [PostgreSQL 专属扩展接口 (DDL / Batch / RuntimePlan)](#postgresql-专属扩展接口-ddl--batch--runtimeplan)
+      - [1. DDL 单语句审查 (AnalyzeDDL)](#1-ddl-单语句审查-analyzeddl)
+      - [2. DDL 批处理与迁移脚本审查 (AnalyzeDDLBatch)](#2-ddl-批处理与迁移脚本审查-analyzeddlbatch)
+      - [3. 离线运行时执行计划审计 (AnalyzeRuntimePlan)](#3-离线运行时执行计划审计-analyzeruntimeplan)
+    - [HypoPG 虚拟索引与代价空间](#hypopg-虚拟索引与代价空间)
+    - [安全边界与权限要求](#安全边界与权限要求)
+  - [请求级选项 (Request Options)](#请求级选项-request-options)
+  - [三层策略配置体系 (AgentConfig)](#三层策略配置体系-agentconfig)
+    - [1. 诊断策略 (DiagnosticPolicy)](#1-诊断策略-diagnosticpolicy)
+    - [2. 方言规则策略 (RulePolicy)](#2-方言规则策略-rulepolicy)
+    - [3. 优化与代价配置 (OptimizationConfig)](#3-优化与代价配置-optimizationconfig)
+  - [分析报告数据模型 (analysis/v2)](#分析报告数据模型-analysisv2)
+    - [执行报告 (ExecutionReport) 与分阶段状态](#执行报告-executionreport-与分阶段状态)
+    - [问题列表 (Issues) 与严重级别 (Severity)](#问题列表-issues-与严重级别-severity)
+    - [优化建议 (Recommendations) 与可执行 SQL](#优化建议-recommendations-与可执行-sql)
+    - [代价评估 (Assessment) 与方案对比](#代价评估-assessment-与方案对比)
+    - [原生计划证据 (ExplainResult)](#原生计划证据-explainresult)
+  - [多语言支持与离线重新渲染](#多语言支持与离线重新渲染)
+    - [Catalog 初始化与语言选择](#catalog-初始化与语言选择)
+    - [离线无损重新渲染 (RenderResult)](#离线无损重新渲染-renderresult)
+  - [工程实践、并发与安全性](#工程实践并发与安全性)
+    - [“先检查结果，后处理错误”原则](#先检查结果后处理错误原则)
+    - [并发安全性与生命周期复用](#并发安全性与生命周期复用)
+    - [数据库安全性规范](#数据库安全性规范)
+    - [数值存储舍入规范 (ULP 容差)](#数值存储舍入规范-ulp-容差)
 
 ---
 
@@ -521,7 +533,7 @@ EXPLAIN 失败也不会丢失。原生估算仍是规划器估算，不补充自
 
 ### Catalog 初始化与语言选择
 
-`sql-gunyu` 内置了中英双语的词库（位于 `locales/common/`、`locales/mysql/`、`locales/postgresql/`）：
+`sql-gunyu` 内置了国际化多语言词库（目前已内置英语 `en` 与简体中文 `zh`，资源位于 `locales/common/`、`locales/mysql/`、`locales/postgresql/`）：
 1. **Agent 默认语言**：通过 `WithDefaultLanguage("zh")` 指定。
 2. **请求级覆盖**：通过 `analysis.WithLanguage("en")` 覆盖单次调用的返回语言。
 3. **回退链**：请求语言未命中时回退到 Agent 默认语言，最后回退至内置英文。

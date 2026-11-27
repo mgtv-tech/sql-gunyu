@@ -20,9 +20,13 @@ Welcome to the `sql-gunyu` documentation directory. This index provides structur
 
 ### 3. Developer & Contributor Guide (`developer_guide/`)
 - [🧪 Database Fixture Capture Guide](developer_guide/fixture_capture_guide.md): Reproducible, safe procedures for capturing sanitized offline replay fixtures.
+- [📝 How to Write & Contribute Rules](developer_guide/how_to_write_a_rule.md): End-to-end guide on creating, registering, testing, and localizing new audit rules.
 
 ### 4. Dialect Internal Designs & Test Evidence
 - **MySQL Dialect**:
+  - [MySQL Optimizer Architecture](mysql/mysql_optimizer_architecture.md)
+  - [MySQL Cost Modeling & Statistical Sampling](mysql/sql_gunyu_mysql_cost_and_sampling.md)
+  - [MySQL Optimizer Execution & Implementation](mysql/sql_gunyu_mysql_optimizer_implementation.md)
   - [MySQL Dialect Rule Status Tracking](mysql/mysql_sql_rules.md)
   - [MySQL Whole-Query Optimizer & Index Recommendation Refactor](changes/whole-query-optimizer-refactor/README.md)
 - **PostgreSQL Dialect**:
@@ -32,3 +36,7 @@ Welcome to the `sql-gunyu` documentation directory. This index provides structur
   - [PostgreSQL HypoPG what-if](api.md#hypopg--cost-space-isolation)
   - [PostgreSQL Testing Plan](postgresql/postgresql_test_plan.md)
   - [PostgreSQL vs MySQL Index Recommendation Comparison](postgresql/index_recommendation_comparison.md)
+
+### 5. Release Notes & Quality Reports (`releases/`)
+- [🚀 v0.4.0 Release Notes](releases/v0.4.0/README.md)
+  - [🧪 v0.4.0 Release Test Report](releases/v0.4.0/TEST_REPORT.md)

@@ -32,6 +32,6 @@ The documentation is organized into four core packages:
 ## 3. Alignment with Core Repository Documentation
 
 Stable contracts and architectural specifications established by this initiative have been merged into the repository's core documentation:
-- **Public API Specification**: [docs/api.md](../../api.md) and [docs/zh-CN/api.md](../../zh-CN/api.md) (sample cache bounds and ordered probe profile API).
-- **Cost & Sampling Architecture**: [docs/zh-CN/mysql/sql_gunyu_mysql_cost_and_sampling.md](../../zh-CN/mysql/sql_gunyu_mysql_cost_and_sampling.md) (nested EXISTS ordered probe model and UTF-8 page sampling).
+- **Public API Specification**: [docs/api.md](../../api.md) (sample cache bounds and ordered probe profile API).
+- **Cost & Sampling Architecture**: [docs/mysql/sql_gunyu_mysql_cost_and_sampling.md](../../mysql/sql_gunyu_mysql_cost_and_sampling.md) (nested EXISTS ordered probe model and UTF-8 page sampling).
 - **Testing Safety Specification**: [docs/testing.md](../../testing.md) (ordered probe replay contracts and regression prevention).

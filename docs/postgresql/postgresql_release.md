@@ -80,7 +80,7 @@ PostgreSQL 16.14 and 17.10 with HypoPG 1.4.2 passed the missing-extension and
 strict source-coverage gates for this batch, with 16 top-level tests per major
 and no skips. Disposable Unix-socket clusters were removed after backend reuse
 and independent residue checks. Details and offline benchmark results are in
-the [follow-up record](../zh-CN/postgresql/hypopg_migration_followup.md).
+the [follow-up record](hypopg_migration_followup.md).
 
 ## Verification entry points
 

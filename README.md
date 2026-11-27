@@ -2,13 +2,21 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/ci.yml/badge.svg)](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/ci.yml)
+[![PostgreSQL Integration](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/postgresql-integration.yml/badge.svg)](https://github.com/mgtv-tech/sql-gunyu/actions/workflows/postgresql-integration.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/mgtv-tech/sql-gunyu.svg)](https://pkg.go.dev/github.com/mgtv-tech/sql-gunyu)
+[![Go Report Card](https://goreportcard.com/badge/github.com/mgtv-tech/sql-gunyu)](https://goreportcard.com/report/github.com/mgtv-tech/sql-gunyu)
+[![Latest Release](https://img.shields.io/github/v/release/mgtv-tech/sql-gunyu?color=brightgreen)](https://github.com/mgtv-tech/sql-gunyu/releases)
+[![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.22-00ADD8?logo=go)](go.mod)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 `sql-gunyu` is a high-performance SQL auditing and optimization analysis engine for **MySQL**.
 
 Integrated as a Go library, it combines AST parsing, native execution plans (`EXPLAIN`), and an internal cost model to provide production-ready rule auditing, defect diagnosis, and index recommendations:
 
 - 🚀 **CI/CD Quality Gate**: Pure offline AST static analysis that detects anti-patterns (such as full-table scans, implicit type conversions, and unindexed predicates) in milliseconds.
 - 🔍 **Slow Query Diagnosis & Governance**: Combines native `EXPLAIN` plans with a whole-query cost model to recommend optimal composite and covering indexes, estimating relative cost reductions.
-- 📊 **Standardized Structured Report**: Provides multilingual support (English/Chinese), staged execution tracking, and structured diagnostics for seamless integration with web consoles and alerting systems.
+- 📊 **Standardized Structured Report**: Supports multilingual internationalization (i18n), staged execution status, and structured diagnostics for seamless integration with web platforms and monitoring/alerting systems.
 - 🛡️ **Production-Safe Operation**: Executes only read-only metadata queries and read-only `EXPLAIN` without `ANALYZE`. Never runs caller DML/DDL and never applies recommended SQL automatically.
 
 ## Try the MySQL Demo
@@ -38,17 +46,25 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 
 ## Table of Contents
 
-- [Installation](#installation)
-- [30-Second Quick Start (Static Audit)](#30-second-quick-start-static-audit)
-- [Input and Output Showcase](#input-and-output-showcase)
-- [Core Usage Scenarios](#core-usage-scenarios)
-  - [Scenario 1: Local & CI/CD Static Audit (No Database Required)](#scenario-1-local--cicd-static-audit-no-database-required)
-  - [Scenario 2: Connected MySQL Analysis & Index Recommendation](#scenario-2-connected-mysql-analysis--index-recommendation)
-- [Reading the Analysis Report](#reading-the-analysis-report)
-- [Common Configuration Examples](#common-configuration-examples)
-- [Multi-Database Support (PostgreSQL 16 and 17)](#multi-database-support-postgresql-16-and-17)
-- [Architecture & In-Depth Documentation](#architecture--in-depth-documentation)
-- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+- [SQL GunYu](#sql-gunyu)
+	- [Try the MySQL Demo](#try-the-mysql-demo)
+	- [Supported Environment](#supported-environment)
+	- [Table of Contents](#table-of-contents)
+	- [Installation](#installation)
+	- [30-Second Quick Start (Static Audit)](#30-second-quick-start-static-audit)
+	- [Input and Output Showcase](#input-and-output-showcase)
+	- [Core Usage Scenarios](#core-usage-scenarios)
+		- [Scenario 1: Local \& CI/CD Static Audit (No Database Required)](#scenario-1-local--cicd-static-audit-no-database-required)
+		- [Scenario 2: Connected MySQL Analysis \& Index Recommendation](#scenario-2-connected-mysql-analysis--index-recommendation)
+	- [Reading the Analysis Report](#reading-the-analysis-report)
+	- [Common Configuration Examples](#common-configuration-examples)
+	- [Multi-Database Support (PostgreSQL 16 and 17)](#multi-database-support-postgresql-16-and-17)
+	- [Architecture \& In-Depth Documentation](#architecture--in-depth-documentation)
+	- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+		- [Q1: Is a database connection required?](#q1-is-a-database-connection-required)
+		- [Q2: Why do some issues have no recommended SQL action?](#q2-why-do-some-issues-have-no-recommended-sql-action)
+		- [Q3: Can recommended `CREATE INDEX` statements be run automatically?](#q3-can-recommended-create-index-statements-be-run-automatically)
+		- [Q4: Can one Agent instance be shared across concurrent requests?](#q4-can-one-agent-instance-be-shared-across-concurrent-requests)
 
 ---
 
@@ -445,6 +461,8 @@ For optimizer internals, custom rule development, or platform integration, refer
   - [Production Security & Permission Boundaries](docs/security_and_permissions.md)
   - [Testing Architecture & Safety Specification](docs/testing.md)
   - [MySQL Test Guide](tests/mysql/README.md)
+- 🚀 **Release Notes & Changelog**:
+  - [Changelog](CHANGELOG.md)
 
 ---
 

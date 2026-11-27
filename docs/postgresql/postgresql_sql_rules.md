@@ -11,7 +11,7 @@ PostgreSQL 16/17 使用独立的 parser、语义模型、NativePlan、registry�
 
 本文件是 PostgreSQL 规则 ID、默认级别、证据层、实现状态和限制的**唯一来源**。
 发布与基础设施缺口见 `codex/postgresql-migration-archive` 分支中的 `postgresql_remaining_work.md`；
-旧 MySQL 默认规则评估对应关系见 [`mysql_rules_postgresql_assessment.md`](../zh-CN/postgresql/mysql_rules_postgresql_assessment.md)。
+旧 MySQL 默认规则评估对应关系见 [`mysql_rules_postgresql_assessment.md`](mysql_rules_postgresql_assessment.md)。
 本文不代表全部已实现规则均已通过真实 PG16/17、性能或发布验收。
 
 当前共实现 **193** 项规则或推荐能力：默认 Registry 141 条（100 AST、24 EXPLAIN、17 BOTH），
