@@ -12,8 +12,8 @@
 关于本次发布的详细架构说明、基准压测与质量门禁数据，请参阅 [v0.4.0 版本发布说明](docs/zh-CN/releases/v0.4.0/README.md) 以及 [v0.4.0 发布测试报告](docs/zh-CN/releases/v0.4.0/TEST_REPORT.md)。
 
 ### 新增 (Added)
-- **统一公共分析契约（v2）**：跨 MySQL 与 PostgreSQL 方言统一采用 `pkg/analysis.AnalysisReport` 契约模型。
-- **5 级数值诊断级别**：标准化严重程度定义（`INFO=1`, `NOTICE=2`, `WARNING=3`, `ERROR=4`, `CRITICAL=5`），配合全局统一的 `RulePolicy`。
+- **公共分析契约（v2）**：MySQL 和 PostgreSQL 的 `Analyze`、`AnalyzeStatic` 均返回 `*analysis.AnalyzeResult`（别名 `*analysis.Report`）。
+- **诊断严重级别**：Go 的 `Severity.Level()` 从 0 到 4。公开 JSON 按此顺序使用字符串 `INFO`、`NOTICE`、`WARNING`、`ERROR`、`CRITICAL`。
 - **MySQL 全查询优化器（Whole-Query Optimizer）**：
   - 完整核算包含 Top-N 排序、LIMIT 与 `SQL_CALC_FOUND_ROWS` 的查询代价；
   - 深度支持多表与嵌套 `EXISTS` 子查询物化，以及半连接（Semi-join）Materialization 与 `FirstMatch` 策略选择；

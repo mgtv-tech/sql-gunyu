@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 For comprehensive architecture details, benchmarks, and quality gate reports, see [v0.4.0 Release Notes](docs/releases/v0.4.0/README.md) and [v0.4.0 Test Report](docs/releases/v0.4.0/TEST_REPORT.md).
 
 ### Added
-- **Public Analysis Contract (v2)**: Unified `pkg/analysis.AnalysisReport` model across MySQL and PostgreSQL dialects.
-- **5-Level Numeric Severity**: Standardized diagnostic severity scale (`INFO=1`, `NOTICE=2`, `WARNING=3`, `ERROR=4`, `CRITICAL=5`) with unified `RulePolicy`.
+- **Public analysis contract (v2)**: MySQL and PostgreSQL `Analyze` and `AnalyzeStatic` return `*analysis.AnalyzeResult` (alias `*analysis.Report`).
+- **Diagnostic severity**: Go's `Severity.Level()` ranges from 0 to 4. Public JSON uses the strings `INFO`, `NOTICE`, `WARNING`, `ERROR`, and `CRITICAL` in that order.
 - **MySQL Whole-Query Cost Optimizer**:
   - Full query work and cost accounting covering Top-N ordering, LIMIT, and `SQL_CALC_FOUND_ROWS`.
   - Multi-table and nested `EXISTS` subquery materialization and `FirstMatch` semi-join modeling.

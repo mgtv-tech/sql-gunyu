@@ -35,19 +35,23 @@ Key features demonstrated:
 
 Connected analysis combines AST parsing with database metadata and native `EXPLAIN` plans to produce candidate index evaluations and whole-query cost recommendations.
 
-### Production Security Best Practice
-Always create and use a dedicated **READ-ONLY** audit user:
+### Read-only MySQL account
+
+This example assumes a local TCP client and tables in the `demo` database. Have the DBA substitute the target database, client address, and a generated password.
+
 ```sql
-CREATE USER 'sql_audit'@'%' IDENTIFIED BY 'StrongPassword123!';
-GRANT SELECT, PROCESS, SHOW VIEW ON *.* TO 'sql_audit'@'%';
--- Never grant INSERT, UPDATE, DELETE, DROP, or ALTER privileges!
+CREATE USER 'sql_audit'@'127.0.0.1' IDENTIFIED BY '<generated-password>';
+GRANT SELECT ON `demo`.* TO 'sql_audit'@'127.0.0.1';
 ```
 
-### Running the Example
-```bash
-# Provide a connection string to a disposable or read-only test MySQL instance:
-export SQL_GUNYU_MYSQL_DSN="sql_audit:StrongPassword123!@tcp(127.0.0.1:3306)/demo_db"
+The grant above covers `SELECT` analysis on base tables. For views, grant `SHOW VIEW` on each referenced view or MySQL may deny the plan. The [permissions guide](../docs/security_and_permissions.md) also covers optional access to instance cost settings.
 
+### Running the example
+
+Set `SQL_GUNYU_MYSQL_DSN` for this account through your secret manager or local environment. For a local TCP connection, use this format.
+
+```bash
+export SQL_GUNYU_MYSQL_DSN='sql_audit:<generated-password>@tcp(127.0.0.1:3306)/demo'
 go run ./examples/connected_mysql/main.go
 ```
 

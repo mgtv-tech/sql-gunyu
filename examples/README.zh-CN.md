@@ -36,19 +36,23 @@ go run ./examples/static_audit/main.go
 
 在线分析将 AST 语法树解析与数据库元数据、原生 `EXPLAIN` 执行计划相结合，生成候选索引评估与整查询代价优化建议。
 
-### 生产安全最佳实践
-务必创建并使用专用的**只读**审计账户：
+### MySQL 只读账号
+
+以下示例假设分析程序从本机通过 TCP 连接，待分析的表位于 `demo` 库。请 DBA 将库名、客户端地址和密码占位符替换为部署值。
+
 ```sql
-CREATE USER 'sql_audit'@'%' IDENTIFIED BY 'StrongPassword123!';
-GRANT SELECT, PROCESS, SHOW VIEW ON *.* TO 'sql_audit'@'%';
--- 严禁授予 INSERT, UPDATE, DELETE, DROP 或 ALTER 等写入/修改权限！
+CREATE USER 'sql_audit'@'127.0.0.1' IDENTIFIED BY '<generated-password>';
+GRANT SELECT ON `demo`.* TO 'sql_audit'@'127.0.0.1';
 ```
 
-### 运行示例
-```bash
-# 提供可丢弃或只读的测试 MySQL 实例连接串：
-export SQL_GUNYU_MYSQL_DSN="sql_audit:StrongPassword123!@tcp(127.0.0.1:3306)/demo_db"
+普通表的 `SELECT` 分析使用上述授权。分析视图时，需对涉及的视图另授 `SHOW VIEW`，否则 MySQL 可能拒绝生成计划。读取实例代价参数所需的可选权限见[权限指南](../docs/zh-CN/security_and_permissions.md)。
 
+### 运行示例
+
+请通过密钥管理工具或本地环境设置该账号的 `SQL_GUNYU_MYSQL_DSN`。本机 TCP 连接串的格式如下。
+
+```bash
+export SQL_GUNYU_MYSQL_DSN='sql_audit:<generated-password>@tcp(127.0.0.1:3306)/demo'
 go run ./examples/connected_mysql/main.go
 ```
 

@@ -16,7 +16,7 @@
 | 测试周期 | 2026-11-26 |
 
 **本次发布核心变更面（相对 `v0.3.1`）**：
-- **公共分析契约与报告**：统一 v2 报告结构、迁移至 5 级数值 Severity 与诊断策略、增强证据保留型百分比/倍数国际化格式化。
+- **公共分析契约与报告**：统一 v2 报告结构、Go 中的五级 Severity（0–4）及其 JSON 字符串标签、诊断策略、增强证据保留型百分比/倍数国际化格式化。
 - **MySQL 引擎**：引入懒加载与分阶段 Agent 生命周期、全查询优化器（whole-query optimizer）重构、Top-N 排序/有序嵌套 `EXISTS`/Semi-join Materialization/FirstMatch/分组与前缀采样成本建模、索引推荐测试矩阵与资格校验。
 - **PostgreSQL 引擎**：分阶段 Agent 生命周期、基于 HypoPG 的原生 What-If 评估流水线、组合索引与部分失败恢复、MySQL 源码覆盖账本（`source_coverage`）与实库语料验证。
 - **缓存与基础设施**：抽取通用有界 LRU 缓存、统一 Agent 缓存生命周期、快照指纹与 flight 并发去重。

@@ -13,7 +13,7 @@
 
 ### 核心亮点
 
-- **统一公共分析契约（v2）**：跨 MySQL 和 PostgreSQL 方言统一采用 `pkg/analysis.AnalysisReport` 契约模型，标准化 5 级数值严重级别（`INFO=1` 至 `CRITICAL=5`），支持动态规则策略配置与证据保留型国际化格式化。
+- **公共分析契约（v2）**：两个方言共用 `analysis.AnalyzeResult`，支持五级诊断、动态诊断策略和多语言消息。
 - **MySQL 全查询代价优化器**：引入懒加载分阶段 Agent 生命周期，全面支持 Top-N 排序、LIMIT、`SQL_CALC_FOUND_ROWS`、多表/嵌套 `EXISTS` 物化、Semi-join Materialization、FirstMatch 以及分组/聚合的整查询代价核算。
 - **成本驱动的候选索引推荐**：基于谓词选择率与访问路径仿真生成候选索引，对比基线计划与候选方案的相对模型收益，支持 `IN` 谓词下 filter-first 与 order-first 复合索引的竞争评估与证据溯源。
 - **PostgreSQL 16 / 17 原生引擎**：正式支持 PG 16 与 PG 17，内置 193 项审计规则，基于 HypoPG 扩展提供会话级隔离且零残留的 What-If 假设索引验证，并通过 1,997 项跨方言用例覆盖账本（`source_coverage`）跟踪对齐。
@@ -38,20 +38,40 @@ go mod edit -replace git.imgo.tv/ft/sql-gunyu=github.com/mgtv-tech/sql-gunyu@v0.
 go get github.com/mgtv-tech/sql-gunyu@v0.4.0
 ```
 
-### 2.2 统一分析报告契约模型（v2）
-- 旧版各方言专用的报告模型已废弃，统一收敛至 `pkg/analysis.AnalysisReport`。
-- 所有分析结果均通过标准化的 v2 JSON 格式进行序列化，契约定义参见 [docs/openapi.yaml](../../../openapi.yaml)。
-- 公共分析核心入口方法（`Analyze`、`AnalyzeStatic`）统一返回 `*analysis.AnalysisReport`。
+### 2.2 公共分析报告（v2）
 
-### 2.3 5 级数值诊断级别（Severity）
-诊断问题的严重等级（Severity）由松散的字符串枚举迁移为标准 5 级数值整型：
-- `1`：`SeverityInfo`
-- `2`：`SeverityNotice`
-- `3`：`SeverityWarning`
-- `4`：`SeverityError`
-- `5`：`SeverityCritical`
+MySQL 和 PostgreSQL 的 `Analyze`、`AnalyzeStatic` 均返回 `(*analysis.AnalyzeResult, error)`。`analysis.Report` 是同一 Go 类型的别名，对应的 OpenAPI schema 名为 `AnalysisReport`。[OpenAPI 定义](../../../openapi.yaml)
 
-提供 `Severity.String()` 与 `ParseSeverity()` 辅助方法以便展示与规则过滤。
+### 2.3 Go 与 JSON 中的严重级别
+
+Go 中使用 `issue.Severity.Level()` 比较等级，0 到 4 依次对应 `INFO`、`NOTICE`、`WARNING`、`ERROR`、`CRITICAL`。公开 JSON 使用这些大写字符串。解码器会拒绝数字形式的 `severity`。
+
+将分析结果传给以下函数时，一条严重级别为 `CRITICAL` 的诊断会输出 `4 "CRITICAL"`。
+
+```go
+package audit
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+)
+
+func writeSeverities(w io.Writer, report *analysis.AnalyzeResult) error {
+	for _, issue := range report.Issues {
+		label, err := json.Marshal(issue.Severity)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%d %s\n", issue.Severity.Level(), label); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
 
 ### 2.4 CGO 构建环境要求
 - **MySQL 方言**：原生纯 Go 实现，全面支持 `CGO_ENABLED=0` 零 CGO 编译与运行。

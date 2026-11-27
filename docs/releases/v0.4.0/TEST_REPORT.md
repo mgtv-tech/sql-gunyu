@@ -16,7 +16,7 @@
 | Test Window | 2026-11-26 |
 
 **Core Changes in This Release (relative to `v0.3.1`)**:
-- **Public Analysis Contract & Reporting**: Unified v2 report structure, migration to 5-level numeric Severity and diagnostic policies, and enhanced evidence-preserving percentage/multiplier i18n formatting.
+- **Public Analysis Contract & Reporting**: Unified v2 report structure, five Go severity ranks (0–4) with string labels in JSON, diagnostic policies, and enhanced evidence-preserving percentage/multiplier i18n formatting.
 - **MySQL Engine**: Phased Agent lifecycle with lazy loading, whole-query optimizer refactoring, cost modeling for Top-N sort / ordered nested `EXISTS` / Semi-join Materialization / FirstMatch / grouping and prefix sampling, and index recommendation test matrix with qualification validation.
 - **PostgreSQL Engine**: Phased Agent lifecycle, native HypoPG-based What-If evaluation pipeline, composite indexes with partial failure recovery, MySQL source coverage ledger (`source_coverage`), and live-database corpus verification.
 - **Caching & Infrastructure**: Extracted generic bounded LRU cache, unified Agent cache lifecycles, snapshot fingerprinting, and in-flight concurrency deduplication.

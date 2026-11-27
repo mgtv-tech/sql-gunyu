@@ -13,7 +13,7 @@
 
 ### Key Highlights
 
-- **Unified Analysis Contract (v2)**: Standardized `pkg/analysis.AnalysisReport` across MySQL and PostgreSQL dialects, 5-level numeric severity scale (`INFO=1` to `CRITICAL=5`), dynamic diagnostic policies, and evidence-preserving internationalization.
+- **Public analysis contract (v2)**: Both dialects use `analysis.AnalyzeResult`, with five severity levels, configurable diagnostics, and localized messages.
 - **MySQL Whole-Query Cost Optimizer**: Phased agent lifecycle with lazy loading, comprehensive cost modeling for Top-N ordering, LIMIT, `SQL_CALC_FOUND_ROWS`, nested/multi-table `EXISTS` materialization, Semi-join Materialization, FirstMatch, and grouping.
 - **Cost-Driven Index Recommendation**: Candidate index generation, pruning, and what-if comparison against native execution plans, including filter-first vs. order-first Top-N composite index competition.
 - **PostgreSQL 16 & 17 Engine**: Production-ready pipeline with 193 rules, native HypoPG what-if evaluation with zero catalog residue, and a cross-dialect source coverage ledger tracking 1,997 test cases.
@@ -38,20 +38,40 @@ go mod edit -replace git.imgo.tv/ft/sql-gunyu=github.com/mgtv-tech/sql-gunyu@v0.
 go get github.com/mgtv-tech/sql-gunyu@v0.4.0
 ```
 
-### 2.2 Unified Analysis Report Contract (v2)
-- Dialect-specific report structures have been deprecated in favor of `pkg/analysis.AnalysisReport`.
-- All analysis results now serialize through the canonical v2 JSON schema defined in [docs/openapi.yaml](../../openapi.yaml).
-- Public analysis APIs (`Analyze`, `AnalyzeStatic`) return `*analysis.AnalysisReport`.
+### 2.2 Public analysis report (v2)
 
-### 2.3 5-Level Numeric Severity Scale
-Diagnostic issue severity has migrated from arbitrary strings to a standardized 5-level numeric integer scale:
-- `1`: `SeverityInfo`
-- `2`: `SeverityNotice`
-- `3`: `SeverityWarning`
-- `4`: `SeverityError`
-- `5`: `SeverityCritical`
+In both MySQL and PostgreSQL, `Analyze` and `AnalyzeStatic` return `(*analysis.AnalyzeResult, error)`. The Go alias is `analysis.Report`, and the corresponding OpenAPI schema is named `AnalysisReport`. [OpenAPI definition](../../openapi.yaml)
 
-Helper methods (`Severity.String()`, `ParseSeverity()`) remain available for display and filtering.
+### 2.3 Severity in Go and JSON
+
+Use `issue.Severity.Level()` to compare ranks in Go. Levels 0 through 4 correspond to `INFO`, `NOTICE`, `WARNING`, `ERROR`, and `CRITICAL`, respectively. Public JSON uses those uppercase strings. The decoder rejects numeric `severity` values.
+
+Pass an analysis result to this function. A critical issue prints as `4 "CRITICAL"`.
+
+```go
+package audit
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+)
+
+func writeSeverities(w io.Writer, report *analysis.AnalyzeResult) error {
+	for _, issue := range report.Issues {
+		label, err := json.Marshal(issue.Severity)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%d %s\n", issue.Severity.Level(), label); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
 
 ### 2.4 CGO Build Requirements by Dialect
 - **MySQL Dialect**: Fully supports pure Go compilation (`CGO_ENABLED=0`).

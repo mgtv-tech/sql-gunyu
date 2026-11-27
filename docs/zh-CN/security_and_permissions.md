@@ -42,42 +42,21 @@ limitations under the License.
 
 ### 2.1 MySQL 账号权限规范
 
-`sql-gunyu` 在 MySQL 动态分析阶段需要采集表结构（`SHOW CREATE TABLE`）、数据字典（`information_schema`）、索引统计（`mysql.innodb_index_stats`），并执行无副作用的 `EXPLAIN`。
-
-#### 必须具备的权限矩阵
-
-| 权限项 | 适用作用域 | 用途与必要性说明 |
-|---|---|---|
-| `SELECT` | 目标业务数据库/表 | 用于执行 `EXPLAIN` 计划分析，以及在开启统计采样时读取有限区间数据 |
-| `SELECT` | `information_schema.*` | 读取表行数、字段类型、索引定义、分区配置及 MySQL 8.0 直方图 |
-| `SELECT` | `mysql.innodb_index_stats` | 读取持久化 InnoDB 索引基数统计（若无权限，引擎自动降级为估算模式） |
-| `SHOW VIEW` | 目标业务数据库/表 | 若被分析的 SQL 涉及视图，需要读取视图定义以完成基表解析 |
-| `PROCESS` | 全局 `*.*` | 读取全局系统变量配置（如 `innodb_stats_persistent`、优化器开关等） |
-
-#### 授权 SQL 模板
-
-建议为审计服务创建独立的专用只读账号（以业务库 `app_db`，只读账号 `sqlgunyu_reader` 为例）：
+离线 `AnalyzeStatic` 无需数据库账号。下面的授权适用于从本机通过 TCP 分析 `demo` 库中的普通表 `SELECT`。请 DBA 替换示例库名、客户端地址和密码占位符。
 
 ```sql
--- 1. 创建专用只读用户
-CREATE USER 'sqlgunyu_reader'@'10.%.%.%' IDENTIFIED BY 'YourStrongPasswordHere';
-
--- 2. 授予全局配置查看权限（仅 PROCESS，不可授予 SUPER 或 ALL）
-GRANT PROCESS ON *.* TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 3. 授予目标业务库的查询与视图结构读取权限
-GRANT SELECT, SHOW VIEW ON `app_db`.* TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 4. 授予持久化索引统计字典查询权限（MySQL 5.7+ 推荐）
-GRANT SELECT ON mysql.innodb_index_stats TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 5. 刷新生效
-FLUSH PRIVILEGES;
+CREATE USER 'sql_audit'@'127.0.0.1' IDENTIFIED BY '<generated-password>';
+GRANT SELECT ON `demo`.* TO 'sql_audit'@'127.0.0.1';
 ```
 
-> **注意**：
-> - 严禁授予 `UPDATE`、`DELETE`、`INSERT`、`CREATE`、`DROP`、`ALTER`、`RELOAD`、`SHUTDOWN`、`SUPER`、`GRANT OPTION`。
-> - 建议通过网络防火墙将访问来源严格限制为 `sql-gunyu` 运行所在的内网 IP。
+账号可读取已获授权对象的元数据，包括 `INFORMATION_SCHEMA.STATISTICS` 中的索引定义和基数估算。启用采样时，分析器也会读取目标表中的样本。该场景无需全局 `PROCESS` 或对 `mysql.*` 的读权限。
+
+| 需要的额外证据 | 按需授权 | 缺少权限时 |
+|---|---|---|
+| 引用视图的查询计划 | 对涉及的视图授予 `SHOW VIEW` | MySQL 可能拒绝 `EXPLAIN`，仍可做离线静态审计。 |
+| 实例配置的代价常量 | 分别对 `mysql.server_cost` 和 `mysql.engine_cost` 授予 `SELECT` | 模型对读不到的参数采用默认值。 |
+
+MySQL 会检查被解释语句所需的权限。对于需要写权限的 DML，保持账号只读，使用 `AnalyzeStatic` 获取静态诊断。[MySQL EXPLAIN 权限说明](https://dev.mysql.com/doc/refman/8.0/en/explain.html)
 
 ---
 
