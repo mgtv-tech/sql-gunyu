@@ -4,23 +4,24 @@ info:
   version: 0.4.0
   description: |
     sql-gunyu is a Go library and does not expose HTTP routes. This OpenAPI
-    document defines only the JSON models returned by its public Go methods.
+    document defines JSON models for its public Go methods. The current
+    Analyze and AnalyzeStatic methods return AnalysisReport (analysis/v2).
     An HTTP adapter may reference these components after defining its own paths,
     authentication, request envelopes, status codes, and error model.
 paths: {}
 x-go-entrypoints:
   - signature: "(*mysql.Agent).Explain(context.Context, string, ...mysql.RequestOption) (*analysis.ExplainResult, error)"
     responseSchema: "#/components/schemas/AnalysisExplainResult"
-  - signature: "(*mysql.Agent).Analyze(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
-    responseSchema: "#/components/schemas/OptimizeResult"
-  - signature: "(*mysql.Agent).AnalyzeStatic(context.Context, string, ...mysql.RequestOption) (*optimizer.OptimizeResult, error)"
-    responseSchema: "#/components/schemas/OptimizeResult"
+  - signature: "(*mysql.Agent).Analyze(context.Context, string, ...mysql.RequestOption) (*analysis.AnalyzeResult, error)"
+    responseSchema: "#/components/schemas/AnalysisReport"
+  - signature: "(*mysql.Agent).AnalyzeStatic(context.Context, string, ...mysql.RequestOption) (*analysis.AnalyzeResult, error)"
+    responseSchema: "#/components/schemas/AnalysisReport"
   - signature: "(*postgresql.AnalysisAgent).Explain(context.Context, string, ...analysis.RequestOption) (*analysis.ExplainResult, error)"
     responseSchema: "#/components/schemas/AnalysisExplainResult"
   - signature: "(*postgresql.AnalysisAgent).Analyze(context.Context, string, ...analysis.RequestOption) (*analysis.AnalyzeResult, error)"
-    responseSchema: "#/components/schemas/AnalysisAnalyzeResult"
+    responseSchema: "#/components/schemas/AnalysisReport"
   - signature: "(*postgresql.AnalysisAgent).AnalyzeStatic(context.Context, string, ...analysis.RequestOption) (*analysis.AnalyzeResult, error)"
-    responseSchema: "#/components/schemas/AnalysisAnalyzeResult"
+    responseSchema: "#/components/schemas/AnalysisReport"
 components:
   schemas:
     ExplainRow:
@@ -134,7 +135,8 @@ components:
 
     OptimizeResult:
       type: object
-      description: Complete connected or static SQL analysis result.
+      deprecated: true
+      description: Legacy MySQL report. Current Analyze and AnalyzeStatic methods return AnalysisReport.
       required: [sql, status, issues, tables_analyzed]
       properties:
         database:
@@ -1300,7 +1302,8 @@ components:
 
     AnalysisAnalyzeResult:
       type: object
-      description: Engine-neutral Analyze/AnalyzeStatic summary. Engine internals are intentionally excluded.
+      deprecated: true
+      description: Legacy engine-neutral summary. Current Analyze and AnalyzeStatic methods return AnalysisReport.
       required: [sql, engine, profile, status]
       properties:
         sql:
@@ -1343,37 +1346,44 @@ components:
           items:
             $ref: "#/components/schemas/AnalysisDiagnostic"
 
+    AnalysisReport:
+      type: object
+      description: |
+        Versioned analysis/v2 report returned by MySQL and PostgreSQL
+        Analyze and AnalyzeStatic. A method can return a report alongside an
+        error. Use execution.report_status to determine report availability
+        when execution is present.
+      required: [schema_version, context, summary, issues, recommendations, tables, assessment]
+      properties:
+        execution: {$ref: '#/components/schemas/ExecutionReport'}
+        explain: {$ref: '#/components/schemas/AnalysisExplainResult'}
+        schema_version: {type: string, enum: [analysis/v2]}
+        context: {$ref: '#/components/schemas/AnalysisContext'}
+        summary: {$ref: '#/components/schemas/AnalysisSummary'}
+        issues: {type: array, items: {$ref: '#/components/schemas/ReportIssue'}, nullable: true}
+        recommendations: {type: array, items: {$ref: '#/components/schemas/Recommendation'}, nullable: true}
+        tables: {type: array, items: {$ref: '#/components/schemas/TableSnapshot'}, nullable: true}
+        assessment: {$ref: '#/components/schemas/AssessmentReport'}
+        diagnostics: {$ref: '#/components/schemas/DiagnosticReport'}
+        debug_trace: {$ref: '#/components/schemas/DebugTraceReport'}
+
     AnalysisExplainResult:
       type: object
-      description: Engine-neutral stable EXPLAIN summary.
+      description: Engine-neutral native EXPLAIN evidence. Traditional MySQL plan rows, staged execution, and the native summary are available when collected.
       required: [sql, engine, profile, status]
       properties:
-        sql:
-          type: string
-        engine:
-          $ref: "#/components/schemas/AnalysisEngine"
-        engine_version:
-          type: string
-        database:
-          type: string
-        profile:
-          $ref: "#/components/schemas/AnalysisVersionProfile"
-        capabilities:
-          type: array
-          items:
-            $ref: "#/components/schemas/AnalysisCapabilityStatus"
-        status:
-          $ref: "#/components/schemas/AnalysisStatus"
-        native_explain:
-          $ref: "#/components/schemas/AnalysisNativeExplainSummary"
-        warnings:
-          type: array
-          items:
-            $ref: "#/components/schemas/AnalysisDiagnostic"
-        unsupported:
-          type: array
-          items:
-            $ref: "#/components/schemas/AnalysisDiagnostic"
+        execution: {$ref: '#/components/schemas/ExecutionReport'}
+        rows: {type: array, items: {$ref: '#/components/schemas/NativeExplainRow'}}
+        sql: {type: string}
+        engine: {$ref: '#/components/schemas/AnalysisEngine'}
+        engine_version: {type: string}
+        database: {type: string}
+        profile: {$ref: '#/components/schemas/AnalysisVersionProfile'}
+        capabilities: {type: array, items: {$ref: '#/components/schemas/CapabilityStatus'}}
+        status: {$ref: '#/components/schemas/AnalysisStatus'}
+        native_explain: {$ref: '#/components/schemas/NativeExplainSummary'}
+        warnings: {type: array, items: {$ref: '#/components/schemas/Diagnostic'}}
+        unsupported: {type: array, items: {$ref: '#/components/schemas/Diagnostic'}}
 
     AnalysisEngine:
       type: string
@@ -1726,3 +1736,1194 @@ components:
           type: string
         message:
           type: string
+
+    # Components used by the current report and EXPLAIN result.
+    AccessMethodChange:
+      type: object
+      required: [before, after]
+      properties:
+        before: {type: string}
+        after: {type: string}
+
+    AccessProperties:
+      type: object
+      required: [method, used_indexes]
+      properties:
+        method: {type: string}
+        used_indexes: {type: array, items: {type: string}, nullable: true}
+
+    Action:
+      type: object
+      required: [type]
+      properties:
+        type: {type: string}
+        sql: {type: string}
+        explanation: {type: string}
+        explanation_ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+
+    ActionDefinition:
+      type: object
+      required: [id, kind, target]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        index: {$ref: '#/components/schemas/IndexDefinition'}
+        rewrite: {$ref: '#/components/schemas/RewriteDefinition'}
+        operational: {$ref: '#/components/schemas/Message'}
+
+    ActionExecution:
+      type: object
+      required: [availability]
+      properties:
+        availability: {type: string}
+        sql: {type: string}
+
+    ActionPayload:
+      type: object
+      properties:
+        index: {$ref: '#/components/schemas/IndexDefinition'}
+        rewrite: {$ref: '#/components/schemas/RewriteDefinition'}
+        operational: {$ref: '#/components/schemas/Message'}
+
+    ActionPrecondition:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+
+    AnalysisContext:
+      type: object
+      description: Request identity, dialect, effective language, and evidence collection settings.
+      required: [sql, engine, profile, capabilities, language, mode, identity, recording]
+      properties:
+        sql: {type: string}
+        engine: {type: string}
+        engine_version: {type: string}
+        database: {type: string}
+        default_schema: {type: string}
+        profile: {$ref: '#/components/schemas/AnalysisVersionProfile'}
+        capabilities: {type: array, items: {$ref: '#/components/schemas/CapabilityStatus'}, nullable: true}
+        language: {type: string}
+        mode: {type: string}
+        identity: {type: string}
+        recording: {$ref: '#/components/schemas/RecordingReport'}
+
+    AnalysisSummary:
+      type: object
+      description: Reported findings and recommendation counts, independently of detail truncation.
+      required: [status, issue_count, recommendation_count, candidate_dispositions, conclusion]
+      properties:
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL, UNSUPPORTED, '']
+          description: Empty for an execution-only failure without an available report.
+        issue_count: {type: integer}
+        recommendation_count: {type: integer}
+        candidate_dispositions: {type: array, items: {$ref: '#/components/schemas/DispositionCount'}, nullable: true}
+        conclusion: {$ref: '#/components/schemas/Message'}
+
+    AssessmentReport:
+      type: object
+      description: Native evidence, candidates, and attempted comparisons retained independently of debug recording.
+      required: [coverage, candidates, evaluations, evidence, limitations, next_actions]
+      properties:
+        coverage: {$ref: '#/components/schemas/CoverageReport'}
+        native_plan: {$ref: '#/components/schemas/NativePlanReport'}
+        candidates: {type: array, items: {$ref: '#/components/schemas/CandidateReport'}, nullable: true}
+        evaluations: {type: array, items: {$ref: '#/components/schemas/EvaluationReport'}, nullable: true}
+        evidence: {type: array, items: {$ref: '#/components/schemas/EvidenceRecord'}, nullable: true}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+        next_actions: {type: array, items: {$ref: '#/components/schemas/NextAction'}, nullable: true}
+
+    BenefitAssessment:
+      type: object
+      required: [evaluation_id, basis, scope, action_ids, attribution, metrics, plan_changes]
+      properties:
+        evaluation_id: {type: string}
+        basis: {type: string}
+        scope: {$ref: '#/components/schemas/BenefitScope'}
+        action_ids: {type: array, items: {type: string}, nullable: true}
+        attribution: {type: string}
+        metrics: {type: array, items: {$ref: '#/components/schemas/MetricComparison'}, nullable: true}
+        plan_changes: {type: array, items: {$ref: '#/components/schemas/PlanChange'}, nullable: true}
+
+    BenefitScope:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        baseline_node_id: {type: string}
+        candidate_node_id: {type: string}
+        match_basis: {type: string}
+
+    CandidateReport:
+      type: object
+      required:
+        - generation_reasons
+        - id
+        - kind
+        - issue_ids
+        - finding_ids
+        - rule
+        - targets
+        - actions
+        - evidence
+        - disposition
+        - final_decision
+        - evaluation_ids
+      properties:
+        generation_reasons: {type: array, items: {$ref: '#/components/schemas/RationaleClaim'}, nullable: true}
+        id: {type: string}
+        kind: {type: string}
+        issue_ids: {type: array, items: {type: string}, nullable: true}
+        finding_ids: {type: array, items: {type: string}, nullable: true}
+        rule: {type: string}
+        targets: {type: array, items: {$ref: '#/components/schemas/SQLTarget'}, nullable: true}
+        actions: {type: array, items: {$ref: '#/components/schemas/ActionDefinition'}, nullable: true}
+        evidence: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        disposition: {type: string}
+        final_decision: {$ref: '#/components/schemas/DecisionRecord'}
+        evaluation_ids: {type: array, items: {type: string}, nullable: true}
+        merged_into: {type: string}
+        superseded_by: {type: string}
+
+    CapabilityStatus:
+      type: object
+      required: [id, status]
+      properties:
+        id: {type: string}
+        status: {type: string}
+        reason: {type: string}
+
+    CheckRecord:
+      type: object
+      required: [id, stage, status]
+      properties:
+        id: {type: string}
+        stage: {type: string}
+        status: {type: string}
+        outcome: {type: string}
+        reason_code: {type: string}
+
+    CollectionCount:
+      type: object
+      required: [scope, observed, returned, omitted]
+      properties:
+        scope: {type: string}
+        observed: {type: integer}
+        returned: {type: integer}
+        omitted: {type: integer}
+
+    ColumnDefinition:
+      type: object
+      required: [name, position, type, nullable, generated, identity]
+      properties:
+        name: {type: string}
+        position: {type: integer}
+        type: {type: string}
+        nullable: {type: boolean, nullable: true}
+        charset: {type: string}
+        collation: {type: string}
+        generated: {type: boolean, nullable: true}
+        identity: {type: boolean, nullable: true}
+
+    ColumnStatistics:
+      type: object
+      required:
+        - name
+        - estimated_distinct_values
+        - distinct_ratio
+        - null_fraction
+        - average_width_bytes
+        - histogram_status
+      properties:
+        name: {type: string}
+        estimated_distinct_values: {$ref: '#/components/schemas/NumberMetric'}
+        distinct_ratio: {$ref: '#/components/schemas/NumberMetric'}
+        null_fraction: {$ref: '#/components/schemas/NumberMetric'}
+        average_width_bytes: {$ref: '#/components/schemas/NumberMetric'}
+        histogram_status: {type: string}
+
+    ConstraintDefinition:
+      type: object
+      required: [name, kind, columns]
+      properties:
+        name: {type: string}
+        kind: {type: string}
+        columns: {type: array, items: {type: string}, nullable: true}
+
+    CoverageReport:
+      type: object
+      required: [status, scope, policy_identity, stages, checks, gaps]
+      properties:
+        status: {type: string}
+        scope: {type: array, items: {type: string}, nullable: true}
+        policy_identity: {type: string}
+        stages: {type: array, items: {$ref: '#/components/schemas/CheckRecord'}, nullable: true}
+        checks: {type: array, items: {$ref: '#/components/schemas/CheckRecord'}, nullable: true}
+        gaps: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    DebugEvent:
+      type: object
+      required: [id, stage, subject, event_code]
+      properties:
+        id: {type: string}
+        stage: {type: string}
+        subject: {$ref: '#/components/schemas/SubjectRef'}
+        event_code: {type: string}
+
+    DebugTraceReport:
+      type: object
+      required: [schema_version, status, events, search_summary, cache_diagnostics, omissions]
+      properties:
+        schema_version: {type: string}
+        status: {type: string}
+        events: {type: array, items: {$ref: '#/components/schemas/DebugEvent'}, nullable: true}
+        search_summary: {$ref: '#/components/schemas/ObservationCount'}
+        cache_diagnostics: {$ref: '#/components/schemas/ObservationCount'}
+        omissions: {type: array, items: {$ref: '#/components/schemas/Omission'}, nullable: true}
+
+    DecisionRecord:
+      type: object
+      required: [id, stage, subject, outcome, reason_code, message, evidence]
+      properties:
+        id: {type: string}
+        stage: {type: string}
+        subject: {$ref: '#/components/schemas/SubjectRef'}
+        outcome: {type: string}
+        reason_code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        evidence: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        evaluation_id: {type: string}
+
+    Diagnostic:
+      type: object
+      required: [code, stage]
+      properties:
+        code: {type: string}
+        stage: {type: string}
+        feature: {type: string}
+        message: {type: string}
+
+    DiagnosticReport:
+      type: object
+      required: [status, decisions, findings, rewrite_attempts, omissions]
+      properties:
+        status: {type: string}
+        decisions: {type: array, items: {$ref: '#/components/schemas/DecisionRecord'}, nullable: true}
+        findings: {type: array, items: {$ref: '#/components/schemas/EvidenceRecord'}, nullable: true}
+        rewrite_attempts: {type: array, items: {$ref: '#/components/schemas/RewriteAttemptDiagnostic'}, nullable: true}
+        omissions: {type: array, items: {$ref: '#/components/schemas/Omission'}, nullable: true}
+
+    DispositionCount:
+      type: object
+      required: [disposition, count]
+      properties:
+        disposition: {type: string}
+        count: {type: integer}
+
+    EstimatedAccess:
+      type: object
+      required: [id, target, method, used_indexes, output_rows, rows_examined, row_scope]
+      properties:
+        id: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        method: {type: string}
+        used_indexes: {type: array, items: {type: string}, nullable: true}
+        output_rows: {type: number, format: double, nullable: true}
+        rows_examined: {type: number, format: double, nullable: true}
+        row_scope: {type: string}
+
+    EstimatedPlan:
+      type: object
+      required: [id, fingerprint, origin, summary, accesses, structure_status, limitations]
+      properties:
+        id: {type: string}
+        fingerprint: {type: string}
+        origin: {type: string}
+        summary: {$ref: '#/components/schemas/PlanSummary'}
+        accesses: {type: array, items: {$ref: '#/components/schemas/EstimatedAccess'}, nullable: true}
+        structure_status: {type: string}
+        root: {$ref: '#/components/schemas/EstimatedPlanNode'}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    EstimatedPlanInput:
+      type: object
+      required: [role, node]
+      properties:
+        role: {type: string}
+        node: {anyOf: [{$ref: '#/components/schemas/EstimatedPlanNode'}, {type: object, nullable: true, enum: [null]}]}
+
+    EstimatedPlanNode:
+      type: object
+      required: [id, operator, estimates, predicate_refs, inputs, limitations]
+      properties:
+        id: {type: string}
+        operator: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        estimates: {$ref: '#/components/schemas/NodeEstimates'}
+        access: {$ref: '#/components/schemas/AccessProperties'}
+        join: {$ref: '#/components/schemas/JoinProperties'}
+        predicate_refs: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        inputs: {type: array, items: {$ref: '#/components/schemas/EstimatedPlanInput'}, nullable: true}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    EvaluationAlternative:
+      type: object
+      required: [status, context, used_indexes, limitations]
+      properties:
+        status: {type: string}
+        context: {$ref: '#/components/schemas/EvaluationContext'}
+        plan: {$ref: '#/components/schemas/EstimatedPlan'}
+        used_indexes: {type: array, items: {type: string}, nullable: true}
+        used_action_ids: {type: array, items: {type: string}}
+        native_accesses: {type: array, items: {$ref: '#/components/schemas/NativeAccess'}}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    EvaluationComparison:
+      type: object
+      description: Comparability and estimated deltas for one specific pair of alternatives.
+      required: [metrics, plan_changes, status, plan_changed, node_matches, structure_status, summary]
+      properties:
+        metrics: {type: array, items: {$ref: '#/components/schemas/MetricComparison'}, nullable: true}
+        plan_changes: {type: array, items: {$ref: '#/components/schemas/PlanChange'}, nullable: true}
+        status: {type: string}
+        cost: {$ref: '#/components/schemas/RelativeModelCost'}
+        plan_changed: {type: boolean, nullable: true}
+        node_matches: {type: array, items: {$ref: '#/components/schemas/NodeMatch'}, nullable: true}
+        structure_status: {type: string}
+        summary: {$ref: '#/components/schemas/Message'}
+
+    EvaluationContext:
+      type: object
+      required:
+        - provider
+        - model_identity
+        - scope
+        - analysis_identity
+        - logical_query_fingerprint
+        - catalog_identity
+        - statistics_identity
+      properties:
+        provider: {type: string}
+        model_identity: {$ref: '#/components/schemas/ReportCostModelIdentity'}
+        scope: {type: string}
+        analysis_identity: {type: string}
+        logical_query_fingerprint: {type: string}
+        catalog_identity: {type: string}
+        statistics_identity: {type: string}
+        constraint_identity: {type: string}
+
+    EvaluationReport:
+      type: object
+      required: [id, kind, status, title, scenario, decision, limitations]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        status: {type: string}
+        title: {$ref: '#/components/schemas/Message'}
+        scenario: {$ref: '#/components/schemas/EvaluationScenario'}
+        baseline: {$ref: '#/components/schemas/EvaluationAlternative'}
+        candidate: {$ref: '#/components/schemas/EvaluationAlternative'}
+        comparison: {$ref: '#/components/schemas/EvaluationComparison'}
+        decision: {$ref: '#/components/schemas/DecisionRecord'}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    EvaluationScenario:
+      type: object
+      required: [scope, candidate_ids, action_ids, changes, search_mode, independent_evaluation]
+      properties:
+        scope: {type: string}
+        candidate_ids: {type: array, items: {type: string}, nullable: true}
+        action_ids: {type: array, items: {type: string}, nullable: true}
+        changes: {type: array, items: {$ref: '#/components/schemas/ScenarioChange'}, nullable: true}
+        search_mode: {type: string}
+        independent_evaluation: {type: boolean}
+        rewrite_attempt_id: {type: string}
+
+    EvidenceRecord:
+      type: object
+      required: [id, kind, source, quality, claim_strength, dependencies]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        source: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        snapshot_identity: {type: string}
+        quality: {type: string}
+        claim_strength: {type: string}
+        dependencies: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        policy: {$ref: '#/components/schemas/PolicyFact'}
+        finding: {$ref: '#/components/schemas/FindingFact'}
+        notice: {$ref: '#/components/schemas/Notice'}
+
+    EvidenceRef:
+      type: object
+      required: [kind, object_id]
+      properties:
+        kind: {type: string}
+        object_id: {type: string}
+
+    ExecutionReport:
+      type: object
+      description: Execution status and the ordered stages of this invocation. Older serialized reports may omit execution.
+      required: [status, report_status, stages]
+      properties:
+        status: {type: string, enum: [COMPLETED, PARTIAL, FAILED]}
+        report_status: {type: string, enum: [AVAILABLE, NOT_AVAILABLE, INVALID]}
+        stages:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items: {$ref: '#/components/schemas/ExecutionStage'}
+          description: Ordered as PARSE, STATIC_RULES, METADATA, NATIVE_EXPLAIN, DYNAMIC_RULES, and COST.
+
+    ExecutionStage:
+      type: object
+      required: [id, status]
+      properties:
+        id: {type: string, enum: [PARSE, STATIC_RULES, METADATA, NATIVE_EXPLAIN, DYNAMIC_RULES, COST]}
+        status: {type: string, enum: [COMPLETED, PARTIAL, FAILED, SKIPPED, NOT_APPLICABLE]}
+        reason_code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+
+    ExplainFieldAnalysis:
+      type: object
+      properties:
+        tool_tip_refs: {type: array, items: {$ref: '#/components/schemas/AnalysisMessageRef'}}
+        tool_tip_separator: {$ref: '#/components/schemas/AnalysisMessageRef'}
+        tool_tip: {type: string}
+        results: {type: array, items: {$ref: '#/components/schemas/ExplainFieldResult'}}
+
+    ExplainFieldResult:
+      type: object
+      required: [message, severity]
+      properties:
+        message_ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+        message: {type: string}
+        severity: {$ref: '#/components/schemas/Severity'}
+
+    FindingFact:
+      type: object
+      required: [rule, code, targets]
+      properties:
+        rule: {type: string}
+        code: {type: string}
+        keeper_id: {type: string}
+        targets: {type: array, items: {$ref: '#/components/schemas/SQLTarget'}, nullable: true}
+
+    IndexDefinition:
+      type: object
+      required: [id, name, method, unique, primary, visible, valid, keys, include, predicate_status]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        method: {type: string}
+        unique: {type: boolean, nullable: true}
+        primary: {type: boolean, nullable: true}
+        visible: {type: boolean, nullable: true}
+        valid: {type: boolean, nullable: true}
+        keys: {type: array, items: {$ref: '#/components/schemas/IndexKeyPart'}, nullable: true}
+        include: {type: array, items: {type: string}, nullable: true}
+        predicate_status: {type: string}
+        mysql: {$ref: '#/components/schemas/MySQLIndexProperties'}
+        postgresql: {$ref: '#/components/schemas/PostgreSQLIndexProperties'}
+
+    IndexKeyPart:
+      type: object
+      required: [direction, prefix_length]
+      properties:
+        column: {type: string}
+        expression_status: {type: string}
+        direction: {type: string}
+        prefix_length: {type: integer, format: int64, nullable: true}
+        prefix_unit: {type: string}
+        null_ordering: {type: string}
+        operator_class: {type: string}
+        collation: {type: string}
+
+    IndexStatistics:
+      type: object
+      required: [index_id, prefix_cardinalities]
+      properties:
+        index_id: {type: string}
+        prefix_cardinalities: {type: array, items: {$ref: '#/components/schemas/NumberMetric'}, nullable: true}
+
+    IntegerMetric:
+      type: object
+      description: Integer metadata estimate. Null means the value is unavailable.
+      required: [status, value]
+      properties:
+        status: {type: string}
+        value: {type: integer, format: int64, nullable: true}
+        source: {type: string}
+        accuracy: {type: string}
+        reason: {$ref: '#/components/schemas/Notice'}
+
+    IssueAdvice:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string}
+        reason_code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+
+    JoinProperties:
+      type: object
+      required: [type, algorithm]
+      properties:
+        type: {type: string}
+        algorithm: {type: string}
+
+    Location:
+      type: object
+      required: [start_offset]
+      properties:
+        start_offset: {type: integer}
+        end_offset: {type: integer}
+        line: {type: integer}
+        column: {type: integer}
+
+    LogicalRewriteDiff:
+      type: object
+      properties:
+        added_predicates: {type: integer}
+        removed_predicates: {type: integer}
+        moved_predicates: {type: integer}
+        copied_predicates: {type: integer}
+        residual_predicates: {type: integer}
+        changed_relations: {type: integer}
+        changed_expressions: {type: integer}
+
+    Message:
+      type: object
+      required: [text, ref]
+      properties:
+        text: {type: string}
+        ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+
+    MetricComparison:
+      type: object
+      description: Comparison within one provider, scope, and unit. A null value means the comparison could not supply that value.
+      required: [metric, unit, scope, status, baseline, candidate, absolute_change, reduction_percent]
+      properties:
+        metric: {type: string}
+        unit: {type: string}
+        scope: {$ref: '#/components/schemas/BenefitScope'}
+        status: {type: string}
+        baseline: {type: number, format: double, nullable: true}
+        candidate: {type: number, format: double, nullable: true}
+        absolute_change: {type: number, format: double, nullable: true}
+        reduction_percent: {type: number, format: double, nullable: true}
+        reason_code: {type: string}
+
+    MySQLIndexProperties:
+      type: object
+      required: [invisible]
+      properties:
+        invisible: {type: boolean, nullable: true}
+
+    NativeAccess:
+      type: object
+      required: [id, plan_path, relation_label, target, native_method]
+      properties:
+        id: {type: string}
+        plan_path: {type: string}
+        relation_label: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        binding_reason: {type: string}
+        native_method: {type: string}
+        index_used: {type: string}
+        physical_relation: {$ref: '#/components/schemas/AnalysisRelationRef'}
+        index_kind: {type: string}
+        action_id: {type: string}
+        set_branch_query_block_id: {type: string}
+        startup_cost: {type: number, format: double}
+        total_cost: {type: number, format: double}
+        output_rows: {type: number, format: double}
+        rows_examined: {type: number, format: double}
+        field_analysis: {type: object, additionalProperties: {$ref: '#/components/schemas/ExplainFieldAnalysis'}}
+
+    NativeExplainRow:
+      type: object
+      description: Traditional plan row. Estimated row counts are supplied by the native planner.
+      required:
+        - id
+        - select_type
+        - relation_label
+        - binding_status
+        - native_method
+        - possible_keys
+        - rows_examined
+        - filtered
+      properties:
+        issues: {type: array, items: {$ref: '#/components/schemas/ExplainFieldResult'}}
+        partitions: {type: string}
+        ref: {type: array, items: {type: string}}
+        extra: {type: string}
+        scalability: {type: string}
+        field_analysis: {type: object, additionalProperties: {$ref: '#/components/schemas/ExplainFieldAnalysis'}}
+        id: {type: integer}
+        select_type: {type: string}
+        relation_label: {type: string}
+        binding_status: {type: string}
+        native_method: {type: string}
+        possible_keys: {type: array, items: {type: string}, nullable: true}
+        index_used: {type: string}
+        key_length: {type: string}
+        rows_examined: {type: integer, format: int64}
+        filtered: {type: number, format: double}
+
+    NativeExplainSummary:
+      type: object
+      required: [engine, engine_version, root_node_type, estimated_rows]
+      properties:
+        engine: {type: string}
+        engine_version: {type: string}
+        total_cost: {type: number, format: double}
+        root_node_type: {type: string}
+        estimated_rows: {type: integer, format: int64}
+        relations: {type: array, items: {$ref: '#/components/schemas/NativeRelationAccess'}}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Diagnostic'}}
+
+    NativePlanReport:
+      type: object
+      description: Native planner estimate and access evidence.
+      required: [source, engine, provider, unit, summary, structure_status, limitations]
+      properties:
+        accesses: {type: array, items: {$ref: '#/components/schemas/NativeAccess'}}
+        source: {type: string}
+        engine: {type: string}
+        engine_version: {type: string}
+        provider: {type: string}
+        unit: {type: string}
+        summary: {$ref: '#/components/schemas/NativeExplainSummary'}
+        structure_status: {type: string}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    NativeRelationAccess:
+      type: object
+      required: [relation, native_method, estimated_rows]
+      properties:
+        schema: {type: string}
+        relation: {type: string}
+        alias: {type: string}
+        native_method: {type: string}
+        index_used: {type: string}
+        estimated_rows: {type: integer, format: int64}
+
+    NextAction:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+
+    NodeEstimates:
+      type: object
+      required: [total_cost, startup_cost, self_cost, output_rows, rows_examined, invocations, cost_scope, row_scope]
+      properties:
+        total_cost: {type: number, format: double, nullable: true}
+        startup_cost: {type: number, format: double, nullable: true}
+        self_cost: {type: number, format: double, nullable: true}
+        output_rows: {type: number, format: double, nullable: true}
+        rows_examined: {type: number, format: double, nullable: true}
+        invocations: {type: number, format: double, nullable: true}
+        cost_scope: {type: string}
+        row_scope: {type: string}
+
+    NodeMatch:
+      type: object
+      required: [baseline_id, candidate_id, basis, status]
+      properties:
+        baseline_id: {type: string}
+        candidate_id: {type: string}
+        basis: {type: string}
+        status: {type: string}
+
+    Notice:
+      type: object
+      required: [id, code, message, targets]
+      properties:
+        id: {type: string}
+        code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        targets: {type: array, items: {$ref: '#/components/schemas/SQLTarget'}, nullable: true}
+
+    NumberMetric:
+      type: object
+      description: Numeric metadata estimate. Null means the value is unavailable.
+      required: [status, value]
+      properties:
+        status: {type: string}
+        value: {type: number, format: double, nullable: true}
+        source: {type: string}
+        accuracy: {type: string}
+        reason: {$ref: '#/components/schemas/Notice'}
+
+    ObservationCount:
+      type: object
+      required: [status, count]
+      properties:
+        status: {type: string}
+        count: {type: integer, nullable: true}
+
+    Omission:
+      type: object
+      required: [scope, reason_code, count]
+      properties:
+        scope: {type: string}
+        reason_code: {type: string}
+        count: {type: integer, nullable: true}
+
+    PlanChange:
+      type: object
+      required: [kind, target_reference_id]
+      properties:
+        kind: {type: string}
+        target_reference_id: {type: string}
+        access_method: {$ref: '#/components/schemas/AccessMethodChange'}
+        used_indexes: {$ref: '#/components/schemas/UsedIndexesChange'}
+
+    PlanSummary:
+      type: object
+      required: [total_cost, startup_cost, output_rows, rows_examined, root_operator]
+      properties:
+        total_cost: {type: number, format: double}
+        startup_cost: {type: number, format: double, nullable: true}
+        output_rows: {type: number, format: double, nullable: true}
+        rows_examined: {type: number, format: double, nullable: true}
+        root_operator: {type: string}
+        confidence: {type: string}
+
+    PolicyFact:
+      type: object
+      description: Effective threshold used in one decision.
+      required: [id, minimum_improvement_percent]
+      properties:
+        id: {type: string}
+        minimum_improvement_percent: {type: number, format: double, nullable: true}
+
+    PostgreSQLIndexProperties:
+      type: object
+      required: [ready, live, unique_immediate, nulls_not_distinct]
+      properties:
+        ready: {type: boolean, nullable: true}
+        live: {type: boolean, nullable: true}
+        unique_immediate: {type: boolean, nullable: true}
+        nulls_not_distinct: {type: boolean, nullable: true}
+
+    PredicateSource:
+      type: object
+      required: [query_block_id, clause, clause_ordinal, branch_ordinal, location]
+      properties:
+        query_block_id: {type: string}
+        clause: {type: string}
+        clause_ordinal: {type: integer}
+        branch_ordinal: {type: integer}
+        location: {$ref: '#/components/schemas/Location'}
+
+    RationaleClaim:
+      type: object
+      required: [code, message, basis, evidence_refs, claim_strength]
+      properties:
+        code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        basis: {type: string}
+        evidence_refs: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        claim_strength: {type: string}
+
+    Recommendation:
+      type: object
+      description: Approved proposal for review. The library never applies its SQL.
+      required:
+        - id
+        - kind
+        - priority
+        - title
+        - summary
+        - issue_ids
+        - targets
+        - actions
+        - rationale
+        - benefit
+        - tradeoffs
+        - validation
+        - verification
+        - decision
+        - relations
+        - provenance
+        - limitations
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        priority: {$ref: '#/components/schemas/RecommendationPriority'}
+        title: {$ref: '#/components/schemas/Message'}
+        summary: {$ref: '#/components/schemas/Message'}
+        issue_ids: {type: array, items: {type: string}, nullable: true}
+        targets: {type: array, items: {$ref: '#/components/schemas/SQLTarget'}, nullable: true}
+        actions: {type: array, items: {$ref: '#/components/schemas/RecommendedAction'}, nullable: true}
+        rationale: {$ref: '#/components/schemas/RecommendationRationale'}
+        benefit: {$ref: '#/components/schemas/RecommendationBenefit'}
+        tradeoffs: {$ref: '#/components/schemas/RecommendationTradeoffs'}
+        validation: {$ref: '#/components/schemas/RecommendationValidation'}
+        verification: {type: array, items: {$ref: '#/components/schemas/VerificationStep'}, nullable: true}
+        decision: {$ref: '#/components/schemas/RecommendationDecision'}
+        relations: {type: array, items: {$ref: '#/components/schemas/RecommendationRelation'}, nullable: true}
+        provenance: {$ref: '#/components/schemas/RecommendationProvenance'}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    RecommendationBenefit:
+      type: object
+      required: [status, summary, assessments, limitations]
+      properties:
+        status: {type: string}
+        summary: {$ref: '#/components/schemas/Message'}
+        assessments: {type: array, items: {$ref: '#/components/schemas/BenefitAssessment'}, nullable: true}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    RecommendationDecision:
+      type: object
+      required: [outcome, code, message, policy_checks]
+      properties:
+        outcome: {type: string}
+        code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        policy_checks: {type: array, items: {$ref: '#/components/schemas/RecommendationPolicyCheck'}, nullable: true}
+
+    RecommendationPolicyCheck:
+      type: object
+      required: [code, metric, actual, operator, threshold, result, evaluation_id]
+      properties:
+        code: {type: string}
+        metric: {type: string}
+        actual: {type: number, format: double}
+        operator: {type: string}
+        threshold: {type: number, format: double}
+        result: {type: string}
+        evaluation_id: {type: string}
+
+    RecommendationPriority:
+      type: object
+      required: [score, rank]
+      properties:
+        score: {type: integer}
+        rank: {type: integer}
+
+    RecommendationProvenance:
+      type: object
+      required: [candidate_ids, evaluation_ids, rule_codes]
+      properties:
+        candidate_ids: {type: array, items: {type: string}, nullable: true}
+        evaluation_ids: {type: array, items: {type: string}, nullable: true}
+        rule_codes: {type: array, items: {type: string}, nullable: true}
+
+    RecommendationRationale:
+      type: object
+      required: [observations, mechanisms]
+      properties:
+        observations: {type: array, items: {$ref: '#/components/schemas/RationaleClaim'}, nullable: true}
+        mechanisms: {type: array, items: {$ref: '#/components/schemas/RationaleClaim'}, nullable: true}
+
+    RecommendationRelation:
+      type: object
+      required: [kind, recommendation_id, message, evidence_refs]
+      properties:
+        kind: {type: string}
+        recommendation_id: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        evidence_refs: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+
+    RecommendationTradeoffs:
+      type: object
+      required: [status, items]
+      properties:
+        status: {type: string}
+        items: {type: array, items: {$ref: '#/components/schemas/TradeoffItem'}, nullable: true}
+
+    RecommendationValidation:
+      type: object
+      required: [semantic_safety, model_comparison, physical_index, runtime]
+      properties:
+        semantic_safety: {$ref: '#/components/schemas/ValidationRecord'}
+        model_comparison: {$ref: '#/components/schemas/ValidationRecord'}
+        physical_index: {$ref: '#/components/schemas/ValidationRecord'}
+        runtime: {$ref: '#/components/schemas/ValidationRecord'}
+
+    RecommendedAction:
+      type: object
+      required: [id, kind, target, definition, execution, preconditions, depends_on_action_ids]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        target: {$ref: '#/components/schemas/SQLTarget'}
+        definition: {$ref: '#/components/schemas/ActionPayload'}
+        execution: {$ref: '#/components/schemas/ActionExecution'}
+        statement: {$ref: '#/components/schemas/Message'}
+        preconditions: {type: array, items: {$ref: '#/components/schemas/ActionPrecondition'}, nullable: true}
+        depends_on_action_ids: {type: array, items: {type: string}, nullable: true}
+
+    RecordingReport:
+      type: object
+      required: [requested_level, effective_level, status, collections, omissions]
+      properties:
+        requested_level: {type: string}
+        effective_level: {type: string}
+        status: {type: string}
+        collections: {type: array, items: {$ref: '#/components/schemas/CollectionCount'}, nullable: true}
+        omissions: {type: array, items: {$ref: '#/components/schemas/Omission'}, nullable: true}
+
+    RelationIdentity:
+      type: object
+      required: [schema, name, kind]
+      properties:
+        catalog: {type: string}
+        schema: {type: string}
+        name: {type: string}
+        kind: {type: string}
+
+    RelativeModelCost:
+      type: object
+      required: [model_cost_ratio, model_cost_reduction_percent, interpretation]
+      properties:
+        model_cost_ratio: {type: number, format: double, nullable: true}
+        model_cost_reduction_percent: {type: number, format: double, nullable: true}
+        interpretation: {type: string}
+
+    ReportCostModelIdentity:
+      type: object
+      required: [engine, provider, unit]
+      properties:
+        engine: {type: string}
+        provider: {type: string}
+        profile: {type: string}
+        server_version: {type: string}
+        revision: {type: string}
+        extension_version: {type: string}
+        database_oid: {type: integer, minimum: 0}
+        effective_role_oid: {type: integer, minimum: 0}
+        search_path_digest: {type: string}
+        rls_context_digest: {type: string}
+        planner_settings_digest: {type: string}
+        catalog_statistics_digest: {type: string}
+        unit: {type: string}
+
+    ReportIssue:
+      type: object
+      description: Observed issue with a stable identity, localized text, targets, and evidence references.
+      required:
+        - id
+        - code
+        - rule
+        - source
+        - category
+        - severity
+        - title
+        - description
+        - targets
+        - evidence
+        - advice
+        - suggestions
+      properties:
+        id: {type: string}
+        code: {type: string}
+        rule: {type: string}
+        source: {type: string, enum: [AST, METADATA, EXPLAIN, COMBINED]}
+        category: {type: string}
+        severity: {$ref: '#/components/schemas/Severity'}
+        clause: {type: string}
+        column: {type: string}
+        title: {$ref: '#/components/schemas/Message'}
+        description: {$ref: '#/components/schemas/Message'}
+        message: {type: string}
+        targets: {type: array, items: {$ref: '#/components/schemas/SQLTarget'}, nullable: true}
+        location: {$ref: '#/components/schemas/Location'}
+        evidence: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        advice: {$ref: '#/components/schemas/IssueAdvice'}
+        suggestions: {type: array, items: {$ref: '#/components/schemas/ReportSuggestion'}, nullable: true}
+        type: {type: string}
+        schema: {type: string}
+        table: {type: string}
+        description_ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+
+    ReportSuggestion:
+      type: object
+      required: [type, summary]
+      properties:
+        id: {type: string}
+        type: {type: string}
+        priority: {type: integer}
+        summary: {type: string}
+        reason: {type: string}
+        target: {$ref: '#/components/schemas/AnalysisRelationRef'}
+        action: {$ref: '#/components/schemas/Action'}
+        summary_ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+        reason_ref: {$ref: '#/components/schemas/AnalysisMessageRef'}
+
+    ReportTableStructure:
+      type: object
+      required: [status, scope, columns, indexes, constraints, limitations]
+      properties:
+        status: {type: string}
+        scope: {type: array, items: {type: string}, nullable: true}
+        snapshot_id: {type: string}
+        columns: {type: array, items: {$ref: '#/components/schemas/ColumnDefinition'}, nullable: true}
+        indexes: {type: array, items: {$ref: '#/components/schemas/IndexDefinition'}, nullable: true}
+        constraints: {type: array, items: {$ref: '#/components/schemas/ConstraintDefinition'}, nullable: true}
+        properties: {$ref: '#/components/schemas/TableProperties'}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    RewriteAttemptDiagnostic:
+      type: object
+      required: [id, definition, stage, outcome, reason_code, message]
+      properties:
+        id: {type: string}
+        definition: {$ref: '#/components/schemas/RewriteDefinition'}
+        stage: {type: string}
+        outcome: {type: string}
+        reason_code: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+
+    RewriteDefinition:
+      type: object
+      required:
+        - attempt_id
+        - strategy
+        - qualified
+        - executable
+        - selected
+        - safety_status
+        - diff
+        - baseline_fingerprint
+        - candidate_fingerprint
+        - evidence_identities
+      properties:
+        attempt_id: {type: string}
+        strategy: {type: string}
+        qualified: {type: boolean}
+        executable: {type: boolean}
+        selected: {type: boolean}
+        safety_status: {type: string}
+        diff: {$ref: '#/components/schemas/LogicalRewriteDiff'}
+        baseline_fingerprint: {type: string}
+        candidate_fingerprint: {type: string}
+        evidence_identities: {type: array, items: {type: string}, nullable: true}
+
+    SQLTarget:
+      type: object
+      required: [binding_status]
+      properties:
+        predicate_sources: {type: array, items: {$ref: '#/components/schemas/PredicateSource'}}
+        query_block_path: {type: string}
+        occurrence_path: {type: string}
+        plan_path: {type: string}
+        alias: {type: string}
+        clause: {type: string}
+        table_id: {type: string}
+        reference_id: {type: string}
+        query_block_id: {type: string}
+        columns: {type: array, items: {type: string}}
+        binding_status: {type: string}
+        location: {$ref: '#/components/schemas/Location'}
+
+    ScenarioChange:
+      type: object
+      required: [kind, action_id]
+      properties:
+        kind: {type: string}
+        action_id: {type: string}
+
+    SubjectRef:
+      type: object
+      required: [kind, object_id]
+      properties:
+        kind: {type: string}
+        object_id: {type: string}
+
+    TableProperties:
+      type: object
+      properties:
+        storage_engine: {type: string}
+
+    TableReference:
+      type: object
+      required: [id, query_block_id, role]
+      properties:
+        id: {type: string}
+        query_block_id: {type: string}
+        alias: {type: string}
+        role: {type: string}
+        location: {$ref: '#/components/schemas/Location'}
+
+    TableSnapshot:
+      type: object
+      description: Collected table structure and statistics with collection state.
+      required: [id, identity, references, structure, statistics]
+      properties:
+        id: {type: string}
+        identity: {$ref: '#/components/schemas/RelationIdentity'}
+        references: {type: array, items: {$ref: '#/components/schemas/TableReference'}, nullable: true}
+        structure: {$ref: '#/components/schemas/ReportTableStructure'}
+        statistics: {$ref: '#/components/schemas/TableStatistics'}
+
+    TableStatistics:
+      type: object
+      required: [status, scope, freshness, estimated_rows, data_bytes, index_bytes, columns, indexes, limitations]
+      properties:
+        status: {type: string}
+        scope: {type: array, items: {type: string}, nullable: true}
+        snapshot_id: {type: string}
+        freshness: {type: string}
+        estimated_rows: {$ref: '#/components/schemas/NumberMetric'}
+        data_bytes: {$ref: '#/components/schemas/IntegerMetric'}
+        index_bytes: {$ref: '#/components/schemas/IntegerMetric'}
+        columns: {type: array, items: {$ref: '#/components/schemas/ColumnStatistics'}, nullable: true}
+        indexes: {type: array, items: {$ref: '#/components/schemas/IndexStatistics'}, nullable: true}
+        limitations: {type: array, items: {$ref: '#/components/schemas/Notice'}, nullable: true}
+
+    TradeoffEstimate:
+      type: object
+      required: [value, unit]
+      properties:
+        value: {type: number, format: double}
+        unit: {type: string}
+
+    TradeoffItem:
+      type: object
+      required: [kind, assessment, message, estimate, evidence_refs]
+      properties:
+        kind: {type: string}
+        assessment: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        estimate: {anyOf: [{$ref: '#/components/schemas/TradeoffEstimate'}, {type: object, nullable: true, enum: [null]}]}
+        evidence_refs: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+
+    UsedIndexesChange:
+      type: object
+      required: [before, after]
+      properties:
+        before: {type: array, items: {type: string}, nullable: true}
+        after: {type: array, items: {type: string}, nullable: true}
+
+    ValidationRecord:
+      type: object
+      required: [status, message, evidence_refs]
+      properties:
+        status: {type: string}
+        basis: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        evidence_refs: {type: array, items: {$ref: '#/components/schemas/EvidenceRef'}, nullable: true}
+        evaluation_id: {type: string}
+
+    VerificationStep:
+      type: object
+      required: [id, phase, kind, message, execution_policy]
+      properties:
+        id: {type: string}
+        phase: {type: string}
+        kind: {type: string}
+        message: {$ref: '#/components/schemas/Message'}
+        execution_policy: {type: string}

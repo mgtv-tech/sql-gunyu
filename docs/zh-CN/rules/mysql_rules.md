@@ -31,7 +31,7 @@
 ### 1. `sql_style.select_star`
 - **IssueType**: `SELECT_STAR`
 - **依赖层**: AST 离线 (`RequiresAST`)
-- **默认级别**: `WARNING`
+- **默认级别**: `NOTICE`
 - **触发条件**: 在 `SELECT` 查询的投影列表中使用了 `*` 或 `table.*` 通配符。
 - **坏味道示例 (Bad)**:
   ```sql
@@ -420,7 +420,8 @@
 
 ### 6. `where_audit.op_on_column`
 - **IssueType**: `WHERE_OP_ON_COLUMN`
-- **默认级别**: `WARNING`
+- **依赖层**: AST 用于识别写法，元数据和原生 EXPLAIN 用于确认索引影响。
+- **默认级别**: `NOTICE`。在线分析有证据表明该条件妨碍使用现有索引时，可升级为 `WARNING`。
 - **触发条件**: `WHERE` 条件中对字段进行了算术运算或函数计算。
 - **坏味道示例 (Bad)**:
   ```sql
@@ -432,7 +433,7 @@
   WHERE age > 17;
   WHERE created_at >= '2026-01-01 00:00:00' AND created_at < '2026-01-02 00:00:00';
   ```
-- **排查与建议**: 牢记“运算往常量端移”。对字段执行运算需要逐行把值取出来算一遍，索引直接失效。
+- **排查与建议**: 如果可以等价改写为直接对列比较，可对照改写前后的原生 EXPLAIN 确认是否能使用索引。
 
 ### 7. `where_audit.index_invalid_not`
 - **IssueType**: `WHERE_INDEX_INVALID_NOT`
@@ -507,12 +508,10 @@
 
 ### 1. `table_index.full_scan`
 - **IssueType**: `FULL_TABLE_SCAN`
-- **依赖层**: EXPLAIN + Meta (`RequiresExplain`)
-- **默认级别**: 分级（小表为 `INFO`，中表为 `WARNING`，大表为 `CRITICAL`）
-- **触发条件**: EXPLAIN 输出中表访问类型为 `type = ALL`（全表扫描）。
-- **排查与建议**:
-  1. 引擎结合行数阈值（`LargeTableThreshold = 10000`）分级报警。
-  2. 触发**候选索引推荐器**，分析 WHERE 中的 CNF 条件生成最优复合索引。
+- **依赖层**: 原生 EXPLAIN 和表元数据。
+- **默认级别**: 小表提示为 `INFO`，缺失索引分析报告全表扫描时为 `ERROR`。
+- **触发条件**: 原生 EXPLAIN 显示 `type = ALL` 且分析发现缺失索引时，可报告此问题。小表分支也可在 EXPLAIN 没有列出可用候选索引时发出提示。表估计行数已知、大于零且低于 `DiagnosticPolicy.Thresholds.LargeTableRows` 时使用小表分支，默认阈值为 10,000 行。
+- **排查与建议**: 检查谓词及其索引覆盖情况，并核对索引建议所依据的证据。
 
 ### 2. `table_index.poor_selectivity`
 - **IssueType**: `POOR_SELECTIVITY`

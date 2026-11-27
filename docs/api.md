@@ -113,6 +113,8 @@ type Agent interface {
 
 ## MySQL Adapter: pkg/mysql
 
+The minimum supported MySQL version is 5.7.
+
 ### Lifecycle & Lazy Initialization
 
 ```go
@@ -130,7 +132,7 @@ func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
 ```go
 func (a *Agent) AnalyzeStatic(ctx context.Context, sql string, opts ...RequestOption) (*analysis.AnalyzeResult, error)
 ```
-Parses SQL into an AST and evaluates static rules (`RequiresAST`). Identifies anti-patterns such as `SELECT *`, unindexed predicates, `WHERE col = NULL`, functions wrapping filter columns, and missing `WHERE` on `UPDATE`/`DELETE`. Zero network I/O, sub-millisecond execution.
+Parses SQL into an AST and evaluates enabled checks that can run offline. Examples include `SELECT *`, `WHERE col = NULL`, functions applied to filter columns, and missing `WHERE` clauses on `UPDATE` or `DELETE`. The call makes no network requests. Detecting missing indexes requires metadata, and diagnosing full table scans requires native `EXPLAIN`. Use connected `Analyze` for those checks.
 
 #### 2. Analyze
 ```go
@@ -404,10 +406,10 @@ The returned `*analysis.AnalyzeResult` conforms to the `analysis/v2` schema:
     ]
   },
   "summary": {
-    "status": "COMPLETED",
+    "status": "COMPLETE",
     "issue_count": 1,
     "recommendation_count": 1,
-    "conclusion": { "text": "Add a composite index on orders to eliminate full table scan." }
+    "conclusion": { "text": "The model estimates that a composite index on orders can avoid the full table scan." }
   },
   "issues": [ ... ],
   "recommendations": [ ... ],

@@ -30,7 +30,7 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 ## 环境支持
 
 - **数据库**：
-  - MySQL 5.6+（推荐 5.7 / 8.0+）
+  - MySQL 5.7+
   - PostgreSQL 16 与 17（通过 `pkg/postgresql` 独立适配）
 - **Go 版本**：Go 1.22+
   - **MySQL 适配层**：纯 Go 实现，零 CGO 编译依赖。
@@ -120,22 +120,22 @@ WHERE tenant_id = 1001 AND status = 'PAID'
 ORDER BY created_at DESC LIMIT 20;
 ```
 
-执行在线完整分析（`agent.Analyze`）后，返回的核心报告信息如下：
+以下示例节选了在线分析（`agent.Analyze`）返回的部分字段。
 
 ```json
 {
   "summary": {
-    "status": "COMPLETED",
+    "status": "COMPLETE",
     "issue_count": 1,
     "recommendation_count": 1,
     "conclusion": {
-      "text": "建议为 orders 表新增复合索引以消除全表扫描与文件排序。"
+      "text": "模型估算为 orders 表新增复合索引可避免全表扫描与文件排序。"
     }
   },
   "issues": [
     {
       "code": "FULL_TABLE_SCAN",
-      "severity": "CRITICAL",
+      "severity": "ERROR",
       "title": { "text": "全表扫描" },
       "description": { "text": "表 orders 缺少合适索引，执行计划使用了 ALL 扫描。" }
     }
@@ -464,5 +464,5 @@ func main() {
 
 ### Q4: 可以在高并发 API 服务中使用同一个 Agent 吗？
 **可以且推荐复用**。
-- Agent 维护支持并发的表统计和代价评估缓存。MySQL 5.6／5.7 默认每表最多缓存 40,000 行原始样本。
+- Agent 维护支持并发的表统计和代价评估缓存。MySQL 5.7 默认每表最多缓存 40,000 行原始样本。
 - 对每个 HTTP/RPC 请求，只需传入该请求自带的 `context.Context`（附带超时控制），不要为每个请求重复创建 Agent。

@@ -66,7 +66,7 @@ GRANT PROCESS ON *.* TO 'sqlgunyu_reader'@'10.%.%.%';
 -- 3. Grant query and view definition inspection on target business database
 GRANT SELECT, SHOW VIEW ON `app_db`.* TO 'sqlgunyu_reader'@'10.%.%.%';
 
--- 4. Grant read privilege on persistent index statistics dictionary (Recommended for MySQL 5.6+)
+-- 4. Grant read privilege on persistent index statistics dictionary (Recommended for MySQL 5.7+)
 GRANT SELECT ON mysql.innodb_index_stats TO 'sqlgunyu_reader'@'10.%.%.%';
 
 -- 5. Flush privileges
@@ -171,7 +171,7 @@ In the absence of complete statistics or histograms, the engine needs local dist
 `sql-gunyu` implements a bounded range sampling algorithm (`pkg/mysql/db/sampler.go`) aligned with internal MySQL sampling logic:
 
 1. **Index-Key Bounded Probing**: Samples are anchored using primary keys or unique index ranges, strictly forbidding unindexed full-table scans.
-2. **Sampling Limits**. Per table, the application attempts up to 40 sampling windows on MySQL 5.6/5.7 and 100 on MySQL 8.0+. Each window returns at most 1,000 rows. Rows examined depend on the access path.
+2. **Sampling Limits**. Per table, the application attempts up to 40 sampling windows on MySQL 5.7 and 100 on MySQL 8.0+. Each window returns at most 1,000 rows. Rows examined depend on the access path.
 3. **Histogram Preference**: In MySQL 8.0+ or PostgreSQL environments, the engine prefers reading system histograms and Most Common Values (MCVs) from `information_schema.column_statistics` or `pg_stats`, avoiding direct table queries whenever possible.
 
 ### 4.3 Zero Data Persistence and In-Memory Lifecycle
@@ -236,4 +236,4 @@ Before connecting `sql-gunyu` to a production database, verify each item on the 
 - [ ] **Read Replica Preference**: Direct `sql-gunyu` data sources to **read replicas** whenever available, eliminating operational interference with the primary database.
 - [ ] **Enforced Timeout Configuration**: Confirm that the client application passes a `context.WithTimeout` (recommended: ≤ 3 seconds) when initializing the `Agent` or calling `Analyze`.
 - [ ] **Database-Side Safety Bounds**: Configure session-level statement timeouts for the audit account on the database side (e.g., MySQL `max_execution_time = 3000`, PostgreSQL `statement_timeout = '3s'`).
-- [ ] **Version Compatibility Check**: Ensure the target database version is officially supported (MySQL 5.6, 5.7, 8.0+; PostgreSQL 16, 17).
+- [ ] **Version Compatibility Check**: Ensure the target database version is officially supported (MySQL 5.7, 8.0+; PostgreSQL 16, 17).

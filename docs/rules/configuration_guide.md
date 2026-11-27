@@ -8,17 +8,17 @@
 
 The analysis engine controls rule behavior primarily through two core policy objects:
 
-- **`RulePolicy`**: Controls rule toggles, numerical thresholds (e.g. max IN list length, large table classification threshold), forbidden function blacklists, and advisory priorities.
-- **`DiagnosticPolicy`**: Controls global diagnostic severity overrides and mappings (e.g. escalating a specific Warning to Critical).
+- **`RulePolicy`** controls rule enablement, limits such as the maximum IN list length, forbidden functions, and advisory priorities.
+- **`DiagnosticPolicy`** controls row-count thresholds such as `LargeTableRows` and final severity overrides for the Agent.
 
 ---
 
 ## 2. MySQL Rule Policy Configuration (`mysql.AgentConfig.RulePolicy`)
 
-When initializing the MySQL `Agent`, you can adjust optimizer rule parameters via `RulePolicy`:
+Start with `mysql.DefaultAgentConfig()`, then pass the updated configuration to `mysql.NewAgent` through `mysql.WithResolvedAgentConfig`.
 
 ```go
-config := mysql.NewDefaultAgentConfig()
+config := mysql.DefaultAgentConfig()
 
 // 1. Adjust inspection thresholds
 config.RulePolicy.MaxWhereInItems = 50           // Maximum 50 items in IN list (default: 20)
@@ -26,7 +26,7 @@ config.RulePolicy.MaxLimitCount = 5000           // Maximum 5000 rows for LIMIT 
 config.RulePolicy.LargeOffsetWarnThreshold = 20000 // OFFSET > 20000 triggers Warning
 config.RulePolicy.LargeOffsetErrorThreshold = 100000 // OFFSET > 100000 triggers Error
 config.RulePolicy.MaxJoinTables = 4              // Maximum 4 joined tables allowed (default: 3)
-config.RulePolicy.MaxSQLLength = 4096            // Maximum SQL string length in chars (default: 2048)
+config.RulePolicy.MaxSQLLength = 4096            // Maximum SQL text length in bytes (default: 2048)
 
 // 2. Configure forbidden function blacklist (all lowercase)
 config.RulePolicy.ForbiddenFunctions = []string{
@@ -38,7 +38,9 @@ config.RulePolicy.DisabledRules["sql_style.select_star"] = true
 config.RulePolicy.DisabledRules["sql_style.limit_no_use_offset"] = true
 
 // 4. Override severity for a specific IssueType (escalate or downgrade)
-config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueFullTableScan)] = analysis.SeverityCritical
+config.DiagnosticPolicy.Severity.Overrides["FULL_TABLE_SCAN"] = analysis.SeverityCritical
+
+agent, err := mysql.NewAgent(ctx, dsn, mysql.WithResolvedAgentConfig(config))
 ```
 
 ### MySQL Complete Parameter Reference
@@ -50,7 +52,7 @@ config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueFullTableScan)]
 | `LargeOffsetWarnThreshold` | `int64` | `50000` | `limit_offset_exceed`: OFFSET threshold triggering Warning |
 | `LargeOffsetErrorThreshold`| `int64` | `500000` | `limit_offset_exceed`: OFFSET threshold triggering Error |
 | `MaxJoinTables` | `int` | `3` | `join_static.max_table`: Maximum joined physical tables |
-| `MaxSQLLength` | `int` | `2048` | `sql_style.sql_length`: Maximum total SQL text length (characters) |
+| `MaxSQLLength` | `int` | `2048` | `sql_style.sql_length`: Maximum total SQL text length in bytes |
 | `MaxGroupByColumnsNotice` | `int` | `3` | `groupby_too_many_item`: Group-by column count triggering Notice |
 | `MaxGroupByColumnsWarning` | `int` | `5` | `groupby_too_many_item`: Group-by column count triggering Warning |
 | `MaxOrderByColumnsNotice` | `int` | `3` | `orderby_too_many_item`: Order-by column count triggering Notice |
@@ -101,7 +103,7 @@ policy.DisabledRules["PG.OFFSET_PAGINATION"] = true
 | `InsertMaximumRows` | `int` | `1000` | `PG.INSERT_TOO_MANY_ROWS`: Maximum rows per INSERT VALUES statement |
 | `DMLAffectedRowsMaximum` | `int64` | `1000` | `PG.DML_AFFECTED_ROWS_EXCEEDS`: Maximum estimated affected rows for DML |
 | `LargeOffsetWarningThreshold` | `int64`| `50000` | `PG.LARGE_OFFSET`: OFFSET threshold triggering Warning |
-| `LargeOffsetCriticalThreshold`| `int64`| `500000`| `PG.LARGE_OFFSET`: OFFSET threshold triggering Critical |
+| `LargeOffsetCriticalThreshold`| `int64`| `500000`| `PG.LARGE_OFFSET`: OFFSET threshold triggering Error |
 | `HighCostSubplanMinimumCost` | `float64`| `1000.0` | `PG.HIGH_COST_SUBPLAN`: SubPlan native cost triggering Warning |
 | `PartitionPruningMinimumPartitions`| `int`| `8` | `PG.PARTITION_PRUNING_INEFFECTIVE`: Minimum unpruned partitions |
 | `PoorIndexScanMinimumFraction` | `float64`| `0.3` | `PG.POOR_INDEX_SCAN_SELECTIVITY`: Minimum discarded fraction (30%) |
@@ -113,7 +115,7 @@ policy.DisabledRules["PG.OFFSET_PAGINATION"] = true
 
 ### 4.1 Blacklist (Disabling Specific Rules)
 
-Skip rules globally or per-request using `RulePolicy.DisabledRules`:
+Set `RulePolicy.DisabledRules` before creating the MySQL Agent. This policy applies to all requests handled by that Agent. Use a request rule set to select rules for an individual call. Agent-level disabled rules still take precedence.
 
 ```go
 // Disable an entire rule family (all sub-rules under the parent)
@@ -126,24 +128,29 @@ config.RulePolicy.DisabledRules["where_audit.like_fuzzy_match"] = true
 
 ### 4.2 Whitelist (Running Only Specific Rules)
 
-Create a `RuleSet` to execute only whitelisted rules:
+Build a `RuleSet` with the MySQL `optimizer` package and pass it to the request with `mysql.WithRequestRuleSet`.
 
 ```go
-// 1. Manually declare a whitelist
-myRuleSet, err := optimizer.NewRuleSet("my-custom-audit",
-    "sql_style.select_star",
-    "where_audit.compare_null",
-    "dml.update_delete_no_where",
-)
+func analyzeSelectedRules(ctx context.Context, agent *mysql.Agent, sql string) (*analysis.AnalyzeResult, error) {
+    ruleSet, err := optimizer.NewRuleSet("my-custom-audit",
+        "sql_style.select_star",
+        "where_audit.compare_null",
+        "dml.update_delete_no_where",
+    )
+    if err != nil {
+        return nil, err
+    }
+    return agent.Analyze(ctx, sql, mysql.WithRequestRuleSet(ruleSet))
+}
+```
 
-// 2. Compose a whitelist via filters (e.g. run only DML rules tagged with Safety)
-filterSet, err := optimizer.NewRuleSetFromFilter("dml-safety-rules", optimizer.RuleFilter{
+To select rules by statement class and tag, pass a filter directly to the request.
+
+```go
+result, err := agent.Analyze(ctx, sql, mysql.WithRequestRuleFilter(optimizer.RuleFilter{
     StatementClasses: []optimizer.StatementClass{optimizer.StatementClassDML},
     Tags:             []string{"safety"},
-})
-
-// 3. Apply to a single analysis request
-result, err := agent.Analyze(ctx, sql, mysql.WithAnalyzeRuleSet(myRuleSet))
+}))
 ```
 
 ---
@@ -155,11 +162,8 @@ result, err := agent.Analyze(ctx, sql, mysql.WithAnalyzeRuleSet(myRuleSet))
 Override the output language per analysis request:
 
 ```go
-// Output Simplified Chinese diagnostic report
-resultZh, err := agent.Analyze(ctx, sql, mysql.WithAnalyzeLanguage("zh"))
-
-// Output English diagnostic report (default)
-resultEn, err := agent.Analyze(ctx, sql, mysql.WithAnalyzeLanguage("en"))
+// Override the Agent default with Simplified Chinese for this call.
+result, err := agent.Analyze(ctx, sql, analysis.WithLanguage("zh"))
 ```
 
-If unspecified, the engine uses the instance-level default (`"en"`).
+Without a request override, the Agent uses its configured default language. The default configuration uses English.

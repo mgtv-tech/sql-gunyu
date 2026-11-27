@@ -114,6 +114,8 @@ type Agent interface {
 
 ## MySQL 适配器 (pkg/mysql)
 
+最低支持 MySQL 5.7。
+
 ### 创建 Agent 与懒加载生命周期
 
 ```go
@@ -428,10 +430,10 @@ config.OptimizationConfig.EnableOptimizationTrace = false
     ]
   },
   "summary": {
-    "status": "COMPLETED",
+    "status": "COMPLETE",
     "issue_count": 1,
     "recommendation_count": 1,
-    "conclusion": { "text": "建议为 orders 表新增复合索引以消除全表扫描与文件排序。" }
+    "conclusion": { "text": "模型估算为 orders 表新增复合索引可避免全表扫描与文件排序。" }
   },
   "issues": [ ... ],
   "recommendations": [ ... ],

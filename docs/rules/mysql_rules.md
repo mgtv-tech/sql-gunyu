@@ -29,7 +29,7 @@ This family relies purely on AST static analysis to enforce day-to-day query wri
 ### 1. `sql_style.select_star`
 - **IssueType**: `SELECT_STAR`
 - **Dependency**: Offline AST (`RequiresAST`)
-- **Default Severity**: `WARNING`
+- **Default Severity**: `NOTICE`
 - **Trigger**: Projection list in a `SELECT` query uses `*` or `table.*` wildcards.
 - **Bad Example**:
   ```sql
@@ -416,7 +416,8 @@ This family focuses on query predicate flaws and leftmost prefix invalidations.
 
 ### 6. `where_audit.op_on_column`
 - **IssueType**: `WHERE_OP_ON_COLUMN`
-- **Default Severity**: `WARNING`
+- **Dependency**: AST for detection, metadata and native EXPLAIN for confirming index impact.
+- **Default Severity**: `NOTICE`. Connected analysis can raise it to `WARNING` when evidence shows that the predicate blocks an existing index.
 - **Trigger**: Arithmetic or function operations on columns in `WHERE` conditions.
 - In a self-join, the diagnostic follows the table reference bound to the predicate's column.
 - **Bad Example**:
@@ -429,7 +430,7 @@ This family focuses on query predicate flaws and leftmost prefix invalidations.
   WHERE age > 17;
   WHERE created_at >= '2026-01-01 00:00:00' AND created_at < '2026-01-02 00:00:00';
   ```
-- **Guidance & Troubleshooting**: Move operations to the constant side. Column-side computations prevent index lookups and force row-by-row evaluations.
+- **Guidance & Troubleshooting**: If an equivalent predicate can leave the column bare, compare native EXPLAIN plans to see whether the rewrite enables index access.
 
 ### 7. `where_audit.index_invalid_not`
 - **IssueType**: `WHERE_INDEX_INVALID_NOT`
@@ -504,12 +505,10 @@ This family consumes MySQL native `EXPLAIN` output and metadata to diagnose phys
 
 ### 1. `table_index.full_scan`
 - **IssueType**: `FULL_TABLE_SCAN`
-- **Dependency**: EXPLAIN + Meta (`RequiresExplain`)
-- **Default Severity**: Tiered (`INFO` for small tables, `WARNING` for medium tables, `CRITICAL` for large tables)
-- **Trigger**: Table access type in EXPLAIN output is `type = ALL` (full table scan).
-- **Guidance & Troubleshooting**:
-  1. Engine grades alerts against `LargeTableThreshold = 10000`.
-  2. Triggers the **Candidate Index Advisor** to evaluate CNF conditions in WHERE and generate optimal composite indexes.
+- **Dependency**: Native EXPLAIN and table metadata.
+- **Default Severity**: `INFO` for the small-table path. `ERROR` when the missing-index analysis reports a full scan.
+- **Trigger**: The missing-index path can report this issue when native EXPLAIN shows `type = ALL` and analysis identifies a missing index. The small-table path can also report it when EXPLAIN lists no possible index. A known positive table row estimate below `DiagnosticPolicy.Thresholds.LargeTableRows` takes the small-table path. The default threshold is 10,000 rows.
+- **Guidance & Troubleshooting**: Review the indexed predicates and the evidence for any suggested index.
 
 ### 2. `table_index.poor_selectivity`
 - **IssueType**: `POOR_SELECTIVITY`

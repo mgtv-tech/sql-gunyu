@@ -201,7 +201,7 @@ flowchart TD
 | 能力标识 (`CapabilityID`) | 状态 (`CapabilitySupport`) | 典型场景与降级行为 |
 | :--- | :--- | :--- |
 | `PARSER` | `SUPPORTED` | 正常 AST 语法解析与语义绑定 |
-| `JSON_EXPLAIN` | `SUPPORTED` / `DEGRADED` | MySQL 5.6 降级为传统文本格式解析 |
+| `JSON_EXPLAIN` | `SUPPORTED` / `DEGRADED` | 按能力回退至传统文本格式解析 |
 | `EXTENDED_STATISTICS` | `DEGRADED` / `UNAVAILABLE` | 缺失多列扩展直方图时降级为均匀分布估算 |
 | `HYPOPG` | `UNAVAILABLE` | 未安装 HypoPG 插件时回退内部离线影子代价模型 |
 | `SAMPLES` | `DEGRADED` (Disabled) | 用户未开启数据采样授权时仅基于元数据字典估算 |
@@ -384,7 +384,7 @@ flowchart TD
 | 特性维度 | MySQL 方言引擎 (`pkg/mysql`) | PostgreSQL 方言引擎 (`pkg/postgresql`) |
 | :--- | :--- | :--- |
 | **底层解析器** | 纯 Go（基于 TiDB Parser），**零 CGO 依赖** | `pganalyze/pg_query_go`，封装原生 `libpg_query`（需 CGO） |
-| **支持数据库版本** | MySQL 5.6, 5.7, 8.0, 8.4+ | PostgreSQL 16, 17+ |
+| **支持数据库版本** | MySQL 5.7, 8.0, 8.4+ | PostgreSQL 16, 17+ |
 | **执行计划格式** | `EXPLAIN FORMAT=JSON` / Traditional 文本 | JSON 树状执行计划 |
 | **元数据与统计信息** | `information_schema` + `mysql.innodb_index_stats` | `pg_class`, `pg_attribute`, `pg_statistic`, `pg_stats` |
 | **What-If 评估机制** | 内置自研影子成本模型 (Shadow Cost Engine) | 原生 HypoPG 虚拟索引扩展模式 + 内部离线估算模型双模 |

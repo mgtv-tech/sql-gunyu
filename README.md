@@ -30,7 +30,7 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 ## Supported Environment
 
 - **Database**:
-  - MySQL 5.6+ (5.7 / 8.0+ recommended)
+  - MySQL 5.7+
   - PostgreSQL 16 and 17 (supported via `pkg/postgresql`)
 - **Go Version**: Go 1.22+
   - **MySQL Adapter**: Pure Go, zero CGO dependencies.
@@ -120,22 +120,22 @@ WHERE tenant_id = 1001 AND status = 'PAID'
 ORDER BY created_at DESC LIMIT 20;
 ```
 
-Running full connected analysis (`agent.Analyze`) returns a structured report containing:
+This illustrative excerpt shows selected fields from a connected analysis report (`agent.Analyze`).
 
 ```json
 {
   "summary": {
-    "status": "COMPLETED",
+    "status": "COMPLETE",
     "issue_count": 1,
     "recommendation_count": 1,
     "conclusion": {
-      "text": "Adding a composite index on orders eliminates the full table scan and filesort."
+      "text": "The model estimates that a composite index on orders can avoid the full table scan and filesort."
     }
   },
   "issues": [
     {
       "code": "FULL_TABLE_SCAN",
-      "severity": "CRITICAL",
+      "severity": "ERROR",
       "title": { "text": "Full Table Scan" },
       "description": { "text": "Table orders lacks a suitable index; the execution plan uses an ALL scan." }
     }
@@ -465,5 +465,5 @@ The library adheres strictly to **semantic equivalence and database safety**:
 
 ### Q4: Can one Agent instance be shared across concurrent requests?
 **Yes, and reuse is strongly recommended**.
-- The Agent maintains concurrent-safe caches for table statistics and plan evaluations. On MySQL 5.6/5.7, the default table cache can retain up to 40,000 raw sample rows per table.
+- The Agent maintains concurrent-safe caches for table statistics and plan evaluations. On MySQL 5.7, the default table cache can retain up to 40,000 raw sample rows per table.
 - In web servers or background workers, pass a request-specific `context.Context` (with an appropriate timeout) to `Analyze()` / `AnalyzeStatic()`. Do not re-instantiate agents per request.

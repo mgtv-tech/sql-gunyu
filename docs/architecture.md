@@ -298,7 +298,7 @@ The coordinator elevates `TYPE_MISMATCH` to **CRITICAL**, suppresses or demotes 
 | Dimension | MySQL Engine (`pkg/mysql`) | PostgreSQL Engine (`pkg/postgresql`) |
 | :--- | :--- | :--- |
 | **Parser** | Pure Go (TiDB Parser), **zero CGO** | `pganalyze/pg_query_go` (libpg_query CGO) |
-| **Supported Versions** | MySQL 5.6, 5.7, 8.0, 8.4+ | PostgreSQL 16, 17+ |
+| **Supported Versions** | MySQL 5.7, 8.0, 8.4+ | PostgreSQL 16, 17+ |
 | **Plan Decoder** | `FORMAT=JSON` & Traditional text | JSON plan tree |
 | **Catalog Provider** | `information_schema`, InnoDB stats | System catalogs (`pg_class`, `pg_stats`) |
 | **What-If Evaluation** | Built-in Shadow Cost Engine | Dual-mode: Native HypoPG + Internal model |

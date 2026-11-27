@@ -68,7 +68,7 @@ GRANT PROCESS ON *.* TO 'sqlgunyu_reader'@'10.%.%.%';
 -- 3. 授予目标业务库的查询与视图结构读取权限
 GRANT SELECT, SHOW VIEW ON `app_db`.* TO 'sqlgunyu_reader'@'10.%.%.%';
 
--- 4. 授予持久化索引统计字典查询权限（MySQL 5.6+ 推荐）
+-- 4. 授予持久化索引统计字典查询权限（MySQL 5.7+ 推荐）
 GRANT SELECT ON mysql.innodb_index_stats TO 'sqlgunyu_reader'@'10.%.%.%';
 
 -- 5. 刷新生效
@@ -173,7 +173,7 @@ ALTER ROLE sqlgunyu_pg_reader SET lock_timeout = '1s';
 `sql-gunyu` 采用与 MySQL 内部采样逻辑一致的有界区间采样算法（`pkg/mysql/db/sampler.go`）：
 
 1. **基于索引键值的区间探查**：优先借助主键或唯一索引确定上下界区间，严禁无限制的全表扫描。
-2. **采样上限**。MySQL 5.6／5.7 每表最多尝试 40 个采样窗口，MySQL 8.0+ 最多尝试 100 个窗口。每窗口最多返回 1,000 行，实际检查行数取决于访问路径。
+2. **采样上限**。MySQL 5.7 每表最多尝试 40 个采样窗口，MySQL 8.0+ 最多尝试 100 个窗口。每窗口最多返回 1,000 行，实际检查行数取决于访问路径。
 3. **优先使用直方图元数据**：在 MySQL 8.0+ 或 PostgreSQL 环境下，优先读取 `information_schema.column_statistics` 或 `pg_stats` 中的系统直方图与高频值（MCV），尽量避免直接查询数据表。
 
 ### 4.3 业务数据零落盘与内存生命周期
@@ -238,4 +238,4 @@ report, err := agent.Analyze(ctx, userSQL)
 - [ ] **读写分离与从库优先**：建议将 `sql-gunyu` 的数据源优先指向**只读副本（Read Replica / 备库）**，彻底避免对线上主库产生干扰。
 - [ ] **超时强制配置**：确认应用侧在初始化 `Agent` 或发起 `Analyze` 请求时配置了 `context.WithTimeout`（建议 ≤ 3 秒）。
 - [ ] **数据库端防护**：建议在数据库端为审计账号配置会话级最大执行超时（如 MySQL `max_execution_time = 3000`，PostgreSQL `statement_timeout = '3s'`）。
-- [ ] **版本兼容性核对**：确认被分析的目标数据库版本处于官方支持范围内（MySQL 5.6/5.7/8.0+，PostgreSQL 16/17）。
+- [ ] **版本兼容性核对**：确认被分析的目标数据库版本处于官方支持范围内（MySQL 5.7/8.0+，PostgreSQL 16/17）。
