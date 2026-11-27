@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
 )
 
 func selectedDesignFactsWithIDs(issueID1, sugID1, issueID2, sugID2 string) *OptimizeResult {

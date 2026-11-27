@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/analysisctx"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 type analysisSnapshot struct {

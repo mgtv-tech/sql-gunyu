@@ -3,7 +3,7 @@ package optimizer
 import (
 	"strings"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 )
 
 // Index design is limited to relations that own local PostgreSQL indexes.

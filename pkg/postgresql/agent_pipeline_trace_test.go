@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
 	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/stdlib"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 // migrationQueryTrace retains categories only. Authentication, bind values,

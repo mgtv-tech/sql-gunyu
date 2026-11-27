@@ -10,17 +10,17 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	mysqlparser "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	sqlgunyu "github.com/mgtv-tech/sql-gunyu"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/analysisctx"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	mysqlparser "github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 // Agent is the main entry point for SQL analysis

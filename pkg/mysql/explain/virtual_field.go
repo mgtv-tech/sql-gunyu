@@ -1,7 +1,7 @@
 package explain
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // VirtualFieldType 字段类型，表示字段在 SQL 中的用途

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 // MySQLLiveScenario preserves a historical source contract before PostgreSQL

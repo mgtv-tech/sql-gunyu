@@ -3,11 +3,11 @@ package postgresql
 import (
 	"slices"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisinput"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisreport"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 // recordPostgreSQLIndexCandidates preserves the generator's typed design at

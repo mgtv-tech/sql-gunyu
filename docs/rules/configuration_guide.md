@@ -72,7 +72,7 @@ agent, err := mysql.NewAgent(ctx, dsn, mysql.WithResolvedAgentConfig(config))
 When initializing the PostgreSQL `AnalysisAgent`, `RulePolicy` offers equivalent fine-grained control:
 
 ```go
-import "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+import "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 
 policy := optimizer.DefaultRulePolicy()
 

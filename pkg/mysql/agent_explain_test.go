@@ -12,10 +12,10 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	sqlgunyu "github.com/mgtv-tech/sql-gunyu"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestAgentExplainRejectsUnsupportedStatementBeforeDatabaseAccess(t *testing.T) {

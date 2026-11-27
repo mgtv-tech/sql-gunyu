@@ -8,11 +8,11 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/mysqlfixture"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 func TestAgentOfflineAcceptance(t *testing.T) {

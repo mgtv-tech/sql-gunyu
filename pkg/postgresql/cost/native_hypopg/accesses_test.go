@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 func TestNativeCandidateAccessEvidence(t *testing.T) {

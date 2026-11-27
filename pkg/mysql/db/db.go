@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )

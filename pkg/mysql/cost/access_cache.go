@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // accessExpressionFingerprint serializes supported predicate syntax without

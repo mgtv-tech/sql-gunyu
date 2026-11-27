@@ -26,12 +26,12 @@ import (
 	"syscall"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	mysql "git.imgo.tv/ft/sql-gunyu/pkg/mysql"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	kit "git.imgo.tv/ft/sql-gunyu/tests/soak/internal/soakkit"
 	driver "github.com/go-sql-driver/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	mysql "github.com/mgtv-tech/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	kit "github.com/mgtv-tech/sql-gunyu/tests/soak/internal/soakkit"
 	"gopkg.in/yaml.v3"
 )
 

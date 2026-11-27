@@ -8,8 +8,8 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	gomysql "github.com/go-sql-driver/mysql"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
-	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
+	gunyudb "github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 func TestIsLocalMySQLConfig(t *testing.T) {

@@ -12,8 +12,8 @@ import (
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/reqtrace"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func isTransientFlightConnErr(err error) bool {

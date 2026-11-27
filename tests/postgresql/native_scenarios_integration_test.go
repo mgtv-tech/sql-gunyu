@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	workload "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 	"github.com/jackc/pgx/v5/pgconn"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	workload "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 )
 

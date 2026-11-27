@@ -2,8 +2,8 @@
 package locale
 
 import (
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	sqlgunyu "github.com/mgtv-tech/sql-gunyu"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
 )
 
 // Catalog is the shared localization catalog type.

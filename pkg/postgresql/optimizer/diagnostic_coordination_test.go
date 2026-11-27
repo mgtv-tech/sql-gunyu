@@ -2,15 +2,15 @@ package optimizer
 
 import (
 	"encoding/json"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 func TestDiagnosticCoordinationPlanOccurrencesStaySeparate(t *testing.T) {

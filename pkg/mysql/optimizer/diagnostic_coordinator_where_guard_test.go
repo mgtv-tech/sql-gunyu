@@ -5,10 +5,10 @@ import (
 	"slices"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // Group W-6.4 to W-6.7: the outcomes stage 2 must leave untouched. These are the

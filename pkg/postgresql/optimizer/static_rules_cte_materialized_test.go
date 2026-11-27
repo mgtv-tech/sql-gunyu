@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql"
 )
 
 func TestCTEMaterializedSingleReferenceIsConservative(t *testing.T) {

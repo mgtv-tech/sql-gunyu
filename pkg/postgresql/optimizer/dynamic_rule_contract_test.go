@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // Native evidence is synthetic and reviewed here; the live migration test

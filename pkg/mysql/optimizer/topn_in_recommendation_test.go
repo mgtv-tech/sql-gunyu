@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 func TestTopNInRecommendationChoosesFilterOrOrderFirst(t *testing.T) {

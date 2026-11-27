@@ -10,9 +10,9 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestShadowMySQLBackendWithRealInvisibleIndex(t *testing.T) {

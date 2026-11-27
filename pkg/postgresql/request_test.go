@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestRequestSelectionValidationAndFreeze(t *testing.T) {

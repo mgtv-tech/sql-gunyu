@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 	"github.com/stretchr/testify/require"
 )
 

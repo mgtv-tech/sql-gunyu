@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgnative "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 )
 
 // ErrAgentClosed means the PostgreSQL agent no longer admits requests.

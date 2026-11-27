@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 func TestFixtureLint(t *testing.T) {

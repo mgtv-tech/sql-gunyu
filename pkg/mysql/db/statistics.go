@@ -13,8 +13,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 var errNoSamplingIndex = errors.New("no suitable index found for sampling")

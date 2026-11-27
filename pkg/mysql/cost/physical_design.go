@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // DesignActionType describes a physical-design change evaluated by the

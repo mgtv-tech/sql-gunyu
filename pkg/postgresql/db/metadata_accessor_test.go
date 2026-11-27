@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
 	"github.com/DATA-DOG/go-sqlmock"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
 )
 
 // PostgreSQL identifies types by OID and typmod, not by stripping MySQL display

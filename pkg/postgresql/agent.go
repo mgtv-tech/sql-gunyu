@@ -13,16 +13,16 @@ import (
 	"sync"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisreport"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	pgnative "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/profile"
 )
 
 type connectedServices interface {

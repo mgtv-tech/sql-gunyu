@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 func TestInternalWhatIfCreateIndexPropertiesRandomized(t *testing.T) {

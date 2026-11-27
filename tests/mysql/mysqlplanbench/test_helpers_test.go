@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	gunyudb "github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 func equalCandidateIndexes(left, right []benchIndex) bool {

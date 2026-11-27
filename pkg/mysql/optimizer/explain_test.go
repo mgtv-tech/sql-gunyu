@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 func TestParseExplainRowsHandlesNullableID(t *testing.T) {

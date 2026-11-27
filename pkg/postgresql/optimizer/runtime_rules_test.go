@@ -9,9 +9,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 func runtimeRulesForTest() []Rule {

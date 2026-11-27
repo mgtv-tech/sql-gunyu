@@ -1,8 +1,8 @@
 package postgresql
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 // WithRuleRegistry replaces the builtin diagnostic registry. Registry structure

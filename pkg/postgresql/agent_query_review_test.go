@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 )
 
 func TestQueryReviewBuiltinOperatorSearchPath(t *testing.T) {

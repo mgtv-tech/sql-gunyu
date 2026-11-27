@@ -3,9 +3,9 @@ package cost
 import (
 	"math"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // 选择性估算（表达式树、直方图、索引统计）

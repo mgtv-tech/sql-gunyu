@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // IssueCategory 问题分类

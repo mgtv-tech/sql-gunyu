@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgnative "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestAgentHypoPGComplexIndexCandidates(t *testing.T) {

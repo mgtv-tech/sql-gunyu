@@ -12,8 +12,8 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestPostgreSQLConnectedCatalogReadOnly(t *testing.T) {

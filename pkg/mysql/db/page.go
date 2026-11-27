@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 const (

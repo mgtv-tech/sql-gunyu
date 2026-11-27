@@ -11,13 +11,13 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/internal/testdbversion"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	gunyudb "github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 const replayFixtureVersion = 2

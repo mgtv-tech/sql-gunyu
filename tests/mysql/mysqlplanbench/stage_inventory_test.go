@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 type stageTestEntry struct {

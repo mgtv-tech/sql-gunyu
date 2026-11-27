@@ -1,4 +1,4 @@
-module git.imgo.tv/ft/sql-gunyu
+module github.com/mgtv-tech/sql-gunyu
 
 go 1.22.0
 

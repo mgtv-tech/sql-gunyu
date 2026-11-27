@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
 )
 
 // runBoundedGlobalSearch shares one budget and memo across independent and combined designs.

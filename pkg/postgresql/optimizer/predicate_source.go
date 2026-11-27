@@ -3,9 +3,9 @@ package optimizer
 import (
 	"strconv"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // The operand location disambiguates both sides of abs(a.id)=abs(b.id),

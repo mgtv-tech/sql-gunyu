@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"sort"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // RecordComparison freezes display metrics once from the recorded paired estimates.

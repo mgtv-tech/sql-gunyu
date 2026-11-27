@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql"
 )
 
 // Port the five compare_null shapes in MySQL where_audit.json and compose

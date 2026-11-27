@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/indexmatrix"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/indexmatrix"
 )
 
 type reviewDesign struct {

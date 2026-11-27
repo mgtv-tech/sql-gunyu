@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
 	gomysql "github.com/go-sql-driver/mysql"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
 )
 
 const qualificationSchema = "sql_gunyu_phase3d_test"

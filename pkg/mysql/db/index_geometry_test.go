@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/analysisctx"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func buildGeometryFixtureTableInfo(rows int64, indexes []*TableIndexInfo) *TableInfo {

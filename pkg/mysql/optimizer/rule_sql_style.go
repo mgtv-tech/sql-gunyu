@@ -3,8 +3,8 @@ package optimizer
 import (
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // SQLStyleRule SQL 写法规则

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 	"reflect"
 	"testing"
 )

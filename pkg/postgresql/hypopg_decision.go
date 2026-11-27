@@ -1,9 +1,9 @@
 package postgresql
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisreport"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
 )
 
 func hypoPGDecisionMessage(catalog *sqli18n.Catalog, language, code string) analysis.Message {

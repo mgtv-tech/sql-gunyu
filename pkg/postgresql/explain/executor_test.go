@@ -10,7 +10,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestExecuteUsesSafeExplainWithoutAnalyze(t *testing.T) {

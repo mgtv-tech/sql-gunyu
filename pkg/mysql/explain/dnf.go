@@ -1,8 +1,8 @@
 package explain
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // DNF (Disjunctive Normal Form) 相关数据结构和转换逻辑

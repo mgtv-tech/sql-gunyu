@@ -3,10 +3,10 @@ package optimizer
 import (
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisinput"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 )
 

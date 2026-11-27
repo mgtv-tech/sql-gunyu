@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 	"github.com/DATA-DOG/go-sqlmock"
+	workloads "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // Preserve mysqlplanbench's outer ORDER BY contract. Window, CTE, and derived

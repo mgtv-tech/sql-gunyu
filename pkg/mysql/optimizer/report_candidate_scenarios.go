@@ -3,7 +3,7 @@ package optimizer
 import (
 	"strconv"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // projectCandidateScenarios reuses the public evaluation schema for attributable designs.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestPreparedAnalysisPreservesSpellingAndRebindsServerModes(t *testing.T) {

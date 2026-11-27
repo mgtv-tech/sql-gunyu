@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gunyuparser "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	gunyuparser "github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 func TestConvertToDNFBooleanShape(t *testing.T) {

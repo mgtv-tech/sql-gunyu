@@ -1,6 +1,6 @@
 package db
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+import "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 
 // NotInSubqueryOutputNotNull proves each output non-null using syntax evidence
 // or bound physical relation identities and attnotnull catalog snapshots. Direct

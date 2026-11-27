@@ -3,8 +3,8 @@ package optimizer
 import (
 	"math"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 func resolvedDiagnosticPolicy(policy analysis.DiagnosticPolicy) analysis.DiagnosticPolicy {

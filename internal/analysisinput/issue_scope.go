@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // IssueScopeIdentity returns a stable key for explicitly observed occurrences.

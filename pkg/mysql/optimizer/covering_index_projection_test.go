@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 type coveringIndexColumnProvider struct {

@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	workloads "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestSQLDiversityStaticAgentContract(t *testing.T) {

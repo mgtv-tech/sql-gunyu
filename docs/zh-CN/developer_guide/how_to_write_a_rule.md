@@ -129,7 +129,7 @@ stmt.Accept(visitor)
 package optimizer
 
 import (
-    "git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+    "github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // columnFunctionVisitor 寻找 WHERE 条件中对列使用函数的反模式：FUNC(col) = value

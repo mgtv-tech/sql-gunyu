@@ -7,7 +7,7 @@ import (
 
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestGenerateBTreeIndexCandidateColumnOrderIncludeDirectionAndNulls(t *testing.T) {

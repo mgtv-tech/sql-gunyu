@@ -1,7 +1,7 @@
 package optimizer
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func assessmentSubRules(kind string) []string { return []string{"PG." + kind + ".REVIEW"} }

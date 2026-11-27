@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 // A native EXISTS semijoin requires a legal transformation in both query

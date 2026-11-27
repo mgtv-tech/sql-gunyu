@@ -10,7 +10,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 func TestReplayFixtureCatalogIndexPartOrder(t *testing.T) {

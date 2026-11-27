@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 type qualificationMigrationCase struct {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // Only simple indexes on this harness's owned tables may cross the mutation

@@ -9,8 +9,8 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 func TestPinnedSemijoinSwitchesSeparateRequestsAndUnknownCapture(t *testing.T) {

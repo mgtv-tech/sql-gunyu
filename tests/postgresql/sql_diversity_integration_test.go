@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	workloads "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // TestSQLDiversityNativeSemantics plans and executes only the reviewed SELECT

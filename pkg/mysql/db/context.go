@@ -13,11 +13,11 @@ import (
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 	"gorm.io/gorm"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/reqtrace"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 type DBContext struct {

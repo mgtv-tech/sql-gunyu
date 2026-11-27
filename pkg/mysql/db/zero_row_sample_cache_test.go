@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/analysisctx"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 func expectFullTableMetaQueries(mock sqlmock.Sqlmock, schema, table string, rows int64, pkCol, pkType, pkColType string) {

@@ -9,8 +9,8 @@ import (
 
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestEqualityKeyOrderUsesStableNDVAndNotPredicateOrder(t *testing.T) {

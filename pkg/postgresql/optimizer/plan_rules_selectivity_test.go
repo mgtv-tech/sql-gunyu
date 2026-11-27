@@ -3,8 +3,8 @@ package optimizer
 import (
 	"testing"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 func TestPoorIndexScanSelectivityNeedsScaleFractionAndAccessCondition(t *testing.T) {

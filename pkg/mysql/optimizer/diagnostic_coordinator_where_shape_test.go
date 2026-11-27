@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // Group W-1.9 to W-1.11: the three negation shapes that share the

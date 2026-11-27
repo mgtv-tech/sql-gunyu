@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestStaticPublicMatrix(t *testing.T) {

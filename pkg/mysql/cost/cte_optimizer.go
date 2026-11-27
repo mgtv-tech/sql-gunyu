@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 const recursiveCTERowSafetyCap int64 = 1_000_000_000_000

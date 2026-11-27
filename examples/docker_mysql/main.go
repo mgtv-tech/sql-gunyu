@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {

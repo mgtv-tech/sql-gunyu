@@ -11,7 +11,7 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
 )
 
 const defaultSQLFile = "tests/mysql/bootstrap/init.sql"

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // ProbeFilter is a bound local column equality. Kind is "integer" (decimal)

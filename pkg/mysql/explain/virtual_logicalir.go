@@ -2,7 +2,7 @@ package explain
 
 import (
 	"fmt"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis/logicalir"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis/logicalir"
 )
 
 // LogicalIR returns a structural logical-IR view of a VirtualTable. It is an

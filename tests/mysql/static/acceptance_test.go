@@ -4,11 +4,11 @@ import (
 	"os"
 	"testing"
 
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	sqlgunyu "github.com/mgtv-tech/sql-gunyu"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/mysqlfixture"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 func TestAcceptance(t *testing.T) {

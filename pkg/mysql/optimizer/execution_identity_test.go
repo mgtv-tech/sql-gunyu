@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"errors"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func TestTraditionalExplainIterationFailureIsNotSuccess(t *testing.T) {

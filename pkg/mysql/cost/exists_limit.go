@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"slices"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 type membershipRows uint8

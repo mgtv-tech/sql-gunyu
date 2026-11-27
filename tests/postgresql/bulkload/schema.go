@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
 )
 
 var safeDatabaseName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$-]*$`)

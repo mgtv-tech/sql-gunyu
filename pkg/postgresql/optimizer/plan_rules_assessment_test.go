@@ -3,7 +3,7 @@ package optimizer
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestLargeWindowSortRequiresLargeDirectWindowInputSort(t *testing.T) {

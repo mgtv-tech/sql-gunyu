@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
 )
 
 func makeDeterminismTestTableMeta() *TableMeta {

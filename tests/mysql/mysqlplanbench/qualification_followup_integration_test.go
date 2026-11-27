@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	gunyumysql "git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	gunyumysql "github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 type qualificationPublicValidation struct {

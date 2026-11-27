@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 )
 
 func TestCloseReleasesMetadataCache(t *testing.T) {

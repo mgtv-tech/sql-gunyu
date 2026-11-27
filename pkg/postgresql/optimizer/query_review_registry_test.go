@@ -3,7 +3,7 @@ package optimizer
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestQueryReviewDefaultRegistryInventoryAndMissingEvidence(t *testing.T) {

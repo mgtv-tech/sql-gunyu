@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/reqtrace"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisreport"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/reqtrace"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
 	"gorm.io/gorm"
 )
 

@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
 )
 
 // CandidateScenario preserves one exact design without retaining its full plan tree.

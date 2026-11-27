@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 // P0-7: MySQL 8.4 hash_join switch maps to SemijoinBuffer alongside block_nested_loop.

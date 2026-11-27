@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 func unionDesignContext(t *testing.T) *AnalyzeContext {

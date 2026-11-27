@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // RuleCheck is one independently scheduled check of a registered parent rule.

@@ -2,7 +2,7 @@ package postgresql
 
 import (
 	"context"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 	"testing"
 )
 

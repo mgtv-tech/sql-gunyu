@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestWithoutWhereSourceFacts(t *testing.T) {

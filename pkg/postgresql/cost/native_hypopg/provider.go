@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 const (

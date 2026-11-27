@@ -1,8 +1,8 @@
 package cost
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // ScopedObservedEvidence encapsulates a validated OrderedProbeProfile behind

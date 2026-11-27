@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 func migrationCoverageInputs(t *testing.T) (map[string]testkit.Scenario, testkit.Coverage, map[string][]string) {

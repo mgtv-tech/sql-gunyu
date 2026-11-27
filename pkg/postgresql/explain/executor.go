@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // ExplainPrefix is the only EXPLAIN form executed by the library. It omits

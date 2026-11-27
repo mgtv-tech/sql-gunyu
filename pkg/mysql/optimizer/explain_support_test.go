@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	sqlgunyu "git.imgo.tv/ft/sql-gunyu"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
 	"github.com/DATA-DOG/go-sqlmock"
+	sqlgunyu "github.com/mgtv-tech/sql-gunyu"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

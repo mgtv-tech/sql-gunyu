@@ -5,12 +5,12 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/profile"
 )
 
 // HypoPGMode controls use of an already-installed HypoPG extension.

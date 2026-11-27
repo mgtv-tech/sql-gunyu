@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func deduplicateIdempotentExists(query *LogicalQuery, ancestors []*LogicalQuery, alreadyCopied bool) *LogicalQuery {

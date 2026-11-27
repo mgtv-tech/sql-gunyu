@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 // TestLiveIndexReplay reloads the 18 cases from the 2026-11-17 live report and

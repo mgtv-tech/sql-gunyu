@@ -1,6 +1,6 @@
 package postgresql
 
-import pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+import pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 
 // builtinOperatorsVisible uses the already captured effective namespace order.
 // Requiring both the fixed catalog OID and name avoids inventing search-path

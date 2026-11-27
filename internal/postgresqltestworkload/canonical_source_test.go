@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 	"gopkg.in/yaml.v3"
 )
 

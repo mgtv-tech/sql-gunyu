@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 func partitionReviewContext(t *testing.T) *AnalyzeContext {

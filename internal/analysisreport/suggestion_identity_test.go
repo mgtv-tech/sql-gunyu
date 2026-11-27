@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisinput"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisinput"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func TestSuggestionIdentityPreservesDistinctAndDuplicateAdvice(t *testing.T) {

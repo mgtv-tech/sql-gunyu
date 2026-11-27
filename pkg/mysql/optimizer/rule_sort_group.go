@@ -1,7 +1,7 @@
 package optimizer
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 // SortGroupRule 排序/分组规则

@@ -57,7 +57,7 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 在你的 Go 项目中引入本库：
 
 ```bash
-go get git.imgo.tv/ft/sql-gunyu
+go get github.com/mgtv-tech/sql-gunyu
 ```
 
 环境要求：
@@ -78,8 +78,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -224,8 +224,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -264,8 +264,8 @@ import (
 	"os"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -365,8 +365,8 @@ import (
 	"context"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {

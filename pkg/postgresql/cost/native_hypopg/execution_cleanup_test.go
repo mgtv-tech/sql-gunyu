@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 )
 
 // MySQL's shadow-backend regression requires both execution and cleanup

@@ -14,9 +14,9 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/internal/testdbversion"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	gunyudb "github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 var updatePlanDigests = flag.Bool(

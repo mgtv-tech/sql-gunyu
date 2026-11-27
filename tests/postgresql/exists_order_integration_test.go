@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
-	pgprofile "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/profile"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
+	pgprofile "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/profile"
 )
 
 // Verify native semi-join placement with an independent result oracle before

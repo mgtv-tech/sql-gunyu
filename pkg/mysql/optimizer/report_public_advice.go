@@ -4,8 +4,8 @@ import (
 	"math"
 	"slices"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/analysisreport"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/internal/analysisreport"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 const (

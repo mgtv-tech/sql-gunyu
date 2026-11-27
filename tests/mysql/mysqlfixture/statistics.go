@@ -4,8 +4,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 const histogramConfigQuery = `SELECT

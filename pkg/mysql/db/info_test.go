@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
 )
 
 // A real metadata row can describe an index whose column list is empty (for

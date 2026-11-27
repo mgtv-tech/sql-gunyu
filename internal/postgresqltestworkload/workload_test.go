@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 var canonicalManifestPath = filepath.Join("..", "..", "tests", "postgresql", "workloads", "canonical.yaml")

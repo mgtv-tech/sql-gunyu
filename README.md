@@ -57,7 +57,7 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 Add the library to your Go module:
 
 ```bash
-go get git.imgo.tv/ft/sql-gunyu
+go get github.com/mgtv-tech/sql-gunyu
 ```
 
 Requirements:
@@ -78,8 +78,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -224,8 +224,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -264,8 +264,8 @@ import (
 	"os"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {
@@ -367,8 +367,8 @@ import (
 	"context"
 	"log"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
 )
 
 func main() {

@@ -72,7 +72,7 @@ config.DiagnosticPolicy.Severity.Overrides[string(optimizer.IssueFullTableScan)]
 在初始化 PostgreSQL `AnalysisAgent` 时，可以通过 `RulePolicy` 进行同等严谨的配置：
 
 ```go
-import "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+import "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 
 policy := optimizer.DefaultRulePolicy()
 

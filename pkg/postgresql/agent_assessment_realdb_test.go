@@ -14,11 +14,11 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 const assessmentSchema = "sql_gunyu_assessment"

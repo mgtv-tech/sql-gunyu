@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/indexmatrix"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/indexmatrix"
 	"github.com/stretchr/testify/require"
 )
 

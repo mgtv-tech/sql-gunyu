@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	cachecore "github.com/mgtv-tech/sql-gunyu/internal/cache"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 const OptimizationCacheContextKey = "sql_gunyu.global_cost_optimization_cache"

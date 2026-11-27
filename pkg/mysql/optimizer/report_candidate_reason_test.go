@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
 )
 
 func TestPublicReportExplainsNoCandidateWithoutDebugOptions(t *testing.T) {

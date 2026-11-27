@@ -3,7 +3,7 @@ package optimizer
 import (
 	"sort"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 type forbiddenFunctionRule struct {

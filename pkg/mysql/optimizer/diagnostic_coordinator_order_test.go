@@ -3,8 +3,8 @@ package optimizer
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 // Group C-5 and C-11: cross-cutting contract. C-5 pins the dynamic execution

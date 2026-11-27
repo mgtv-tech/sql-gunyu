@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // Source physical-design identity concerns existing indexes only. PostgreSQL

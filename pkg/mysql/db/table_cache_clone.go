@@ -1,6 +1,6 @@
 package db
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/collections"
+import "github.com/mgtv-tech/sql-gunyu/pkg/collections"
 
 func cloneTableInfo(src *TableInfo) *TableInfo {
 	return cloneTableInfoWithSamples(src, true)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	gunyuoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+	gunyuoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
 )
 
 func TestCandidateIndexFingerprintIsOrderIndependent(t *testing.T) {

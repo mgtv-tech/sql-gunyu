@@ -1,7 +1,7 @@
 // Package analysisinput holds engine computation inputs before report assembly.
 package analysisinput
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+import "github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 
 // Action is emitted only when an engine can render a safe action.
 type Action struct {

@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
 )
 
 type CaseRecord struct {

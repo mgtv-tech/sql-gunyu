@@ -1,6 +1,6 @@
 package db
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/util"
+import "github.com/mgtv-tech/sql-gunyu/pkg/util"
 
 // SemijoinSwitch identifies a session switch governing a semijoin plan.
 type SemijoinSwitch uint8

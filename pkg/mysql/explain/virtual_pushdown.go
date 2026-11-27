@@ -1,7 +1,7 @@
 package explain
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // PushdownChecker 下推条件检查器

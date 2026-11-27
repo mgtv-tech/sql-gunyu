@@ -16,9 +16,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/internal/analysisctx"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/internal/analysisctx"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 func TestAppendTypedSampleValueDistinguishesAllScalarsAndRejectsUnsupported(t *testing.T) {

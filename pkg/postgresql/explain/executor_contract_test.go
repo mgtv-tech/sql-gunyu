@@ -3,8 +3,8 @@ package explain
 import (
 	"context"
 	"errors"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 	"regexp"
 	"testing"
 )

@@ -1,7 +1,7 @@
 package optimizer
 
 import (
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
 	"strings"
 	"testing"
 )

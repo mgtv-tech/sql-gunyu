@@ -1,8 +1,8 @@
 package optimizer
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 type largeAggregationRule struct{ minimumInputRows int64 }

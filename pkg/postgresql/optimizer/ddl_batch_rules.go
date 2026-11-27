@@ -3,10 +3,10 @@ package optimizer
 import (
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 // AnalyzeCriticalDDLBatch reviews an ordered migration script. It never

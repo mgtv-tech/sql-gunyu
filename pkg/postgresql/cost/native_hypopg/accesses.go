@@ -4,9 +4,9 @@ import (
 	"sort"
 	"strconv"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 // observeCandidateAccesses uses only the virtual names returned by the current

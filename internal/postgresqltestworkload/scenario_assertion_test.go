@@ -4,7 +4,7 @@ package postgresqltestworkload_test
 // tests/mysql location. Reuse it for PG observations; do not fork a second DSL.
 import (
 	"encoding/json"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 	"os"
 	"path/filepath"
 	"reflect"

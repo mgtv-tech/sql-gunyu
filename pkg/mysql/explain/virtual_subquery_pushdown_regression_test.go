@@ -3,7 +3,7 @@ package explain
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 func TestExpressionSubqueryPredicateAndJoinPropagation(t *testing.T) {

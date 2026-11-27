@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
 )
 
 // liveExitCode fails closed on incomplete evidence, not just explicit FAIL rows.

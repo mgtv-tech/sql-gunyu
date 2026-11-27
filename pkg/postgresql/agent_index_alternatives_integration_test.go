@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgnative "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/cost/native_hypopg"
 )
 
 func TestAgentHypoPGIndexAlternativesAndBudget(t *testing.T) {

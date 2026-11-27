@@ -1,6 +1,6 @@
 package mysqlfixture
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+import "github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
 
 // ReviewedLegacyIssueCodes maps migrated legacy subrules to optimizer issue types.
 // groupby_nondeterministic and orderby_column_length are included even though

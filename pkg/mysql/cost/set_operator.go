@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 func (b *InternalWhatIfBackend) optimizeSetOperation(ctx context.Context, query *LogicalQuery,

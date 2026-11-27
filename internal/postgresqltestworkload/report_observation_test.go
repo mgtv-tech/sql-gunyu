@@ -4,9 +4,9 @@ import (
 	"reflect"
 	"testing"
 
-	workload "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
+	workload "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/mysqlfixture"
 )
 
 func TestAuditObservationKeepsIssueAndSQLIdentity(t *testing.T) {

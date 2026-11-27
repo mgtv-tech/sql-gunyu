@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pglocale "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pglocale "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
 )
 
 func assertHypoPGCombinationBenefit(t *testing.T, rec analysis.Recommendation, e analysis.EvaluationReport) {

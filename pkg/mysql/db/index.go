@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/collections"
+	"github.com/mgtv-tech/sql-gunyu/pkg/collections"
 )
 
 // VirtualIndex represents a hypothetical index that doesn't exist yet

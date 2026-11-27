@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 // missingPredicateColumns uses diagnosed conditions, never candidate key order

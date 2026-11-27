@@ -10,13 +10,13 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/indexmatrix"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/indexmatrix"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/mysqlfixture"
 )
 
 const sq09SampleWindows = 20

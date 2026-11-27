@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 func newOfflineMySQLAgent(defaultDatabase string) *Agent {

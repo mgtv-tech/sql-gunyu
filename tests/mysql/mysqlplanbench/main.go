@@ -27,14 +27,14 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestenv"
-	"git.imgo.tv/ft/sql-gunyu/internal/mysqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
-	gunyudb "git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	gunyuoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestenv"
+	"github.com/mgtv-tech/sql-gunyu/internal/mysqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
+	gunyudb "github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	gunyuoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 type benchCase = mysqltestworkload.Case

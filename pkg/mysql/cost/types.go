@@ -3,7 +3,7 @@ package cost
 import (
 	"strconv"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/explain"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/explain"
 )
 
 // AccessMethod represents different ways to access table data

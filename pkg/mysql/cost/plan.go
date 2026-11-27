@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // PlanOperator identifies a physical operator in an internal query plan.

@@ -3,7 +3,7 @@ package cost
 import (
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // RecommendationModelVersion identifies recommendation work and access costs.

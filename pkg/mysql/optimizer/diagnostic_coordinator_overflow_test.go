@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // Group E-1 and E-2: a DNF that overflowed MaxConjuncts is incomplete evidence,

@@ -3,7 +3,7 @@ package analysisreport
 import (
 	"math"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // recordedComparisonFailure validates engine facts before exporting a comparison.

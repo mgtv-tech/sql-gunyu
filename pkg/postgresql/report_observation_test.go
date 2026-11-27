@@ -1,8 +1,8 @@
 package postgresql_test
 
 import (
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/mysqlfixture"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/mysqlfixture"
 	"math"
 	"reflect"
 	"testing"

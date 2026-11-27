@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	sqli18n "git.imgo.tv/ft/sql-gunyu/pkg/i18n"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	sqli18n "github.com/mgtv-tech/sql-gunyu/pkg/i18n"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 func TestWhatIfDiagnosticRefsRoundTripEnglish(t *testing.T) {

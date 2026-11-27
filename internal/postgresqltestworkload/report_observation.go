@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // IssueObservation is the stable subset consumed by PostgreSQL audit fixtures.

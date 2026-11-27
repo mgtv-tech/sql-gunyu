@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	pgparser "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	pgparser "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 )
 

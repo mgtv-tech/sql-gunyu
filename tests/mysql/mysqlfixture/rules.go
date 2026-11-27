@@ -2,7 +2,7 @@ package mysqlfixture
 
 import (
 	"fmt"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/optimizer"
 )
 
 // ValidateRules rejects typos before the product's rule selection executes.

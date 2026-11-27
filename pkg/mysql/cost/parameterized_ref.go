@@ -4,8 +4,8 @@ import (
 	"math"
 	"slices"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // A global mean over distinct stored key tuples. Supplier frequencies are

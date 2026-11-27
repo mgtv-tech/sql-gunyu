@@ -3,8 +3,8 @@ package optimizer
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 func TestSubqueryRuleCheckNotInNullDirectTableSemantics(t *testing.T) {

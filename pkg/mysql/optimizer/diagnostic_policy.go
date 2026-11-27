@@ -1,6 +1,6 @@
 package optimizer
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+import "github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 
 func resolvedDiagnosticPolicy(policy analysis.DiagnosticPolicy) analysis.DiagnosticPolicy {
 	resolved, err := policy.Resolve()

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/internal/testdbversion"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	workloads "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/internal/testdbversion"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 const nativeFixtureVersion = "17.10"

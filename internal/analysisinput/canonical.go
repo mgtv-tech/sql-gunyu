@@ -3,7 +3,7 @@ package analysisinput
 import (
 	"encoding/json"
 	"fmt"
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 	"sort"
 )
 

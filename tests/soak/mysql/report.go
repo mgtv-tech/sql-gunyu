@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	mysql "git.imgo.tv/ft/sql-gunyu/pkg/mysql"
-	kit "git.imgo.tv/ft/sql-gunyu/tests/soak/internal/soakkit"
+	mysql "github.com/mgtv-tech/sql-gunyu/pkg/mysql"
+	kit "github.com/mgtv-tech/sql-gunyu/tests/soak/internal/soakkit"
 )
 
 type observation struct {

@@ -5,7 +5,7 @@ import (
 
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
 )
 
 func TestAssessmentRuleMessagesHavePostgreSQLChineseTranslations(t *testing.T) {

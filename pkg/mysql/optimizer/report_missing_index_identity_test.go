@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 func missingIndexIdentityFacts() *OptimizeResult {

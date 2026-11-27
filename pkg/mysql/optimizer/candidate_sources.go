@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/parser"
 )
 
 // CandidateSource identifies a diagnostic or opportunity and its bound generation context,

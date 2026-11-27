@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	workload "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	workload "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 func TestLiveProjectionPreservesRetainedAssertions(t *testing.T) {

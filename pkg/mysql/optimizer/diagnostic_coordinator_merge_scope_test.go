@@ -3,8 +3,8 @@ package optimizer
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // Group M-6, M-7 and M-9: the merge boundary. Stage 1 may only merge symptoms

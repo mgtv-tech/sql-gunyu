@@ -13,9 +13,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
-	workloads "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestworkload"
-	pgexplain "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/explain"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
+	workloads "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestworkload"
+	pgexplain "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/explain"
 )
 
 const syntaxMatrixSchema = "sql_gunyu_syntax_matrix"

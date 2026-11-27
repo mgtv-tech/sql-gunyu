@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 // A weedout at the start of a join has one build. sql_planner.cc charges

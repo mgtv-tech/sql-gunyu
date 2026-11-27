@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	cachecore "github.com/mgtv-tech/sql-gunyu/internal/cache"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // TableInfoCacheConfig controls shared table statistics cache behavior.

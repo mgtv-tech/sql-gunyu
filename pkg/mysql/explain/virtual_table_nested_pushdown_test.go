@@ -3,7 +3,7 @@ package explain
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/relation"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/relation"
 )
 
 // 1. 多层嵌套派生表 + 别名映射与重命名：验证外层 WHERE 别名条件穿透下推到最底层物理表

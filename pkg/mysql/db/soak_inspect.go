@@ -5,7 +5,7 @@ package db
 import (
 	"time"
 
-	cachecore "git.imgo.tv/ft/sql-gunyu/internal/cache"
+	cachecore "github.com/mgtv-tech/sql-gunyu/internal/cache"
 )
 
 // SoakCacheSnapshot exposes bounded storage counters without touching LRU state.

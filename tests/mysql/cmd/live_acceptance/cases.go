@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/tests/mysql/testkit"
+	"github.com/mgtv-tech/sql-gunyu/tests/mysql/testkit"
 )
 
 // DynamicRuleCase is the live-runner view of one ported dynamic rule scenario.

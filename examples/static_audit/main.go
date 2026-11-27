@@ -6,9 +6,9 @@ import (
 	"log"
 	"strings"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql"
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql"
 )
 
 func main() {

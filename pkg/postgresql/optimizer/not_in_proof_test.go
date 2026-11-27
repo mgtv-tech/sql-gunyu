@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // These cases migrate direct-table and CTE nullability tests through PG's real

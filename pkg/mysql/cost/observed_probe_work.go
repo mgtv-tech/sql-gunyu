@@ -3,7 +3,7 @@ package cost
 import (
 	"math"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/mysql/db"
+	"github.com/mgtv-tech/sql-gunyu/pkg/mysql/db"
 )
 
 // observedLookupPricing carries the resolved physical metadata for one observed

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
-	pgnative "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/cost/native_hypopg"
-	pgdb "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/db"
-	pglocale "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/locale"
-	pgoptimizer "git.imgo.tv/ft/sql-gunyu/pkg/postgresql/optimizer"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
+	pgnative "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/cost/native_hypopg"
+	pgdb "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/db"
+	pglocale "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/locale"
+	pgoptimizer "github.com/mgtv-tech/sql-gunyu/pkg/postgresql/optimizer"
 )
 
 type fakeHypoPGProvider struct {

@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	pgtestenv "git.imgo.tv/ft/sql-gunyu/internal/postgresqltestenv"
 	"github.com/DATA-DOG/go-sqlmock"
+	pgtestenv "github.com/mgtv-tech/sql-gunyu/internal/postgresqltestenv"
 )
 
 func TestStatisticsResponsesUseProductionCollector(t *testing.T) {

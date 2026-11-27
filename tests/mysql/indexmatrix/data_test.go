@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/util"
+	"github.com/mgtv-tech/sql-gunyu/pkg/util"
 )
 
 func TestIndexRecommendationMatrixData(t *testing.T) {

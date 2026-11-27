@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 var errInvalidAnalysisReport = errors.New("analysis report reference contract failed")

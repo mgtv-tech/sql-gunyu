@@ -3,7 +3,7 @@ package postgresql
 import (
 	"testing"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/postgresql/parser"
+	"github.com/mgtv-tech/sql-gunyu/pkg/postgresql/parser"
 )
 
 func TestRelationRequestsRespectCTEVisibility(t *testing.T) {

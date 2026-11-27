@@ -6,7 +6,7 @@ import (
 	"sort"
 	"sync"
 
-	"git.imgo.tv/ft/sql-gunyu/pkg/analysis"
+	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 )
 
 // StaticEnricher augments already completed syntax findings with online facts.

@@ -1,6 +1,6 @@
 package optimizer
 
-import "git.imgo.tv/ft/sql-gunyu/pkg/mysql/cost"
+import "github.com/mgtv-tech/sql-gunyu/pkg/mysql/cost"
 
 func evaluateIssueSuggestions(ctx *AnalyzeContext, issues []*Issue) *WhatIfEvaluation {
 	return computeWhatIfEvaluation(ctx, collectEvaluationInputs(issues, nil))
