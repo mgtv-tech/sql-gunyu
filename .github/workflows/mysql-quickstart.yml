@@ -1,0 +1,23 @@
+name: Published MySQL quick start
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+      - name: Install and run both README examples in fresh modules
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python3 tests/release/mysql_quickstart.py

@@ -40,42 +40,21 @@ This document is intended for platform architects, system administrators, databa
 
 ### 2.1 MySQL Account Privilege Specification
 
-During dynamic analysis on MySQL, `sql-gunyu` collects table schemas (`SHOW CREATE TABLE`), data dictionaries (`information_schema`), index statistics (`mysql.innodb_index_stats`), and executes side-effect-free `EXPLAIN` queries.
-
-#### Required Privilege Matrix
-
-| Privilege | Scope | Purpose & Necessity |
-|---|---|---|
-| `SELECT` | Target business database / tables | Used to run `EXPLAIN` plan analysis and read bounded sample ranges when sampling is enabled |
-| `SELECT` | `information_schema.*` | Reads table row counts, column types, index definitions, partition configs, and MySQL 8.0 histograms |
-| `SELECT` | `mysql.innodb_index_stats` | Reads persistent InnoDB index cardinality statistics (if unavailable, automatically falls back to estimation mode) |
-| `SHOW VIEW` | Target business database / tables | If the analyzed SQL involves views, reads view definitions to resolve underlying base tables |
-| `PROCESS` | Global `*.*` | Reads global system variables (such as `innodb_stats_persistent`, optimizer switches, etc.) |
-
-#### Provisioning SQL Template
-
-We recommend provisioning a dedicated read-only account for the audit service (illustrated below with business database `app_db` and read-only user `sqlgunyu_reader`):
+Offline `AnalyzeStatic` needs no database account. For connected `SELECT` analysis on base tables in the `demo` database, the following grants assume a local TCP client. Have the DBA substitute the database, client address, and a generated password.
 
 ```sql
--- 1. Create dedicated read-only user
-CREATE USER 'sqlgunyu_reader'@'10.%.%.%' IDENTIFIED BY 'YourStrongPasswordHere';
-
--- 2. Grant global configuration view privilege (PROCESS only; NEVER grant SUPER or ALL)
-GRANT PROCESS ON *.* TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 3. Grant query and view definition inspection on target business database
-GRANT SELECT, SHOW VIEW ON `app_db`.* TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 4. Grant read privilege on persistent index statistics dictionary (Recommended for MySQL 5.7+)
-GRANT SELECT ON mysql.innodb_index_stats TO 'sqlgunyu_reader'@'10.%.%.%';
-
--- 5. Flush privileges
-FLUSH PRIVILEGES;
+CREATE USER 'sql_audit'@'127.0.0.1' IDENTIFIED BY '<generated-password>';
+GRANT SELECT ON `demo`.* TO 'sql_audit'@'127.0.0.1';
 ```
 
-> **Important**:
-> - Never grant `UPDATE`, `DELETE`, `INSERT`, `CREATE`, `DROP`, `ALTER`, `RELOAD`, `SHUTDOWN`, `SUPER`, or `GRANT OPTION`.
-> - Restrict incoming connections to the specific internal IP addresses running `sql-gunyu` via network firewalls or security groups.
+The account can read metadata for its authorized objects, including index definitions and cardinality estimates in `INFORMATION_SCHEMA.STATISTICS`. When sampling is enabled, the analyzer also reads samples from the target tables. This scenario requires neither global `PROCESS` nor read access to `mysql.*`.
+
+| Additional evidence | Grant when needed | If the privilege is missing |
+|---|---|---|
+| Query plan referencing a view | Grant `SHOW VIEW` on each referenced view | MySQL may deny `EXPLAIN`. Offline static auditing remains available. |
+| Instance-specific cost constants | Grant `SELECT` on `mysql.server_cost` and `mysql.engine_cost` individually | The model uses defaults for constants it cannot read. |
+
+MySQL checks the privileges required by the statement being explained. For DML that requires write privileges, keep the account read-only and use `AnalyzeStatic` for static findings. [MySQL EXPLAIN privileges](https://dev.mysql.com/doc/refman/8.0/en/explain.html)
 
 ---
 

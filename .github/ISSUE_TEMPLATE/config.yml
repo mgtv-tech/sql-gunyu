@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Read the docs first
+    url: https://github.com/mgtv-tech/sql-gunyu#30-second-quick-start-static-audit
+    about: Offline audit needs no database. Start with the 30-second example, or the Docker demo for a connected MySQL run.

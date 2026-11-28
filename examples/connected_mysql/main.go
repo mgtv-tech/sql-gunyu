@@ -17,29 +17,20 @@ func main() {
 	fmt.Println("  SQL GunYu Example: Connected MySQL Analysis & Index Advisor    ")
 	fmt.Println("=================================================================")
 
-	// -------------------------------------------------------------
-	// Security Notice:
-	// Always use a dedicated READ-ONLY audit user in production:
-	// GRANT SELECT, PROCESS, SHOW VIEW ON *.* TO 'sql_audit'@'%';
-	// Never grant DROP, ALTER, INSERT, UPDATE, DELETE permissions.
-	// -------------------------------------------------------------
+	// For SELECT on base tables, grant the audit account SELECT on the target
+	// database. See examples/README.md for views and optional cost settings.
 	dsn := os.Getenv("SQL_GUNYU_MYSQL_DSN")
 	if strings.TrimSpace(dsn) == "" {
-		fmt.Println("\n[INFO] Environment variable 'SQL_GUNYU_MYSQL_DSN' is not set.")
-		fmt.Println("To run against your real MySQL database, provide a read-only DSN, for example:")
-		fmt.Println("  export SQL_GUNYU_MYSQL_DSN=\"audit_user:password@tcp(127.0.0.1:3306)/your_db\"")
-		fmt.Println("  go run ./examples/connected_mysql/main.go")
-		fmt.Println("\nDemonstrating connection initialization and error handling with mock parameters:")
-		dsn = "sql_audit:demo_pass@tcp(127.0.0.1:3306)/demo_db?timeout=2s"
+		fmt.Println("Set SQL_GUNYU_MYSQL_DSN to a read-only connection before running this example.")
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fmt.Printf("\n>>> Initializing MySQL Agent with DSN: %s\n", maskDSN(dsn))
 	agent, err := mysql.NewAgent(ctx, dsn)
 	if err != nil {
-		log.Fatalf("Failed to initialize MySQL Agent: %v", err)
+		log.Fatal("Failed to initialize MySQL Agent. Check SQL_GUNYU_MYSQL_DSN.")
 	}
 	defer agent.Close()
 
@@ -57,7 +48,7 @@ func main() {
 	fmt.Println("\n--- [Step 1] Running Native EXPLAIN ---")
 	explainRes, err := agent.Explain(ctx, slowQuery, analysis.WithLanguage("zh"))
 	if err != nil {
-		fmt.Printf("Explain returned error (expected if mock database is offline): %v\n", err)
+		fmt.Printf("Explain returned error: %v\n", err)
 	} else {
 		fmt.Printf("Status: %s | Plan Rows: %d\n", explainRes.Status, len(explainRes.Rows))
 		for _, row := range explainRes.Rows {
@@ -70,7 +61,7 @@ func main() {
 	fmt.Println("\n--- [Step 2] Running Comprehensive Analyze ---")
 	analyzeRes, err := agent.Analyze(ctx, slowQuery, analysis.WithLanguage("zh"))
 	if err != nil {
-		fmt.Printf("Analyze returned error (expected if mock database is offline): %v\n", err)
+		fmt.Printf("Analyze returned error: %v\n", err)
 		return
 	}
 
@@ -104,14 +95,4 @@ func main() {
 			}
 		}
 	}
-}
-
-// maskDSN masks the password in a MySQL connection string for safe console logging
-func maskDSN(dsn string) string {
-	if atIdx := strings.Index(dsn, "@"); atIdx != -1 {
-		if colonIdx := strings.Index(dsn[:atIdx], ":"); colonIdx != -1 {
-			return dsn[:colonIdx+1] + "******" + dsn[atIdx:]
-		}
-	}
-	return dsn
 }

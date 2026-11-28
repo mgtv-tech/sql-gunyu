@@ -10,12 +10,12 @@
 [![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.22-00ADD8?logo=go)](go.mod)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-`sql-gunyu` is a high-performance SQL auditing and optimization analysis engine for **MySQL**.
+`sql-gunyu` is a high-performance SQL auditing and optimization analysis engine for **MySQL** and **PostgreSQL**.
 
 Integrated as a Go library, it combines AST parsing, native execution plans (`EXPLAIN`), and an internal cost model to provide production-ready rule auditing, defect diagnosis, and index recommendations:
 
-- 🚀 **CI/CD Quality Gate**: Pure offline AST static analysis that detects anti-patterns (such as full-table scans, implicit type conversions, and unindexed predicates) in milliseconds.
-- 🔍 **Slow Query Diagnosis & Governance**: Combines native `EXPLAIN` plans with a whole-query cost model to recommend optimal composite and covering indexes, estimating relative cost reductions.
+- 🚀 **CI/CD Quality Gate**: Pure offline AST static analysis that detects syntax defects and structural anti-patterns (such as functions wrapping predicate columns, leading wildcard `LIKE`, missing `WHERE` clauses on DML, and `NULL` comparison pitfalls) in milliseconds without database access.
+- 🔍 **Slow Query Diagnosis & Governance**: Gathers native `EXPLAIN` execution plans and schema metadata via database connection to confirm physical access paths (such as full-table scans and actual index usage), recommending optimal composite and covering indexes with estimated relative cost reductions.
 - 📊 **Standardized Structured Report**: Supports multilingual internationalization (i18n), staged execution status, and structured diagnostics for seamless integration with web platforms and monitoring/alerting systems.
 - 🛡️ **Production-Safe Operation**: Executes only read-only metadata queries and read-only `EXPLAIN` without `ANALYZE`. Never runs caller DML/DDL and never applies recommended SQL automatically.
 
@@ -70,10 +70,10 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 
 ## Installation
 
-Add the library to your Go module:
+If you are starting in an empty directory, run `go mod init example.org/quickstart` first. Install the MySQL adapter in your module.
 
 ```bash
-go get github.com/mgtv-tech/sql-gunyu
+go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
 ```
 
 Requirements:
@@ -84,7 +84,7 @@ Requirements:
 
 ## 30-Second Quick Start (Static Audit)
 
-No database connection needed. Audit SQL syntax and anti-patterns in 10 lines of code:
+Save this offline MySQL audit as `main.go`.
 
 ```go
 package main
@@ -120,7 +120,8 @@ func main() {
 }
 ```
 
-Output:
+Run `go run .` in the same directory. The example prints
+
 ```text
 [CRITICAL] WHERE_COMPARE_NULL: NULL comparison with = or != always returns NULL, use IS NULL or IS NOT NULL instead
 ```
@@ -229,7 +230,7 @@ This illustrative excerpt shows selected fields from a connected analysis report
 
 Use pure AST analysis in pre-commit hooks or PR pipelines without deploying disposable test databases:
 
-- **What it checks**: `SELECT *`, `UPDATE`/`DELETE` without `WHERE`, comparisons with `NULL`, functions wrapping index columns, deep pagination, and more.
+- **What it checks**: `SELECT *`, `UPDATE`/`DELETE` without `WHERE`, comparisons with `NULL`, functions wrapping predicate columns (inhibiting indexing), deep pagination, and more.
 - **Entry point**: Pass an empty DSN to `mysql.NewAgent()` and call `agent.AnalyzeStatic()`.
 
 ```go
@@ -382,6 +383,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
@@ -405,7 +407,7 @@ func main() {
 	// 4. Build Agent with resolved configuration
 	agent, err := mysql.NewAgent(
 		context.Background(),
-		"root:secret@tcp(127.0.0.1:3306)/test",
+		os.Getenv("SQL_GUNYU_MYSQL_DSN"),
 		mysql.WithResolvedAgentConfig(config),
 		mysql.WithDefaultLanguage("en"),
 	)

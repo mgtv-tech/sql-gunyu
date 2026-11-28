@@ -55,7 +55,7 @@ export SQL_GUNYU_MYSQL_DSN='sql_audit:<generated-password>@tcp(127.0.0.1:3306)/d
 go run ./examples/connected_mysql/main.go
 ```
 
-If `SQL_GUNYU_MYSQL_DSN` is not provided, the example demonstrates graceful degradation when database connections are unreachable.
+With an empty DSN, the example prints setup instructions and exits before connecting.
 
 ---
 

@@ -10,12 +10,12 @@
 [![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.22-00ADD8?logo=go)](go.mod)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-`sql-gunyu` 是一个面向 **MySQL** 的高性能 SQL 审计与优化分析引擎。
+`sql-gunyu` 是一个面向 **MySQL** 与 **PostgreSQL** 的高性能 SQL 审计与优化分析引擎。
 
 作为 Go 语言库接入，它结合 AST 语法树解析、数据库原生执行计划（`EXPLAIN`）与内部代价估算模型，提供生产级的规则审计、缺陷诊断与索引优化建议：
 
-- 🚀 **研发门禁 (CI/CD)**：纯离线 AST 静态分析，毫秒级拦截不走索引、隐式类型转换、全表更新等反模式。
-- 🔍 **慢查分析与治理**：结合原生执行计划与整查询代价模型，智能推荐最优复合索引与覆盖索引，并估算优化收益。
+- 🚀 **研发门禁 (CI/CD)**：纯离线 AST 静态分析，零数据库连接即可在毫秒级识别语法缺陷与结构性反模式（如条件列包裹函数、前导通配符 LIKE、无 WHERE 条件更新/删除、NULL 比较陷阱等破坏索引可用性或存在安全风险的写法）。
+- 🔍 **慢查分析与治理**：连库采集数据库原生执行计划（`EXPLAIN`）与表结构元数据，精准确认物理访问路径（如是否发生全表扫描、实际索引命中情况），并结合整查询代价模型智能推荐最优复合索引与覆盖索引，估算相对优化收益。
 - 📊 **标准化结构报告**：支持国际化多语言（i18n）、分阶段执行状态与结构化诊断，方便无缝对接 Web 平台与监控告警。
 - 🛡️ **生产级安全保障**：仅采集只读元数据与不带 `ANALYZE` 的只读 `EXPLAIN`，绝不执行业务 DML/DDL，也绝不自动应用任何优化建议。
 
@@ -70,10 +70,10 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 
 ## 安装
 
-在你的 Go 项目中引入本库：
+在新目录中先运行 `go mod init example.org/quickstart`。已有 Go 模块可直接安装下方示例所用的 MySQL 适配器。
 
 ```bash
-go get github.com/mgtv-tech/sql-gunyu
+go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
 ```
 
 环境要求：
@@ -84,7 +84,7 @@ go get github.com/mgtv-tech/sql-gunyu
 
 ## 30 秒快速上手（静态审计）
 
-无需数据库连接，10 行代码即可检查 SQL 语法缺陷与反模式：
+将下面的离线 MySQL 审计示例保存为 `main.go`。
 
 ```go
 package main
@@ -120,7 +120,8 @@ func main() {
 }
 ```
 
-运行输出：
+在同一目录运行 `go run .`，可看到以下诊断。
+
 ```text
 [CRITICAL] WHERE_COMPARE_NULL: 使用 = 或 != 与 NULL 比较总是返回 NULL，应改用 IS NULL 或 IS NOT NULL
 ```
@@ -380,6 +381,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/mgtv-tech/sql-gunyu/pkg/analysis"
 	"github.com/mgtv-tech/sql-gunyu/pkg/mysql"
@@ -404,7 +406,7 @@ func main() {
 	// 4. 应用配置构建 Agent
 	agent, err := mysql.NewAgent(
 		context.Background(),
-		"root:secret@tcp(127.0.0.1:3306)/test",
+		os.Getenv("SQL_GUNYU_MYSQL_DSN"),
 		mysql.WithResolvedAgentConfig(config),
 		mysql.WithDefaultLanguage("zh"), // 默认输出中文
 	)
