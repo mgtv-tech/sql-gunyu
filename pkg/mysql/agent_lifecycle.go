@@ -38,6 +38,16 @@ func (r *onlineResources) close() {
 	}
 }
 
+// Connect initializes the read-only connection and version profile under ctx.
+// Online requests also initialize the same resources on demand.
+func (a *Agent) Connect(ctx context.Context) error {
+	if err := a.accept(ctx); err != nil {
+		return err
+	}
+	defer a.active.Done()
+	return a.ensureOnline(ctx)
+}
+
 func (a *Agent) accept(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -163,6 +173,8 @@ func parseSafeMySQLDSN(dsn string) (*gomysql.Config, error) {
 	// regardless of caller DSN flags to preserve read-only analysis boundaries.
 	config.MultiStatements = false
 	config.AllowAllFiles = false
+	// The catalog scans CREATE_TIME and UPDATE_TIME into sql.NullTime.
+	config.ParseTime = true
 	return config, nil
 }
 

@@ -12,9 +12,9 @@
 
 `sql-gunyu` 是一个面向 **MySQL** 与 **PostgreSQL** 的高性能 SQL 审计与优化分析引擎。
 
-作为 Go 语言库接入，它结合 AST 语法树解析、数据库原生执行计划（`EXPLAIN`）与内部代价估算模型，提供生产级的规则审计、缺陷诊断与索引优化建议：
+提供 **Go 核心库** 与 **独立命令行工具（CLI）** 两种交付形态，结合 AST 语法树解析、数据库原生执行计划（`EXPLAIN`）与内部代价估算模型，提供生产级的规则审计、缺陷诊断与索引优化建议：
 
-- 🚀 **研发门禁 (CI/CD)**：纯离线 AST 静态分析，零数据库连接即可在毫秒级识别语法缺陷与结构性反模式（如条件列包裹函数、前导通配符 LIKE、无 WHERE 条件更新/删除、NULL 比较陷阱等破坏索引可用性或存在安全风险的写法）。
+- 🚀 **研发门禁 (CI/CD)**：纯离线 AST 静态分析，零数据库连接即可通过 `sql-gunyu lint` 命令行或 Go SDK 在毫秒级识别语法缺陷与结构性反模式（如条件列包裹函数、前导通配符 LIKE、无 WHERE 条件更新/删除、NULL 比较陷阱等破坏索引可用性或存在安全风险的写法）。
 - 🔍 **慢查分析与治理**：连库采集数据库原生执行计划（`EXPLAIN`）与表结构元数据，精准确认物理访问路径（如是否发生全表扫描、实际索引命中情况），并结合整查询代价模型智能推荐最优复合索引与覆盖索引，估算相对优化收益。
 - 📊 **标准化结构报告**：支持国际化多语言（i18n）、分阶段执行状态与结构化诊断，方便无缝对接 Web 平台与监控告警。
 - 🛡️ **生产级安全保障**：仅采集只读元数据与不带 `ANALYZE` 的只读 `EXPLAIN`，绝不执行业务 DML/DDL，也绝不自动应用任何优化建议。
@@ -40,7 +40,10 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 - **数据库**：
   - MySQL 5.7+
   - PostgreSQL 16 与 17（通过 `pkg/postgresql` 独立适配）
-- **Go 版本**：Go 1.22+
+- **CLI 二进制（预编译发布）**：
+  - 提供针对 Linux (amd64, arm64) 与 macOS (amd64, arm64) 的预编译单二进制文件。
+  - 开箱即用，零外部运行依赖，**无需安装 Go 工具链或 C 编译器**。
+- **Go 适配层（SDK）**：Go 1.22+
   - **MySQL 适配层**：纯 Go 实现，零 CGO 编译依赖。
   - **PostgreSQL 适配层**：因内嵌原生 `libpg_query` 解析引擎，需启用 CGO（依赖 gcc/clang 编译环境）。
 
@@ -50,8 +53,16 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 	- [体验 MySQL 分析](#体验-mysql-分析)
 	- [环境支持](#环境支持)
 	- [目录](#目录)
-	- [安装](#安装)
-	- [30 秒快速上手（静态审计）](#30-秒快速上手静态审计)
+	- [安装与获取](#安装与获取)
+		- [方式一：独立命令行工具 CLI（推荐用于 CI/CD 与批量扫描）](#方式一独立命令行工具-cli推荐用于-cicd-与批量扫描)
+		- [方式二：Go 核心库](#方式二go-核心库)
+	- [命令行工具 (CLI)](#命令行工具-cli)
+		- [核心子命令](#核心子命令)
+		- [命令行参数速查](#命令行参数速查)
+		- [退出码与门禁规则](#退出码与门禁规则)
+		- [CI/CD 流水线集成 (GitHub Actions)](#cicd-流水线集成-github-actions)
+		- [注意事项与安全边界](#注意事项与安全边界)
+	- [30 秒快速上手（Go 核心库）](#30-秒快速上手go-核心库)
 	- [输入与输出效果展示](#输入与输出效果展示)
 	- [核心使用场景](#核心使用场景)
 		- [场景一：本地与 CI/CD 静态审计（无需连接数据库）](#场景一本地与-cicd-静态审计无需连接数据库)
@@ -68,9 +79,27 @@ docker run --rm -p 127.0.0.1:8080:8080 sql-gunyu-demo:local
 
 ---
 
-## 安装
+## 安装与获取
 
-在新目录中先运行 `go mod init example.org/quickstart`。已有 Go 模块可直接安装下方示例所用的 MySQL 适配器。
+### 方式一：独立命令行工具 CLI（推荐用于 CI/CD 与批量扫描）
+
+从 GitHub [Releases](https://github.com/mgtv-tech/sql-gunyu/releases) 页面下载对应系统与架构的预编译压缩包及 `.sha256` 校验文件（发布标签如 `cli-v1.0.0`），校验后解压即可直接运行：
+
+```bash
+shasum -a 256 -c sql-gunyu-<platform>.tar.gz.sha256
+tar -xzf sql-gunyu-<platform>.tar.gz
+./sql-gunyu --version
+```
+
+若本地具备 Go 开发环境，亦可直接通过源码构建（需 Go 1.22+ 及 C 编译器用于编译 PostgreSQL 引擎）：
+
+```bash
+go build -o ./bin/sql-gunyu ./cmd/sql-gunyu
+```
+
+### 方式二：Go 核心库
+
+在已有 Go 模块项目中，直接导入所需适配器（如 MySQL）：
 
 ```bash
 go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
@@ -82,7 +111,75 @@ go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
 
 ---
 
-## 30 秒快速上手（静态审计）
+## 命令行工具 (CLI)
+
+`sql-gunyu` 命令行工具无需外部依赖，单二进制原生支持 MySQL 与 PostgreSQL 两种方言。
+
+### 核心子命令
+
+```bash
+# 1. 离线规则静态审计 (lint)
+./sql-gunyu lint --dialect mysql --in queries.sql --out audit.html --fail-on WARNING --lang zh
+
+# 2. 连库慢查执行计划分析与索引建议 (analyze)
+./sql-gunyu analyze --dialect postgresql --in slow.sql --out slow.json --dsn-env SQL_GUNYU_POSTGRES_DSN --lang zh
+```
+
+### 命令行参数速查
+
+| 参数 | 说明 | 默认值 / 可选值 |
+|---|---|---|
+| `--dialect` | 数据库方言（**必填**） | `mysql` \| `postgresql` |
+| `--in` | 输入 UTF-8 SQL 文件路径，或 `-` 代表标准输入（**必填**） | 如 `queries.sql` 或 `-` |
+| `--out` | 输出审计报告路径（**必填**） | 如 `audit.html`, `slow.json` |
+| `--format` | 报告格式 | `html` \| `json`（默认依据 `--out` 文件后缀自动推导） |
+| `--fail-on` | 触发门禁拦截退出的严重级别阈值 | `INFO` \| `NOTICE` \| `WARNING` \| `ERROR` \| `CRITICAL` \| `none`（默认: `ERROR`） |
+| `--lang` | 报告呈现语言 | `zh` \| `en`（默认: `en`） |
+| `--dsn` | 数据库直连 DSN（仅 `analyze` 有效） | 在进程参数列表中可见 |
+| `--dsn-env` | 存储数据库 DSN 的环境变量名（仅 `analyze` 有效） | 默认: `SQL_GUNYU_MYSQL_DSN` 或 `SQL_GUNYU_POSTGRES_DSN` |
+| `--timeout` | 初始连接及单条语句执行超时期限（仅 `analyze` 有效） | `15s` |
+
+### 退出码与门禁规则
+
+CLI 通过进程退出码直接驱动 CI/CD 流水线状态：
+- **`0`**：**审计通过**。分析正常执行完成，且未发现达到或超过 `--fail-on` 阈值的问题。
+- **`1`**：**门禁阻断**。发现了达到或超过 `--fail-on` 阈值的问题（触发门禁卡点）。
+- **`2`**：**审计未完成 / 异常**。参数错误、词法切分失败、网络连库中断或报告生成失败。
+
+### CI/CD 流水线集成 (GitHub Actions)
+
+以下 GitHub Actions 工作流步骤可在 Pull Request 中执行自动化静态门禁检测，并在拦截违规 SQL 的同时归档生成的 HTML/JSON 审计报告：
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+
+  # 若流水线具备 Go 环境可本地构建，亦可使用 curl/gh 下载预编译 Release
+  - uses: actions/setup-go@v5
+    with:
+      go-version: '1.22.x'
+  - run: go build -o "$RUNNER_TEMP/sql-gunyu" ./cmd/sql-gunyu
+
+  - name: SQL 研发门禁审计
+    run: '"$RUNNER_TEMP/sql-gunyu" lint --dialect mysql --in queries.sql --out "$RUNNER_TEMP/audit.json" --fail-on WARNING'
+
+  - uses: actions/upload-artifact@v4
+    if: always()
+    with:
+      name: sql-audit
+      path: ${{ runner.temp }}/audit.json
+      if-no-files-found: ignore
+```
+
+### 注意事项与安全边界
+
+> [!NOTE]
+> - **语句独立性约束**：输入文本根据方言引号规则和 PostgreSQL 标准字符串规范（含 `E'…'` 显式转义）切分为多条独立语句。遇会话控制指令（如 `USE`, `SET`, `BEGIN`, `COMMIT`, `LOCK` 等）将立即终止后续处理，避免跨语句隐式会话污染。
+> - **报告敏感数据提示**：HTML 报告包含待测 SQL 原文；JSON 格式（`sql-gunyu-cli/v1`）中的规则证据也可能包含表名、列名及查询字面量。请根据企业的敏感数据治理规范妥善管理和存储生成的审计报告。
+
+---
+
+## 30 秒快速上手（Go 核心库）
 
 将下面的离线 MySQL 审计示例保存为 `main.go`。
 
@@ -231,7 +328,12 @@ ORDER BY created_at DESC LIMIT 20;
 在代码提交、PR 流水线或本地预检时，无需任何真实的数据库环境即可进行毫秒级门禁拦截：
 
 - **典型排查问题**：`SELECT *`、无 WHERE 条件的 UPDATE/DELETE、与 NULL 进行比较、向后不兼容的列引用、深度分页、字段函数包裹导致索引失效等。
-- **调用方式**：使用空 DSN 创建 Agent，调用 `agent.AnalyzeStatic()`。
+- **调用入口**：
+  - **独立命令行工具 CLI（推荐用于 CI/CD 与 Git Hook 门禁）**：
+    ```bash
+    ./sql-gunyu lint --dialect mysql --in queries.sql --out audit.html --fail-on WARNING --lang zh
+    ```
+  - **Go 核心库（适用于微服务集成与二次开发平台）**：使用空 DSN 创建 Agent，调用 `agent.AnalyzeStatic()`。
 
 ```go
 package main
@@ -453,6 +555,7 @@ func main() {
   - [规则策略与阈值配置指南](docs/zh-CN/rules/configuration_guide.md)
 - ⚙️ **API 规范与开发文档**：
   - [公共 API 规范与生命周期详解](docs/zh-CN/api.md)
+  - [命令行工具 (CLI) 设计与契约规范](docs/zh-CN/changes/command-line-interface/DESIGN.md)
   - [OpenAPI 3.0 数据模型定义](docs/openapi.yaml)
 - 🧠 **优化器算法与代价模型**：
   - [成本驱动的索引推荐设计方案](docs/zh-CN/changes/cost-driven-index-recommendation/DESIGN.md)

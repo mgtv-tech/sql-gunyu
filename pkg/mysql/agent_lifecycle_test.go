@@ -12,11 +12,7 @@ import (
 )
 
 func admittedOnline(a *Agent, ctx context.Context) error {
-	if err := a.accept(ctx); err != nil {
-		return err
-	}
-	defer a.active.Done()
-	return a.ensureOnline(ctx)
+	return a.Connect(ctx)
 }
 
 func TestLazyInitializationCoalescesAndWaiterCancels(t *testing.T) {
@@ -34,11 +30,11 @@ func TestLazyInitializationCoalescesAndWaiterCancels(t *testing.T) {
 		return &onlineResources{db: online.db, canonicalizer: relation.MustCanonicalizer(2)}, nil
 	}
 	first := make(chan error, 1)
-	go func() { first <- admittedOnline(a, context.Background()) }()
+	go func() { first <- a.Connect(context.Background()) }()
 	<-started
 	ctx, cancel := context.WithCancel(context.Background())
 	waiter := make(chan error, 1)
-	go func() { waiter <- admittedOnline(a, ctx) }()
+	go func() { waiter <- a.Connect(ctx) }()
 	select {
 	case err := <-waiter:
 		t.Fatalf("waiter escaped pending initialization: %v", err)
@@ -59,7 +55,7 @@ func TestLazyInitializationCoalescesAndWaiterCancels(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := admittedOnline(a, context.Background()); err != nil {
+			if err := a.Connect(context.Background()); err != nil {
 				t.Error(err)
 			}
 			_ = a.Capabilities()
@@ -76,7 +72,7 @@ func TestLazyInitializationCoalescesAndWaiterCancels(t *testing.T) {
 	}
 	a.Close()
 	a.Close()
-	if err := admittedOnline(a, context.Background()); !errors.Is(err, ErrAgentClosed) {
+	if err := a.Connect(context.Background()); !errors.Is(err, ErrAgentClosed) {
 		t.Fatal(err)
 	}
 }
@@ -94,7 +90,7 @@ func TestLazyInitializationFailureBackoffAndRecovery(t *testing.T) {
 		return &onlineResources{db: online.db}, nil
 	}
 	for i := 0; i < 10; i++ {
-		err := admittedOnline(a, context.Background())
+		err := a.Connect(context.Background())
 		if !errors.Is(err, cause) || err.Error() == cause.Error() {
 			t.Fatalf("safe error=%v", err)
 		}
@@ -105,7 +101,7 @@ func TestLazyInitializationFailureBackoffAndRecovery(t *testing.T) {
 	a.lifecycleMu.Lock()
 	a.retryAfter = time.Time{}
 	a.lifecycleMu.Unlock()
-	if err := admittedOnline(a, context.Background()); err != nil {
+	if err := a.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 2 {
@@ -129,10 +125,10 @@ func TestLazyInitializerCancellationDoesNotPoisonWaiters(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- admittedOnline(a, ctx) }()
+	go func() { done <- a.Connect(ctx) }()
 	<-started
 	waiter := make(chan error, 1)
-	go func() { waiter <- admittedOnline(a, context.Background()) }()
+	go func() { waiter <- a.Connect(context.Background()) }()
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
@@ -156,7 +152,7 @@ func TestCloseRejectsLateInitializationAndWaitsForRequests(t *testing.T) {
 		return &onlineResources{db: online.db}, nil
 	}
 	done := make(chan error, 1)
-	go func() { done <- admittedOnline(a, context.Background()) }()
+	go func() { done <- a.Connect(context.Background()) }()
 	<-started
 	closed := make(chan struct{})
 	go func() { a.Close(); close(closed) }()

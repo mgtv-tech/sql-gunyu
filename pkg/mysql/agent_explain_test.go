@@ -212,3 +212,15 @@ func TestAgentExplainDoesNotRetainCatalogAfterClose(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSafeMySQLDSNDecodesCatalogTimes(t *testing.T) {
+	for _, suffix := range []string{"", "?parseTime=false"} {
+		cfg, err := parseSafeMySQLDSN("user@tcp(127.0.0.1:3306)/app_db" + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.ParseTime {
+			t.Errorf("DSN suffix %q must support scanning catalog timestamps into sql.NullTime", suffix)
+		}
+	}
+}

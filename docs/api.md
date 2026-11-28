@@ -119,10 +119,11 @@ The minimum supported MySQL version is 5.7.
 
 ```go
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
+func (a *Agent) Connect(ctx context.Context) error
 ```
 
-- **DSN Rules**: Pass a standard MySQL DSN (e.g. `user:password@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`). Passing an empty string `dsn = ""` creates an offline Agent.
-- **Lazy Connection**: `NewAgent` only validates configuration locally, deep-copies policies, and prepares the localization catalog. It **does not** establish database connections or send network probes during construction. Online resources are acquired lazily on the first call to `Analyze` or `Explain`.
+- **DSN Rules**: Pass a standard MySQL DSN (e.g. `user:password@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`). Passing an empty string `dsn = ""` creates an offline Agent. The Agent enables driver time parsing for catalog timestamps, including when the DSN omits `parseTime` or sets it to `false`.
+- **Lazy Connection**: `NewAgent` only validates configuration locally, deep-copies policies, and prepares the localization catalog. It **does not** establish database connections or send network probes during construction. Call `Connect(ctx)` to initialize and check the connection under a separate deadline. Online requests also initialize resources on demand.
 - **Concurrency**: Concurrent first calls share a single initialization attempt with mutual exclusion, respecting individual request contexts.
 - **Resource Release**: Call `agent.Close()` when the agent is no longer needed. `Close` is idempotent, rejects new requests, waits for in-flight requests, closes the connection pool, and drops in-memory metadata and plan caches. When `PersistencePath` is set, `Close` deletes that file instead of writing it. An initialization that never publishes the cache leaves an existing file in place.
 

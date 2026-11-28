@@ -27,6 +27,8 @@ Thumbs.db
 /out/
 /build/
 /dist/
+/sql-gunyu
+/sql-gunyu.exe
 vendor/
 
 # Test

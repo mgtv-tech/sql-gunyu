@@ -7,6 +7,13 @@
 
 ---
 
+## [未发布] (Unreleased)
+
+### 新增 (Added)
+- **命令行工具 (CLI)**：新增 `cmd/sql-gunyu`，支持面向 MySQL 与 PostgreSQL 的离线静态 SQL 语法与反模式门禁审计（`lint`）以及连库慢查执行计划分析（`analyze`）。
+- **多平台 CLI 发布流水线**：新增 GitHub Actions 自动化发布流水线（`.github/workflows/cli-release.yml`），提供针对 Linux 与 macOS（`amd64` / `arm64`）的预编译单二进制发布包及 SHA-256 校验。
+- **批次验收与交付测试**：新增 `tests/release/cli_smoke.sh` 冒烟测试及可选用容器的实库验收脚本 `tests/release/cli_live.py`。
+
 ## [v0.4.0] - 2026-11-26
 
 关于本次发布的详细架构说明、基准压测与质量门禁数据，请参阅 [v0.4.0 版本发布说明](docs/zh-CN/releases/v0.4.0/README.md) 以及 [v0.4.0 发布测试报告](docs/zh-CN/releases/v0.4.0/TEST_REPORT.md)。

@@ -132,14 +132,15 @@ type Agent interface {
 
 ```go
 func NewAgent(ctx context.Context, dsn string, opts ...Option) (*Agent, error)
+func (a *Agent) Connect(ctx context.Context) error
 ```
 
 - **参数说明**：
-  - `dsn`：MySQL 数据库连接串（例如：`user:pwd@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`）。
+  - `dsn`：MySQL 数据库连接串（例如：`user:pwd@tcp(127.0.0.1:3306)/dbname?charset=utf8mb4`）。Agent 会为目录时间字段启用驱动的时间解析，包含省略 `parseTime` 或设置为 `false` 的连接串。
   - `opts`：可选的功能与策略配置函数。
 - **生命周期机制**：
   - **离线模式**：传入空字符串 `dsn = ""` 时，构造一个纯静态 Agent，仅用于 `AnalyzeStatic`。
-  - **懒加载连接 (Lazy Initialization)**：`NewAgent` 仅在本地完成配置校验、策略深拷贝与国际化 Catalog 初始化，**不会**在构造器中阻塞发起网络连接或握手。真实的数据库连接与版本探测仅在第一次调用 `Analyze` 或 `Explain` 时懒加载触发。
+  - **懒加载连接 (Lazy Initialization)**：`NewAgent` 仅在本地完成配置校验、策略深拷贝与国际化 Catalog 初始化，**不会**在构造器中阻塞发起网络连接或握手。可调用 `Connect(ctx)` 为初始连接与版本探测单独设置期限，也可由首次需要连接的分析请求触发。
   - **并发安全**：首批并发调用会共享同一次初始化尝试，且超时与取消遵循各自请求的 `context.Context`。
   - **释放资源**：使用完毕后必须调用 `agent.Close()`。`Close()` 具有幂等性，会等待已受理的请求完成，关闭连接池，并清空内存中的表元数据缓存和计划缓存。配置了 `PersistencePath` 时，`Close` 删除该文件，而不是把它写回磁盘。初始化没有成功发布缓存时，已有文件会保留。
 

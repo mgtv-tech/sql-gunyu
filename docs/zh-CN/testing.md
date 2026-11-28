@@ -1,6 +1,12 @@
 # 测试架构与安全规范 (Testing Architecture and Safety Specification)
 
 
+## CLI 批次验收
+
+`go test ./cmd/sql-gunyu -count=1` 覆盖两种方言的语句边界、与 SDK 的直接比对、门禁计数、文件交付、取消以及冻结的连库报告。用 `go build -o bin/sql-gunyu ./cmd/sql-gunyu` 构建后，运行 `bash tests/release/cli_smoke.sh "$PWD/bin/sql-gunyu"` 可检查二进制和真实退出码。
+
+获得创建一次性数据库的授权后，可运行 `python3 tests/release/cli_live.py "$PWD/bin/sql-gunyu"`。脚本使用本地的 `mysql:8.0.46` 和 `postgres:17.10-trixie` 镜像创建仅绑定回环端口的容器，验证 DSN 来源、撤权后继续分析和原生计划，比较 DML 分析前后的对象与数据，检查服务端语句日志并清理容器。CLI 发布工作流在四个原生目标上从草稿 Release 下载产物、检查校验和并运行双引擎离线样例。
+
 ## MySQL 离线验收
 
 Static、Dynamic、Analyze、fixture lint、成本契约与录制回放均拥有独立的 Make 目标。`CASE` 变量用于选择字面场景 ID 前缀；零匹配会导致失败。聚合测试会拒绝 `CASE`，在任何阶段失败后仍会尝试执行后续所有阶段，且在任一阶段失败时返回非零退出码。

@@ -1,0 +1,108 @@
+name: CLI release
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      matrix: &targets
+        include:
+          - {runner: ubuntu-24.04, platform: linux-amd64}
+          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+          - {runner: macos-15-intel, platform: darwin-amd64}
+          - {runner: macos-15, platform: darwin-arm64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+      - name: Build and smoke-test both parsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+([-+.][a-zA-Z0-9.-]+)?$ ]]
+          test "$(go env GOOS)-$(go env GOARCH)" = "$PLATFORM"
+          go test ./cmd/sql-gunyu -count=1
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${TAG#cli-}" -o sql-gunyu ./cmd/sql-gunyu
+          bash tests/release/cli_smoke.sh "$PWD/sql-gunyu" "${TAG#cli-}"
+          archive="sql-gunyu-$PLATFORM.tar.gz"
+          tar -czf "$archive" sql-gunyu LICENSE NOTICE THIRD_PARTY_LICENSES.md
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sql-gunyu-${{ matrix.platform }}
+          path: sql-gunyu-*.tar.gz*
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Stage verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --json isDraft --jq .isDraft > draft-status; then
+            test "$(cat draft-status)" = true
+          else
+            gh release create "$TAG" --verify-tag --draft --latest=false --title "sql-gunyu ${TAG#cli-}" \
+              --notes 'CLI binaries for Ubuntu 24.04 (glibc) and macOS 15 on amd64 and arm64. Each archive includes both dialects and a SHA-256 checksum is provided alongside it. No Go toolchain or C compiler is required.'
+          fi
+          gh release upload "$TAG" dist/* --clobber
+
+  verify-download:
+    needs: draft
+    strategy:
+      matrix: *targets
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write # Draft release assets require push access.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download from the draft release and run both dialects
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          archive="sql-gunyu-$PLATFORM.tar.gz"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release download "$TAG" --pattern "$archive" --pattern "$archive.sha256"
+          shasum -a 256 -c "$archive.sha256"
+          tar -xzf "$archive" sql-gunyu
+          bash tests/release/cli_smoke.sh "$PWD/sql-gunyu" "${TAG#cli-}"
+
+  publish:
+    needs: verify-download
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the tested draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false --latest=false

@@ -1,5 +1,11 @@
 # Testing Architecture and Safety Specification
 
+## CLI batch acceptance
+
+Run `go test ./cmd/sql-gunyu -count=1` for dialect boundaries, direct SDK comparisons, gate counts, file delivery, cancellation and frozen connected reports. Build with `go build -o bin/sql-gunyu ./cmd/sql-gunyu`, then run `bash tests/release/cli_smoke.sh "$PWD/bin/sql-gunyu"` to check the executable and its exit codes.
+
+With explicit authorization for disposable database creation, `python3 tests/release/cli_live.py "$PWD/bin/sql-gunyu"` creates fresh loopback-only containers using locally available `mysql:8.0.46` and `postgres:17.10-trixie` images. It exercises DSN selection, permission loss and continued analysis, checks native plans, compares object and row snapshots around DML, and inspects server statement logs before removing the containers. The CLI release workflow verifies checksums and runs both offline dialect samples against downloaded draft assets on all four native targets.
+
 ## MySQL offline acceptance
 
 Static, Dynamic, Analyze, fixture lint, cost contracts, and recorded replay have

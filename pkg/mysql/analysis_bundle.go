@@ -129,6 +129,11 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 	// 3. Static phase: parse SQL and execute static rules without contacting the database.
 	prepared, err := a.optimizer.PrepareAnalysis(ctx, sql, req.language, a.analyzeOptions(req)...)
 	if err != nil {
+		var shape *analysis.AnalysisError
+		if errors.As(err, &shape) && shape.Code == analysis.ErrUnsupportedSQLShape {
+			set(0, analysis.ExecutionStatusFailed, string(shape.Code))
+			return finish(err)
+		}
 		reason := "PARSE_FAILED"
 		if ctx.Err() != nil {
 			reason = "CANCELLED"
@@ -312,6 +317,8 @@ func (a *Agent) runPreparedAnalysis(ctx context.Context, sql string, staticOnly 
 			// Update COST (5) status based on what-if evaluation outcome.
 			if facts.WhatIf != nil && (facts.WhatIf.Status == optimizer.StatusEvaluatedBaselineBest || facts.WhatIf.Status == optimizer.StatusEvaluatedImproved || facts.WhatIf.Status == optimizer.StatusEvaluatedLowImprovement || facts.WhatIf.Status == optimizer.StatusEvaluatedNoChange) {
 				set(5, analysis.ExecutionStatusCompleted, "")
+			} else if facts.WhatIf != nil && facts.WhatIf.Status == optimizer.StatusNotEvaluableNoCandidate {
+				set(5, analysis.ExecutionStatusNotApplicable, "NO_CANDIDATES")
 			} else {
 				set(5, analysis.ExecutionStatusSkipped, "COST_NOT_EVALUABLE")
 			}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t "SQL audit"}} · {{.Input}}</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif;--line:#9aabae;--accent:#23756b}body{max-width:68rem;margin:auto;padding:2rem 1.2rem}h1{margin:.35em 0;font-size:2rem}header{border-bottom:3px solid var(--accent);padding-bottom:1rem}code,pre{font: .92em/1.55 ui-monospace,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;padding:.8rem;border-left:3px solid var(--line)}details{border-bottom:1px solid var(--line);padding:.8rem 0}summary{cursor:pointer}section{margin:1.4rem 0}select{font:inherit}b{font-weight:650}li{margin:.3rem 0}h3,h4{margin-bottom:.3rem}p{overflow-wrap:anywhere}summary small{margin-left:.6rem}
+</style></head><body>
+<header><div>SQL GunYu · {{t .Mode}} · {{.Dialect}}</div><h1>{{t "SQL audit"}}</h1><div>{{t "Source"}} <code>{{.Input}}</code></div>
+<p><b>{{t .Summary.Status}} · {{t .Summary.Gate}}</b></p>
+{{.Summary.Recognized}} {{t "statements"}} · {{.Summary.Completed}} {{t "completed"}} · {{.Summary.Partial}} {{t "partial"}} · {{.Summary.Failed}} {{t "failed"}}<br>
+{{.Summary.Issues}} {{t "findings"}} · {{.Summary.Blocking}} {{t "at threshold"}} ({{.FailOn}})</header>
+{{range .Errors}}<p><strong>{{.Code}}</strong> · {{t "Line"}} {{.Start}} · {{.Message}}</p>{{end}}
+<section><label>{{t "Show"}} <select id="filter"><option value="all">{{t "All statements"}}</option><option value="blocking">{{t "At threshold"}}</option><option value="incomplete">{{t "Incomplete statements"}}</option></select></label></section>
+{{range .Statements}}<details class="statement" data-blocking="{{if .Blocking}}yes{{end}}" data-incomplete="{{if ne .Status "COMPLETED"}}yes{{end}}">
+<summary><b>#{{.Number}}</b> · {{t "Lines"}} {{.Start}}–{{.End}} · {{t .Status}}{{if .Highest}} · <b>{{.Highest}}</b>{{end}}
+<small>{{if .Errors}}{{(index .Errors 0).Message}}{{else if .Issues}}{{(index .Issues 0).Code}}{{end}}</small></summary>
+<pre>{{.SQL}}</pre>
+{{range .Errors}}<p><b>{{.Code}}</b> {{.Stage}} · {{.Message}}</p>{{end}}
+{{$start := .Start}}{{if .Issues}}<h3>{{t "Findings"}}</h3><ul>{{range .Issues}}<li><strong>{{.Severity}} · {{.Code}}</strong> · {{if .Line}}{{t "Line"}} {{.Line}}{{else}}{{t "Statement start line"}} {{$start}}{{end}}<br>{{.Message}}</li>{{end}}</ul>{{end}}
+{{if .Stages}}<h3>{{t "Analysis stages"}}</h3><ul>{{range .Stages}}<li>{{t .ID}} · {{t .Status}} {{.ReasonCode}} {{with .Message}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}
+{{with .Explain}}<h3>{{t "Native EXPLAIN"}}</h3>
+{{range .Rows}}<p><b>{{.RelationLabel}}</b> · {{.NativeMethod}} {{.IndexUsed}} · {{t "Estimated rows"}} {{.RowsExamined}} {{.Extra}}</p>{{end}}
+{{with .Native}}{{if .RootNodeType}}<b>{{.RootNodeType}}</b> · {{t "Estimated rows"}} {{.EstimatedRows}}{{end}}{{with .TotalCost}} · {{t "Native planner cost"}} {{.}}{{end}}
+{{range .Relations}}<p>{{.Schema}} {{.Relation}} · {{.NativeMethod}} {{.IndexUsed}} · {{t "Estimated rows"}} {{.EstimatedRows}}</p>{{end}}
+{{range .Limitations}}<p>{{.Code}} · {{.Message}}</p>{{end}}{{end}}{{end}}
+{{if .Recommendations}}<h3>{{t "Recommendations"}}</h3>{{range .Recommendations}}
+<h4>{{.Title.Text}}</h4><p>{{.Summary.Text}}</p>
+{{range .Actions}}<p><code>{{.ID}}</code> · {{.Kind}} · {{.Execution.Availability}}</p>
+{{with .Definition.Index}}<p>{{.Method}} {{.Name}} ({{range $i, $key := .Keys}}{{if $i}}, {{end}}{{$key.Column}} {{$key.Direction}}{{end}})</p>{{end}}
+{{with .Definition.Rewrite}}<p>{{.Strategy}} · {{.SafetyStatus}}</p>{{end}}{{with .Definition.Operational}}<p>{{.Text}}</p>{{end}}
+{{range .Preconditions}}<p>{{.Message.Text}}</p>{{end}}
+{{if and (eq .Execution.Availability "AVAILABLE") .Execution.SQL}}<pre>{{.Execution.SQL}}</pre>{{end}}{{end}}
+{{with .Decision.Message.Text}}<p>{{.}}</p>{{end}}
+{{range .Rationale.Observations}}<p>{{t .Basis}} · {{.Message.Text}}</p>{{end}}
+{{range .Rationale.Mechanisms}}<p>{{t .Basis}} · {{.Message.Text}}</p>{{end}}
+<p>{{t "Benefit"}} · {{.Benefit.Status}} · {{.Benefit.Summary.Text}}</p>
+{{range .Benefit.Assessments}}<p><b>{{t .Basis}}</b> · {{.Scope.Kind}} · {{t "Action set"}} {{range .ActionIDs}}<code>{{.}}</code> {{end}}</p>
+{{range .Metrics}}{{if and (eq .Status "COMPARABLE") .Baseline .Candidate}}<p>{{.Metric}} ({{.Unit}}) · {{.Baseline}} → {{.Candidate}}{{with .ReductionPercent}} ({{.}}%){{end}}</p>{{end}}{{end}}{{end}}
+{{range .Benefit.Limitations}}<p>{{.Message.Text}}</p>{{end}}{{range .Limitations}}<p>{{.Message.Text}}</p>{{end}}
+{{else}}<p>{{t "No recommendations."}}</p>{{end}}{{end}}
+{{range .Limitations}}<p>{{.Code}} · {{.Message.Text}}</p>{{end}}
+{{if eq $.Mode "analyze"}}<p>{{t "Elapsed query time was not measured."}}</p>{{end}}</details>{{end}}
+<script>document.getElementById('filter').addEventListener('change',function(){for(const row of document.querySelectorAll('.statement'))row.hidden=this.value!=='all'&&row.dataset[this.value]!=='yes';});</script>
+</body></html>

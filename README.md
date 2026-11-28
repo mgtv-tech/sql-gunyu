@@ -12,9 +12,9 @@
 
 `sql-gunyu` is a high-performance SQL auditing and optimization analysis engine for **MySQL** and **PostgreSQL**.
 
-Integrated as a Go library, it combines AST parsing, native execution plans (`EXPLAIN`), and an internal cost model to provide production-ready rule auditing, defect diagnosis, and index recommendations:
+Delivered as both a **Go library** and a **standalone CLI binary** (`sql-gunyu`), it combines AST parsing, native execution plans (`EXPLAIN`), and an internal cost model to provide production-ready rule auditing, defect diagnosis, and index recommendations:
 
-- 🚀 **CI/CD Quality Gate**: Pure offline AST static analysis that detects syntax defects and structural anti-patterns (such as functions wrapping predicate columns, leading wildcard `LIKE`, missing `WHERE` clauses on DML, and `NULL` comparison pitfalls) in milliseconds without database access.
+- 🚀 **CI/CD Quality Gate**: Pure offline AST static analysis that detects syntax defects and structural anti-patterns (such as functions wrapping predicate columns, leading wildcard `LIKE`, missing `WHERE` clauses on DML, and `NULL` comparison pitfalls) in milliseconds without database access via the `sql-gunyu lint` CLI or Go SDK.
 - 🔍 **Slow Query Diagnosis & Governance**: Gathers native `EXPLAIN` execution plans and schema metadata via database connection to confirm physical access paths (such as full-table scans and actual index usage), recommending optimal composite and covering indexes with estimated relative cost reductions.
 - 📊 **Standardized Structured Report**: Supports multilingual internationalization (i18n), staged execution status, and structured diagnostics for seamless integration with web platforms and monitoring/alerting systems.
 - 🛡️ **Production-Safe Operation**: Executes only read-only metadata queries and read-only `EXPLAIN` without `ANALYZE`. Never runs caller DML/DDL and never applies recommended SQL automatically.
@@ -40,7 +40,11 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 - **Database**:
   - MySQL 5.7+
   - PostgreSQL 16 and 17 (supported via `pkg/postgresql`)
-- **Go Version**: Go 1.22+
+- **CLI Binary (Precompiled)**:
+  - Linux (amd64, arm64) and macOS (amd64, arm64).
+  - Standalone executable with zero external runtime dependencies — no Go toolchain or C compiler required.
+- **Go Library (SDK)**:
+  - Go 1.22+
   - **MySQL Adapter**: Pure Go, zero CGO dependencies.
   - **PostgreSQL Adapter**: Requires CGO (gcc/clang) for PostgreSQL native parser (`libpg_query`).
 
@@ -50,16 +54,24 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 	- [Try the MySQL Demo](#try-the-mysql-demo)
 	- [Supported Environment](#supported-environment)
 	- [Table of Contents](#table-of-contents)
-	- [Installation](#installation)
-	- [30-Second Quick Start (Static Audit)](#30-second-quick-start-static-audit)
+	- [Installation & Getting Started](#installation--getting-started)
+		- [Option 1: Standalone CLI (Recommended for CI/CD & Batch)](#option-1-standalone-cli-recommended-for-cicd--batch)
+		- [Option 2: Go Library](#option-2-go-library)
+	- [Command-Line Tool (CLI)](#command-line-tool-cli)
+		- [Core Subcommands](#core-subcommands)
+		- [CLI Options](#cli-options)
+		- [Exit Codes & CI Quality Gate](#exit-codes--ci-quality-gate)
+		- [CI/CD Integration (GitHub Actions)](#cicd-integration-github-actions)
+		- [Operational & Security Notes](#operational--security-notes)
+	- [30-Second Quick Start (Go Library)](#30-second-quick-start-go-library)
 	- [Input and Output Showcase](#input-and-output-showcase)
 	- [Core Usage Scenarios](#core-usage-scenarios)
-		- [Scenario 1: Local \& CI/CD Static Audit (No Database Required)](#scenario-1-local--cicd-static-audit-no-database-required)
-		- [Scenario 2: Connected MySQL Analysis \& Index Recommendation](#scenario-2-connected-mysql-analysis--index-recommendation)
+		- [Scenario 1: Local & CI/CD Static Audit (No Database Required)](#scenario-1-local--cicd-static-audit-no-database-required)
+		- [Scenario 2: Connected MySQL Analysis & Index Recommendation](#scenario-2-connected-mysql-analysis--index-recommendation)
 	- [Reading the Analysis Report](#reading-the-analysis-report)
 	- [Common Configuration Examples](#common-configuration-examples)
 	- [Multi-Database Support (PostgreSQL 16 and 17)](#multi-database-support-postgresql-16-and-17)
-	- [Architecture \& In-Depth Documentation](#architecture--in-depth-documentation)
+	- [Architecture & In-Depth Documentation](#architecture--in-depth-documentation)
 	- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
 		- [Q1: Is a database connection required?](#q1-is-a-database-connection-required)
 		- [Q2: Why do some issues have no recommended SQL action?](#q2-why-do-some-issues-have-no-recommended-sql-action)
@@ -68,9 +80,27 @@ Open [localhost:8080](http://localhost:8080) and click **Analyze** to see findin
 
 ---
 
-## Installation
+## Installation & Getting Started
 
-If you are starting in an empty directory, run `go mod init example.org/quickstart` first. Install the MySQL adapter in your module.
+### Option 1: Standalone CLI (Recommended for CI/CD & Batch)
+
+Download the precompiled archive and its `.sha256` checksum file for your OS and architecture from the [Releases](https://github.com/mgtv-tech/sql-gunyu/releases) page (tags starting with `cli-v*`). Verify and extract:
+
+```bash
+shasum -a 256 -c sql-gunyu-<platform>.tar.gz.sha256
+tar -xzf sql-gunyu-<platform>.tar.gz
+./sql-gunyu --version
+```
+
+Alternatively, build from source in a Go environment (requires Go 1.22+ and a C compiler for the PostgreSQL parser):
+
+```bash
+go build -o ./bin/sql-gunyu ./cmd/sql-gunyu
+```
+
+### Option 2: Go Library
+
+If you are developing a Go application, install the adapter in your module:
 
 ```bash
 go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
@@ -82,7 +112,75 @@ Requirements:
 
 ---
 
-## 30-Second Quick Start (Static Audit)
+## Command-Line Tool (CLI)
+
+The `sql-gunyu` executable operates on both MySQL and PostgreSQL dialects without external runtime dependencies.
+
+### Core Subcommands
+
+```bash
+# 1. Offline static rule audit (lint)
+./sql-gunyu lint --dialect mysql --in queries.sql --out audit.html --fail-on WARNING
+
+# 2. Online slow query analysis with database connection (analyze)
+./sql-gunyu analyze --dialect postgresql --in slow.sql --out slow.json --dsn-env SQL_GUNYU_POSTGRES_DSN
+```
+
+### CLI Options
+
+| Flag | Description | Default / Allowed Values |
+|---|---|---|
+| `--dialect` | Database dialect (**required**) | `mysql` \| `postgresql` |
+| `--in` | Input UTF-8 SQL file path, or `-` for stdin (**required**) | e.g. `queries.sql` or `-` |
+| `--out` | Output report path (**required**) | e.g. `audit.html`, `slow.json` |
+| `--format` | Output report format | `html` \| `json` (inferred from `--out` extension by default) |
+| `--fail-on` | Severity threshold triggering gate failure | `INFO` \| `NOTICE` \| `WARNING` \| `ERROR` \| `CRITICAL` \| `none` (default: `ERROR`) |
+| `--lang` | Report display language | `en` \| `zh` (default: `en`) |
+| `--dsn` | Direct database connection DSN (`analyze` only) | Visible in process arguments |
+| `--dsn-env` | Environment variable holding database DSN (`analyze` only) | Default: `SQL_GUNYU_MYSQL_DSN` or `SQL_GUNYU_POSTGRES_DSN` |
+| `--timeout` | Initial connection and per-statement deadline (`analyze` only) | `15s` |
+
+### Exit Codes & CI Quality Gate
+
+The CLI signals execution outcome via process exit codes:
+- **`0`**: **Passed**. Analysis succeeded and no findings met or exceeded the `--fail-on` threshold.
+- **`1`**: **Blocked**. Findings at or above the `--fail-on` threshold were detected (gate tripped).
+- **`2`**: **Incomplete / Error**. Invalid arguments, syntax/lexing failure, connection failure, or report generation error.
+
+### CI/CD Integration (GitHub Actions)
+
+A GitHub Actions step can run static auditing as a PR gate, enforcing code quality and archiving the HTML or JSON audit report:
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+
+  # Build locally in Go workflows, or download the precompiled binary from Releases
+  - uses: actions/setup-go@v5
+    with:
+      go-version: '1.22.x'
+  - run: go build -o "$RUNNER_TEMP/sql-gunyu" ./cmd/sql-gunyu
+
+  - name: Audit SQL Quality Gate
+    run: '"$RUNNER_TEMP/sql-gunyu" lint --dialect mysql --in queries.sql --out "$RUNNER_TEMP/audit.json" --fail-on WARNING'
+
+  - uses: actions/upload-artifact@v4
+    if: always()
+    with:
+      name: sql-audit
+      path: ${{ runner.temp }}/audit.json
+      if-no-files-found: ignore
+```
+
+### Operational & Security Notes
+
+> [!NOTE]
+> - **Independent SQL Statements**: Input files are split into independent statements based on standard quotes and PostgreSQL standard-conforming strings (including explicit `E'…'` escapes). Session-altering directives (such as `USE`, `SET`, `BEGIN`, `COMMIT`, `LOCK`) immediately halt remaining batch processing to avoid unexpected session state contamination.
+> - **Report Data Sensitivity**: Generated HTML reports embed original SQL text. JSON reports (`sql-gunyu-cli/v1`) may include database identifiers, table/column names, and query literal values within rule evidence. Handle generated reports in accordance with your organization's data protection policies.
+
+---
+
+## 30-Second Quick Start (Go Library)
 
 Save this offline MySQL audit as `main.go`.
 
@@ -231,7 +329,12 @@ This illustrative excerpt shows selected fields from a connected analysis report
 Use pure AST analysis in pre-commit hooks or PR pipelines without deploying disposable test databases:
 
 - **What it checks**: `SELECT *`, `UPDATE`/`DELETE` without `WHERE`, comparisons with `NULL`, functions wrapping predicate columns (inhibiting indexing), deep pagination, and more.
-- **Entry point**: Pass an empty DSN to `mysql.NewAgent()` and call `agent.AnalyzeStatic()`.
+- **Entry points**:
+  - **Standalone CLI** (Recommended for CI/CD pipelines & Git hooks):
+    ```bash
+    ./sql-gunyu lint --dialect mysql --in queries.sql --out audit.html --fail-on WARNING
+    ```
+  - **Go Library** (For embedded Go services & custom tooling): Pass an empty DSN to `mysql.NewAgent()` and call `agent.AnalyzeStatic()`.
 
 ```go
 package main
@@ -454,6 +557,7 @@ For optimizer internals, custom rule development, or platform integration, refer
   - [Rule Policy & Configuration Guide](docs/rules/configuration_guide.md)
 - ⚙️ **API Reference & Specifications**:
   - [Public API Reference](docs/api.md)
+  - [Command-Line Tool (CLI) Design & Specification](docs/changes/command-line-interface/DESIGN.md)
   - [OpenAPI 3.0 Model Definitions](docs/openapi.yaml)
 - 🧠 **Cost Model & Optimizer Design**:
   - [Cost-Driven Index Recommendation Design](docs/changes/cost-driven-index-recommendation/DESIGN.md)

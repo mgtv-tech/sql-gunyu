@@ -171,6 +171,9 @@ func (o *Optimizer) analyzeStaticFacts(sql string, lang string, analyzeOpts *ana
 }
 
 func (o *Optimizer) analyzeASTStmtWithOptions(sql string, stmt parser.StmtNode, lang string, catalog *sqli18n.Catalog, opts *analyzeOptions, prepared *PreparedAnalysis) (*OptimizeResult, error) {
+	if stmt == nil {
+		return nil, &analysis.AnalysisError{Code: analysis.ErrUnsupportedSQLShape, Engine: analysis.EngineMySQL, Stage: analysis.StageParse, Message: "Statement has no supported analysis AST"}
+	}
 	if catalog == nil {
 		catalog = sqli18n.NewCatalog()
 	}

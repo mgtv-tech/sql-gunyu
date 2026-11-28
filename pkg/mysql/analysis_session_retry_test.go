@@ -391,3 +391,14 @@ func TestAnalyzeRetriesTransientBadConnDuringOnlineSession(t *testing.T) {
 		require.Equal(t, int64(2), state.explainJSONAttempts.Load(), "Analyze must stop after exactly 1 retry on EXPLAIN FORMAT=JSON (2 total attempts)")
 	})
 }
+
+func TestAnalyzeCompletesWhenWhatIfHasNoCandidate(t *testing.T) {
+	a := newSessionRetryAgent(t, "retry_test", &sessionRetryDriverState{})
+	report, err := a.Analyze(context.Background(), "SELECT u.id FROM gc_users u")
+	require.NoError(t, err)
+	require.NotNil(t, report.Explain)
+	require.Empty(t, report.Recommendations)
+	require.Equal(t, analysis.ExecutionStatusNotApplicable, report.Execution.Stages[5].Status)
+	require.Equal(t, "NO_CANDIDATES", report.Execution.Stages[5].ReasonCode)
+	require.Equal(t, analysis.ExecutionStatusCompleted, report.Execution.Status)
+}

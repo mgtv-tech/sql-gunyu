@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Command-Line Interface (CLI)**: Added `cmd/sql-gunyu` supporting offline static SQL auditing (`lint`) and connected slow query analysis (`analyze`) for both MySQL and PostgreSQL.
+- **Multi-Platform CLI Release Pipeline**: Automated GitHub Actions release workflow (`.github/workflows/cli-release.yml`) producing verified precompiled archives with SHA-256 checksums for Linux and macOS (`amd64` and `arm64`).
+- **Batch Acceptance & Release Testing**: Added `tests/release/cli_smoke.sh` and opt-in live container acceptance `tests/release/cli_live.py`.
+
 ## [v0.4.0] - 2026-11-26
 
 For comprehensive architecture details, benchmarks, and quality gate reports, see [v0.4.0 Release Notes](docs/releases/v0.4.0/README.md) and [v0.4.0 Test Report](docs/releases/v0.4.0/TEST_REPORT.md).
