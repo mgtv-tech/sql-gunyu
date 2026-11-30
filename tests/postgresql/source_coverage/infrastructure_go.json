@@ -2437,6 +2437,20 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/analysis_session_retry_test.go",
+    "source_id": "TestAnalyzeCompletesWhenWhatIfHasNoCandidate",
+    "classification": "existing_pg",
+    "reason": "Connected PostgreSQL analysis retains the original native plan when no index design qualifies for HypoPG evaluation.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_index_complex_integration_test.go",
+        "test": "TestAgentHypoPGComplexIndexCandidates/unproven_outer_keys_preserve_native_plan",
+        "assertion": "Analyze succeeds with a native baseline and the NO_CANDIDATES stage reason, with zero index candidates, evaluations or hypothetical index submissions."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/db/analysis_stats_cache_flight_test.go",
     "source_id": "TestBuildAnalysisVirtualIndexCoalescesConcurrentCallers",
     "classification": "out_of_scope",

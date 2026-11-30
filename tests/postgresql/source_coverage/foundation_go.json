@@ -1813,6 +1813,28 @@
   },
   {
     "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_explain_test.go",
+    "source_id": "TestParseSafeMySQLDSNDecodesCatalogTimes",
+    "classification": "mysql_only",
+    "reason": "Catalog timestamp decoding requires the go-sql-driver/mysql parseTime flag even when the DSN explicitly disables it. The PostgreSQL adapter uses pgx.",
+    "pg_tests": []
+  },
+  {
+    "source_kind": "go_test",
+    "source_file": "pkg/mysql/agent_unsupported_statement_test.go",
+    "source_id": "TestUnconvertedStatementReturnsStageError",
+    "classification": "existing_pg",
+    "reason": "PostgreSQL uses plain VACUUM to exercise its unsupported-statement boundary. GRANT and TRUNCATE have PostgreSQL DDL analysis.",
+    "pg_tests": [
+      {
+        "file": "pkg/postgresql/agent_static_test.go",
+        "test": "TestAnalyzeStaticMapsStableFatalErrorsAndNeverExplainsParamRef/unsupported",
+        "assertion": "AnalyzeStatic returns ErrUnsupportedSQLShape at StageParse with FAILED execution and a NOT_AVAILABLE report for VACUUM accounts."
+      }
+    ]
+  },
+  {
+    "source_kind": "go_test",
     "source_file": "pkg/mysql/agent_static_rules_test.go",
     "source_id": "TestAgentAnalyzeStaticDerivedTableSelfAndMutualAliases",
     "classification": "capability_gap",

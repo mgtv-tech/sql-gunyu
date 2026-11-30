@@ -102,7 +102,7 @@ go build -o ./bin/sql-gunyu ./cmd/sql-gunyu
 在已有 Go 模块项目中，直接导入所需适配器（如 MySQL）：
 
 ```bash
-go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
+go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.1
 ```
 
 环境要求：

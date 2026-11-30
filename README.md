@@ -103,7 +103,7 @@ go build -o ./bin/sql-gunyu ./cmd/sql-gunyu
 If you are developing a Go application, install the adapter in your module:
 
 ```bash
-go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.0
+go get github.com/mgtv-tech/sql-gunyu/pkg/mysql@v0.4.1
 ```
 
 Requirements:
